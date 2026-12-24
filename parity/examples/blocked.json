@@ -1,0 +1,26 @@
+{
+ "id": "X00",
+ "feature": "Example: signed installer",
+ "covers": [
+  "diagnostics"
+ ],
+ "mac": {
+  "files": [
+   "example.py"
+  ],
+  "result": "verified",
+  "evidence": "tests/test_example.py"
+ },
+ "windows": {
+  "files": [
+   "service/example.py"
+  ],
+  "result": "blocked",
+  "evidence": null
+ },
+ "fixture": null,
+ "cards": [
+  "W00"
+ ],
+ "gaps": "Waits for a code signing certificate."
+}

@@ -1,0 +1,230 @@
+"""What package.ps1, the installer and the uninstaller rely on. The app and the data here are made up; the real files are tried by installer/check.ps1."""
+import contextlib, io, json, os, pathlib, re, runpy, shutil, sys, tempfile, threading, unittest, unittest.mock, zipfile
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / 'service'))
+import backends, cloud, container, files, guard, leave, servers
+
+P = runpy.run_path(str(ROOT / 'tools/package.py'))
+
+
+class Said(unittest.TestCase):
+    """What a person is told has to be what happens."""
+    def text(self, name): return (ROOT / name).read_text('utf-8-sig')
+
+    def test_uninstalling_names_all_that_goes_or_stays(self):
+        asked = re.search(r"MsgBox\('Delete.*?MB_YESNO or MB_DEFBUTTON2", self.text('installer/DENBOX.iss'), re.S)[0]
+        yes, no = asked.split("'No keeps")
+        for part in ('chats', 'files', 'models', 'keys', 'Hugging Face'): self.assertIn(part, yes)
+        self.assertIn('token for Hugging Face', self.text('installer/READ ME.txt'))
+        self.assertIn('keys in the Credential Manager', no); self.assertIn('Data', no)
+        self.assertNotIn('DirExists', self.text('installer/DENBOX.iss')[self.text('installer/DENBOX.iss').index('procedure CurUninstallStepChanged'):])   # keys can be there without the folder
+        self.assertIn('(keys, folder) if delete', self.text('service/leave.py'))
+
+    def test_the_size_of_the_model(self):
+        sizes = [f'{m["size"] / 1e9:.1f}' for m in sorted(backends.MODELS, key=lambda m: m['size'])]
+        size = f'{sizes[0]} to {sizes[-1]} GB'
+        for m, gb in zip(sorted(backends.MODELS, key=lambda m: m['size']), sizes): self.assertIn(f'| {m["say"]} | {gb} GB |', self.text('docs/RELEASE-0.1.0.md'))
+        for name in ('installer/READ ME.txt', 'docs/RELEASE-0.1.0.md', 'README.md'): self.assertIn(size, self.text(name), name)
+
+    def test_older_copies_and_foreign_backups(self):
+        words = [w['to'] for w in json.loads(self.text('words.json'))['words']]
+        self.assertEqual(len([w for w in words if 'Older copies stay' in w and 'folder Backups' in w]), 3)   # a chat, a message, all notes
+        self.assertEqual(len([w for w in words if 'Restore only a backup that you made yourself' in w]), 1)
+        self.assertIn('Restore only backups that you made yourself', self.text('SECURITY.md'))
+
+    def test_windows_is_asked_for_no_crash_report_before_anything_starts(self):
+        main = self.text('host/Program.cs').split('static int Main')[1]
+        self.assertLess(main.index('Reports.Off();'), main.index('try {'))
+        self.assertIn('SetErrorMode(GetErrorMode() | 1 | 2)', self.text('host/Reports.cs'))
+        self.assertLess(self.text('service/denbox_service.py').index('system.quiet()'), self.text('service/denbox_service.py').index('try: service = Service(store)'))
+        for p in (*(ROOT / 'service').glob('*.py'), *(ROOT / 'host').glob('*.cs')):   # a program started with this flag would not inherit the setting
+            self.assertNotRegex(p.read_text('utf-8-sig'), r'(?i)DEFAULT_ERROR_MODE|0x0?4000000\b', p.name)
+
+    def test_the_uninstaller_is_no_open_app(self):
+        """The rule only; tests/host/Checks.cs starts a made-up one, and installer/check.ps1 uses the real one."""
+        name = re.compile(re.search(r'Uninstaller = new\(@"(.*?)", RegexOptions\.IgnoreCase\)', self.text('host/OneCopy.cs'))[1].replace(r'\z', r'\Z'), re.I)
+        for n in ('unins000.exe', 'UNINS012.EXE'): self.assertRegex(n, name)
+        for n in ('unins000.exe.exe', 'xunins000.exe', 'runtime\\unins000.exe', 'python.exe', 'DENBOX AI.exe'): self.assertNotRegex(n, name)
+
+    def test_missing_files_are_named_before_anything_else(self):
+        """The order only; tests/host/Checks.cs asks the rule, and installer/check.ps1 starts the program without its files."""
+        host = self.text('host/Program.cs'); main = host.split('static int Main')[1].split('internal static')[0]
+        self.assertLess(main.index('"--close"'), main.index('Unfit(')); self.assertLess(main.index('Unfit('), main.index('Run('))
+        for later in ('new OneCopy', 'VisualC', 'WebView', 'new MainWindow'): self.assertNotIn(later, main)   # .NET may want their files before the first line of a method runs
+        self.assertIn('MethodImplOptions.NoInlining', host); self.assertIn('Extract All', host); self.assertIn('chats are kept', host)
+
+    def test_a_disk_without_rights(self):
+        """The words only; installer/check.ps1 starts the app from a made-up stick."""
+        self.assertIn('OneCopy.Keeps(app)', self.text('host/Program.cs').split('string? Unfit')[1].split('static int Run')[0])
+        for name in ('installer/READ ME.txt', 'docs/RELEASE-0.1.0.md'): self.assertRegex(self.text(name), r"on the PC's own disk, not on a USB stick or memory card", name)
+
+    def test_an_update_cannot_be_cancelled_halfway(self):
+        """The old files go first, so Cancel would leave no app. installer/check.ps1 looks at the button."""
+        self.assertIn('\nAllowCancelDuringInstall=no\n', self.text('installer/DENBOX.iss'))
+
+    def test_windows_in_s_mode(self):
+        for name in ('installer/READ ME.txt', 'docs/RELEASE-0.1.0.md', 'docs/SUPPORT.md'): self.assertIn('S mode', self.text(name), name)
+        for name in ('installer/READ ME.txt', 'docs/RELEASE-0.1.0.md'): self.assertIn('do not leave S mode only for this preview; that cannot be undone', self.text(name), name)
+
+    def test_what_webview2_can_send_is_named(self):
+        for name in ('README.md', 'SECURITY.md', 'docs/RELEASE-0.1.0.md'): self.assertRegex(self.text(name), r'WebView2[^|]*diagnostic\s+data', name)
+
+    def test_the_line_that_checks_the_download(self):
+        """It works as it is copied, and names the files as package.ps1 and the installer do. installer/check.ps1 runs it."""
+        version = re.search(r'<Version>([\d.]+)</Version>', self.text('Common.props'))[1]; name = f'DENBOX-AI-{version}-Windows-x64'
+        self.assertIn('$name = "DENBOX-AI-$version-Windows-x64"', self.text('package.ps1')); self.assertIn('OutputBaseFilename=DENBOX-AI-{#Version}-Windows-x64-Setup\n', self.text('installer/DENBOX.iss'))
+        for paper in ('installer/READ ME.txt', 'docs/RELEASE-0.1.0.md'):
+            self.assertEqual(re.findall(r'Get-FileHash "(.*?)"', self.text(paper)), [rf'$HOME\Downloads\{name}{end}' for end in ('-Setup.exe', '.zip')], paper)
+            self.assertNotIn('certutil', self.text(paper)); self.assertIn('Terminal', self.text(paper))
+
+    def test_the_check_of_the_installer(self):
+        """Each part reports by itself, those without the person and without an installed app come first, and every red one counts at the end."""
+        script = self.text('installer/check.ps1'); parts = re.split(r"\n(?=Step ')", script); names = [re.match(r"Step '(.*?)'", p)[1] for p in parts[1:]]
+        self.assertEqual(len(set(names)), len(names)); self.assertGreater(len(names), 12)
+        self.assertEqual(names[:4], ['the texts and the rules', 'the host, with stand-ins', 'the files to give out', 'two installers for this check'])
+        needs = [n for n, p in zip(names, parts[1:]) if 'Need-App' in p or 'Install $' in p]; self.assertLess(names.index('the ZIP on a stick, a made-up disk without rights'), min(map(names.index, needs)))
+        self.assertIn('try { . $what } catch { Is $false', parts[0]); self.assertIn('if ($bad) { $script:all++;', parts[0]); self.assertIn('if ($all) {', script); self.assertIn('exit 1 }', script.split('if ($all) {')[1].split('\n')[0])
+        self.assertEqual(re.findall(r'"[^"\n]*\$(?!script:|env:)\w+:[^"\n]*"', script), [], 'PowerShell reads the colon as a part of the name; write ${name}:')
+
+    def test_a_page_that_keeps_crashing(self):
+        """The rule only; tests/host/Checks.cs ends the real page four times."""
+        crashed = self.text('host/MainWindow.cs').split('void PageCrashed')[1].split('void NewChat')[0]
+        self.assertIn('Now - at > 60_000', crashed); self.assertIn('if (reloads.Count < 3) {', crashed); self.assertIn('stuck = true', crashed); self.assertEqual(crashed.count('core.Reload()'), 1)
+        self.assertEqual(self.text('host/MainWindow.cs').count('core.Reload()'), 1)
+
+    def test_nobody_reloads_the_page_or_ends_a_backup_by_accident(self):
+        """The rules only; tests/host/Checks.cs opens the real menu and closes the real window."""
+        host = self.text('host/MainWindow.cs'); menu = host.split('Editing = [')[1].split(']')[0]
+        self.assertIn('AreBrowserAcceleratorKeysEnabled = ', host); self.assertIn('if (!Editing.Contains(e.MenuItems[n].Name)) e.MenuItems.RemoveAt(n)', host)
+        self.assertEqual(set(menu.replace('"', '').split(', ')) & {'reload', 'back', 'forward', 'saveAs', 'print'}, set()); self.assertIn('"copy"', menu)
+        self.assertRegex(host, r'if \(BackupRuns && !Failed && e\.CloseReason == CloseReason\.UserClosing\) e\.Cancel = ')
+
+
+class Packed(unittest.TestCase):
+    def setUp(self):
+        self.folder = pathlib.Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, self.folder)
+        self.app = self.folder / 'app'
+        for name in ('DENBOX AI.exe', 'runtime/python.exe', 'web/ü.html'):
+            (self.app / name).parent.mkdir(parents=True, exist_ok=True); (self.app / name).write_bytes(name.encode())
+
+    def test_the_list_and_the_zip(self):
+        P['pack'](self.app, self.folder / '1.zip'); P['pack'](self.app, self.folder / '2.zip')
+        self.assertEqual((self.folder / '1.zip').read_bytes(), (self.folder / '2.zip').read_bytes())
+        with zipfile.ZipFile(self.folder / '1.zip') as z: z.extractall(self.folder / 'out')
+        there = self.folder / 'out/DENBOX AI'
+        self.assertEqual(len(list(there.rglob('*.*'))), 4)
+        (there / 'unins000.exe').write_bytes(b'')   # the installer's own
+        self.assertEqual(P['verify'](there), [])
+        (there / 'web/ü.html').write_bytes(b'x'); (there / 'runtime/python.exe').unlink(); (there / 'service').mkdir(); (there / 'service/new.py').write_bytes(b'')
+        self.assertEqual(P['verify'](there), ['missing: runtime/python.exe', 'not on the list: service/new.py', 'changed: web/ü.html'])
+
+    def test_traces_of_the_machine(self):
+        words = ['D:\\a\\secret-repo', 'BUILDER7']
+        self.assertEqual(P['traces'](self.app, words), [])
+        for raw in (b'xx D:\\A\\Secret-Repo\\host', b'd:/a/secret-repo/x', br'"d:\\a\\secret-repo\\x"', 'on Builder7 '.encode('utf-16-le')):
+            (self.app / 'web/a.js').write_bytes(raw)
+            self.assertEqual(len(P['traces'](self.app, words)), 1, raw)
+
+    def test_no_old_folder_stays(self):
+        """An update removes each folder that the app is made of, or old files would stay between new ones."""
+        folders = {s.split('/')[0] for p in json.loads((ROOT / 'parts.json').read_text('utf-8'))['parts'] for s in p['ships'] if '/' in s}
+        script = (ROOT / 'installer/DENBOX.iss').read_text('utf-8')
+        self.assertEqual(set(re.findall(r'filesandordirs; Name: "\{app\}\\(\w+)"', script)), folders)
+        self.assertNotIn('[UninstallDelete]', script)   # the data goes only after a yes, by leave.py
+
+    def test_the_oldest_windows_is_the_same_everywhere(self):
+        script, read = ((ROOT / 'installer' / n).read_text('utf-8') for n in ('DENBOX.iss', 'READ ME.txt'))
+        self.assertIn('\nMinVersion=10.0.19041\n', script)   # the first with GetNetworkConnectivityHint, see service/hardware.py
+        said = script.split('\nWindowsVersionNotSupported=')[1].split('\n')[0]   # Inno Setup 6.7.1 shows this one for an old Windows and for another processor
+        for word in ('Intel or AMD', '64-bit', 'ARM', 'Snapdragon'): self.assertIn(word, said)
+        for unused in ('WinVersionTooLowError', 'OnlyOnTheseArchitectures'): self.assertNotIn(unused, script)
+        for text in (said, read, (ROOT / 'docs/SUPPORT.md').read_text('utf-8')):
+            self.assertRegex(text, r'Windows 10,? (from )?version 2004'); self.assertIn('Windows 11', text); self.assertNotIn('version 1903', text)
+
+
+class Leave(unittest.TestCase):
+    def setUp(self):
+        self.home = pathlib.Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, self.home, True)
+        self.root = self.home / 'DENBOX AI'; (self.root / 'data/models').mkdir(parents=True); (self.root / 'data/history.db').write_text('chats')
+        self.done, me = [], self
+        class Keys:
+            def drop(self, a): me.done.append(a)
+        def back(): me.done.append(('back', os.path.realpath(os.getcwd()) == os.path.realpath(me.root / 'data')))
+        self.gone = unittest.mock.Mock(DeleteAppContainerProfile=lambda name: me.done.append(name) or 0)
+        for p in (unittest.mock.patch.object(guard, 'take_back', back), unittest.mock.patch.object(servers, 'keys', Keys), unittest.mock.patch.object(container, 'userenv', self.gone, create=True), unittest.mock.patch.object(container, 'fine', lambda x: None, create=True)):
+            p.start(); self.addCleanup(p.stop)
+
+    def test_the_data_stays(self):
+        self.assertEqual(leave.leave(self.root), 0)
+        self.assertEqual(self.done, [('back', True), guard.NAME, files.NAME])
+        self.assertTrue((self.root / 'data/history.db').exists())
+
+    def test_everything_goes_after_a_yes(self):
+        other = self.home / 'Documents'; other.mkdir(); (other / 'mine.gguf').write_text('mine')
+        os.symlink(other, self.root / 'data/linked', True)
+        (self.root / 'data/history.db').chmod(0o444)
+        self.assertEqual(leave.leave(self.root, True), 0)
+        self.assertFalse(self.root.exists())
+        self.assertEqual((other / 'mine.gguf').read_text(), 'mine')
+        self.assertEqual(self.done[3:], ['server.' + k for k in servers.shared()['KINDS']] + [cloud.ACCOUNT])
+
+    def test_a_folder_that_was_moved_and_linked(self):
+        """What belongs to the app goes from the other disk, too. The person's own things beside it stay."""
+        other = self.home / 'big disk'; self.root.rename(other); (other / 'host.log').write_text('log'); (other / 'my photos').mkdir(); (other / 'my photos/a.jpg').write_text('mine')
+        if sys.platform == 'win32': __import__('_winapi').CreateJunction(str(other), str(self.root))
+        else: self.root.symlink_to(other, True)
+        self.assertEqual(self.ended(lambda: leave.folder(self.root, 1)), None)
+        self.assertFalse(os.path.lexists(self.root))
+        self.assertEqual([p.relative_to(other).as_posix() for p in sorted(other.rglob('*'))], ['my photos', 'my photos/a.jpg'])
+
+    def test_the_names_are_those_of_the_app(self):
+        self.assertEqual({n for f in (ROOT / 'host').glob('*.cs') for n in re.findall(r'Path\.Combine\((?:paths\.)?root, "([^"]+)"', f.read_text('utf-8'), re.I)}, set(leave.OURS))
+
+    def test_chats_on_another_disk_are_named(self):
+        """Only the folder with the chats is a link. What it points to stays, so the person is told where that is."""
+        self.assertEqual(self.said(False), ''); other = self.home / 'große Platte'; (self.root / 'data').rename(other)
+        if sys.platform == 'win32': __import__('_winapi').CreateJunction(str(other), str(self.root / 'data'))
+        else: (self.root / 'data').symlink_to(other, True)
+        self.assertEqual(self.said(False), '')   # nothing is deleted, so there is nothing to say
+        self.assertEqual(self.said(True), os.path.realpath(other) + '\n')
+        self.assertFalse(os.path.lexists(self.root)); self.assertEqual((other / 'history.db').read_text(), 'chats')
+        script = (ROOT / 'installer/DENBOX.iss').read_text('utf-8'); self.assertIn('ExecAndCaptureOutput(', script); self.assertIn("are still in ' + Said.StdOut[0]", script)
+
+    def test_an_ordinary_folder_needs_no_word(self): self.assertEqual(self.said(True), '')
+
+    def said(self, delete):
+        with contextlib.redirect_stdout(io.StringIO()) as out: self.assertEqual(leave.leave(self.root, delete), 0)
+        return out.getvalue()
+
+    def test_it_gives_up_in_time(self):
+        """Also when a round deletes nothing and brings no error."""
+        with unittest.mock.patch.object(leave.shutil, 'rmtree', lambda *a, **k: None): self.assertIsInstance(self.ended(lambda: leave.folder(self.root, .2)), OSError)
+
+    def ended(self, do):
+        """What `do` raised, or None. It has five seconds, and one that never ends is left behind."""
+        out = []
+        def run():
+            try: do(); out.append(None)
+            except Exception as e: out.append(e)
+        t = threading.Thread(target=run, daemon=True); t.start(); t.join(5)
+        self.assertFalse(t.is_alive(), 'it never ends')
+        return out[0]
+
+    def test_no_protected_place_is_forgotten(self):
+        named = {n for p in (ROOT / 'service').glob('*.py') for n in re.findall(r"'(DENBOX\.AI\.\w+)'", p.read_text('utf-8'))}
+        leave.leave(self.root)
+        self.assertEqual(set(self.done[1:]), named)
+
+    def test_only_this_folder(self):
+        other = self.home / 'Other'; other.mkdir()
+        with contextlib.redirect_stderr(io.StringIO()): self.assertEqual(leave.leave(other, True), 1)
+        self.assertTrue(other.exists())
+
+    def test_a_failure_does_not_stop_the_rest(self):
+        self.gone.DeleteAppContainerProfile = lambda name: 1 / 0
+        with contextlib.redirect_stderr(io.StringIO()): self.assertEqual(leave.leave(self.root, True), 1)
+        self.assertFalse(self.root.exists())
+
+
+if __name__ == '__main__': unittest.main()

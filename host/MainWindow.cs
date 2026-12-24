@@ -1,0 +1,351 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+
+namespace Denbox;
+
+/// The window: one WebView2 that shows the app's own page, and the wires between that page and the service.
+sealed class MainWindow : Form {
+  const string Readable = "*.pdf;*.docx;*.xlsx;*.pptx;*.txt;*.md;*.csv;*.bat;*.bmp;*.c;*.cpp;*.cs;*.css;*.go;*.h;*.heic;*.heif;*.hpp;*.html;*.ini;*.java;*.jpeg;*.jpg;*.js;*.json;*.jsx;*.kt;*.log;*.lua;*.markdown;*.mjs;*.php;*.png;*.ps1;*.py;*.r;*.rb;*.rs;*.scss;*.sh;*.sql;*.swift;*.tex;*.tif;*.tiff;*.toml;*.ts;*.tsv;*.tsx;*.webp;*.xml;*.yaml;*.yml;*.zsh";
+  readonly Paths paths;
+  readonly Log log;
+  readonly Contract contract = new();
+  readonly List<long> restarts = [], reloads = [];   // when the service was started again, and when the page was loaded again after a crash, in milliseconds
+  Service service;
+  bool shown, picking, stuck;   // stuck: the page keeps crashing, and only the button goes on
+  internal readonly WebView2 View = new() { Dock = DockStyle.Fill };
+  // Covers the empty window until the page has the chats. The first start of WebView2 on a PC can take several seconds.
+  readonly Label opening = new() { Dock = DockStyle.Fill, Text = "Opening DENBOX AI…", TextAlign = ContentAlignment.MiddleCenter, Font = new Font("Segoe UI", 12) };
+  internal readonly Button Fresh = new() { Dock = DockStyle.Bottom, Text = "Open a new chat", Visible = false };
+  internal bool Failed;
+  internal bool BackupRuns;   // a backup is being written
+  internal Func<string, bool>? MayClose;   // the tests answer here whether the window may close
+  static readonly string[] Editing = ["undo", "redo", "cut", "copy", "paste", "pasteAsPlainText", "pasteAndMatchStyle", "selectAll", "spellCheck"];
+  internal string Limiter = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "PerfLimiter", "PerfLimiter.exe");   // where its installer puts it
+  internal Action<string>? Opened;   // the tests hear here what would be opened, and then nothing is
+  internal event Action<string>? Refused, Picked;   // for the tests: why a message or an address was not let through, and the file a person chose
+
+  public MainWindow(Paths paths, Log log) {
+    this.paths = paths; this.log = log;
+    service = Connect();
+    Text = "DENBOX AI";
+    try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch (ArgumentException) { }   // it does not take a path on another computer
+    StartPosition = FormStartPosition.CenterScreen;
+    Controls.Add(View);
+    Fresh.Click += (_, _) => NewChat();
+    opening.Controls.Add(Fresh);
+    Controls.Add(opening);
+    opening.BringToFront();
+  }
+
+  Service Connect() {
+    var made = new Service(paths, contract, log);
+    made.Pages += pages => OnWindow(() => { if (made == service) foreach (var p in pages) if (Heard(p) && p.TryGetProperty("openFile", out var file)) OpenCopy(file.GetString()); else ToPage(p.GetRawText(), p.TryGetProperty("rooms", out _)); });
+    made.Ended += why => OnWindow(() => { if (made == service) Ended(why); });
+    return made;
+  }
+
+  /// Notes whether a backup is being written. Always true, so that it can stand in a condition.
+  bool Heard(JsonElement page) {
+    if (page.TryGetProperty("working", out var w)) BackupRuns = w.ValueKind == JsonValueKind.Object && w.TryGetProperty("saving", out var s) && s.ValueKind == JsonValueKind.True;
+    return true;
+  }
+
+  /// A service that stops by itself is started again, three times in five minutes at most: after that something is really wrong.
+  void Ended(string why) {
+    if (Failed) return;
+    if (why == "store") { Fail("Your chats could not be opened. Close other copies of DENBOX AI, check that the disk has free space, and try again."); return; }
+    if (why == "restore") { Fail(CutOff.Replace("{data}", paths.Data)); return; }
+    if (why is "version" or "sent version") { Fail("The parts of this copy of DENBOX AI do not belong together. Install DENBOX AI again; your chats are kept."); return; }
+    restarts.RemoveAll(at => Net48.Now - at > 300_000);
+    if (restarts.Count == 3) { Fail(Stopped); return; }
+    restarts.Add(Net48.Now);
+    BackupRuns = false;
+    service.Dispose();   // also ends what it had started
+    service = Connect();
+    try {
+      service.Start();
+      var (action, _, body) = contract.Page("{\"action\":\"load\"}");
+      service.Send(action, body);
+    }
+    catch (Exception x) when (x is System.ComponentModel.Win32Exception or IOException or InvalidOperationException or Fault) {
+      log.Write("restart failed: " + x.GetType().Name);
+      Fail(Stopped);
+      return;
+    }
+    log.Write("service started again");
+    Notice("A part of DENBOX AI stopped and was started again. Check your last step, and do it again if it is missing.", "restart");
+  }
+
+  const string Stopped = "A part of DENBOX AI stopped working. Your saved chats are safe. Open DENBOX AI again.";
+
+  /// A restore was cut off and its note cannot be read, so the app cannot go on with it or take it back by itself.
+  internal const string CutOff = "Restoring a backup was interrupted, so DENBOX AI stays closed for now. Nothing was deleted. Your data is in these two folders:\n\n" +
+    "{data}\n{data}\\Backups\n\n" +
+    "To go back to the state before:\n" +
+    "1. Move the folder \"restore-pending\" out of the first folder, for example to the desktop.\n" +
+    "2. In Backups, open the newest folder whose name begins with \"before-restore\". Move everything in it to the first folder. If Windows asks, replace the files there.\n" +
+    "3. Open DENBOX AI. Some files from the backup may still be there as well.\n\n" +
+    "If you want the backup after all, do these steps first. Then restore the backup again in DENBOX AI.";
+
+  /// For the tests: what the service has not answered.
+  internal string Unanswered => string.Join(", ", service.Unanswered);
+
+  /// For the tests: ends the service as a crash would.
+  internal void Crash() { using var p = System.Diagnostics.Process.GetProcessById(service.Id); p.Kill(); }
+
+  /// So many points of the page as pixels, but never more than the screen has where the window is.
+  Size Room(int width, int height, int dots) {
+    var most = Screen.FromHandle(Handle).WorkingArea.Size;
+    return new Size(Math.Min(width * dots / 96, most.Width), Math.Min(height * dots / 96, most.Height));
+  }
+
+  /// The smallest size belongs to one screen. Windows Forms keeps it when the window comes to one with another scaling, and there the message box could be out of reach.
+  void Fit(int dots) { MinimumSize = Room(760, 540, dots); Fresh.Height = 56 * dots / 96; }
+
+  protected override void OnDpiChanged(DpiChangedEventArgs e) {
+    MinimumSize = Size.Empty;
+    base.OnDpiChanged(e);
+    Fit(e.DeviceDpiNew);
+  }
+
+  [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr window);
+
+  protected override async void OnLoad(EventArgs e) {
+    base.OnLoad(e);
+    var dots = (int)GetDpiForWindow(Handle);   // of the screen it opens on, which need not be the main one
+    Fit(dots);
+    Size = Room(1230, 790, dots);
+    CenterToScreen();
+    try {
+      service.Start();
+      var options = new CoreWebView2EnvironmentOptions { IsCustomCrashReportingEnabled = true };   // crash files stay on this PC
+      await View.EnsureCoreWebView2Async(await CoreWebView2Environment.CreateAsync(null, paths.WebView, options));
+      await Prepare(View.CoreWebView2);
+      View.CoreWebView2.Navigate(Policy.Page);
+    }
+    catch (Exception x) {   // nothing above this method could catch it
+      if (IsDisposed || Disposing) return;   // closed while it was still starting
+      log.Write("start failed: " + x.GetType().Name);
+      Fail("DENBOX AI could not start. Restart the PC and try again. If it still fails, install DENBOX AI again; your chats are kept.");
+    }
+  }
+
+  /// A page that crashes is loaded again, three times in a minute at most: after that the open chat may be the cause, so a new one is offered.
+  void PageCrashed(CoreWebView2 core) {
+    reloads.RemoveAll(at => Net48.Now - at > 60_000);
+    if (reloads.Count < 3) { reloads.Add(Net48.Now); core.Reload(); return; }
+    log.Write("web view: keeps crashing");
+    shown = false; stuck = true;
+    opening.Text = "DENBOX AI could not show this chat. It is saved, and nothing was deleted.";
+    Fresh.Show();
+    opening.Show();
+    opening.BringToFront();
+    Fresh.Focus();
+  }
+
+  void NewChat() {
+    Try(() => {
+      var (action, _, body) = contract.Page("{\"action\":\"new\"}");
+      service.Send(action, body);
+      reloads.Clear(); stuck = false;
+      Fresh.Hide();
+      opening.Text = "Opening DENBOX AI…";
+      View.CoreWebView2.Reload();
+    });
+  }
+
+  /// Everything the page does not need is off, and only its own address may open.
+  async Task Prepare(CoreWebView2 core) {
+    var s = core.Settings;
+    s.AreHostObjectsAllowed = s.AreDevToolsEnabled = s.AreDefaultScriptDialogsEnabled = s.IsStatusBarEnabled = false;
+    s.AreBrowserAcceleratorKeysEnabled = s.IsGeneralAutofillEnabled = s.IsPasswordAutosaveEnabled = false;
+    s.IsSwipeNavigationEnabled = s.IsBuiltInErrorPageEnabled = s.IsZoomControlEnabled = false;   // the page offers its own sizes, and Ctrl with the wheel would go past them
+    s.IsReputationCheckingRequired = false;   // SmartScreen would ask Microsoft about addresses; this window opens none
+
+    core.NavigationStarting += (_, e) => { if (!Policy.IsPage(e.Uri)) { e.Cancel = true; Refuse("address"); } };
+    core.FrameNavigationStarting += (_, e) => { if (!Policy.Frame(e.Uri)) { e.Cancel = true; Refuse("frame address"); } };
+    core.NewWindowRequested += (_, e) => { e.Handled = true; Refuse("new window"); };
+    core.LaunchingExternalUriScheme += (_, e) => { e.Cancel = true; Refuse("other program"); };
+    core.DownloadStarting += (_, e) => { e.Cancel = true; Refuse("download"); };
+    core.PermissionRequested += (_, e) => { e.State = CoreWebView2PermissionState.Deny; Refuse("permission"); };
+    core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All, CoreWebView2WebResourceRequestSourceKinds.All);
+    core.WebResourceRequested += (_, e) => {
+      if (Policy.Resource(e.Request.Uri)) return;
+      e.Response = core.Environment.CreateWebResourceResponse(null, 403, "Blocked", "");
+      Refuse("network");
+    };
+    // The menu of WebView2 has Reload, Print and Save as, too. Reload would take away what was not sent yet; here only what is for text stays.
+    core.ContextMenuRequested += (_, e) => {
+      for (var n = e.MenuItems.Count - 1; n >= 0; n--) if (!Editing.Contains(e.MenuItems[n].Name)) e.MenuItems.RemoveAt(n);
+      if (e.MenuItems.Count == 0) e.Handled = true;
+    };
+    core.WebMessageReceived += FromPage;
+    core.ProcessFailed += (_, e) => {
+      log.Write("web view: " + e.ProcessFailedKind);
+      if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited) PageCrashed(core);
+      else if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited) Fail("The part of DENBOX AI that draws the window stopped working. Your saved chats are safe. Open DENBOX AI again.");
+    };
+
+    core.SetVirtualHostNameToFolderMapping(Policy.Host, paths.Web, CoreWebView2HostResourceAccessKind.Deny);
+    using var reader = new StreamReader(typeof(MainWindow).Assembly.GetManifestResourceStream("adapter.js")!);
+    await core.AddScriptToExecuteOnDocumentCreatedAsync(reader.ReadToEnd().Replace("'PAGE'", $"'{Policy.Page}'"));
+  }
+
+  void FromPage(object? sender, CoreWebView2WebMessageReceivedEventArgs e) {
+    if (!Policy.IsPage(e.Source)) { Refuse("message from another page"); return; }
+    Try(() => {
+      string text;
+      try { text = e.TryGetWebMessageAsString(); } catch (ArgumentException) { throw new Fault("not_json"); }
+      var (action, by, body) = contract.Page(text);
+      // Written in full: a window has its own property named Owner.
+      if (by == Denbox.Owner.Service) service.Send(action, body);
+      else if (by == Denbox.Owner.Picked) BeginInvoke(() => Pick(action, body));   // afterwards: WebView2 allows no waiting window inside its events
+      else if (action == "copy") Copy(body.GetProperty("text").GetString()!);
+      else if (action == "perflimiter") BeginInvoke(() => PerfLimiter(body.GetProperty("show").ValueEquals("app")));
+      else if (action == "zoom") View.ZoomFactor = Math.Min(200, Math.Max(100, body.GetProperty("percent").GetInt32())) / 100.0;   // the page offers 100 to 200 %
+      else if (action == "openData") BeginInvoke(OpenData);
+      else if (action == "close") BeginInvoke(Close);
+    });
+  }
+
+  void Try(Action what) {
+    try { what(); }
+    catch (Fault x) {
+      Refuse("message: " + x.Code);
+      Notice(x.Code switch {
+        "too_large" => "That is too large to send at once.",
+        "busy" => "DENBOX AI is still busy. Try again in a moment.",
+        _ => "That did not work."
+      });
+    }
+  }
+
+  /// Lets the person choose the file, and sends the message on with its path.
+  void Pick(string action, JsonElement body) {
+    if (picking) return;   // pressed twice
+    picking = true;
+    try {
+      var html = body.TryGetProperty("format", out var format) && format.ValueKind == JsonValueKind.String && format.ValueEquals("html");
+      using FileDialog window = action switch {
+        // The endings of files.KNOWN in service/files.py; tests/test_attach.py compares them.
+        "stage" => new OpenFileDialog { Title = "Attach files", Multiselect = contract.Several(action), Filter = "Documents, tables, text and pictures|" + Readable + "|All files (*.*)|*.*" },
+        "knowledgeAdd" => new OpenFileDialog { Title = "Add to Knowledge", Multiselect = contract.Several(action), Filter = "Documents and pictures|*.pdf;*.docx;*.txt;*.md;*.csv;*.pptx;*.xlsx;*.png;*.jpg;*.jpeg" },
+        "modelPick" => new OpenFileDialog { Title = "Choose a model", Filter = "GGUF models (*.gguf)|*.gguf" },
+        "modelCheck" => new OpenFileDialog { Title = "Check a model", Filter = "GGUF models (*.gguf)|*.gguf|All files (*.*)|*.*" },
+        "backupMake" => new SaveFileDialog { Title = "Save a backup", FileName = $"DENBOX backup {DateTime.Now:yyyy-MM-dd}.zip", Filter = "Backups (*.zip)|*.zip" },
+        "backupRestore" => new OpenFileDialog { Title = "Restore a backup", Filter = "Backups (*.zip)|*.zip|All files (*.*)|*.*" },
+        "modelReport" => new SaveFileDialog { Title = "Save the model report", FileName = "DENBOX model report.txt", Filter = "Text (*.txt)|*.txt" },
+        "healthReport" => new SaveFileDialog { Title = "Save the report", FileName = "DENBOX report.txt", Filter = "Text (*.txt)|*.txt" },
+        "importChats" => new OpenFileDialog { Title = "Import chats", Filter = "Exported chats (*.json)|*.json|All files (*.*)|*.*" },
+        "saveText" or "memoryExport" => Saving(action),
+        "exportChats" => new SaveFileDialog { Title = "Export chats", FileName = "DENBOX chats.json", Filter = "Exported chats (*.json)|*.json" },
+        _ => new SaveFileDialog { Title = "Export conversation", FileName = html ? "Conversation.html" : "Conversation.md", Filter = html ? "Web page (*.html)|*.html" : "Markdown (*.md)|*.md" }
+      };
+      window.RestoreDirectory = true;   // otherwise a USB stick or a folder stays in use as long as the app is open
+      // The first ending of the list. Without it a name with a date in it, such as "backup 23.12.2026", would get none, and Restore would not show the file.
+      if (window is SaveFileDialog) window.DefaultExt = Regex.Match(window.Filter, @"\|\*\.(\w+)").Groups[1].Value;
+      if (window.ShowDialog(this) != DialogResult.OK) {
+        if (action is "modelPick" or "modelCheck" or "modelReport" or "knowledgeAdd") ToPage(JsonSerializer.Serialize(new { dev = new { id = body.GetProperty("id").GetInt64(), ok = new { } } }));   // the page waits for an answer
+        if (action == "healthReport") ToPage(JsonSerializer.Serialize(new { dev = new { id = body.GetProperty("id").GetInt64(), error = "No report was saved." } }));   // the page waits for it
+        return;
+      }
+      foreach (var name in window.FileNames) Picked?.Invoke(name);
+      Try(() => service.Send(action, contract.Picked(action, body, window.FileNames)));
+    }
+    finally { picking = false; }
+  }
+
+  /// The windows for one answer, and for the notes with the settings of the characters. The names are those of the Mac app.
+  static SaveFileDialog Saving(string action) => action == "saveText"
+    ? new() { Title = "Save the answer", FileName = "Answer.md", Filter = "Markdown (*.md)|*.md|Text (*.txt)|*.txt" }
+    : new() { Title = "Export notes", FileName = "DENBOX notes and character settings.json", Filter = "Notes (*.json)|*.json" };
+
+  /// Opens our own copy of a document of Knowledge in the program that Windows has for it. Only a name that the service gives to such a copy is opened, only from
+  /// that folder, and no kind of file that is a program. The window does it and not the service, because everything the service starts ends with it.
+  void OpenCopy(string? name) {
+    var file = Path.Combine(paths.Data, "knowledge", "originals", name ?? "");
+    var said = "This document could not be opened. Windows may have no program for this kind of file.";
+    if (name != null && Regex.IsMatch(name, @"\A[0-9a-f]{24}\.(pdf|docx|txt|md|csv|pptx|xlsx|png|jpe?g)\z") && File.Exists(file) && !File.GetAttributes(file).HasFlag(FileAttributes.ReparsePoint))
+      try { Opened?.Invoke(file); if (Opened == null) { var start = new ProcessStartInfo(file) { UseShellExecute = true }; Process.Start(start)?.Dispose(); } return; }
+      catch (Exception x) when (x is Win32Exception or FileNotFoundException) { }
+    Notice(said);
+  }
+
+  /// Shows the folder with the chats in File Explorer. The page asks for it, but never says which folder.
+  void OpenData() {
+    var folder = paths.Data + Path.DirectorySeparatorChar;   // with the sign at its end it can only be a folder
+    try { Opened?.Invoke(folder); if (Opened == null) { var start = new ProcessStartInfo(folder) { UseShellExecute = true }; Process.Start(start)?.Dispose(); } }
+    catch (Exception x) when (x is Win32Exception or FileNotFoundException) { Notice("Windows did not open the folder. It is " + paths.Data); }
+  }
+
+  /// Opens PerfLimiter as a click on its icon does, or the page to get it, after the person has pressed the button for that. PerfLimiter is a separate app.
+  /// It is never started with a switch, because most of them change the PC, and nothing is asked of it (docs/proposals/perflimiter.md).
+  void PerfLimiter(bool app) {
+    var said = app ? "open" : "page";
+    if (app && !File.Exists(Limiter)) said = "missing";
+    else
+      try {
+        var start = app ? new ProcessStartInfo(Limiter) { WorkingDirectory = Path.GetDirectoryName(Limiter)! } : new ProcessStartInfo("https://github.com/OpenIteration/PerfLimiter-Windows/releases");
+        start.UseShellExecute = true;
+        Process.Start(start)?.Dispose();
+      }
+      catch (Exception x) when (x is Win32Exception or FileNotFoundException) { said = "failed"; }   // Windows or the person said no, or there is no browser
+    ToPage(JsonSerializer.Serialize(new { perflimiter = said }));
+  }
+
+  void Copy(string text) {
+    var done = false;
+    try { if (text.Length > 0) { Clipboard.SetText(text); done = Clipboard.GetText() == text; } } catch (ExternalException) { }   // another program holds the clipboard
+    ToPage(JsonSerializer.Serialize(new { notice = done ? "Copied" : "Copying did not work. Select the text and copy it yourself.", copied = done ? text : "" }));
+  }
+
+  /// With `stay` the page shows it until the person has read it.
+  void Notice(string text, string? stay = null) => ToPage(JsonSerializer.Serialize(new { notice = text, stay }));
+
+  void ToPage(string json, bool chats = false) {
+    if (stuck || View.CoreWebView2 is not { } core || !Policy.IsPage(core.Source)) return;
+    core.PostWebMessageAsJson(json);
+    if (shown || !chats) return;
+    shown = true;
+    log.Write("page has the chats");   // the end of the start: from here on the page can be used
+    opening.Hide();
+    View.Focus();
+    if (OneCopy.Open) Notice("Other people who use this PC, or this disk, may be able to open your chats here: the folder with them could not be closed to others.", "rights");
+  }
+
+  void Refuse(string what) { log.Write("refused " + what); Refused?.Invoke(what); }
+
+  void OnWindow(Action what) {
+    try { if (IsHandleCreated && !IsDisposed) BeginInvoke(what); } catch (InvalidOperationException) { }   // the window closed in between
+  }
+
+  void Fail(string text) {
+    if (Failed || IsDisposed) return;
+    Failed = true;
+    log.Write("closing after a failure");
+    MessageBox.Show(this, text, "DENBOX AI", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+    Close();
+  }
+
+  protected override void WndProc(ref Message m) {
+    if (m.Msg == 0x218 && (long)m.WParam == 4) try { service.Sleep(); } catch (Fault) { }   // WM_POWERBROADCAST, PBT_APMSUSPEND
+    base.WndProc(ref m);
+  }
+
+  /// Closing ends a backup that is being written, so the person is asked. Not when Windows itself ends: that may not wait.
+  protected override void OnFormClosing(FormClosingEventArgs e) {
+    const string text = "A backup is still being saved. If you close DENBOX AI now, there will be no backup.\n\nClose it anyway?";
+    if (BackupRuns && !Failed && e.CloseReason == CloseReason.UserClosing) e.Cancel = !(MayClose?.Invoke(text) ?? MessageBox.Show(this, text, "DENBOX AI", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes);
+    base.OnFormClosing(e);   // after the question, because OneCopy stops listening here when the window really closes
+  }
+
+  protected override void OnFormClosed(FormClosedEventArgs e) {
+    service.Dispose();   // the service saves what was typed last
+    base.OnFormClosed(e);
+  }
+}

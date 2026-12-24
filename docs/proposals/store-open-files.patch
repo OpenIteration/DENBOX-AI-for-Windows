@@ -1,0 +1,27 @@
+--- a/store.py
++++ b/store.py
+@@ -4,7 +4,7 @@
+ or editing adds a version, so earlier answers and their files are never overwritten.
+ Turn ids are never reused, because generated files are named after them.
+ """
+-import sqlite3, json, os, pathlib, re, runpy, shutil, time, types
++import gc, sqlite3, json, os, pathlib, re, runpy, shutil, time, types
+ 
+ ASSISTANT_TEXT = 4000   # characters of instructions an assistant may have
+ ASSISTANT_COUNT = 200   # assistants kept; each is listed in the sidebar menu and the command list
+@@ -56,6 +56,7 @@
+     name = 'history.damaged-%s.db' % stamp
+     while os.path.exists(name):   # never over an earlier kept file
+         n += 1; name = 'history.damaged-%s-%d.db' % (stamp, n)
++    gc.collect()   # closes the unreadable file: Windows does not move a file that is still open
+     os.replace('history.db', name)
+     for tail in ('-wal', '-shm'):
+         if os.path.exists('history.db' + tail): os.replace('history.db' + tail, name + tail)
+@@ -97,6 +98,7 @@
+         if 'room' not in have('turns'):
+             with sqlite3.connect('history.before-v2.db') as backup:
+                 db.backup(backup)
++            backup.close()
+             db.execute('alter table turns add column room integer default 1')
+         db.execute("create table if not exists rooms(id integer primary key,title text,project text default '',pin integer default 0,archive integer default 0,instructions text default '')")
+         for table, columns in (('turns', (('slot', 'integer'), ('active', 'integer default 1'), ('kind', "text default ''"), ('stats', "text default ''"), ('attached', "text default '[]'"), ('extract', "text default ''"), ('partial', 'text'), ('pick', "text default ''"),

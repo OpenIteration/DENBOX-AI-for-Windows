@@ -1,0 +1,126 @@
+# Parity audit: DENBOX AI for Windows against the Mac app
+
+Made from [parity.json](../parity/parity.json) by `parity/audit.py`, table of 2026-12-24. Do not change this file by hand.
+
+## What this rests on
+
+- Run 51555873133: check, windows-2025, commit 22fd845: every test file, the fence, and the real window without a model; passed.
+- Run 51555920059: package, windows-2025, commit 22fd845: installer and portable ZIP; passed.
+- Run 51474917467: window, windows-2025, commit fe8053e: a real small model, chosen as a file, answers in the real window; passed.
+
+**Nothing newer than these commits has run on Windows.** The shared files of the Mac app 0.17.1, Denbo, and every change made with them were tried on a Mac only, and
+the C# host cannot be built there. A pass above is a pass of the older code. All runs were on rented Windows Server 2025 machines without a graphics card. Never done:
+a PC that people use, Windows 11 or 10 itself, a screen reader, a real cloud account, the real Ollama, LM Studio or PerfLimiter, a download of a model over a real
+connection, a signed build, a published release.
+
+## Counts
+
+52 rows.
+
+| Result for Windows | Rows |
+|---|---|
+| unbuilt | 17 |
+| untested | 4 |
+| partial | 31 |
+| implemented | 0 |
+| verified | 0 |
+| blocked | 0 |
+| unavailable | 0 |
+
+## Partly checked on Windows (31)
+
+A run on Windows saw part of the feature. What is under "Open" was not seen there.
+
+- **F01 Chats, drafts, versions, trash, temporary chats** (run 51555873133)
+  Open: Sending, and a temporary chat whose words were in no file that could be read, were seen in window run 51474917467 (commit fe8053e). Versions and trash were tried by tests only, not in the window.
+- **F02 Answer again, edit, branches** (run 51555873133)
+  Open: Not tried by hand in the window. No real model answered.
+- **F03 Chat and settings search** (run 51555873133)
+  Open: Not tried by hand in the window. The search in Preferences was not tried.
+- **F04 Projects, instructions, notes** (run 51555873133)
+  Open: Making and editing projects and notes was not tried by hand in the window.
+- **F05 Compare answers of two models** (run 51555873133)
+  Open: Not tried in the window, the view side by side was not seen there, and no two real models were run. The measurement of two models is row X10.
+- **F06 Prompt library** (run 51555873133)
+  Open: Not tried by hand in the window.
+- **F07 Assistants with documents** (run 51555873133)
+  Open: Not tried by hand in the window. No real model answered.
+- **F09 Attachments: PDF, Office, pictures, text** (run 51555873133)
+  Open: No real model has answered about a file there. No sound, video or preview.
+- **F10 Text in pictures (Apple Vision)** (run 51555873133)
+  Open: Tried only with the languages of GitHub's machine, and with made-up pictures; it knows only the languages of the person's Windows.
+- **F12 Knowledge library with citations** (run 51555873133)
+  Open: No real model has answered from a document there yet. It searches by words only; docs/proposals/meaning-search.md says what the search by meaning needs. Folder grants of W14: the first feature that asks for a folder, this one or F25, brings the window for it, keeps the real path that was allowed, can take it back, and reads and writes only through service/places.py.
+- **F17 Model hub: search, download, check** (run 51555873133)
+  Open: Only the three checked models of service/backends.py can be downloaded or opened. Search and details of GGUF models (service/hub.py) ran with made-up answers only, never against huggingface.co, and a variant that was found there cannot be downloaded. No download of a model over a real connection has run on Windows. GGUF instead of MLX.
+- **F18 Model doctor for own folders** (run 51555873133)
+  Open: One GGUF file with its numbered parts, read by the shared upstream/doctor.py; tried with made-up files only. Other formats are only named.
+- **F19 Running GGUF models** (run 51474917467, 51555873133)
+  Open: One very small model, on the processor, on GitHub's machine only. Not tried: larger models, graphics cards, PCs of people, and any file that is not on the list of the app (docs/proposals/own-model-files.md).
+- **F20 Local servers (Ollama, LM Studio)** (run 51555873133)
+  Open: Answers were tried with the made-up servers of the Mac app only. Only a program on the same PC, no pictures or files, not in temporary chats. Neither app was ever run with the real programs.
+- **F21 Model per project or task** (run 51555873133)
+  Open: Not tried in the window, with stand-in models only. None for documents or coding.
+- **F22 Cloud answers after consent** (run 51555873133)
+  Open: The page and the question before sending were not seen in the window, and it never ran with a real account or provider. The text of attached files goes along only if the person asks to see it in the question; pictures and temporary chats never. A cloud model that reasons without being asked gets no extra room for it, which the Mac gives since 0.17. The app that build.ps1 makes does not hold upstream/cloud.py, outgoing.py and redact.py, so there it only says that cloud answers are not a part of this copy.
+- **F30 Help before a model is there** (run 51555873133)
+  Open: The text and the search of Help come from the shared page, with articles of Windows (host/adapter.js) for what goes wrong before and after the start and for what Windows is asked for. Their search passes tests/test_page.py on a Mac; searching and reading articles were never tried in the window.
+- **F32 Diagnostics, safe mode, report** (run 51555873133)
+  Open: Checks and a report without personal data; safe mode, the check of the app files, opening the log and starting an AI engine again are not built.
+- **F33 Backup and restore** (run 51555873133)
+  Open: A large backup and one from a real Mac were not tried in the window. The app goes on meanwhile, shows how far it is, and can cancel it; other clicks wait only while the chats are copied. Projects, notes, prompts and settings are part of the history. Models and plugins are not in a backup.
+- **F34 Removing data** (run 51555873133)
+  Open: Nothing was removed in the window yet. Chats with their spare copy, data set aside by restores, and the log go to the Recycle Bin. The files of WebView2 and the passwords in Windows stay, and the page says so.
+- **F35 First start without a model** (run 51555873133)
+  Open: A message without a model starts the download of the one that suits the PC (service/download.py, service/pick.py), and the message waits and is answered by itself; Cancel, Pause, a deleted model and a metered connection hold. No download over a real connection has run on Windows: the window check that does it has never run. The Mac page speaks about macOS permissions.
+- **F36 Looks and contrast** (run 51555873133)
+  Open: The looks by day and night come from the shared page and were not looked at there. High contrast is not built.
+- **F37 VoiceOver names and keyboard** (run 51555873133)
+  Open: Narrator was never used, and the names that screen readers hear and the order of the focus were never checked there.
+- **F38 Disk image (on Windows: installer and portable ZIP)** (run 51555920059)
+  Open: Not signed, so SmartScreen warns. Never installed on a PC that people use. An update from a really older version, a full disk and an ending in the middle are W58. No release is published.
+- **X01 Export and import chats (Markdown, HTML, JSON)** (run 51555873133)
+  Open: The export of one chat as Markdown or HTML was not tried through the page. A path of more than 260 characters in the file windows, and a real network drive, need a real PC.
+- **X03 Privacy page: what is stored and what is sent** (run 51555873133)
+  Open: The text describes Windows and names the spare copy of the chats (words.json). Its buttons were not all pressed in the window.
+- **X04 Passwords and tokens** (run 51555873133)
+  Open: The keys for Ollama and LM Studio and the Hugging Face token are kept by the Credential Manager. No real key of any of them was tried.
+- **X05 Menus and shortcuts** (run 51555873133)
+  Open: No menu bar. No key for the code workspace.
+- **X06 Window, one running copy, clean end** (run 51555873133)
+  Open: Not tried with a real screen reader, several screens or a PC that people use.
+- **X07 What may leave the computer, and what stays** (run 51555873133)
+  Open: No page or list of what may leave the PC yet. Cloud models were tried with a made-up provider only. What goes to huggingface.co, its cloud models, Ollama and LM Studio is in docs/ARCHITECTURE.md.
+- **X08 PerfLimiter link** (run 51555873133)
+  Open: No link. PerfLimiter 0.2.0-preview.3 has no interface for other programs, so the page only names the profile that fits and opens PerfLimiter (docs/proposals/perflimiter.md); never tried with the real PerfLimiter. Giving a profile back on stop, crash and silence is simulated only (tests/companion.py).
+
+## There, and unproven on Windows (4)
+
+The code is in the app. No run on Windows has used it.
+
+- **F08 Companion with modes and moods**. The page, the store and the drawings are there, and saving the settings of the companion to a file was seen in the window; its modes and moods were never tried there. Answers need a model.
+- **X11 Denbo, the living robot on the start page (0.17)**. The page of Windows carries the module, his model and his sounds (imported from 0.17.1); he was never drawn, heard or clicked in WebView2, and what he costs on a PC was not measured.
+- **X12 A chat from a damaged history stays on the computer until it is allowed (0.17)**. tests/test_chats.py, tests/test_servers.py and tests/test_spare.py pass on a Mac. The button was never pressed in a window. A damaged history is read with the spare copy, not with the page by page reader of the Mac (rescue.py uses calls that Windows does not have), and damage to an index alone is not looked for.
+- **X13 The licences of everything in the app, from the app (0.17)**. The button only says where the folder with the licences is; it does not open it.
+
+## Not built for Windows (17)
+
+There is nothing to try.
+
+- **F11 Video and recordings**. Decoder and speech engine have to be chosen.
+- **F13 Legal cases, local only**. Not built.
+- **F14 Live voice chat**. Windows microphone, voices and speech engine.
+- **F15 Documents, tables, slides from chat**. Not built.
+- **F16 Picture, music and film making**. The Mac engines need Apple silicon.
+- **F23 Code workspace**. Recycle Bin instead of the Trash.
+- **F24 Terminal**. ConPTY instead of a Unix terminal.
+- **F25 Coding agent with approvals**. macOS sandbox-exec has no direct equivalent.
+- **F26 Computer use**. UI Automation instead of macOS Accessibility.
+- **F27 Browsing with approval**. A separate WebView2 profile.
+- **F28 Connections, skills, plugins**. Needs the sandbox first.
+- **F29 Scheduled tasks**. Not built.
+- **F31 Modes and readings**. No modes and no readings. What a model needs in memory is worked out before it is loaded (service/memory.py), from one measured model.
+- **F39 Donation page**. QR check uses Quartz on the Mac.
+- **X02 File library, versions, edit and compare files**. Pages made in a chat need their own address in WebView2.
+- **X09 Repairs that show first what they change**. Not built.
+- **X10 Measure two models**. Not built.

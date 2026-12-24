@@ -1,0 +1,356 @@
+// Gives the page the same bridge as on the Mac: webkit.messageHandlers.bridge.postMessage(text) and receive(data).
+// WebView2 runs this before any script of a new document. Only the app's own page gets the bridge.
+(() => {
+  // WebRTC and WebTransport can send without a request that the host sees, and the page needs neither. They go in every document, also in a frame.
+  for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'WebTransport']) delete window[name]
+  if (window !== window.top || location.href.split('#')[0] !== 'PAGE') return
+  const host = window.chrome.webview
+  // A dropped or pasted file goes in parts, each small enough for one message. The service asks for every next one, so nothing else waits long.
+  const PART = 900000   // characters of Base64; four of them are three bytes
+  const sending = []
+  const sendPart = () => {
+    const f = sending[0]
+    if (!f) return
+    const data = f.data.slice(f.at, f.at + PART), last = f.at + PART >= f.data.length
+    host.postMessage(JSON.stringify({...f, data, at: f.at / 4 * 3, last}))
+    f.at += PART
+    if (last) { sending.shift(); sendPart() }
+  }
+  const sent = v => {   // what the page is told about the file that is on its way
+    if (!sending[0] || ![].concat(v.nextPart ?? v.prepareFailed ?? []).includes(sending[0].tokens[0])) return
+    if (v.nextPart === undefined || !preparing.some(p => p.token === v.nextPart)) sending.shift()   // refused, or cancelled on the page
+    sendPart()
+  }
+  // A setting works on the page at once. An answer that was made before the last press comes later and would undo it for a moment: the list on the left closes again
+  // under the hands, and the focus is lost. So for ten seconds what was chosen here counts more than what an answer says.
+  const chosen = new Map()
+  const keep = prefs => { for (const [key, [value, until]] of chosen) if (Date.now() < until) prefs[key] = value; else chosen.delete(key) }
+  // Whoever asks for a new chat writes at once, while the page still has the old one until the answer comes. What is written until then belongs to the new chat: it is not
+  // saved with the old one, which would put words for a temporary chat on the disk, it moves on with the box, and a message that was sent goes when the new chat is there.
+  let opening = 0, before = '', early = null
+  const written = text => text.startsWith(before) ? text.slice(before.length) : text   // without the draft of the old chat
+  const opened = (v, take) => {
+    const there = v.rows && v.rooms && !all.some(r => r[0] === v.current), text = written(q.value)
+    take(v)
+    if (there && current === v.current) {
+      before = ''
+      if (text) q.value = text
+      if (--opening) return
+      if (early?.q.trim()) postMessage(JSON.stringify({...early, room: current}))
+    }
+    else if (v.notice) {   // refused, or the service was started again: there will be no new chat
+      opening = 0
+      if (early && !q.value) q.value = before + early.q
+    }
+    else return
+    early = null
+    q.oninput()
+  }
+  const postMessage = text => {
+    if (text.startsWith('{"action":"new"') && !opening++) before = q.value
+    if (opening && /^{"action":"(typing|draft)"/.test(text)) return
+    if (text === '{"action":"more"}' && jump) text = JSON.stringify({action: 'more', turn: jump})   // up to this message at once, not 36 at a time
+    if (opening && text.startsWith('{"action":"ask"')) { const m = JSON.parse(text); early = {...m, q: written(m.q), files: [], replace: undefined, edit: undefined}; return }
+    if (text.startsWith('{"action":"pref"')) { const m = JSON.parse(text); chosen.set(m.key, [String(m.value).slice(0, 120), Date.now() + 10000]) }
+    if (text.startsWith('{"action":"characterReset"')) { const own = JSON.parse(text).character + '.'; for (const key of chosen.keys()) if (key.startsWith(own)) chosen.delete(key) }
+    if (text.startsWith('{"action":"stageData"')) { sending.push({...JSON.parse(text), at: 0}); if (sending.length === 1) sendPart(); return }
+    // Other files are not taken yet. Their contents are left out here, so a large one still gets its answer.
+    if (text.length > 100000) { const m = JSON.parse(text); if ('data' in m) { m.data = ''; text = JSON.stringify(m) } }
+    // A model file is picked in a window of Windows, which the host opens. `again` means the file that was checked last; the service knows it.
+    if (/"op":"(import|doctor)"/.test(text)) { const m = JSON.parse(text); if (m.action === 'models' && !m.again) text = JSON.stringify({action: m.op === 'import' ? 'modelPick' : 'modelCheck', id: m.id}) }
+    if (text.startsWith('{"action":"models","op":"doctorSave"')) text = JSON.stringify({action: 'modelReport', id: JSON.parse(text).id})
+    if (text.startsWith('{"action":"health","op":"export"')) text = JSON.stringify({action: 'healthReport', id: JSON.parse(text).id})   // the host asks where to save it
+    if (text.startsWith('{"action":"knowledge"')) { const m = JSON.parse(text); text = JSON.stringify(m.op === 'add' ? {action: 'knowledgeAdd', id: m.id} : {action: m.action, op: m.op, id: m.id, ...m.args}) }   // the host opens the window for the documents
+    host.postMessage(text)
+    if (text.startsWith('{"action":"pref","key":"zoom"')) zoom(JSON.parse(text).value)
+  }
+  // The size of everything: the window does it, so the page is laid out again for the room that is left.
+  let zoomed = 0   // so that every page that is loaded says its size once: after a restore it can be another one
+  const zoom = v => { const n = parseInt(v) || 100; if (n !== zoomed) host.postMessage(JSON.stringify({action: 'zoom', percent: zoomed = n})) }
+  // The page listens for the Command key of the Mac. Here Ctrl does the same, and F1 opens Help. words.json shows these keys, and no key for what Windows does not have.
+  const KEYS = ['n', 'f', 'k', 'b', ',']
+  window.addEventListener('keydown', e => {
+    if (e.key === 'F1') { e.preventDefault(); if (!e.repeat) helpOpen(); return }
+    const size = e.ctrlKey && !e.altKey && !e.metaKey && {'+': 1, '=': 1, '-': -1, 0: 0}[e.key]
+    if (typeof size === 'number') { e.preventDefault(); if (!e.repeat) zoomStep(size); return }
+    const key = e.key.toLowerCase(), send = key === 'enter' && ['q', 'agenttask'].includes(e.target.id)
+    if (!e.ctrlKey || e.altKey || e.metaKey || !KEYS.includes(key) && !send) return   // AltGr counts as Ctrl and Alt
+    e.preventDefault()
+    e.stopImmediatePropagation()
+    if (!e.repeat) e.target.dispatchEvent(new KeyboardEvent('keydown', {key: send ? 'Enter' : key, metaKey: true, shiftKey: e.shiftKey, isComposing: e.isComposing, bubbles: true, cancelable: true}))
+  }, true)
+  // In the list of keys, a line without a key is for something that Windows does not have.
+  const style = new CSSStyleSheet()
+  // Models for messages with documents and for coding cannot be chosen, because Windows has neither yet.
+  // Legal cases do not exist here yet, so none is offered: neither in the list on the left nor among the commands, see below. The service refuses them, too.
+  style.replaceSync('.shortcut:has(> kbd:empty), [onclick="newCase()"], #codebutton, #agentuse, #talkbutton, #support, header [title="Workspace"], [title="Read aloud or stop"], .routes label:has(select:is([aria-label^="Messages with documents"], [aria-label^="Coding and agent tasks"])) { display: none } kbd { font-family: inherit }')
+  // Nothing in an answer is drawn over what stands beside it, so no formula covers a question of the app. And a message from the person has the direction of its own script.
+  style.insertRule('.assistant { clip-path: inset(-4px) }')
+  style.insertRule('.bubble, #heading, #rooms button span { unicode-bidi: plaintext }')
+  document.adoptedStyleSheets = [style]
+  // The setting keeps the name it has on the Mac, because it comes along in a backup. Only what is shown is different.
+  new MutationObserver(() => document.querySelectorAll('option').forEach(o => { if (o.textContent === 'Command Enter') { o.value = 'Command Enter'; o.textContent = 'Ctrl Enter' } })).observe(document, {childList: true, subtree: true})
+  // The engine on Windows reads GGUF only, so the catalogue offers no other format.
+  new MutationObserver(() => document.querySelectorAll('select[aria-label="Model format"] option:not([value=gguf])').forEach(o => o.remove())).observe(document, {childList: true, subtree: true})
+  // PerfLimiter for Windows cannot be asked or told anything by another program. In place of the Mac's connection the page Performance names the profile that fits,
+  // and the person chooses it there. The table is the one of docs/proposals/perflimiter.md.
+  const WORK = [
+    ['Short answers in a chat, voice', 'Balanced', 'Nothing has to be changed for it.'],
+    ['Long work on the processor while plugged in: many documents, a long answer', 'Local AI', 'The PC does not fall asleep in the middle, and Windows prefers speed.'],
+    ['Long work on a graphics card', 'Local AI', 'Only so that the PC stays awake. No profile changes the graphics card.'],
+    ['A large download, or work overnight', 'Local AI', 'The PC does not fall asleep in the middle.'],
+    ['Work that should make less noise and heat', 'Quiet', 'The processor works without its highest speeds, so answers can take longer.'],
+    ['Work on battery', 'Power saving', 'Slower, and the battery lasts longer. Not Local AI: that keeps the PC awake on battery, too.'],
+    ['Comparing the speed of models or engines', 'Balanced', 'Every run then has the same settings.'],
+    ['A model that does not fit into memory', '', 'None gives more memory. A smaller model or a shorter conversation does.']
+  ]
+  const LIMITER = {
+    open: () => 'PerfLimiter is opening. ' + (advice[1] ? `Choose ${advice[1]} there yourself. ` : '') + 'DENBOX AI cannot see which profile is on.',
+    page: () => 'The page of PerfLimiter opens in your browser. It is a preview that is not signed, so Windows may warn you about it.',
+    missing: () => 'PerfLimiter is not in its usual place. If you have it, open it yourself. Otherwise choose Get PerfLimiter.',
+    failed: () => 'Windows did not open it. Open it yourself.'
+  }
+  let advice = WORK[0], told = null
+  const handOver = () => {
+    const about = document.getElementById('linkabout')
+    if (!about) return
+    while (about.nextSibling) about.nextSibling.remove()   // the connection of the Mac: it is the last part of the page
+    const add = (parent, name, text = '', css = '') => { const n = parent.appendChild(document.createElement(name)); n.textContent = text; n.className = css; return n }
+    const pane = about.parentNode, label = add(pane, 'label', 'What do you want to do?'), pick = add(pane, 'select')
+    about.remove()
+    pane.insertBefore(add(pane, 'p', 'PerfLimiter is a separate app with settings for how fast and how long this PC works. DENBOX AI works without it, can only say which profile fits, and does not see or change anything there.', 'muted'), label)
+    pick.id = 'limiterwork'
+    label.htmlFor = pick.id
+    WORK.forEach(([work], n) => { add(pick, 'option', work).value = n })
+    const says = add(pane, 'p'), row = add(pane, 'div', '', 'healthacts')
+    says.setAttribute('role', 'status')
+    told = add(pane, 'p', '', 'muted')
+    told.setAttribute('role', 'status')
+    const show = () => {
+      const [, profile, why] = advice = WORK[pick.value]
+      says.textContent = (profile ? `Profile ${profile}. ` : 'No profile helps. ') + why + (profile === 'Local AI' ? ' Plug the PC in: this profile keeps it awake on battery, too, and can empty it. It ends when PerfLimiter ends.' : '') + (profile ? ' This is advice from what the profiles do; it was not measured.' : '')
+      told.textContent = ''
+    }
+    pick.value = WORK.indexOf(advice)
+    pick.onchange = show
+    show()
+    for (const [text, what] of [['Open PerfLimiter', 'app'], ['Get PerfLimiter', 'page']]) add(row, 'button', text).onclick = () => host.postMessage(JSON.stringify({action: 'perflimiter', show: what}))
+  }
+  new MutationObserver(handOver).observe(document, {childList: true, subtree: true})
+  // What could only answer that Windows cannot do it yet is not offered: here in Commands, on the start page and in the settings of a character, and above with
+  // `style` its buttons. Help lists it in one place, so that nobody has to look for it.
+  const GONE = ['New legal case', 'Code workspace', 'Memory for answers', 'Open folder', 'Go to file', 'Search in all files', 'New terminal', 'Coding agent', 'Go to line', 'Read file or transcribe',
+    'Task for the agent in apps', 'Task for the agent on the web', 'Connected tools', 'Read a web page', 'Voice chat', 'Scheduled tasks', 'Search the web', 'Buy me a beer', 'Toggle workspace']
+  const START = ['Illustrate', 'Make a video', 'Research']
+  const label = b => [...b.childNodes].filter(n => n.nodeName !== 'KBD').map(n => n.textContent).join('').trim()
+  const drop = (where, names) => document.querySelectorAll(where).forEach(b => { if (names.includes(label(b))) b.remove() })
+  // Help of Windows for what can go wrong before and after the start, and for what the Mac app's articles say about the Mac. What stands in “ ” is said by host/,
+  // installer/ or service/; tests/test_page.py looks that it still does, and asks the search of the page some questions.
+  const SETUP = [
+    {id: 'windows-warns', topic: 'Fix a problem', title: 'Windows warns before the installer or the app opens', words: 'smartscreen protected unknown publisher unsigned signature blocked warning virus safe trust run anyway installer open',
+      text: ['DENBOX AI for Windows is not signed yet, so Windows cannot tell who made it. It may show “Windows protected your PC” and “Unknown publisher”. That does not mean that something harmful was found, and also not that the file is safe.'],
+      steps: [{text: 'Go on only with a file from a place you trust. Its number must be the one in [[SHA256SUMS.txt]] from the same place: in PowerShell, [[Get-FileHash]] followed by the file shows it.'},
+        {text: 'If both fit, choose [[More info]], then [[Run anyway]]. Otherwise choose [[Don’t run]].'}, {text: 'Do not switch off SmartScreen or your protection program for it.'}], see: ['windows-install']},
+    {id: 'windows-install', topic: 'Fix a problem', title: 'DENBOX AI cannot be installed on this PC', words: 'install setup requirements arm snapdragon processor bit version old supported framework s mode administrator',
+      text: ['It needs Windows 11, or Windows 10 from version 2004 on, and a 64-bit processor from Intel or AMD. It does not run on PCs with an ARM processor, such as Snapdragon. Windows 11 in S mode opens only apps from the Microsoft Store.',
+        'Only Windows 11 is supported. It has been tested on Windows Server 2025 alone, not yet on the PCs of people.'],
+      steps: [{text: 'In Windows Settings, open [[System]], then [[About]], to see the version of Windows and the type of the processor.'},
+        {text: 'If the installer says that .NET Framework 4.8 is needed, install the updates of Windows and start it again.'}, {text: 'The installer installs DENBOX AI for you alone and needs no administrator.'}], see: ['this-mac']},
+    {id: 'windows-part', topic: 'Fix a problem', title: 'A part from Microsoft is missing or too old', words: 'webview2 webview edge runtime visual c++ redistributable vcruntime dll missing old window start',
+      text: ['DENBOX AI draws its window with the Microsoft Edge WebView2 Runtime, and it needs the Microsoft Visual C++ runtime to keep your chats. If one is missing or too old, a message says which. DENBOX AI downloads and installs neither by itself. Your chats are not affected.'],
+      steps: [{text: 'In the message, choose [[Open Microsoft’s page]].'}, {text: 'For WebView2 get the “Evergreen Standalone Installer” for x64. For Visual C++ get the latest “X64” version; Windows may ask for an administrator.'},
+        {text: 'Install it, then choose [[Try again]].'}, {text: 'Without internet on this PC, download the installer on another PC and bring it here, for example on a USB stick.'}], see: ['windows-start']},
+    {id: 'windows-start', topic: 'Fix a problem', title: 'DENBOX AI does not open', words: 'start open nothing happens launch files missing zip extract usb stick memory card already open answer data folder again restart',
+      text: ['A message says what is in the way. Your chats are kept.'],
+      steps: [{text: '“Some files of DENBOX AI are missing here”: if you opened it inside the ZIP, right-click the ZIP, choose [[Extract All]], and open DENBOX AI in the new folder. Otherwise run the installer again.'},
+        {text: '“cannot run an AI model or read your files from this disk”, as on many USB sticks and memory cards: copy the whole folder to the PC’s own disk, for example to Documents.'},
+        {text: '“is already open but does not answer”: wait a moment and try again. It may still be closing, or be open in another session of this PC.'},
+        {text: '“could not open its data folder”: check that the disk has free space and that you may write to it.'},
+        {text: '“could not start”: restart the PC and try again. If it still fails, install DENBOX AI again.'}], see: ['windows-part', 'windows-warns']},
+    {id: 'windows-download', topic: 'Fix a problem', title: 'The AI model cannot be downloaded', words: 'download model fails stuck metered mobile hotspot proxy certificate company work network firewall hugging face internet space disk',
+      text: ['The model comes from huggingface.co, 0.6 to 2.5 GB depending on the PC. Until it is there, your message waits in its chat.'],
+      steps: [{text: '“a metered connection”: Windows says that this connection costs by use or is limited. Press the download button again to use it all the same, or change to another network first.'},
+        {text: '“Not enough free disk space”: the message says how much is needed, with 2 GB in reserve. A download that starts by itself also leaves 6 GB free.'},
+        {text: '“could not confirm that the site that answered is really Hugging Face”: check the date and the time of this PC. A protection program, or a network that wants a sign-in first, can also cause this.'},
+        {text: '“The proxy server that is set in Windows did not let DENBOX AI through”: a proxy that wants a sign-in, or one that a setup script chooses, is not supported.'},
+        {text: 'A download that stopped goes on where it ended: choose [[Go on]] above the message box, or [[Resume]] on the page Model.'}], see: ['download-stopped', 'disk-full']}
+  ]
+  // Articles of the Mac app that would send a person on Windows to places that are not there.
+  const OURS = {
+    permissions: {words: 'permission allow access microphone camera screen recording accessibility administrator privacy',
+      text: ['DENBOX AI for Windows asks you to allow nothing: it uses no microphone, no camera, no screen recording and no accessibility access, and it needs no administrator. It reads a file of yours when you choose it or drop it.'],
+      steps: [], see: ['privacy']},
+    'engine-missing': {text: ['The engine is the part of DENBOX AI that runs a model. If it is missing, the app was not copied completely, or a file was removed, for example by a protection program.'],
+      steps: [{text: 'Close DENBOX AI and install it again. Your chats are kept in another place and stay.'}, {text: 'If your protection program took a file away, look there first.'}]},
+    'app-changed': {text: ['A file of the app is missing or was changed. DENBOX AI does not repair itself. Your chats are kept in another place.'],
+      steps: [{text: 'Close DENBOX AI, get it again from where you got it, and install it again.'}]}
+  }
+  const NOT_YET = {
+    id: 'windows-not-yet', topic: 'Start', title: 'What Windows cannot do yet', words: 'missing not available yet mac difference feature voice code agent picture video web legal case schedule skill plugin tool tip donate support',
+    text: ['The Mac app of DENBOX AI can do more than this first version for Windows. Missing here so far:',
+      'Voice chat, reading answers aloud, and writing down sound or video.',
+      'Making pictures, videos, PDF files and other files. Files in chats that came from the Mac app are kept and listed, but they cannot be opened here.',
+      'Looking at pictures. Only text in them is read.',
+      'The workspace for code, the coding agent, and tasks for an agent in apps or on the web.',
+      'Searching the web, reading web pages, and opening links in answers. The address of a link stands behind its words.',
+      'Models in MLX format, and model files other than the three that Preferences, Model, names.',
+      'Scheduled tasks, skills, plugins and connected tools.',
+      'Legal cases.',
+      'Performance modes, readings of heat and battery, safe mode and repairs.',
+      'Showing the assistant in a small window or beside the clock, and leaving a tip.',
+      'Buttons for these things are not shown. A page of Preferences that is about one of them says so in its first line.'],
+    steps: [], see: ['this-mac', 'no-model']
+  }
+  // For the search of the page, as upstream/help.js does it for the articles that it came with.
+  const found = a => ({a, title: helpWords(a.title).map(helpStem), words: helpWords(a.words).map(helpStem), text: new Set(helpWords(helpPlain([...a.text, ...a.steps.map(s => s.text), a.after || ''].join(' '))).map(helpStem))})
+  const windowsHelp = () => {
+    HELP.articles.forEach((a, n) => { if (OURS[a.id]) helpIndex[n] = found(Object.assign(a, {after: ''}, OURS[a.id])) })
+    for (const a of [NOT_YET, ...SETUP].reverse()) { HELP.articles.unshift(a); helpIndex.unshift(found(a)) }
+  }
+  // end of the Help of Windows
+  // An answer is shown as the model wrote it. The page alone reads $20 to $35 as a formula, gives every step the number 1, makes 108 out of 10<sup>8</sup>, and drops ticks and <words>.
+  const TAGS = 'p div span em strong b i u sup sub del code pre ul li ol blockquote h1 h2 h3 h4 h5 h6 br hr a table thead tbody th tr td'.split(' ')
+  const asWritten = () => {
+    const other = new RegExp(`<(?!/?(?:${TAGS.join('|')})\\b|!--)`, 'gi'), clean = DOMPurify.sanitize, math = renderMathInElement
+    marked.use({renderer: {checkbox: ({checked}) => checked ? '☑ ' : '☐ ', html: ({text}) => text.replace(other, '&lt;')}})   // DOMPurify still looks at everything afterwards
+    DOMPurify.sanitize = (text, rules) => {
+      const all = clean.call(DOMPurify, text, {...rules, ALLOWED_TAGS: TAGS, ALLOWED_ATTR: ['href', 'class', 'start'], RETURN_DOM: true})
+      for (const a of all.querySelectorAll('a[href]')) {   // no link opens here, so its address stands behind its words
+        const at = a.getAttribute('href').replace(/^mailto:/i, '')
+        if (/^(https?:|mailto:)/i.test(a.getAttribute('href')) && !at.startsWith(a.textContent.trim() || ' ')) a.after(` (${at})`)
+      }
+      for (const part of all.querySelectorAll('p, ul, ol, h1, h2, h3, h4, h5, h6, blockquote, table')) part.dir = 'auto'   // Arabic and Hebrew begin on the right
+      return all.innerHTML
+    }
+    window.renderMathInElement = (node, rules) => {
+      // $x$ is a formula, $5 and $10 are amounts: no space inside beside the signs, and no digit after the second one.
+      for (let walk = document.createTreeWalker(node, NodeFilter.SHOW_TEXT), t; t = walk.nextNode();) if (!t.parentElement.closest('pre, code')) t.data = t.data.replace(/(^|[^$\\])\$(?![\s$])([^$]*[^\s$])\$(?![\d$])/g, '$1\\($2\\)')
+      try { math(node, {...rules, delimiters: [{left: '$$', right: '$$', display: true}, {left: '\\(', right: '\\)', display: false}]}) }
+      finally { for (const m of node.querySelectorAll('.katex-mathml')) if (m.querySelector('mfrac '.repeat(12))) m.remove() }   // the hidden copy of fractions deep inside each other can take a browser forever
+    }
+  }
+  // What is longer than the app keeps is not cut without a word: it cannot be saved or sent before it is shorter.
+  const MOST = {'Chat instructions': 1800, 'Note for every chat': 1000, 'Edit note': 1000}
+  const notCut = () => {
+    const ask = form, wait = queueMessage
+    window.form = (title, ...more) => {
+      ask(title, ...more)
+      const most = MOST[title], box = modal.querySelector('textarea, input'), save = box?.nextElementSibling
+      if (!most || !save) return
+      box.setAttribute('aria-describedby', 'toolong')
+      box.after(Object.assign(document.createElement('p'), {id: 'toolong', className: 'muted', role: 'status'}))
+      const look = () => {
+        const long = box.value.trim().length
+        save.disabled = long > most
+        box.nextElementSibling.textContent = long > most ? `${long.toLocaleString('en-US')} of ${most.toLocaleString('en-US')} characters. Shorten it, then it can be saved.` : ''
+      }
+      box.addEventListener('input', look)
+      look()
+    }
+    window.queueMessage = () => q.value.trim().length > 12000 ? message('This message is longer than 12,000 characters. Shorten it, or attach the text as a file.') : wait()
+  }
+  document.addEventListener('DOMContentLoaded', () => {
+    asWritten()
+    notCut()
+    q.dir = 'auto'
+    const take = receive
+    window.receive = v => { if (v.prefs) keep(v.prefs); opening ? opened(v, take) : take(v)
+      if (v.notice && !v.stay) { clearTimeout(timer); timer = setTimeout(noticeRest, Math.max(2300, Math.min(15000, v.notice.length * 60))) }   // time enough to read it
+    }
+    const keys = commandKeys   // it takes the list of commands over when all are there
+    window.commandKeys = filter => { drop('dialog[open] button', GONE); keys(filter) }
+    windowsHelp()
+  })
+  new MutationObserver(() => {
+    drop('.examples button', START)
+    document.querySelectorAll('.assistant a[href]').forEach(a => { a.title = a.href; a.onclick = null; a.removeAttribute('href') })   // Windows does not open them yet: the address can be read
+    drop('#menu button', ['Small window on top', 'Back to the usual window'])
+    document.querySelectorAll('#char-talk option').forEach(o => { if (o.value.startsWith('Voice')) o.remove() })
+    for (const id of ['char-top', 'char-menubar']) { const s = document.getElementById(id); if (s) { s.previousSibling.remove(); s.remove() } }
+    drop('dialog .settings button', ['Small window on top', 'Back to the usual window'])
+    document.querySelectorAll('dialog .settings h3').forEach(h => { if (h.textContent === 'Window') h.remove() })
+  }).observe(document, {childList: true, subtree: true})
+  // The page and Help come from the Mac app, which can do more. What Windows cannot do yet says so where it stands, and its controls are off.
+  const LATER = 'DENBOX AI cannot do this on Windows yet. What stands here describes the Mac app.'
+  const ONLY_MAC = ['Schedule', 'Voice', 'Tools', 'Skills', 'Plugins', 'Computer use']
+  const PARTLY = {
+    Setup: 'The checks of this PC work on Windows. The part about permissions describes the Mac app: DENBOX AI on Windows needs none of them so far.',
+    Performance: 'Of this page only the advice for PerfLimiter, at its end, works on Windows so far. The other settings are kept, but they change nothing yet, and DENBOX AI does not save power by itself.',
+    Diagnostics: 'Of this page Run Full Diagnostics and Export Diagnostic Report work on Windows so far.'
+  }
+  const ARTICLES = {
+    performance: LATER, voice: LATER, 'computer-use': LATER, tools: LATER, microphone: LATER, 'safe-mode': LATER,
+    offline: 'Of what needs the internet, only finding and downloading a model, and cloud models, exist on Windows so far.',
+    'no-model': 'A model folder cannot be chosen on Windows yet.',
+    'own-model': 'On Windows only the GGUF files that Preferences, Model, names can be used so far. A folder or an MLX model cannot.',
+    slow: 'The page Performance does not show memory pressure, temperature or the speed of the last answers on Windows yet.',
+    'engine-failing': 'Restart AI Engine and Verify Model Files do not work on Windows yet. Close DENBOX AI and open it again instead.',
+    'model-damaged': 'Verify Model Files does not work on Windows yet. Choose Check a model file… instead.',
+    'restore-waiting': 'There is nothing to do on Windows. The steps are those of the Mac app.',
+    'removal-waiting': 'There is nothing to do on Windows. The steps are those of the Mac app.',
+    'ends-unexpectedly': 'There is no safe mode on Windows yet.'
+  }
+  new MutationObserver(() => {
+    if (!document.querySelector('dialog[open] .settings')) return   // before that, the page has no such place
+    const off = ONLY_MAC.includes(settingsPage), says = off ? LATER : settingsPage === 'Help' ? ARTICLES[helpAt] : PARTLY[settingsPage]
+    if (!says) return
+    if (!pane.querySelector(':scope > .later')) {
+      const p = document.createElement('p'), title = pane.querySelector(':scope > h2')
+      p.className = 'later'
+      p.textContent = says
+      p.setAttribute('role', 'note')
+      p.style.fontWeight = '600'
+      title ? title.after(p) : pane.prepend(p)
+    }
+    if (!off) return
+    pane.querySelectorAll('button, input, select, textarea').forEach(e => { e.disabled = true })
+    pane.querySelectorAll('.muted, p').forEach(e => { if (/^Checking .*…$/.test(e.textContent)) e.remove() })   // nothing is on its way
+  }).observe(document, {childList: true, subtree: true})
+  window.webkit = {messageHandlers: {bridge: {postMessage}}}
+  // How far a backup is, with a button to cancel it. The page of the Mac has only a short notice for this.
+  let line = null, clock = 0
+  const working = v => {
+    if (!v) { clearInterval(clock); line?.remove(); line = null; return }
+    if (!line) {
+      line = document.createElement('div')
+      line.id = 'working'
+      line.setAttribute('role', 'group')
+      line.setAttribute('aria-label', 'Backup')
+      line.style.cssText = 'position:fixed;right:16px;top:110px;z-index:9;width:max-content;max-width:calc(100vw - 32px);box-sizing:border-box;margin:0;display:flex;gap:10px;align-items:center;padding:8px 14px;border-radius:10px;background:var(--text);color:var(--bg);font-size:13px'
+      const [text, bar, stop] = ['span', 'progress', 'button'].map(n => line.appendChild(document.createElement(n)))
+      bar.setAttribute('aria-label', 'Progress of the backup')
+      stop.textContent = 'Cancel'
+      stop.style.cssText = 'width:auto;margin:0;padding:2px 8px;font-weight:600;text-decoration:underline'
+      bar.style.width = '120px'
+      text.style.whiteSpace = 'nowrap'
+      stop.onclick = () => { stop.disabled = true; stop.textContent = 'Cancelling…'; host.postMessage('{"action":"backupStop"}') }
+      // An open dialog covers everything outside of it, and the page empties its dialog for each new one.
+      const place = () => { const to = document.querySelector('dialog[open]') || document.body; if (line.parentNode !== to) to.append(line) }
+      place()
+      clock = setInterval(place, 200)
+    }
+    const [text, bar] = line.children, mb = n => Math.round(n / 1e6).toLocaleString('en-US')
+    text.textContent = v.text + (v.total ? ` ${mb(v.done)} of ${mb(v.total)} MB` : '')
+    if (v.total) { bar.max = v.total; bar.value = v.done }
+  }
+  host.addEventListener('message', e => {
+    sent(e.data)
+    if ('nextPart' in e.data) return
+    if (e.data.stay === 'restart' && preparing.length) {   // the service that was reading them is gone
+      sending.length = 0
+      receive({prepareFailed: preparing.map(p => p.token), error: 'This file was not ready when a part of DENBOX AI stopped. Attach it again.'})
+    }
+    if (e.data.reopen) location.reload()   // other chats are there now, so nothing of the old ones may stay on the page
+    else if ('working' in e.data) working(e.data.working)
+    else if ('perflimiter' in e.data) { if (told) told.textContent = LIMITER[e.data.perflimiter]() }
+    else {
+      receive(e.data)
+      if (e.data.prefs) zoom(e.data.prefs.zoom)
+      if (e.data.cloudAsk?.files) {   // the text of files stays here, unless the person asks to see it in the question
+        const show = command('file-text', 'Show it with the text of my files', () => postMessage(JSON.stringify({action: 'cloudFiles', mark: e.data.cloudAsk.mark})))
+        modal.insertBefore(show, modal.lastChild.previousSibling)
+        icons()
+      }
+    }
+  })
+})()

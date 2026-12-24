@@ -1,0 +1,77 @@
+"""What the uninstaller asks of the app before its files go:   python -I -B leave.py <the folder "DENBOX AI" with the data> [delete]
+It takes back what the app has changed in Windows for this person. With `delete`, the person has also said yes to deleting the whole folder and the saved keys.
+It then prints where chats still are, if they are in another place; installer/DENBOX.iss tells the person."""
+import os, pathlib, shutil, stat, sys, time
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import cloud, container, files, guard, servers
+
+OURS = 'data', 'webview', 'in-use', 'host.log'   # all that DENBOX AI puts into its folder, see host/Paths.cs and host/OneCopy.cs
+
+
+def rights(root):
+    """Takes our entry out of the rights of a model that a crash left open."""
+    if not (root / 'data').is_dir(): return
+    before = os.getcwd()
+    os.chdir(root / 'data')
+    try: guard.take_back()
+    finally: os.chdir(before)   # Windows deletes no folder that a program stands in
+
+
+def places(root):
+    """Removes the protected places in which models run and files are read. Where there is none, Windows is content, too."""
+    said = [container.userenv.DeleteAppContainerProfile(name) for name in (guard.NAME, files.NAME)]
+    for s in said: container.fine(s)
+
+
+def keys(root):
+    for account in (*(servers.account(kind) for kind in servers.shared()['KINDS']), cloud.ACCOUNT): servers.keys().drop(account)
+
+
+def drop(path):
+    """Deletes a file, a folder with all in it, or a link. What a link points to stays."""
+    def again(do, at, e):   # a file that may only be read
+        os.chmod(at, stat.S_IWRITE)
+        do(at)
+    if linked(path) or not path.is_dir():
+        if not os.path.lexists(path): return
+        try: path.unlink()
+        except PermissionError as e: again(os.unlink, path, e)
+    else: shutil.rmtree(path, onexc=again)
+
+
+def linked(path): return path.is_symlink() or path.is_junction()
+
+
+def folder(root, seconds=15):
+    """Deletes the folder and all in it. If the person has put it on another disk and left a link here, only what the app made goes there, and then the link."""
+    if root.name != 'DENBOX AI': raise OSError('not the folder of the app')
+    end = time.monotonic() + seconds
+    while os.path.lexists(root):
+        try:
+            for path in (*(root / name for name in OURS), root) if linked(root) else (root,): drop(path)
+        except OSError:   # the last programs of the window may still be closing
+            if time.monotonic() > end: raise
+        if os.path.lexists(root):
+            if time.monotonic() > end: raise OSError('the folder is still there')
+            time.sleep(.5)
+
+
+def elsewhere(root):
+    """Where the chats stay: the person has put only their folder in another place and left a link. '' when there is no such link."""
+    return os.path.realpath(root / 'data') if linked(root / 'data') else ''
+
+
+def leave(root, delete=False):
+    """One step that fails does not stop the others."""
+    bad, still = 0, elsewhere(root) if delete else ''
+    for step in (rights, places, *((keys, folder) if delete else ())):
+        try: step(root)
+        except Exception as e:
+            print(f'{step.__name__}: {type(e).__name__}', file=sys.stderr)
+            bad += 1
+    if still: print(still)
+    return bad
+
+
+if __name__ == '__main__': sys.exit(bool(leave(pathlib.Path(sys.argv[1]), sys.argv[2:] == ['delete'])))

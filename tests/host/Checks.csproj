@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="..\..\Common.props" />
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>Checks</AssemblyName>
+    <StartupObject>Denbox.Tests.Checks</StartupObject>
+    <AppConfig>app.config</AppConfig>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\host\*.cs" />
+    <Compile Include="*.cs" />
+  </ItemGroup>
+</Project>

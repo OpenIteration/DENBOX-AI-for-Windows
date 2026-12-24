@@ -1,0 +1,49 @@
+# Files from the Mac app
+
+One line differs from the Mac app; [UPSTREAM.json](../UPSTREAM.json) names it under `changed`.
+
+`upstream/` holds files of [DENBOX AI for Mac](https://github.com/OpenIteration/DENBOX-AI), byte for byte, from the commit in
+[UPSTREAM.json](../UPSTREAM.json). Their code is MIT licensed (`upstream/LICENSE`). **The artwork of Denbo inside them is not:** all rights reserved, and only unchanged
+copies of DENBOX AI, its source code and its website may be passed on with it ([ARTWORK-LICENSE.md](../upstream/docs/ARTWORK-LICENSE.md)). The libraries among them keep their own licences
+(`upstream/THIRD_PARTY_NOTICES.md`, texts in `upstream/vendor/`).
+
+The app's icon, `host/app.ico`, shows Denbo too, and the same holds for it. The picture beside the name in the page is the icon in `upstream/`, the same as on the Mac.
+
+| Files | Why they are here |
+|---|---|
+| `studio.html`, `workspace.css`, the `.js` files, `help.json`, the icon, `vendor/` | The page people see |
+| `bundle.py` | Builds the page. The result must have the SHA-256 in `page_sha256`, which is the page the Mac app shows |
+| `store.py`, `characters.py`, `agent.py` | Chats, settings and characters. Only the wording of agent reports is used from `agent.py`; its macOS parts are not called |
+| `docs/ARTWORK-LICENSE.md`, `licences/texts/katex/` | The licences of Denbo's artwork and of the fonts for formulas, which are both in the page |
+| `shared/fixtures/`, `tests/made_by_0.16.0.json` | Test data that both apps must pass |
+
+Not taken: Swift programs, Mac packaging, built files, models, and every part that needs macOS or MLX. The published package
+records in `vendor/*.npm` are left out too, because they list the mail addresses of strangers.
+
+## Rules
+
+- Nobody edits `upstream/`. `python tools/upstream.py check` fails if a file differs, is missing or was added.
+- Windows code goes in the other folders. If a shared file has to change, the change is proposed to the Mac project and comes back
+  with the next import.
+- Nothing goes from here into the Mac project by itself.
+
+## Where Windows is ahead of these files
+
+Corrected here around the files of `upstream/`, until an import brings the same from the Mac app. Then compare, and take ours out where theirs does it.
+
+| What | Where |
+|---|---|
+| Every passage of a table in Knowledge begins with its first row; an empty cell is a dash; the fields of a PDF form are read | `passages()` in `service/knowledge.py`, `service/office.py`, `filled()` in `service/reader.py` |
+| `[1, 3]` counts as two sources, the numbers of a list are no facts, and attached files count beside the passages | `finished()` in `service/knowledge.py` |
+| The number of a removed document, or of a message with files after the history was lost, is not given again | `last()` in `service/knowledge.py`, `open()` in `service/denbox_service.py` |
+| Later questions get the attached files whole and the end of the last answer. A cloud model still gets what `outgoing.py` sends: 1,200 characters of a question and 3,000 of an answer | `earlier()`, `less()` and `ends()` in `service/answers.py` |
+| A short notice stays long enough to be read | `window.receive` in `host/adapter.js` |
+| Results of a legal case from versions of the Mac app before 0.17.0 carry its warning, after a restore, an import and the start with a copied history | `distrust()` in `service/door.py`, `act()` in `service/chatfiles.py`. The store's own `distrust()` is switched off in `service/windows.py` |
+| A chat out of a damaged history is held until the person allows it, as on the Mac | `gathered()` in `service/spare.py`, `stays()` in `service/servers.py`, `held()` in `service/chatfiles.py` |
+
+## Taking a newer commit
+
+1. `python tools/upstream.py import <folder of the Mac repository> <commit>`. It only reads that repository, and lists what changed.
+2. Read the changes: new imports, new files a program loads, new messages of the page (`contracts/bridge.json`), changes to stored data,
+   new licences.
+3. Run all checks, on Windows too, and commit the import by itself.

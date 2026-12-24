@@ -1,0 +1,830 @@
+{
+ "docs": {
+  "Safety.pptx": [
+   3,
+   2,
+   1776,
+   "each slide is a page; 1 slide(s) have no text"
+  ],
+  "stock.csv": [
+   1,
+   1,
+   74,
+   ""
+  ],
+  "log.txt": [
+   1,
+   14,
+   19201,
+   ""
+  ],
+  "Garten.txt": [
+   1,
+   1,
+   194,
+   ""
+  ],
+  "Minutes.md": [
+   1,
+   3,
+   1442,
+   ""
+  ],
+  "Boats.xlsx": [
+   3,
+   2,
+   2649,
+   "each sheet is a page"
+  ],
+  "Letter.docx": [
+   1,
+   1,
+   1418,
+   "Word files have no fixed pages; all text is page 1"
+  ],
+  "Lease.pdf": [
+   2,
+   2,
+   1171,
+   ""
+  ]
+ },
+ "passages": {
+  "Boats.xlsx": [
+   [
+    1,
+    1,
+    "Name | Length\nHeron | 12 | 1250.5\n2027-06-30 | 2027-06-30 18:00:00 | 07:30:00 | 1 day, 12:00:00 | 3 | 0.25\nTrue | made up | #DIV/0! | two lines"
+   ],
+   [
+    3,
+    1,
+    "1900-02-28 | 1900-03-01 | 0.1 | 1000.0"
+   ]
+  ],
+  "Garten.txt": [
+   [
+    1,
+    1,
+    "Der Kompost liegt hinter dem Schuppen in der Straße am See. Im Café Zürich hängt der Schlüssel."
+   ]
+  ],
+  "Lease.pdf": [
+   [
+    1,
+    1,
+    "Lease of the boathouse, page one The rent is 1,250 euros a month It is due on the third day"
+   ],
+   [
+    2,
+    1,
+    "Page three: the lease ends on 30 June 2027"
+   ]
+  ],
+  "Letter.docx": [
+   [
+    1,
+    1,
+    "The key to the boathouse\nis under the blue pot\nTide 07:40\nsecond line\nsent\nOars | 2 pairs"
+   ]
+  ],
+  "Minutes.md": [
+   [
+    1,
+    1,
+    "# Minutes of the boat club\n1. The harbour master asked for the insurance papers. The deadline for the claim is 14 March.\n2. Mara promised to finish the painting of the Heron before Easter. She needs paint colour number 17."
+   ],
+   [
+    1,
+    2,
+    "3. Winter storage costs 340 euros for each boat. The shed is dry and has a lock. The shed is dry and has a lock. The shed is dry and has a lock. The shed is dry and has a lock. The shed is dry and has a lock. The shed is dry and has a lock. The shed is dry and has a lock. The shed is dry and has a lock. The shed is dry and has a lock. The shed is dry and has a lock. The shed is dry and has a lock. The shed is dry and has a lock. The shed is dry and has a lock. The shed is dry and has a lock. The shed is dry and has a lock. The shed is dry and has a lock. The shed is dry and has a lock. The shed is dry and has a lock. The shed is dry and has a lock. The shed is dry and has a lock. The shed is dry and has a lock. The shed is dry and has a lock. The shed is dry and has a lock. The shed is dry and has a lock. The shed is dry and has a lock. The shed is dry and has a lock. The shed is dry and has a lock. The shed is dry and has a lock. The shed is dry and has a lock. The shed is dry and has a lock."
+   ],
+   [
+    1,
+    3,
+    "4. The engine of the Heron is repaired by Jonas. Invoice 4711 is still open.\n5. Children wear life jackets on every trip. Nobody goes out alone after dark.\nNext meeting: Café Zürich, Bahnhofstraße 3."
+   ]
+  ],
+  "Safety.pptx": [
+   [
+    1,
+    1,
+    "Safety on the water\nLife jackets for everybody"
+   ],
+   [
+    3,
+    1,
+    "Who to call\nThe harbour master, 0400 86"
+   ]
+  ],
+  "log.txt": [
+   [
+    1,
+    1,
+    "Line 1: the boat Swift was seen near buoy 1. Line 2: the boat Tern was seen near buoy 2. Line 3: the boat Heron was seen near buoy 3. Line 4: the boat Swift was seen near buoy 4. Line 5: the boat Tern was seen near buoy 5. Line 6: the boat Heron was seen near buoy 6. Line 7: the boat Swift was seen near buoy 7. Line 8: the boat Tern was seen near buoy 8. Line 9: the boat Heron was seen near buoy 9. Line 10: the boat Swift was seen near buoy 10. Line 11: the boat Tern was seen near buoy 11. Line 12: the boat Heron was seen near buoy 12. Line 13: the boat Swift was seen near buoy 13. Line 14: the boat Tern was seen near buoy 14. Line 15: the boat Heron was seen near buoy 15. Line 16: the boat Swift was seen near buoy 16. Line 17: the boat Tern was seen near buoy 17. Line 18: the boat Heron was seen near buoy 18. Line 19: the boat Swift was seen near buoy 19. Line 20: the boat Tern was seen near buoy 20. Line 21: the boat Heron was seen near buoy 21. Line 22: the boat Swift was seen near buoy 22. Line 23: the boat Tern was seen near buoy 23. Line 24: the boat Heron was seen near buoy 24. Line 25: the boat Swift was seen near buoy 25. Line 26: the boat Tern was seen near buoy 26. Line 27: the boat Heron was seen near buoy 27. Line 28: the boat Swift was seen near buoy 28. Line 29: the boat Tern was seen near buoy 29. Line 30: the boat Heron was seen near buoy 30."
+   ],
+   [
+    1,
+    2,
+    "Line 31: the boat Swift was seen near buoy 31. Line 32: the boat Tern was seen near buoy 32. Line 33: the boat Heron was seen near buoy 33. Line 34: the boat Swift was seen near buoy 34. Line 35: the boat Tern was seen near buoy 35. Line 36: the boat Heron was seen near buoy 36. Line 37: the boat Swift was seen near buoy 37. Line 38: the boat Tern was seen near buoy 38. Line 39: the boat Heron was seen near buoy 39. Line 40: the boat Swift was seen near buoy 40. Line 41: the boat Tern was seen near buoy 41. Line 42: the boat Heron was seen near buoy 42. Line 43: the boat Swift was seen near buoy 43. Line 44: the boat Tern was seen near buoy 44. Line 45: the boat Heron was seen near buoy 45. Line 46: the boat Swift was seen near buoy 46. Line 47: the boat Tern was seen near buoy 47. Line 48: the boat Heron was seen near buoy 48. Line 49: the boat Swift was seen near buoy 49. Line 50: the boat Tern was seen near buoy 50. Line 51: the boat Heron was seen near buoy 51. Line 52: the boat Swift was seen near buoy 52. Line 53: the boat Tern was seen near buoy 53. Line 54: the boat Heron was seen near buoy 54. Line 55: the boat Swift was seen near buoy 55. Line 56: the boat Tern was seen near buoy 56. Line 57: the boat Heron was seen near buoy 57. Line 58: the boat Swift was seen near buoy 58. Line 59: the boat Tern was seen near buoy 59. Line 60: the boat Heron was seen near buoy 60."
+   ],
+   [
+    1,
+    3,
+    "Line 61: the boat Swift was seen near buoy 61. Line 62: the boat Tern was seen near buoy 62. Line 63: the boat Heron was seen near buoy 63. Line 64: the boat Swift was seen near buoy 64. Line 65: the boat Tern was seen near buoy 65. Line 66: the boat Heron was seen near buoy 66. Line 67: the boat Swift was seen near buoy 67. Line 68: the boat Tern was seen near buoy 68. Line 69: the boat Heron was seen near buoy 69. Line 70: the boat Swift was seen near buoy 70. Line 71: the boat Tern was seen near buoy 71. Line 72: the boat Heron was seen near buoy 72. Line 73: the boat Swift was seen near buoy 73. Line 74: the boat Tern was seen near buoy 74. Line 75: the boat Heron was seen near buoy 75. Line 76: the boat Swift was seen near buoy 76. Line 77: the boat Tern was seen near buoy 77. Line 78: the boat Heron was seen near buoy 78. Line 79: the boat Swift was seen near buoy 79. Line 80: the boat Tern was seen near buoy 80. Line 81: the boat Heron was seen near buoy 81. Line 82: the boat Swift was seen near buoy 82. Line 83: the boat Tern was seen near buoy 83. Line 84: the boat Heron was seen near buoy 84. Line 85: the boat Swift was seen near buoy 85. Line 86: the boat Tern was seen near buoy 86. Line 87: the boat Heron was seen near buoy 87. Line 88: the boat Swift was seen near buoy 88. Line 89: the boat Tern was seen near buoy 89. Line 90: the boat Heron was seen near buoy 90."
+   ],
+   [
+    1,
+    4,
+    "Line 91: the boat Swift was seen near buoy 91. Line 92: the boat Tern was seen near buoy 92. Line 93: the boat Heron was seen near buoy 93. Line 94: the boat Swift was seen near buoy 94. Line 95: the boat Tern was seen near buoy 95. Line 96: the boat Heron was seen near buoy 96. Line 97: the boat Swift was seen near buoy 97. Line 98: the boat Tern was seen near buoy 98. Line 99: the boat Heron was seen near buoy 99. Line 100: the boat Swift was seen near buoy 100. Line 101: the boat Tern was seen near buoy 101. Line 102: the boat Heron was seen near buoy 102. Line 103: the boat Swift was seen near buoy 103. Line 104: the boat Tern was seen near buoy 104. Line 105: the boat Heron was seen near buoy 105. Line 106: the boat Swift was seen near buoy 106. Line 107: the boat Tern was seen near buoy 107. Line 108: the boat Heron was seen near buoy 108. Line 109: the boat Swift was seen near buoy 109. Line 110: the boat Tern was seen near buoy 110. Line 111: the boat Heron was seen near buoy 111. Line 112: the boat Swift was seen near buoy 112. Line 113: the boat Tern was seen near buoy 113. Line 114: the boat Heron was seen near buoy 114. Line 115: the boat Swift was seen near buoy 115. Line 116: the boat Tern was seen near buoy 116. Line 117: the boat Heron was seen near buoy 117. Line 118: the boat Swift was seen near buoy 118. Line 119: the boat Tern was seen near buoy 119."
+   ],
+   [
+    1,
+    5,
+    "Line 120: the boat Heron was seen near buoy 120. Line 121: the boat Swift was seen near buoy 121. Line 122: the boat Tern was seen near buoy 122. Line 123: the boat Heron was seen near buoy 123. Line 124: the boat Swift was seen near buoy 124. Line 125: the boat Tern was seen near buoy 125. Line 126: the boat Heron was seen near buoy 126. Line 127: the boat Swift was seen near buoy 127. Line 128: the boat Tern was seen near buoy 128. Line 129: the boat Heron was seen near buoy 129. Line 130: the boat Swift was seen near buoy 130. Line 131: the boat Tern was seen near buoy 131. Line 132: the boat Heron was seen near buoy 132. Line 133: the boat Swift was seen near buoy 133. Line 134: the boat Tern was seen near buoy 134. Line 135: the boat Heron was seen near buoy 135. Line 136: the boat Swift was seen near buoy 136. Line 137: the boat Tern was seen near buoy 137. Line 138: the boat Heron was seen near buoy 138. Line 139: the boat Swift was seen near buoy 139. Line 140: the boat Tern was seen near buoy 140. Line 141: the boat Heron was seen near buoy 141. Line 142: the boat Swift was seen near buoy 142. Line 143: the boat Tern was seen near buoy 143. Line 144: the boat Heron was seen near buoy 144. Line 145: the boat Swift was seen near buoy 145. Line 146: the boat Tern was seen near buoy 146. Line 147: the boat Heron was seen near buoy 147."
+   ],
+   [
+    1,
+    6,
+    "Line 148: the boat Swift was seen near buoy 148. Line 149: the boat Tern was seen near buoy 149. Line 150: the boat Heron was seen near buoy 150. Line 151: the boat Swift was seen near buoy 151. Line 152: the boat Tern was seen near buoy 152. Line 153: the boat Heron was seen near buoy 153. Line 154: the boat Swift was seen near buoy 154. Line 155: the boat Tern was seen near buoy 155. Line 156: the boat Heron was seen near buoy 156. Line 157: the boat Swift was seen near buoy 157. Line 158: the boat Tern was seen near buoy 158. Line 159: the boat Heron was seen near buoy 159. Line 160: the boat Swift was seen near buoy 160. Line 161: the boat Tern was seen near buoy 161. Line 162: the boat Heron was seen near buoy 162. Line 163: the boat Swift was seen near buoy 163. Line 164: the boat Tern was seen near buoy 164. Line 165: the boat Heron was seen near buoy 165. Line 166: the boat Swift was seen near buoy 166. Line 167: the boat Tern was seen near buoy 167. Line 168: the boat Heron was seen near buoy 168. Line 169: the boat Swift was seen near buoy 169. Line 170: the boat Tern was seen near buoy 170. Line 171: the boat Heron was seen near buoy 171. Line 172: the boat Swift was seen near buoy 172. Line 173: the boat Tern was seen near buoy 173. Line 174: the boat Heron was seen near buoy 174. Line 175: the boat Swift was seen near buoy 175."
+   ],
+   [
+    1,
+    7,
+    "Line 176: the boat Tern was seen near buoy 176. Line 177: the boat Heron was seen near buoy 177. Line 178: the boat Swift was seen near buoy 178. Line 179: the boat Tern was seen near buoy 179. Line 180: the boat Heron was seen near buoy 180. Line 181: the boat Swift was seen near buoy 181. Line 182: the boat Tern was seen near buoy 182. Line 183: the boat Heron was seen near buoy 183. Line 184: the boat Swift was seen near buoy 184. Line 185: the boat Tern was seen near buoy 185. Line 186: the boat Heron was seen near buoy 186. Line 187: the boat Swift was seen near buoy 187. Line 188: the boat Tern was seen near buoy 188. Line 189: the boat Heron was seen near buoy 189. Line 190: the boat Swift was seen near buoy 190. Line 191: the boat Tern was seen near buoy 191. Line 192: the boat Heron was seen near buoy 192. Line 193: the boat Swift was seen near buoy 193. Line 194: the boat Tern was seen near buoy 194. Line 195: the boat Heron was seen near buoy 195. Line 196: the boat Swift was seen near buoy 196. Line 197: the boat Tern was seen near buoy 197. Line 198: the boat Heron was seen near buoy 198. Line 199: the boat Swift was seen near buoy 199. Line 200: the boat Tern was seen near buoy 200. Line 201: the boat Heron was seen near buoy 201. Line 202: the boat Swift was seen near buoy 202. Line 203: the boat Tern was seen near buoy 203."
+   ],
+   [
+    1,
+    8,
+    "Line 204: the boat Heron was seen near buoy 204. Line 205: the boat Swift was seen near buoy 205. Line 206: the boat Tern was seen near buoy 206. Line 207: the boat Heron was seen near buoy 207. Line 208: the boat Swift was seen near buoy 208. Line 209: the boat Tern was seen near buoy 209. Line 210: the boat Heron was seen near buoy 210. Line 211: the boat Swift was seen near buoy 211. Line 212: the boat Tern was seen near buoy 212. Line 213: the boat Heron was seen near buoy 213. Line 214: the boat Swift was seen near buoy 214. Line 215: the boat Tern was seen near buoy 215. Line 216: the boat Heron was seen near buoy 216. Line 217: the boat Swift was seen near buoy 217. Line 218: the boat Tern was seen near buoy 218. Line 219: the boat Heron was seen near buoy 219. Line 220: the boat Swift was seen near buoy 220. Line 221: the boat Tern was seen near buoy 221. Line 222: the boat Heron was seen near buoy 222. Line 223: the boat Swift was seen near buoy 223. Line 224: the boat Tern was seen near buoy 224. Line 225: the boat Heron was seen near buoy 225. Line 226: the boat Swift was seen near buoy 226. Line 227: the boat Tern was seen near buoy 227. Line 228: the boat Heron was seen near buoy 228. Line 229: the boat Swift was seen near buoy 229. Line 230: the boat Tern was seen near buoy 230. Line 231: the boat Heron was seen near buoy 231."
+   ],
+   [
+    1,
+    9,
+    "Line 232: the boat Swift was seen near buoy 232. Line 233: the boat Tern was seen near buoy 233. Line 234: the boat Heron was seen near buoy 234. Line 235: the boat Swift was seen near buoy 235. Line 236: the boat Tern was seen near buoy 236. Line 237: the boat Heron was seen near buoy 237. Line 238: the boat Swift was seen near buoy 238. Line 239: the boat Tern was seen near buoy 239. Line 240: the boat Heron was seen near buoy 240. Line 241: the boat Swift was seen near buoy 241. Line 242: the boat Tern was seen near buoy 242. Line 243: the boat Heron was seen near buoy 243. Line 244: the boat Swift was seen near buoy 244. Line 245: the boat Tern was seen near buoy 245. Line 246: the boat Heron was seen near buoy 246. Line 247: the boat Swift was seen near buoy 247. Line 248: the boat Tern was seen near buoy 248. Line 249: the boat Heron was seen near buoy 249. Line 250: the boat Swift was seen near buoy 250. Line 251: the boat Tern was seen near buoy 251. Line 252: the boat Heron was seen near buoy 252. Line 253: the boat Swift was seen near buoy 253. Line 254: the boat Tern was seen near buoy 254. Line 255: the boat Heron was seen near buoy 255. Line 256: the boat Swift was seen near buoy 256. Line 257: the boat Tern was seen near buoy 257. Line 258: the boat Heron was seen near buoy 258. Line 259: the boat Swift was seen near buoy 259."
+   ],
+   [
+    1,
+    10,
+    "Line 260: the boat Tern was seen near buoy 260. Line 261: the boat Heron was seen near buoy 261. Line 262: the boat Swift was seen near buoy 262. Line 263: the boat Tern was seen near buoy 263. Line 264: the boat Heron was seen near buoy 264. Line 265: the boat Swift was seen near buoy 265. Line 266: the boat Tern was seen near buoy 266. Line 267: the boat Heron was seen near buoy 267. Line 268: the boat Swift was seen near buoy 268. Line 269: the boat Tern was seen near buoy 269. Line 270: the boat Heron was seen near buoy 270. Line 271: the boat Swift was seen near buoy 271. Line 272: the boat Tern was seen near buoy 272. Line 273: the boat Heron was seen near buoy 273. Line 274: the boat Swift was seen near buoy 274. Line 275: the boat Tern was seen near buoy 275. Line 276: the boat Heron was seen near buoy 276. Line 277: the boat Swift was seen near buoy 277. Line 278: the boat Tern was seen near buoy 278. Line 279: the boat Heron was seen near buoy 279. Line 280: the boat Swift was seen near buoy 280. Line 281: the boat Tern was seen near buoy 281. Line 282: the boat Heron was seen near buoy 282. Line 283: the boat Swift was seen near buoy 283. Line 284: the boat Tern was seen near buoy 284. Line 285: the boat Heron was seen near buoy 285. Line 286: the boat Swift was seen near buoy 286. Line 287: the boat Tern was seen near buoy 287."
+   ],
+   [
+    1,
+    11,
+    "Line 288: the boat Heron was seen near buoy 288. Line 289: the boat Swift was seen near buoy 289. Line 290: the boat Tern was seen near buoy 290. Line 291: the boat Heron was seen near buoy 291. Line 292: the boat Swift was seen near buoy 292. Line 293: the boat Tern was seen near buoy 293. Line 294: the boat Heron was seen near buoy 294. Line 295: the boat Swift was seen near buoy 295. Line 296: the boat Tern was seen near buoy 296. Line 297: the boat Heron was seen near buoy 297. Line 298: the boat Swift was seen near buoy 298. Line 299: the boat Tern was seen near buoy 299. Line 300: the boat Heron was seen near buoy 300. Line 301: the boat Swift was seen near buoy 301. Line 302: the boat Tern was seen near buoy 302. Line 303: the boat Heron was seen near buoy 303. Line 304: the boat Swift was seen near buoy 304. Line 305: the boat Tern was seen near buoy 305. Line 306: the boat Heron was seen near buoy 306. Line 307: the boat Swift was seen near buoy 307. Line 308: the boat Tern was seen near buoy 308. Line 309: the boat Heron was seen near buoy 309. Line 310: the boat Swift was seen near buoy 310. Line 311: the boat Tern was seen near buoy 311. Line 312: the boat Heron was seen near buoy 312. Line 313: the boat Swift was seen near buoy 313. Line 314: the boat Tern was seen near buoy 314. Line 315: the boat Heron was seen near buoy 315."
+   ],
+   [
+    1,
+    12,
+    "Line 316: the boat Swift was seen near buoy 316. Line 317: the boat Tern was seen near buoy 317. Line 318: the boat Heron was seen near buoy 318. Line 319: the boat Swift was seen near buoy 319. Line 320: the boat Tern was seen near buoy 320. Line 321: the boat Heron was seen near buoy 321. Line 322: the boat Swift was seen near buoy 322. Line 323: the boat Tern was seen near buoy 323. Line 324: the boat Heron was seen near buoy 324. Line 325: the boat Swift was seen near buoy 325. Line 326: the boat Tern was seen near buoy 326. Line 327: the boat Heron was seen near buoy 327. Line 328: the boat Swift was seen near buoy 328. Line 329: the boat Tern was seen near buoy 329. Line 330: the boat Heron was seen near buoy 330. Line 331: the boat Swift was seen near buoy 331. Line 332: the boat Tern was seen near buoy 332. Line 333: the boat Heron was seen near buoy 333. Line 334: the boat Swift was seen near buoy 334. Line 335: the boat Tern was seen near buoy 335. Line 336: the boat Heron was seen near buoy 336. Line 337: the boat Swift was seen near buoy 337. Line 338: the boat Tern was seen near buoy 338. Line 339: the boat Heron was seen near buoy 339. Line 340: the boat Swift was seen near buoy 340. Line 341: the boat Tern was seen near buoy 341. Line 342: the boat Heron was seen near buoy 342. Line 343: the boat Swift was seen near buoy 343."
+   ],
+   [
+    1,
+    13,
+    "Line 344: the boat Tern was seen near buoy 344. Line 345: the boat Heron was seen near buoy 345. Line 346: the boat Swift was seen near buoy 346. Line 347: the boat Tern was seen near buoy 347. Line 348: the boat Heron was seen near buoy 348. Line 349: the boat Swift was seen near buoy 349. Line 350: the boat Tern was seen near buoy 350. Line 351: the boat Heron was seen near buoy 351. Line 352: the boat Swift was seen near buoy 352. Line 353: the boat Tern was seen near buoy 353. Line 354: the boat Heron was seen near buoy 354. Line 355: the boat Swift was seen near buoy 355. Line 356: the boat Tern was seen near buoy 356. Line 357: the boat Heron was seen near buoy 357. Line 358: the boat Swift was seen near buoy 358. Line 359: the boat Tern was seen near buoy 359. Line 360: the boat Heron was seen near buoy 360. Line 361: the boat Swift was seen near buoy 361. Line 362: the boat Tern was seen near buoy 362. Line 363: the boat Heron was seen near buoy 363. Line 364: the boat Swift was seen near buoy 364. Line 365: the boat Tern was seen near buoy 365. Line 366: the boat Heron was seen near buoy 366. Line 367: the boat Swift was seen near buoy 367. Line 368: the boat Tern was seen near buoy 368. Line 369: the boat Heron was seen near buoy 369. Line 370: the boat Swift was seen near buoy 370. Line 371: the boat Tern was seen near buoy 371."
+   ],
+   [
+    1,
+    14,
+    "Line 372: the boat Heron was seen near buoy 372. Line 373: the boat Swift was seen near buoy 373. Line 374: the boat Tern was seen near buoy 374. Line 375: the boat Heron was seen near buoy 375. Line 376: the boat Swift was seen near buoy 376. Line 377: the boat Tern was seen near buoy 377. Line 378: the boat Heron was seen near buoy 378. Line 379: the boat Swift was seen near buoy 379. Line 380: the boat Tern was seen near buoy 380. Line 381: the boat Heron was seen near buoy 381. Line 382: the boat Swift was seen near buoy 382. Line 383: the boat Tern was seen near buoy 383. Line 384: the boat Heron was seen near buoy 384. Line 385: the boat Swift was seen near buoy 385. Line 386: the boat Tern was seen near buoy 386. Line 387: the boat Heron was seen near buoy 387. Line 388: the boat Swift was seen near buoy 388. Line 389: the boat Tern was seen near buoy 389. Line 390: the boat Heron was seen near buoy 390. Line 391: the boat Swift was seen near buoy 391. Line 392: the boat Tern was seen near buoy 392. Line 393: the boat Heron was seen near buoy 393. Line 394: the boat Swift was seen near buoy 394. Line 395: the boat Tern was seen near buoy 395. Line 396: the boat Heron was seen near buoy 396. Line 397: the boat Swift was seen near buoy 397. Line 398: the boat Tern was seen near buoy 398. Line 399: the boat Heron was seen near buoy 399."
+   ]
+  ],
+  "stock.csv": [
+   [
+    1,
+    1,
+    "name,count,price\nlantern,3,\"12,50\"\noar,12,8\nlife jacket for children,6,31"
+   ]
+  ]
+ },
+ "hits": {
+  "What is the rent?": [
+   [
+    "Lease.pdf",
+    1,
+    1,
+    1,
+    "Lease.pdf, page 1"
+   ]
+  ],
+  "How much rent do we pay in euros a month?": [
+   [
+    "Lease.pdf",
+    1,
+    1,
+    3,
+    "Lease.pdf, page 1"
+   ],
+   [
+    "Minutes.md",
+    1,
+    2,
+    1,
+    "Minutes.md"
+   ]
+  ],
+  "when does the lease end": [
+   [
+    "Lease.pdf",
+    2,
+    1,
+    2,
+    "Lease.pdf, page 2"
+   ],
+   [
+    "Lease.pdf",
+    1,
+    1,
+    1,
+    "Lease.pdf, page 1"
+   ]
+  ],
+  "blue pot": [
+   [
+    "Letter.docx",
+    1,
+    1,
+    2,
+    "Letter.docx"
+   ]
+  ],
+  "Where is the key to the boathouse?": [
+   [
+    "Letter.docx",
+    1,
+    1,
+    2,
+    "Letter.docx"
+   ],
+   [
+    "Lease.pdf",
+    1,
+    1,
+    1,
+    "Lease.pdf, page 1"
+   ]
+  ],
+  "Heron": [
+   [
+    "log.txt",
+    1,
+    5,
+    1,
+    "log.txt"
+   ],
+   [
+    "log.txt",
+    1,
+    8,
+    1,
+    "log.txt"
+   ],
+   [
+    "log.txt",
+    1,
+    11,
+    1,
+    "log.txt"
+   ],
+   [
+    "log.txt",
+    1,
+    14,
+    1,
+    "log.txt"
+   ],
+   [
+    "log.txt",
+    1,
+    1,
+    1,
+    "log.txt"
+   ],
+   [
+    "log.txt",
+    1,
+    2,
+    1,
+    "log.txt"
+   ]
+  ],
+  "boats": [
+   [
+    "log.txt",
+    1,
+    1,
+    1,
+    "log.txt"
+   ],
+   [
+    "log.txt",
+    1,
+    2,
+    1,
+    "log.txt"
+   ],
+   [
+    "log.txt",
+    1,
+    3,
+    1,
+    "log.txt"
+   ],
+   [
+    "log.txt",
+    1,
+    4,
+    1,
+    "log.txt"
+   ],
+   [
+    "log.txt",
+    1,
+    5,
+    1,
+    "log.txt"
+   ],
+   [
+    "log.txt",
+    1,
+    6,
+    1,
+    "log.txt"
+   ]
+  ],
+  "Who repairs the engine of the Heron?": [
+   [
+    "Minutes.md",
+    1,
+    3,
+    3,
+    "Minutes.md"
+   ],
+   [
+    "log.txt",
+    1,
+    5,
+    1,
+    "log.txt"
+   ],
+   [
+    "log.txt",
+    1,
+    8,
+    1,
+    "log.txt"
+   ],
+   [
+    "log.txt",
+    1,
+    11,
+    1,
+    "log.txt"
+   ],
+   [
+    "log.txt",
+    1,
+    14,
+    1,
+    "log.txt"
+   ],
+   [
+    "log.txt",
+    1,
+    1,
+    1,
+    "log.txt"
+   ]
+  ],
+  "KOMPOST": [
+   [
+    "Garten.txt",
+    1,
+    1,
+    1,
+    "Garten.txt"
+   ]
+  ],
+  "Straße": [
+   [
+    "Garten.txt",
+    1,
+    1,
+    1,
+    "Garten.txt"
+   ]
+  ],
+  "strasse": [],
+  "Café Zürich": [
+   [
+    "Garten.txt",
+    1,
+    1,
+    2,
+    "Garten.txt"
+   ],
+   [
+    "Minutes.md",
+    1,
+    3,
+    2,
+    "Minutes.md"
+   ]
+  ],
+  "cafe zurich": [
+   [
+    "Garten.txt",
+    1,
+    1,
+    2,
+    "Garten.txt"
+   ],
+   [
+    "Minutes.md",
+    1,
+    3,
+    2,
+    "Minutes.md"
+   ]
+  ],
+  "invoice 4711": [
+   [
+    "Minutes.md",
+    1,
+    3,
+    2,
+    "Minutes.md"
+   ]
+  ],
+  "1,250": [
+   [
+    "Lease.pdf",
+    1,
+    1,
+    2,
+    "Lease.pdf, page 1"
+   ],
+   [
+    "log.txt",
+    1,
+    9,
+    1,
+    "log.txt"
+   ],
+   [
+    "Boats.xlsx",
+    3,
+    1,
+    1,
+    "Boats.xlsx, sheet 3"
+   ],
+   [
+    "Boats.xlsx",
+    1,
+    1,
+    1,
+    "Boats.xlsx, sheet 1"
+   ],
+   [
+    "Minutes.md",
+    1,
+    1,
+    1,
+    "Minutes.md"
+   ],
+   [
+    "log.txt",
+    1,
+    1,
+    1,
+    "log.txt"
+   ]
+  ],
+  "86": [
+   [
+    "Safety.pptx",
+    3,
+    1,
+    1,
+    "Safety.pptx, slide 3"
+   ],
+   [
+    "log.txt",
+    1,
+    3,
+    1,
+    "log.txt"
+   ]
+  ],
+  "lantern": [
+   [
+    "stock.csv",
+    1,
+    1,
+    1,
+    "stock.csv"
+   ]
+  ],
+  "lanterns and oars": [
+   [
+    "stock.csv",
+    1,
+    1,
+    2,
+    "stock.csv"
+   ],
+   [
+    "Letter.docx",
+    1,
+    1,
+    1,
+    "Letter.docx"
+   ]
+  ],
+  "What did Mara promise about the painting?": [
+   [
+    "Minutes.md",
+    1,
+    1,
+    3,
+    "Minutes.md"
+   ]
+  ],
+  "insurance claim deadline": [
+   [
+    "Minutes.md",
+    1,
+    1,
+    3,
+    "Minutes.md"
+   ]
+  ],
+  "is it the of": [],
+  "": [],
+  "\"quoted\" AND (NOT x) *": [],
+  "nowhere-to-be-found": [],
+  "リンゴ": [],
+  "the harbour master": [
+   [
+    "Safety.pptx",
+    3,
+    1,
+    2,
+    "Safety.pptx, slide 3"
+   ],
+   [
+    "Minutes.md",
+    1,
+    1,
+    2,
+    "Minutes.md"
+   ]
+  ],
+  "winter storage costs": [
+   [
+    "Minutes.md",
+    1,
+    2,
+    3,
+    "Minutes.md"
+   ]
+  ],
+  "Slide about safety": [
+   [
+    "Safety.pptx",
+    1,
+    1,
+    1,
+    "Safety.pptx, slide 1"
+   ]
+  ],
+  "life jackets for children": [
+   [
+    "stock.csv",
+    1,
+    1,
+    3,
+    "stock.csv"
+   ],
+   [
+    "Minutes.md",
+    1,
+    3,
+    3,
+    "Minutes.md"
+   ],
+   [
+    "Safety.pptx",
+    1,
+    1,
+    2,
+    "Safety.pptx, slide 1"
+   ]
+  ],
+  "paint colour number 17": [
+   [
+    "Minutes.md",
+    1,
+    1,
+    4,
+    "Minutes.md"
+   ],
+   [
+    "log.txt",
+    1,
+    1,
+    1,
+    "log.txt"
+   ]
+  ]
+ },
+ "some": {
+  "What is the rent?": [],
+  "How much rent do we pay in euros a month?": [
+   [
+    "Minutes.md",
+    1,
+    2,
+    1,
+    "Minutes.md"
+   ]
+  ],
+  "when does the lease end": [],
+  "blue pot": [
+   [
+    "Letter.docx",
+    1,
+    1,
+    2,
+    "Letter.docx"
+   ]
+  ],
+  "Where is the key to the boathouse?": [
+   [
+    "Letter.docx",
+    1,
+    1,
+    2,
+    "Letter.docx"
+   ]
+  ],
+  "Heron": [
+   [
+    "Minutes.md",
+    1,
+    3,
+    1,
+    "Minutes.md"
+   ],
+   [
+    "Minutes.md",
+    1,
+    1,
+    1,
+    "Minutes.md"
+   ]
+  ],
+  "boats": [
+   [
+    "Minutes.md",
+    1,
+    1,
+    1,
+    "Minutes.md"
+   ],
+   [
+    "Minutes.md",
+    1,
+    2,
+    1,
+    "Minutes.md"
+   ]
+  ],
+  "Who repairs the engine of the Heron?": [
+   [
+    "Minutes.md",
+    1,
+    3,
+    3,
+    "Minutes.md"
+   ],
+   [
+    "Minutes.md",
+    1,
+    1,
+    1,
+    "Minutes.md"
+   ]
+  ],
+  "KOMPOST": [],
+  "Straße": [],
+  "strasse": [],
+  "Café Zürich": [
+   [
+    "Minutes.md",
+    1,
+    3,
+    2,
+    "Minutes.md"
+   ]
+  ],
+  "cafe zurich": [
+   [
+    "Minutes.md",
+    1,
+    3,
+    2,
+    "Minutes.md"
+   ]
+  ],
+  "invoice 4711": [
+   [
+    "Minutes.md",
+    1,
+    3,
+    2,
+    "Minutes.md"
+   ]
+  ],
+  "1,250": [
+   [
+    "Minutes.md",
+    1,
+    1,
+    1,
+    "Minutes.md"
+   ]
+  ],
+  "86": [],
+  "lantern": [],
+  "lanterns and oars": [
+   [
+    "Letter.docx",
+    1,
+    1,
+    1,
+    "Letter.docx"
+   ]
+  ],
+  "What did Mara promise about the painting?": [
+   [
+    "Minutes.md",
+    1,
+    1,
+    3,
+    "Minutes.md"
+   ]
+  ],
+  "insurance claim deadline": [
+   [
+    "Minutes.md",
+    1,
+    1,
+    3,
+    "Minutes.md"
+   ]
+  ],
+  "is it the of": [],
+  "": [],
+  "\"quoted\" AND (NOT x) *": [],
+  "nowhere-to-be-found": [],
+  "リンゴ": [],
+  "the harbour master": [
+   [
+    "Minutes.md",
+    1,
+    1,
+    2,
+    "Minutes.md"
+   ]
+  ],
+  "winter storage costs": [
+   [
+    "Minutes.md",
+    1,
+    2,
+    3,
+    "Minutes.md"
+   ]
+  ],
+  "Slide about safety": [],
+  "life jackets for children": [
+   [
+    "Minutes.md",
+    1,
+    3,
+    3,
+    "Minutes.md"
+   ]
+  ],
+  "paint colour number 17": [
+   [
+    "Minutes.md",
+    1,
+    1,
+    4,
+    "Minutes.md"
+   ]
+  ]
+ }
+}

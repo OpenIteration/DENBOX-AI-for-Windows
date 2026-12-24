@@ -1,0 +1,33 @@
+DENBOX AI for Windows
+A private AI workspace. The model runs on this PC.
+
+START
+Installed: open DENBOX AI from the Start menu.
+From the ZIP: unpack the whole ZIP first (right click, "Extract All"), then open "DENBOX AI.exe" in the new folder. Nothing gets installed.
+The folder has to be on the PC's own disk, not on a USB stick or memory card.
+Neither way needs an administrator. A model for the answers is not included. The app gets one from huggingface.co, 0.6 to 2.5 GB, depending on your PC.
+
+WINDOWS WILL WARN YOU
+This version is not signed. Windows cannot tell who made it, so it may show "Windows protected your PC" or "Unknown publisher", and it may not open it.
+Only use a file from the page of DENBOX AI, and compare it with the list of SHA-256 numbers there. Open the app Terminal and enter the line for your file, if it is in your Downloads folder:
+    Get-FileHash "$HOME\Downloads\DENBOX-AI-0.1.0-Windows-x64-Setup.exe"
+    Get-FileHash "$HOME\Downloads\DENBOX-AI-0.1.0-Windows-x64.zip"
+Large and small letters make no difference.
+If the numbers differ, or if you are not sure, do not open it. Leave the protection of Windows switched on.
+
+YOUR DATA
+Chats, files and models are in %LOCALAPPDATA%\DENBOX AI, for the installed app and for the one from the ZIP: both show the same chats.
+Keys for Ollama or LM Studio and your token for Hugging Face, if you saved any, are in the Credential Manager of Windows.
+A new version keeps them. Uninstalling asks whether to delete them and keeps them unless you choose Yes.
+Deleting the folder from the ZIP also keeps them. In the app, "Remove data from this PC…" on the Privacy page removes what you choose.
+
+WHAT IT NEEDS
+Windows 11, with a 64-bit processor from Intel or AMD. Tried so far only on Windows Server 2025.
+Not Windows 11 in S mode, which opens only apps from the Microsoft Store. Please do not leave S mode only for this preview; that cannot be undone.
+Windows 10 from version 2004 may work; nobody has tried it, and Microsoft ended its support in October 2025. The installer refuses older ones.
+Microsoft Edge WebView2, which most PCs have. If it is missing, the app says so and names Microsoft's page.
+
+LICENCES
+LICENSE is ours, NOTICES.txt lists all the parts by others. SHA256SUMS.txt lists every file of the app.
+Python and the model engine have parts of Microsoft's C++ runtime in them. These belong to Microsoft and are not under our licence:
+use them only as a part of DENBOX AI, and do not take them out or pass them on by themselves.

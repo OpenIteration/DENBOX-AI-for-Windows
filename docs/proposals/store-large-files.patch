@@ -1,0 +1,22 @@
+--- a/store.py
++++ b/store.py
+@@ -4,7 +4,7 @@
+ or editing adds a version, so earlier answers and their files are never overwritten.
+ Turn ids are never reused, because generated files are named after them.
+ """
+-import sqlite3, json, os, pathlib, re, runpy, shutil, time, types
++import sqlite3, json, os, pathlib, re, runpy, shutil, sys, time, types
+ 
+ ASSISTANT_TEXT = 4000   # characters of instructions an assistant may have
+ ASSISTANT_COUNT = 200   # assistants kept; each is listed in the sidebar menu and the command list
+@@ -419,7 +419,9 @@
+                         shutil.copyfileobj(src, dst)
+                 if source.stat().st_size > 50_000_000:   # a long video: a clone, so that the window does not wait for gigabytes
+                     import subprocess
+-                    if subprocess.run(['/bin/cp', '-c', str(source), str(dest)], capture_output=True).returncode or dest.stat().st_size != source.stat().st_size:
++                    if sys.platform != 'darwin': shutil.copyfile(source, dest)
++                    elif subprocess.run(['/bin/cp', '-c', str(source), str(dest)], capture_output=True).returncode: raise OSError('The file could not be copied')
++                    if dest.stat().st_size != source.stat().st_size:
+                         raise OSError('The file could not be copied')
+                 sources.append(source)
+                 attached.append(dict(file=name, **{k: card[k] for k in ('name','kind','label','size','sha256')}))

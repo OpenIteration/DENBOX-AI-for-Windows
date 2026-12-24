@@ -1,0 +1,32 @@
+{
+ "about": "What engines/build.ps1 builds and from what. A change here means a new build.",
+ "version": "1.2.0", "build": "13368", "commit": "7b923e60a",
+ "downloads": [
+  {"name": "llama.cpp", "file": "llama.cpp.tar.gz", "size": 41286370, "sha256": "37b7738ab4410424bc0534720c39b9cfd0157f2ee99f971b2428f512c386f895", "licence": "MIT",
+   "url": "https://codeload.github.com/ggml-org/llama.cpp/tar.gz/refs/tags/v1.2.0", "from": "MacPorts, llm/llama.cpp/Portfile, pins the same archive with this size and hash"},
+  {"name": "LLVM 22.1.8", "file": "llvm.exe", "size": 455545840, "sha256": "16e5709785fef73c854646241c4a92c5cd574318d1b33c63330dd7721903e55c", "licence": "Apache-2.0 WITH LLVM-exception",
+   "url": "https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/LLVM-22.1.8-win64.exe", "from": "LLVM's own signed record of its release build, the next file; llama.cpp pins the same"},
+  {"name": "signed record of LLVM", "file": "llvm.jsonl", "size": 11207, "sha256": "cf5e958a316021d1c1f66b9a9ac10367aa471adee01b3d6a3f8f27af0400d4be", "licence": "read only, not kept",
+   "url": "https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/LLVM-22.1.8-win64.exe.jsonl", "from": "beside LLVM's file, read on 2026-12-23; build.ps1 has its signature checked before LLVM is unpacked"},
+  {"name": "licence of LLVM OpenMP", "file": "LICENSE-LLVM-OpenMP", "size": 19741, "sha256": "fdad1758a9e1f9d5a81e18879b3406772115edc92c24bfa36b70c654f325e8e4", "licence": "itself",
+   "url": "https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-22.1.8/openmp/LICENSE.TXT", "from": "llama.cpp, ggml/src/CMakeLists.txt"}
+ ],
+ "tree": "a9bae5759585c4ddb18a0978dbae7bb74018ecb4",
+ "options": {
+  "no web page": ["LLAMA_BUILD_UI=OFF", "LLAMA_USE_PREBUILT_UI=OFF"],
+  "no TLS": ["LLAMA_OPENSSL=OFF", "LLAMA_BUILD_BORINGSSL=OFF", "LLAMA_BUILD_LIBRESSL=OFF"],
+  "only the server, and it starts no other program": ["LLAMA_BUILD_TESTS=OFF", "LLAMA_BUILD_EXAMPLES=OFF", "LLAMA_BUILD_APP=OFF", "LLAMA_CONNECT=OFF", "GGML_RPC=OFF", "LLAMA_SUBPROCESS=OFF"],
+  "the version it names": ["LLAMA_BUILD_IS_DEV=OFF", "LLAMA_BUILD_NUMBER=13368", "LLAMA_BUILD_COMMIT=7b923e60a"],
+  "not tied to the machine that builds it": ["CMAKE_BUILD_TYPE=Release", "GGML_NATIVE=OFF", "GGML_CCACHE=OFF"],
+  "one part for each kind of processor, chosen at the start": ["BUILD_SHARED_LIBS=ON", "GGML_BACKEND_DL=ON", "GGML_CPU_ALL_VARIANTS=ON", "GGML_OPENMP=ON", "GGML_OPENMP_FETCH=ON"],
+  "Microsoft's C++ runtime inside each file, so that nobody has to install it": ["CMAKE_POLICY_DEFAULT_CMP0091=NEW", "CMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded"],
+  "no time of day in the files, and the C runtime that is a part of Windows (ucrtbase.dll) instead of a second one inside": ["CMAKE_EXE_LINKER_FLAGS=-Wl,/Brepro,/NODEFAULTLIB:libucrt.lib,/DEFAULTLIB:ucrt.lib", "CMAKE_SHARED_LINKER_FLAGS=-Wl,/Brepro,/NODEFAULTLIB:libucrt.lib,/DEFAULTLIB:ucrt.lib", "CMAKE_MODULE_LINKER_FLAGS=-Wl,/Brepro,/NODEFAULTLIB:libucrt.lib,/DEFAULTLIB:ucrt.lib"]
+ },
+ "files": ["llama-server.exe", "llama-server-impl.dll", "llama-common.dll", "llama.dll", "mtmd.dll", "ggml.dll", "ggml-base.dll", "libomp.dll", "LICENSE", "LICENSE-LLVM-OpenMP",
+  "ggml-cpu-x64.dll", "ggml-cpu-sse42.dll", "ggml-cpu-sandybridge.dll", "ggml-cpu-ivybridge.dll", "ggml-cpu-piledriver.dll", "ggml-cpu-haswell.dll", "ggml-cpu-skylakex.dll",
+  "ggml-cpu-cannonlake.dll", "ggml-cpu-cascadelake.dll", "ggml-cpu-cooperlake.dll", "ggml-cpu-icelake.dll", "ggml-cpu-zen4.dll", "ggml-cpu-alderlake.dll", "ggml-cpu-sapphirerapids.dll"],
+ "never inside": ["_app/immutable", "LlamaSans", "LlamaMono", "llama-brand", "BoringSSL"],
+ "part of Windows": ["kernel32.dll", "advapi32.dll", "user32.dll", "gdi32.dll", "shell32.dll", "shlwapi.dll", "ole32.dll", "oleaut32.dll", "ws2_32.dll", "iphlpapi.dll", "bcrypt.dll", "crypt32.dll",
+  "ntdll.dll", "psapi.dll", "dbghelp.dll", "winmm.dll", "ucrtbase.dll", "api-ms-win-*.dll"],
+ "never needed": ["vcruntime*.dll", "msvcp*.dll", "concrt*.dll"]
+}

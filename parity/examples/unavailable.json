@@ -1,0 +1,26 @@
+{
+ "id": "X00",
+ "feature": "Example: Apple picture engine",
+ "covers": [
+  "media"
+ ],
+ "mac": {
+  "files": [
+   "example.py"
+  ],
+  "result": "verified",
+  "evidence": "tests/test_example.py"
+ },
+ "windows": {
+  "files": [
+   "service/example.py"
+  ],
+  "result": "unavailable",
+  "evidence": null
+ },
+ "fixture": null,
+ "cards": [
+  "W00"
+ ],
+ "gaps": "Needs Apple silicon. No replacement is chosen."
+}

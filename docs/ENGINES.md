@@ -1,0 +1,166 @@
+# Model engines for Windows
+
+Cards W16 and W17, 2026-12-23. The engine is in the app: our own build of llama.cpp, with one small model on the list (see [For W17](#for-w17)). An app built without the engine
+says so.
+
+**Result:** llama.cpp. It does everything that was tried, it is the engine of the Mac app, and it can be built from its source with only the
+parts we need. Speed is **not** the reason: the numbers below come from one small model on one server and say nothing about the PCs people have.
+
+## Measured
+
+Run 51443359568 on GitHub's windows-2025 machine: Windows 10.0.26100, an AMD server processor of which the machine has **2 threads**. Model:
+**Qwen3-0.6B-Q8_0**, 0.6 GB, the reference model of the Mac app. An ordinary user without administrator rights, network blocked.
+Same questions and options for all, 64 tokens per answer, context of 4,096 tokens. Middle of three runs; llama.cpp with only its plain part ran once.
+
+| | llama.cpp 1.2.0 (b13368) | the same with only its plain x64 part | llamafile 0.10.7 |
+|---|---|---|---|
+| Start until ready | 0.8 s | 0.8 s | 0.7 s |
+| First token, 18 tokens asked | 0.25 s | 0.70 s | 0.45 s |
+| First token, 763 tokens asked | **5.7 s** | **33.8 s** | **9.2 s** |
+| Tokens per second, short and long question | 31.2 and 24.9 | 16.9 and 9.9 | 11.1 and 6.6 |
+| Most memory, in use and reserved | 1,163 and 610 MB | 1,163 and 609 MB | 1,184 and 738 MB |
+| Answers come word by word | yes | yes | yes |
+| A stopped answer ends, and the next one works | yes, within 2 s | yes, within 2 s | yes, within 2 s |
+| Gone when its host is killed | yes, 0.1 s | yes, 0.1 s | yes, 0.1 s |
+| Works without a network | yes | yes | yes |
+| Model in a folder with Chinese letters and an emoji, or at a path of 340 characters | yes | yes | yes |
+
+- **People with old PCs will feel the third line.** Attached text makes questions long, and usual models are many times larger than this one.
+- The plain column shows that the program works without the faster processor parts. It is not a test on an old processor.
+- Which part llama.cpp chose by itself is not in its log.
+- Both servers warn that any page may talk to them unless they get a key. The Mac app starts its server with a key, and Windows must, too.
+
+## Files and licences
+
+The whole list, with sizes and hashes, is in the evidence of the run (`files.json`, 235 files). `inside` there only means that a name was found in a file.
+That list still says UNKNOWN for 183 files; the table has them with the rules added afterwards in `engines/engines.json`.
+
+| Package | Files | Licence |
+|---|---|---|
+| llama.cpp | 50 programs and libraries of llama.cpp and ggml | MIT. No text of it is beside them; `llama.exe` holds the texts of BoringSSL, LLVM OpenMP, Wuffs, cpp-httplib, nlohmann/json, shaderc and llama.cpp |
+| | `libomp.dll`, LLVM OpenMP 22.1.8, and its licence text | Apache-2.0 with the LLVM exception |
+| | **BoringSSL** in `llama-server-impl.dll`, `llama-common.dll`, `llama-cli-impl.dll`, `llama-connect.exe` and `llama.exe` | Its own text, not checked here. The server cannot do without the first two files |
+| llamafile | the program, with Mbed TLS, Cosmopolitan, miniaudio and others inside | Apache-2.0, and theirs |
+| | 76 source files of ggml | MIT |
+| | 90 files with time zones | public domain |
+| | 13 files with public certificates | **not checked** |
+| | 2 lists of function names, 1 empty mark | its own |
+
+## Read on a page, not tried
+
+From the projects' own pages on 2026-12-23.
+
+| Engine | Licence | GGUF | Processor | What else was read |
+|---|---|---|---|---|
+| llama.cpp | MIT | yes, its own format | x64; faster parts from SSE4.2 up to AVX-512 and AMX are chosen at the start | Its build files do not build Microsoft's C++ runtime in, so a PC without that runtime may not start the package |
+| llamafile | Apache-2.0 | yes, through an older llama.cpp | x64 with AVX, otherwise it refuses to start | Its own sandbox does not work on Windows; the log of the run says so, too |
+| Ollama 0.40.25, 1.8 GB | MIT | not checked | not checked | Not tried because of its size and its own store of models |
+| ONNX Runtime GenAI 0.20.0 | MIT | only by converting a float16 or float32 file first | not checked | Cannot open the reference model |
+| Foundry Local 2.5.0 | MIT for the SDK; other terms for its command line program | not checked | not checked | Those terms forbid passing it on inside another app and allow it to send usage data to Microsoft |
+| llama-cpp-python 0.3.38, 476 MB | MIT | yes, through llama.cpp | not checked | Works inside our service, so a crash would end that, too |
+| KoboldCpp 1.127.1 | AGPL-3.0 | not checked | not checked | Left out because of its licence |
+
+## Not checked
+
+PCs that people use, processors without AVX2, Intel, ARM, graphics cards (card W19), battery and heat, how a virus scanner treats the programs,
+a PC without Microsoft's C++ runtime, models larger than 2.5 GB, the first start after a download, and more than one question at a time.
+
+## For W17
+
+Our own build of the source the Mac takes (b13368), without web page and TLS. The finished package cannot be cut down to that, because BoringSSL is
+built into the server's own files. `engines/build.json` says what is built and from what, `engines/build.ps1` builds it on GitHub's Windows machine.
+An ordinary user without a network built it there in 734 seconds (run 51480644840): 24 files, 42 MB, for x64. LLVM's file was signed by LLVM's own release build.
+The engine starts and says its version. Since this build Microsoft's C++ runtime is inside its files, which made them 1.1 MB larger than those of the build before
+(run 51449981418), and Microsoft's `dumpbin` finds no file among those they need that is not a part of Windows. **Not shown for this build:** that a second one gives the same files. There was no
+time for it in that run. The build before was made twice, and both gave the same files.
+
+`engines/answer.ps1` asked it with the small model on 23 December 2026 (runs 51457460510 and 51459485107), as an ordinary user without a network, on 2 threads of a server
+processor: 22 tokens per second, the first step after 0.5 s, 1138 MB of memory at most. It listens on this PC only, refuses a request without the key, and ends
+with its Job Object. An answer and a start can be stopped. The first run found that a stopped start said so a moment before the server had ended; that is
+corrected, and the second run passed every point. These numbers say nothing about PCs that people use.
+Run 51472935651 (b45ef12) asked two kinds of model, Qwen3 0.6B and Granite 4.0 350M. Every point passed for both but one: Granite answered the question that should fill the context too briefly, so a full
+context is shown for Qwen only. The estimate of memory held for both: 1162 of 1133 to 1344 MB, and 531 of 413 to 605 MB. Since then the script asks the models under `candidates` in `engines/engines.json`.
+
+Two runs asked Qwen3 1.7B and Qwen3 4B, each on 2 threads of a server processor. GitHub gives another machine each time:
+
+| | 1.7B, Q8_0 | 4B, Q4_K_M |
+|---|---|---|
+| Answers, Stop, a full context, a conversation it remembers, in both runs | every point passed | every point passed |
+| Tokens per second, AMD EPYC (family 25, run 51505977920) | 9.5 to 9.8 | 8.3 to 9.4 |
+| Tokens per second, Intel with AMX (family 6, model 173, run 51510571123) | 7.4 to 7.5 | 2.7 to 3.3; 2.1 to 2.2 after 767 tokens, which took 34 s to read |
+| Easy questions right, out of 6. A small sample | 5, it said 17 + 25 is 32 | 6 |
+| Most memory with 4,096 tokens, AMD and Intel | 2327 and 4276 MB | 4754 and 5472 MB |
+
+**Both runs were red: the memory was 0.4 to 1.7 GB over the estimate.** The first explanation here, a rule by number type and processor, fitted only the first machine. This is the whole of it, from the source of b13368:
+
+- The engine makes a copy of weights in an order that suits the processor. There are two kinds: `CPU_REPACK` (`repack.cpp`, on x64 for a few types, of these models only the Q4_K of the 4B), and `AMX` (`amx/amx.cpp`, for nearly every type, only
+  on some Intel server processors). It maps the file as well, and on Windows it lets go of nothing of it (`unmap_fragment` in `llama-mmap.cpp` does nothing there). So most of the file was in memory twice.
+- **So the app starts it with `--load-mode none`.** Then no file is mapped (`init_mappings` in `llama-model-loader.cpp`), and each matrix has one place, in the order of the processor or in the one of the file. While loading, `load_all_data` reads a matrix straight into its place, or
+  through one buffer of the size of that matrix, the largest first while the rest is still empty, and frees the buffer at the end. So loading needs no more than answering. In run 51510571123 the 4B took 2 GB less this way, was as fast, and loaded in the same time.
+  The price: these are now the engine's own bytes, which Windows can only move to its page file, while it can drop a mapped file. So the app also compares with what programs may still ask for.
+- A start that is cancelled or fails: the engine is a program of its own, and Windows takes back everything when it ends. The app ends it and waits for that (`close()` in `service/engine.py`). Too little memory is one failed request at the start, before a matrix is read, and the app has a sentence for it.
+- Even then that Intel machine needed 351 MB more than the file has. All of it is `AMX`: the table of the words is also the last matrix of these models, and `AMX` takes only the second use, so it was there twice (304.3 MB); and every 144 bytes in Q4_K get 4 more (46.8 MB; in Q8_0 it would be 4 for 34).
+  The engine's own figures, 2421.92 and 305.03 MB, agree with that to the hundredth. **So the app leaves out the part for AMX**, `ggml-cpu-sapphirerapids.dll` (`left_out` in `engines/built.json`). These processors are in servers and a few workstations; they take the next part, the one for AVX-512.
+  Then no part of the engine keeps any weights of these three models twice, and the estimate needs no table of processors.
+
+`engines/answer.ps1` now looks at this for every model: the engine's own figures must add up to the file and no more, the estimate must hold for the memory in use and for what the engine asked for as its own, and an engine that gets too little must end with the right sentence.
+On a processor with AMX it also tells what the part that is left out would change. In run 51516349119 both larger models passed all of it. No machine with AMX has come since, so that comparison is still open.
+
+**How fast it is on a PC** is not known. The same model wrote 8 to 9 tokens per second on one machine and 2 to 3 on the other, already for a short question, so most of the difference is the machine and not the length of the chat. How much of it was the part for AMX is not known.
+What a long chat costs, run 51516349119 has measured, on one machine of GitHub with two threads and `ggml-cpu-haswell.dll`, and with steps of 512 tokens while reading:
+
+| | Qwen3-1.7B-Q8_0 | Qwen3-4B-Q4_K_M |
+|---|---|---|
+| Loading | 1.3 to 14.6 s | 13.0 and 13.1 s |
+| A short question, 22 tokens: first word, then tokens per second | 1.0 s, 8.7 | 1.7 s, 5.4 |
+| A first message of 767 tokens | 38.1 s, 7.5 | 56.7 s, 4.4 |
+| One of 2,009 tokens | 145.3 s, 4.2 | 160.5 s, 3.3 |
+| The next question in each of these chats, after an answer of 32 tokens | 2.5, 3.2 and 4.7 s | 3.9, 5.7 and 9.3 s |
+| Memory with 4,096 tokens: in use, and its own | 2,327 and 2,384 MB | 3,089 and 3,190 MB |
+| Easy questions right, a very small sample | 5 of 6 | 6 of 6 |
+
+**Reading takes most of the time**, so the app does three things about it. The engine reads in steps of 64 tokens and says after each how far it is (`return_progress`); in a trial on a Mac that was as fast as steps of 512, and Stop did not hold up the next question. What changes from
+question to question stands right before the question, because the engine reads everything again that comes after the first change. And when the oldest messages of a chat go, the rest is moved and not read again (`n_cache_reuse`). One thing stays: the engine compares tokens, and it often
+cuts its own words into other tokens than the same words in a message. So it reads its last answer again. `reading()` in `engines/answer.py` measures all of this; it has not run on Windows yet. The time that the app names comes only from how fast this PC has read before.
+
+**Memory before loading (W20).** `service/memory.py` adds up the parts before a model is loaded: the size of its files, the conversation (4 bytes for each layer, head and number
+of a head, for every token of the context; the head of the file has these numbers), and working space. For the checked model that is 610 + 448 MB, and 1137 to 1163 MB were measured, so
+79 to 105 MB of working space; the two larger models left 113 to 162 MB. The app counts 256 MB and a twentieth of the weights, which is a guess on the careful side: **only models up to 2.5 GB were measured**.
+A model whose table of words is also its last matrix, in one of the types that `CPU_REPACK` takes, would have that table twice; none of the three is one, and the check above would show it. Pictures, graphics
+cards and models with another kind of memory than keys and values are not covered; what the file does not say is left to the engine, which explains itself when it gets too little.
+With little free memory the context gets smaller, in steps of 512 from 4,096 down to 2,048 tokens, and the person is told. Below that nothing is loaded, and the message stays in the box.
+
+Microsoft's C++ runtime is inside its files, so nobody has to install it. Whether an engine built like this may be passed on is not settled: until then `tools/parts.py` refuses to make files to give out with it. The C runtime, `ucrtbase.dll`, is the one of Windows.
+
+`build.ps1` puts this engine into the app when it finds it in `out/engine`, and only if every file has the size and hash of `engines/built.json`, and takes out what `left_out` names there. An
+app built without it is complete otherwise and says that it has no engine. The licence texts of what is inside llama.cpp are in `licences/texts/llama`.
+
+`engines/window.ps1` (the label `window`) uses the whole app with the checked model, as an ordinary user without a network: it chooses the file, asks, stops, kills the
+service and the app during an answer, and looks for the words of a temporary chat in every file of the app.
+Run 51469368786 (0be9d23, the version that unloaded the model after each answer) showed on Windows: a question gets a real answer in the real window, the next question uses it, the first words
+come after 3.5 to 3.9 seconds with 1.8 to 2.5 seconds of loading, a file whose rights the person may not change is refused in words, no engine and no changed rights are left after an answer, a crash
+of the service, the end of the window and a new start, and the words of a temporary chat were in no file that could be read. Some files of WebView2 were locked and could not be searched. The long
+question of that run got a short answer, so Stop and the end by force came with the next run.
+
+Run 51474917467 (fe8053e, the model stays loaded) passed every point. On GitHub's machine, with 2 processor threads and this very small model, so these numbers say nothing about other PCs:
+
+| What | Measured |
+|---|---|
+| First answer, with checking and loading the model | first words after 4.6 s |
+| Next questions, the model still loaded | first words after 0.67 and 0.71 s, 19 to 20 tokens per second |
+| Stop during a long answer | the page is ready after 0.15 s, the half answer is kept and marked |
+| Ready for the sleep of the PC during an answer | 0.04 s |
+
+It also showed, in the real window: one engine runs, in its container, seen from outside. While the model is loaded the container may read this one file, and that is on record. After sleep, a killed
+service, closing the window and ending the app by force during an answer, no engine was left. The rights of the file were as before: at once, and after the end by force with the next start. The
+half answer was there each time. The words of a temporary chat were in no file that could be read; some files of WebView2 are locked while the window is open.
+
+Since then the script first lets the app get its model by itself: a message begins the download, Cancel ends it and holds after a new start, and the button begins it again. Then, with other data, a message
+begins it, the firewall cuts the connection in the middle, and the rest up to the answer needs no press. Meanwhile
+`engines/alone.py` looks whether the container of the engine reaches the network that the app has. This part has not run yet.
+
+`engines/fence.ps1` tried the fence of `docs/proposals/engine-fence.md` with this engine and the small model, as an ordinary user with a working
+network (run 51461898776, windows-2025, no graphics card). Every point passed: files, documents, another model, the internet, names, programs outside of
+the container and starting a program were all refused inside. The engine inside loaded the model in 1.8 s (outside 2.7 s, which ran first) and wrote
+13.5 tokens per second (outside 12.5, middle of three; the machine is shared, so this only shows that the fence costs nothing one would notice).
+Afterwards the rights of all 750 files and folders were as before, byte for byte.

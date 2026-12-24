@@ -1,0 +1,2788 @@
+{
+ "about": "What the store of DENBOX AI for Mac (adcd2de) says about the made-up chats in chats_by_mac.zip. Written by chats_by_mac.py. Do not edit.",
+ "ids": {
+  "garden": 2,
+  "branch": 3,
+  "second branch": 4,
+  "branch in a project": 5,
+  "edited": 6,
+  "copy": 7,
+  "helper": 8,
+  "documents": 9,
+  "left": 10,
+  "house": 11,
+  "knowledge": 12,
+  "case": 13,
+  "long": 14,
+  "archived": 15,
+  "parent gone": 16,
+  "orphan": 17,
+  "once": 18,
+  "draft": 19
+ },
+ "rooms": {
+  "garden": {
+   "current": 2,
+   "parent": null,
+   "branches": [
+    6,
+    5,
+    3
+   ],
+   "rows": [
+    [
+     1,
+     "Wie lege ich einen Kompost an?",
+     "Kompost braucht Luft. Die Straße dorthin sei breit.",
+     "[]",
+     1,
+     1,
+     1,
+     "",
+     "{\"tokens\": 12, \"speed\": 41.5, \"read\": 80, \"load\": 2.1, \"model\": \"Qwen4-35B\"}",
+     "[]"
+    ],
+    [
+     3,
+     "Und im Winter?",
+     "Das ist die zweite Fassung, \"kalt\" und 茶.",
+     "[]",
+     2,
+     2,
+     3,
+     "",
+     "{\"tokens\": 12, \"speed\": 41.5, \"read\": 80, \"load\": 2.1, \"model\": \"Gemma5-9B\"}",
+     "[]"
+    ]
+   ],
+   "votes": [
+    [
+     1,
+     -1
+    ],
+    [
+     3,
+     1
+    ]
+   ],
+   "more": false,
+   "all": [
+    1,
+    3
+   ],
+   "versions": [
+    {
+     "id": 3,
+     "answers": [
+      [
+       2,
+       "Das ist die erste Fassung.",
+       {
+        "tokens": 12,
+        "speed": 41.5,
+        "read": 80,
+        "load": 2.1,
+        "model": "Qwen4-35B"
+       }
+      ],
+      [
+       3,
+       "Das ist die zweite Fassung, \"kalt\" und 茶.",
+       {
+        "tokens": 12,
+        "speed": 41.5,
+        "read": 80,
+        "load": 2.1,
+        "model": "Gemma5-9B"
+       }
+      ],
+      [
+       4,
+       "Das ist die dritte Fassung.",
+       {
+        "tokens": 12,
+        "speed": 41.5,
+        "read": 80,
+        "load": 2.1,
+        "model": "Qwen4-35B",
+        "cut": true
+       }
+      ]
+     ]
+    }
+   ],
+   "notes": [
+    "Ich mag kurze Antworten.",
+    "Der Garten liegt im Schatten."
+   ],
+   "assistant": null,
+   "past": [
+    [
+     "Wie lege ich einen Kompost an?",
+     "Kompost braucht Luft. Die Straße dorthin sei breit.",
+     "[]"
+    ],
+    [
+     "Und im Winter?",
+     "Das ist die zweite Fassung, \"kalt\" und 茶.",
+     "[]"
+    ]
+   ],
+   "markdown": "## Wie lege ich einen Kompost an?\n\nKompost braucht Luft. Die Straße dorthin sei breit.\n\n## Und im Winter?\n\nDas ist die zweite Fassung, \"kalt\" und 茶.",
+   "html": "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">\n<title>Garten</title><style>\n:root{color-scheme:light dark;font:17px/1.6 system-ui}\nmain{max-width:44rem;margin:3rem auto;padding:0 1rem;overflow-wrap:anywhere}\nsection{padding:1rem 0;border-top:1px solid #8888}\np{white-space:pre-wrap}aside{border:2px solid #888;border-radius:8px;padding:.6rem 1rem}h2{font-size:1rem}h1{line-height:1.2}\n</style><main><small>DENBOX AI</small><h1 dir=\"auto\">Garten</h1><section><h2>You</h2><p dir=\"auto\">Wie lege ich einen Kompost an?</p><h2>Assistant</h2><p dir=\"auto\">Kompost braucht Luft. Die Straße dorthin sei breit.</p></section><section><h2>You</h2><p dir=\"auto\">Und im Winter?</p><h2>Assistant</h2><p dir=\"auto\">Das ist die zweite Fassung, &quot;kalt&quot; und 茶.</p></section></main></html>"
+  },
+  "branch": {
+   "current": 3,
+   "parent": 2,
+   "branches": [
+    4
+   ],
+   "rows": [
+    [
+     5,
+     "Wie lege ich einen Kompost an?",
+     "Kompost braucht Luft. Die Straße dorthin sei breit.",
+     "[]",
+     5,
+     1,
+     1,
+     "",
+     "{\"tokens\": 12, \"speed\": 41.5, \"read\": 80, \"load\": 2.1, \"model\": \"Qwen4-35B\"}",
+     "[]"
+    ],
+    [
+     6,
+     "Welche Würmer?",
+     "Rote. L'eau und Café nur wenig.",
+     "[]",
+     6,
+     1,
+     1,
+     "",
+     "{\"tokens\": 12, \"speed\": 41.5, \"read\": 80, \"load\": 2.1, \"model\": \"Qwen4-35B\"}",
+     "[]"
+    ]
+   ],
+   "votes": [],
+   "more": false,
+   "all": [
+    5,
+    6
+   ],
+   "versions": [],
+   "notes": [
+    "Ich mag kurze Antworten.",
+    "Der Garten liegt im Schatten."
+   ],
+   "assistant": null,
+   "past": [
+    [
+     "Wie lege ich einen Kompost an?",
+     "Kompost braucht Luft. Die Straße dorthin sei breit.",
+     "[]"
+    ],
+    [
+     "Welche Würmer?",
+     "Rote. L'eau und Café nur wenig.",
+     "[]"
+    ]
+   ],
+   "markdown": "## Wie lege ich einen Kompost an?\n\nKompost braucht Luft. Die Straße dorthin sei breit.\n\n## Welche Würmer?\n\nRote. L'eau und Café nur wenig.",
+   "html": "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">\n<title>Branch · Garten</title><style>\n:root{color-scheme:light dark;font:17px/1.6 system-ui}\nmain{max-width:44rem;margin:3rem auto;padding:0 1rem;overflow-wrap:anywhere}\nsection{padding:1rem 0;border-top:1px solid #8888}\np{white-space:pre-wrap}aside{border:2px solid #888;border-radius:8px;padding:.6rem 1rem}h2{font-size:1rem}h1{line-height:1.2}\n</style><main><small>DENBOX AI</small><h1 dir=\"auto\">Branch · Garten</h1><section><h2>You</h2><p dir=\"auto\">Wie lege ich einen Kompost an?</p><h2>Assistant</h2><p dir=\"auto\">Kompost braucht Luft. Die Straße dorthin sei breit.</p></section><section><h2>You</h2><p dir=\"auto\">Welche Würmer?</p><h2>Assistant</h2><p dir=\"auto\">Rote. L&#x27;eau und Café nur wenig.</p></section></main></html>"
+  },
+  "second branch": {
+   "current": 4,
+   "parent": 3,
+   "branches": [],
+   "rows": [
+    [
+     7,
+     "Wie lege ich einen Kompost an?",
+     "Kompost braucht Luft. Die Straße dorthin sei breit.",
+     "[]",
+     7,
+     1,
+     1,
+     "",
+     "{\"tokens\": 12, \"speed\": 41.5, \"read\": 80, \"load\": 2.1, \"model\": \"Qwen4-35B\"}",
+     "[]"
+    ]
+   ],
+   "votes": [],
+   "more": false,
+   "all": [
+    7
+   ],
+   "versions": [],
+   "notes": [
+    "Ich mag kurze Antworten.",
+    "Der Garten liegt im Schatten."
+   ],
+   "assistant": null,
+   "past": [
+    [
+     "Wie lege ich einen Kompost an?",
+     "Kompost braucht Luft. Die Straße dorthin sei breit.",
+     "[]"
+    ]
+   ],
+   "markdown": "## Wie lege ich einen Kompost an?\n\nKompost braucht Luft. Die Straße dorthin sei breit.",
+   "html": "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">\n<title>Branch · Branch · Garten</title><style>\n:root{color-scheme:light dark;font:17px/1.6 system-ui}\nmain{max-width:44rem;margin:3rem auto;padding:0 1rem;overflow-wrap:anywhere}\nsection{padding:1rem 0;border-top:1px solid #8888}\np{white-space:pre-wrap}aside{border:2px solid #888;border-radius:8px;padding:.6rem 1rem}h2{font-size:1rem}h1{line-height:1.2}\n</style><main><small>DENBOX AI</small><h1 dir=\"auto\">Branch · Branch · Garten</h1><section><h2>You</h2><p dir=\"auto\">Wie lege ich einen Kompost an?</p><h2>Assistant</h2><p dir=\"auto\">Kompost braucht Luft. Die Straße dorthin sei breit.</p></section></main></html>"
+  },
+  "branch in a project": {
+   "current": 5,
+   "parent": 2,
+   "branches": [],
+   "rows": [
+    [
+     8,
+     "Wie lege ich einen Kompost an?",
+     "Kompost braucht Luft. Die Straße dorthin sei breit.",
+     "[]",
+     8,
+     1,
+     1,
+     "",
+     "{\"tokens\": 12, \"speed\": 41.5, \"read\": 80, \"load\": 2.1, \"model\": \"Qwen4-35B\"}",
+     "[]"
+    ]
+   ],
+   "votes": [],
+   "more": false,
+   "all": [
+    8
+   ],
+   "versions": [],
+   "notes": [
+    "Ich mag kurze Antworten.",
+    "Das Haus ist alt."
+   ],
+   "assistant": null,
+   "past": [
+    [
+     "Wie lege ich einen Kompost an?",
+     "Kompost braucht Luft. Die Straße dorthin sei breit.",
+     "[]"
+    ]
+   ],
+   "markdown": "## Wie lege ich einen Kompost an?\n\nKompost braucht Luft. Die Straße dorthin sei breit.",
+   "html": "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">\n<title>Branch · Garten</title><style>\n:root{color-scheme:light dark;font:17px/1.6 system-ui}\nmain{max-width:44rem;margin:3rem auto;padding:0 1rem;overflow-wrap:anywhere}\nsection{padding:1rem 0;border-top:1px solid #8888}\np{white-space:pre-wrap}aside{border:2px solid #888;border-radius:8px;padding:.6rem 1rem}h2{font-size:1rem}h1{line-height:1.2}\n</style><main><small>DENBOX AI</small><h1 dir=\"auto\">Branch · Garten</h1><section><h2>You</h2><p dir=\"auto\">Wie lege ich einen Kompost an?</p><h2>Assistant</h2><p dir=\"auto\">Kompost braucht Luft. Die Straße dorthin sei breit.</p></section></main></html>"
+  },
+  "edited": {
+   "current": 6,
+   "parent": 2,
+   "branches": [],
+   "rows": [
+    [
+     9,
+     "Wie lege ich ein Beet an?",
+     "Mit Erde.\nZwei\n  Zeilen.",
+     "[]",
+     9,
+     1,
+     1,
+     "",
+     "{\"tokens\": 12, \"speed\": 41.5, \"read\": 80, \"load\": 2.1, \"model\": \"Qwen4-35B\"}",
+     "[]"
+    ]
+   ],
+   "votes": [],
+   "more": false,
+   "all": [
+    9
+   ],
+   "versions": [],
+   "notes": [
+    "Ich mag kurze Antworten.",
+    "Der Garten liegt im Schatten."
+   ],
+   "assistant": null,
+   "past": [
+    [
+     "Wie lege ich ein Beet an?",
+     "Mit Erde.\nZwei\n  Zeilen.",
+     "[]"
+    ]
+   ],
+   "markdown": "## Wie lege ich ein Beet an?\n\nMit Erde.\nZwei\n  Zeilen.",
+   "html": "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">\n<title>Branch · Garten</title><style>\n:root{color-scheme:light dark;font:17px/1.6 system-ui}\nmain{max-width:44rem;margin:3rem auto;padding:0 1rem;overflow-wrap:anywhere}\nsection{padding:1rem 0;border-top:1px solid #8888}\np{white-space:pre-wrap}aside{border:2px solid #888;border-radius:8px;padding:.6rem 1rem}h2{font-size:1rem}h1{line-height:1.2}\n</style><main><small>DENBOX AI</small><h1 dir=\"auto\">Branch · Garten</h1><section><h2>You</h2><p dir=\"auto\">Wie lege ich ein Beet an?</p><h2>Assistant</h2><p dir=\"auto\">Mit Erde.\nZwei\n  Zeilen.</p></section></main></html>"
+  },
+  "copy": {
+   "current": 7,
+   "parent": null,
+   "branches": [],
+   "rows": [
+    [
+     10,
+     "Wie lege ich einen Kompost an?",
+     "Kompost braucht Luft. Die Straße dorthin sei breit.",
+     "[]",
+     10,
+     1,
+     1,
+     "",
+     "{\"tokens\": 12, \"speed\": 41.5, \"read\": 80, \"load\": 2.1, \"model\": \"Qwen4-35B\"}",
+     "[]"
+    ],
+    [
+     11,
+     "Und im Winter?",
+     "Das ist die zweite Fassung, \"kalt\" und 茶.",
+     "[]",
+     11,
+     1,
+     1,
+     "",
+     "{\"tokens\": 12, \"speed\": 41.5, \"read\": 80, \"load\": 2.1, \"model\": \"Gemma5-9B\"}",
+     "[]"
+    ]
+   ],
+   "votes": [],
+   "more": false,
+   "all": [
+    10,
+    11
+   ],
+   "versions": [],
+   "notes": [
+    "Ich mag kurze Antworten.",
+    "Der Garten liegt im Schatten."
+   ],
+   "assistant": null,
+   "past": [
+    [
+     "Wie lege ich einen Kompost an?",
+     "Kompost braucht Luft. Die Straße dorthin sei breit.",
+     "[]"
+    ],
+    [
+     "Und im Winter?",
+     "Das ist die zweite Fassung, \"kalt\" und 茶.",
+     "[]"
+    ]
+   ],
+   "markdown": "## Wie lege ich einen Kompost an?\n\nKompost braucht Luft. Die Straße dorthin sei breit.\n\n## Und im Winter?\n\nDas ist die zweite Fassung, \"kalt\" und 茶.",
+   "html": "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">\n<title>Copy of Garten</title><style>\n:root{color-scheme:light dark;font:17px/1.6 system-ui}\nmain{max-width:44rem;margin:3rem auto;padding:0 1rem;overflow-wrap:anywhere}\nsection{padding:1rem 0;border-top:1px solid #8888}\np{white-space:pre-wrap}aside{border:2px solid #888;border-radius:8px;padding:.6rem 1rem}h2{font-size:1rem}h1{line-height:1.2}\n</style><main><small>DENBOX AI</small><h1 dir=\"auto\">Copy of Garten</h1><section><h2>You</h2><p dir=\"auto\">Wie lege ich einen Kompost an?</p><h2>Assistant</h2><p dir=\"auto\">Kompost braucht Luft. Die Straße dorthin sei breit.</p></section><section><h2>You</h2><p dir=\"auto\">Und im Winter?</p><h2>Assistant</h2><p dir=\"auto\">Das ist die zweite Fassung, &quot;kalt&quot; und 茶.</p></section></main></html>"
+  },
+  "helper": {
+   "current": 8,
+   "parent": null,
+   "branches": [],
+   "rows": [
+    [
+     12,
+     "Was koche ich?",
+     "Suppe, 100 % _genau_ so.",
+     "[]",
+     12,
+     1,
+     1,
+     "",
+     "{\"tokens\": 12, \"speed\": 41.5, \"read\": 80, \"load\": 2.1, \"model\": \"Qwen4-35B\"}",
+     "[]"
+    ]
+   ],
+   "votes": [],
+   "more": false,
+   "all": [
+    12
+   ],
+   "versions": [],
+   "notes": [
+    "Ich mag kurze Antworten."
+   ],
+   "assistant": {
+    "id": 1,
+    "name": "Köchin",
+    "instructions": "Du kochst. Nenne {Menge} und \"Zeit\".",
+    "docs": []
+   },
+   "past": [
+    [
+     "Was koche ich?",
+     "Suppe, 100 % _genau_ so.",
+     "[]"
+    ]
+   ],
+   "markdown": "## Was koche ich?\n\nSuppe, 100 % _genau_ so.",
+   "html": "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">\n<title>Suppe</title><style>\n:root{color-scheme:light dark;font:17px/1.6 system-ui}\nmain{max-width:44rem;margin:3rem auto;padding:0 1rem;overflow-wrap:anywhere}\nsection{padding:1rem 0;border-top:1px solid #8888}\np{white-space:pre-wrap}aside{border:2px solid #888;border-radius:8px;padding:.6rem 1rem}h2{font-size:1rem}h1{line-height:1.2}\n</style><main><small>DENBOX AI</small><h1 dir=\"auto\">Suppe</h1><section><h2>You</h2><p dir=\"auto\">Was koche ich?</p><h2>Assistant</h2><p dir=\"auto\">Suppe, 100 % _genau_ so.</p></section></main></html>"
+  },
+  "documents": {
+   "current": 9,
+   "parent": null,
+   "branches": [],
+   "rows": [
+    [
+     13,
+     "Was steht da?",
+     "Nichts.",
+     "[]",
+     13,
+     1,
+     1,
+     "",
+     "{\"tokens\": 12, \"speed\": 41.5, \"read\": 80, \"load\": 2.1, \"model\": \"Qwen4-35B\"}",
+     "[]"
+    ]
+   ],
+   "votes": [],
+   "more": false,
+   "all": [
+    13
+   ],
+   "versions": [],
+   "notes": [
+    "Ich mag kurze Antworten."
+   ],
+   "assistant": {
+    "id": 2,
+    "name": "Archivar",
+    "instructions": "Nur aus den Akten.",
+    "docs": [
+     1,
+     3
+    ]
+   },
+   "past": [
+    [
+     "Was steht da?",
+     "Nichts.",
+     "[]"
+    ]
+   ],
+   "markdown": "## Was steht da?\n\nNichts.",
+   "html": "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">\n<title>Akten</title><style>\n:root{color-scheme:light dark;font:17px/1.6 system-ui}\nmain{max-width:44rem;margin:3rem auto;padding:0 1rem;overflow-wrap:anywhere}\nsection{padding:1rem 0;border-top:1px solid #8888}\np{white-space:pre-wrap}aside{border:2px solid #888;border-radius:8px;padding:.6rem 1rem}h2{font-size:1rem}h1{line-height:1.2}\n</style><main><small>DENBOX AI</small><h1 dir=\"auto\">Akten</h1><section><h2>You</h2><p dir=\"auto\">Was steht da?</p><h2>Assistant</h2><p dir=\"auto\">Nichts.</p></section></main></html>"
+  },
+  "left": {
+   "current": 10,
+   "parent": null,
+   "branches": [],
+   "rows": [
+    [
+     14,
+     "Noch da?",
+     "Ja.",
+     "[]",
+     14,
+     1,
+     1,
+     "",
+     "{\"tokens\": 12, \"speed\": 41.5, \"read\": 80, \"load\": 2.1, \"model\": \"Qwen4-35B\"}",
+     "[]"
+    ]
+   ],
+   "votes": [],
+   "more": false,
+   "all": [
+    14
+   ],
+   "versions": [],
+   "notes": [
+    "Ich mag kurze Antworten."
+   ],
+   "assistant": null,
+   "past": [
+    [
+     "Noch da?",
+     "Ja.",
+     "[]"
+    ]
+   ],
+   "markdown": "## Noch da?\n\nJa.",
+   "html": "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">\n<title>Ohne Helfer</title><style>\n:root{color-scheme:light dark;font:17px/1.6 system-ui}\nmain{max-width:44rem;margin:3rem auto;padding:0 1rem;overflow-wrap:anywhere}\nsection{padding:1rem 0;border-top:1px solid #8888}\np{white-space:pre-wrap}aside{border:2px solid #888;border-radius:8px;padding:.6rem 1rem}h2{font-size:1rem}h1{line-height:1.2}\n</style><main><small>DENBOX AI</small><h1 dir=\"auto\">Ohne Helfer</h1><section><h2>You</h2><p dir=\"auto\">Noch da?</p><h2>Assistant</h2><p dir=\"auto\">Ja.</p></section></main></html>"
+  },
+  "house": {
+   "current": 11,
+   "parent": null,
+   "branches": [],
+   "rows": [
+    [
+     15,
+     "Was kostet das?",
+     "Viel.",
+     "[\"Harbor-900.txt\"]",
+     15,
+     1,
+     1,
+     "",
+     "{\"tokens\": 12, \"speed\": 41.5, \"read\": 80, \"load\": 2.1, \"model\": \"Qwen4-35B\"}",
+     "[]"
+    ]
+   ],
+   "votes": [],
+   "more": false,
+   "all": [
+    15
+   ],
+   "versions": [],
+   "notes": [
+    "Ich mag kurze Antworten.",
+    "Das Haus ist alt."
+   ],
+   "assistant": null,
+   "past": [
+    [
+     "Was kostet das?",
+     "Viel.",
+     "[\"Harbor-900.txt\"]"
+    ]
+   ],
+   "markdown": "## Was kostet das?\n\nViel.",
+   "html": "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">\n<title>Haus</title><style>\n:root{color-scheme:light dark;font:17px/1.6 system-ui}\nmain{max-width:44rem;margin:3rem auto;padding:0 1rem;overflow-wrap:anywhere}\nsection{padding:1rem 0;border-top:1px solid #8888}\np{white-space:pre-wrap}aside{border:2px solid #888;border-radius:8px;padding:.6rem 1rem}h2{font-size:1rem}h1{line-height:1.2}\n</style><main><small>DENBOX AI</small><h1 dir=\"auto\">Haus</h1><section><h2>You</h2><p dir=\"auto\">Was kostet das?</p><h2>Assistant</h2><p dir=\"auto\">Viel.</p></section></main></html>"
+  },
+  "knowledge": {
+   "current": 12,
+   "parent": null,
+   "branches": [],
+   "rows": [
+    [
+     16,
+     "Was sagt der Vertrag?",
+     "Er endet. [1]\n\n**Sources**\n- [1] vertrag.pdf, page 2",
+     "[]",
+     16,
+     1,
+     1,
+     "",
+     "{\"tokens\": 12, \"speed\": 41.5, \"read\": 80, \"load\": 2.1, \"model\": \"Qwen4-35B\"}",
+     "[]"
+    ]
+   ],
+   "votes": [],
+   "more": false,
+   "all": [
+    16
+   ],
+   "versions": [],
+   "notes": [
+    "Ich mag kurze Antworten."
+   ],
+   "assistant": null,
+   "past": [
+    [
+     "Was sagt der Vertrag?",
+     "Er endet. [1]\n\n**Sources**\n- [1] vertrag.pdf, page 2",
+     "[]"
+    ]
+   ],
+   "markdown": "## Was sagt der Vertrag?\n\nEr endet. [1]\n\n**Sources**\n- [1] vertrag.pdf, page 2",
+   "html": "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">\n<title>Aus Akten</title><style>\n:root{color-scheme:light dark;font:17px/1.6 system-ui}\nmain{max-width:44rem;margin:3rem auto;padding:0 1rem;overflow-wrap:anywhere}\nsection{padding:1rem 0;border-top:1px solid #8888}\np{white-space:pre-wrap}aside{border:2px solid #888;border-radius:8px;padding:.6rem 1rem}h2{font-size:1rem}h1{line-height:1.2}\n</style><main><small>DENBOX AI</small><h1 dir=\"auto\">Aus Akten</h1><section><h2>You</h2><p dir=\"auto\">Was sagt der Vertrag?</p><h2>Assistant</h2><p dir=\"auto\">Er endet. [1]\n\n**Sources**\n- [1] vertrag.pdf, page 2</p></section></main></html>"
+  },
+  "case": {
+   "current": 13,
+   "parent": null,
+   "branches": [],
+   "rows": [
+    [
+     17,
+     "Vergleiche.",
+     "Zwei Widersprüche.",
+     "[]",
+     17,
+     1,
+     1,
+     "",
+     "{\"tokens\": 12, \"speed\": 41.5, \"read\": 80, \"load\": 2.1, \"model\": \"Qwen4-35B\"}",
+     "[]"
+    ]
+   ],
+   "votes": [],
+   "more": false,
+   "all": [
+    17
+   ],
+   "versions": [],
+   "notes": [
+    "Ich mag kurze Antworten."
+   ],
+   "assistant": null,
+   "past": [
+    [
+     "Vergleiche.",
+     "Zwei Widersprüche.",
+     "[]"
+    ]
+   ],
+   "markdown": "## Vergleiche.\n\nZwei Widersprüche.",
+   "html": "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">\n<title>Fall</title><style>\n:root{color-scheme:light dark;font:17px/1.6 system-ui}\nmain{max-width:44rem;margin:3rem auto;padding:0 1rem;overflow-wrap:anywhere}\nsection{padding:1rem 0;border-top:1px solid #8888}\np{white-space:pre-wrap}aside{border:2px solid #888;border-radius:8px;padding:.6rem 1rem}h2{font-size:1rem}h1{line-height:1.2}\n</style><main><small>DENBOX AI</small><h1 dir=\"auto\">Fall</h1><section><h2>You</h2><p dir=\"auto\">Vergleiche.</p><h2>Assistant</h2><p dir=\"auto\">Zwei Widersprüche.</p></section></main></html>"
+  },
+  "long": {
+   "current": 14,
+   "parent": null,
+   "branches": [],
+   "rows": [
+    [
+     22,
+     "Frage 4",
+     "Antwort 4",
+     "[]",
+     22,
+     1,
+     1,
+     "",
+     "{\"tokens\": 12, \"speed\": 41.5, \"read\": 80, \"load\": 2.1, \"model\": \"Qwen4-35B\"}",
+     "[]"
+    ],
+    [
+     23,
+     "Frage 5",
+     "Antwort 5",
+     "[]",
+     23,
+     1,
+     1,
+     "",
+     "{\"tokens\": 12, \"speed\": 41.5, \"read\": 80, \"load\": 2.1, \"model\": \"Qwen4-35B\"}",
+     "[]"
+    ],
+    [
+     24,
+     "Frage 6",
+     "Antwort 6",
+     "[]",
+     24,
+     1,
+     1,
+     "",
+     "{\"tokens\": 12, \"speed\": 41.5, \"read\": 80, \"load\": 2.1, \"model\": \"Qwen4-35B\"}",
+     "[]"
+    ],
+    [
+     25,
+     "Frage 7",
+     "Antwort 7",
+     "[]",
+     25,
+     1,
+     1,
+     "",
+     "{\"tokens\": 12, \"speed\": 41.5, \"read\": 80, \"load\": 2.1, \"model\": \"Qwen4-35B\"}",
+     "[]"
+    ],
+    [
+     26,
+     "Frage 8",
+     "Antwort 8",
+     "[]",
+     26,
+     1,
+     1,
+     "",
+     "{\"tokens\": 12, \"speed\": 41.5, \"read\": 80, \"load\": 2.1, \"model\": \"Qwen4-35B\"}",
+     "[]"
+    ],
+    [
+     27,
+     "Frage 9",
+     "Antwort 9",
+     "[]",
+     27,
+     1,
+     1,
+     "",
+     "{\"tokens\": 12, \"speed\": 41.5, \"read\": 80, \"load\": 2.1, \"model\": \"Qwen4-35B\"}",
+     "[]"
+    ],
+    [
+     28,
+     "Frage 10",
+     "Antwort 10",
+     "[]",
+     28,
+     1,
+     1,
+     "",
+     "{\"tokens\": 12, \"speed\": 41.5, \"read\": 80, \"load\": 2.1, \"model\": \"Qwen4-35B\"}",
+     "[]"
+    ],
+    [
+     29,
+     "Frage 11",
+     "Antwort 11",
+     "[]",
+     29,
+     1,
+     1,
+     "",
+     "{\"tokens\": 12, \"speed\": 41.5, \"read\": 80, \"load\": 2.1, \"model\": \"Qwen4-35B\"}",
+     "[]"
+    ],
+    [
+     30,
+     "Frage 12",
+     "Antwort 12",
+     "[]",
+     30,
+     1,
+     1,
+     "",
+     "{\"tokens\": 12, \"speed\": 41.5, \"read\": 80, \"load\": 2.1, \"model\": \"Qwen4-35B\"}",
+     "[]"
+    ],
+    [
+     31,
+     "Frage 13",
+     "Antwort 13",
+     "[]",
+     31,
+     1,
+     1,
+     "",
+     "{\"tokens\": 12, \"speed\": 41.5, \"read\": 80, \"load\": 2.1, \"model\": \"Qwen4-35B\"}",
+     "[]"
+    ],
+    [
+     32,
+     "Frage 14",
+     "Antwort 14",
+     "[]",
+     32,
+     1,
+     1,
+     "",
+     "{\"tokens\": 12, \"speed\": 41.5, \"read\": 80, \"load\": 2.1, \"model\": \"Qwen4-35B\"}",
+     "[]"
+    ],
+    [
+     33,
+     "Frage 15",
+     "Antwort 15",
+     "[]",
+     33,
+     1,
+     1,
+     "",
+     "{\"tokens\": 12, \"speed\": 41.5, \"read\": 80, \"load\": 2.1, \"model\": \"Qwen4-35B\"}",
+     "[]"
+    ],
+    [
+     34,
+     "Frage 16",
+     "Antwort 16",
+     "[]",
+     34,
+     1,
+     1,
+     "",
+     "{\"tokens\": 12, \"speed\": 41.5, \"read\": 80, \"load\": 2.1, \"model\": \"Qwen4-35B\"}",
+     "[]"
+    ],
+    [
+     35,
+     "Frage 17",
+     "Antwort 17",
+     "[]",
+     35,
+     1,
+     1,
+     "",
+     "{\"tokens\": 12, \"speed\": 41.5, \"read\": 80, \"load\": 2.1, \"model\": \"Qwen4-35B\"}",
+     "[]"
+    ],
+    [
+     36,
+     "Frage 18",
+     "Antwort 18",
+     "[]",
+     36,
+     1,
+     1,
+     "",
+     "{\"tokens\": 12, \"speed\": 41.5, \"read\": 80, \"load\": 2.1, \"model\": \"Qwen4-35B\"}",
+     "[]"
+    ],
+    [
+     37,
+     "Frage 19",
+     "Antwort 19",
+     "[]",
+     37,
+     1,
+     1,
+     "",
+     "{\"tokens\": 12, \"speed\": 41.5, \"read\": 80, \"load\": 2.1, \"model\": \"Qwen4-35B\"}",
+     "[]"
+    ],
+    [
+     38,
+     "Frage 20",
+     "Antwort 20",
+     "[]",
+     38,
+     1,
+     1,
+     "",
+     "{\"tokens\": 12, \"speed\": 41.5, \"read\": 80, \"load\": 2.1, \"model\": \"Qwen4-35B\"}",
+     "[]"
+    ],
+    [
+     39,
+     "Frage 21",
+     "Antwort 21",
+     "[]",
+     39,
+     1,
+     1,
+     "",
+     "{\"tokens\": 12, \"speed\": 41.5, \"read\": 80, \"load\": 2.1, \"model\": \"Qwen4-35B\"}",
+     "[]"
+    ],
+    [
+     40,
+     "Frage 22",
+     "Antwort 22",
+     "[]",
+     40,
+     1,
+     1,
+     "",
+     "{\"tokens\": 12, \"speed\": 41.5, \"read\": 80, \"load\": 2.1, \"model\": \"Qwen4-35B\"}",
+     "[]"
+    ],
+    [
+     41,
+     "Frage 23",
+     "Antwort 23",
+     "[]",
+     41,
+     1,
+     1,
+     "",
+     "{\"tokens\": 12, \"speed\": 41.5, \"read\": 80, \"load\": 2.1, \"model\": \"Qwen4-35B\"}",
+     "[]"
+    ],
+    [
+     42,
+     "Frage 24",
+     "Antwort 24",
+     "[]",
+     42,
+     1,
+     1,
+     "",
+     "{\"tokens\": 12, \"speed\": 41.5, \"read\": 80, \"load\": 2.1, \"model\": \"Qwen4-35B\"}",
+     "[]"
+    ],
+    [
+     43,
+     "Frage 25",
+     "Antwort 25",
+     "[]",
+     43,
+     1,
+     1,
+     "",
+     "{\"tokens\": 12, \"speed\": 41.5, \"read\": 80, \"load\": 2.1, \"model\": \"Qwen4-35B\"}",
+     "[]"
+    ],
+    [
+     44,
+     "Frage 26",
+     "Antwort 26",
+     "[]",
+     44,
+     1,
+     1,
+     "",
+     "{\"tokens\": 12, \"speed\": 41.5, \"read\": 80, \"load\": 2.1, \"model\": \"Qwen4-35B\"}",
+     "[]"
+    ],
+    [
+     45,
+     "Frage 27",
+     "Antwort 27",
+     "[]",
+     45,
+     1,
+     1,
+     "",
+     "{\"tokens\": 12, \"speed\": 41.5, \"read\": 80, \"load\": 2.1, \"model\": \"Qwen4-35B\"}",
+     "[]"
+    ],
+    [
+     46,
+     "Frage 28",
+     "Antwort 28",
+     "[]",
+     46,
+     1,
+     1,
+     "",
+     "{\"tokens\": 12, \"speed\": 41.5, \"read\": 80, \"load\": 2.1, \"model\": \"Qwen4-35B\"}",
+     "[]"
+    ],
+    [
+     47,
+     "Frage 29",
+     "Antwort 29",
+     "[]",
+     47,
+     1,
+     1,
+     "",
+     "{\"tokens\": 12, \"speed\": 41.5, \"read\": 80, \"load\": 2.1, \"model\": \"Qwen4-35B\"}",
+     "[]"
+    ],
+    [
+     48,
+     "Frage 30",
+     "Antwort 30",
+     "[]",
+     48,
+     1,
+     1,
+     "",
+     "{\"tokens\": 12, \"speed\": 41.5, \"read\": 80, \"load\": 2.1, \"model\": \"Qwen4-35B\"}",
+     "[]"
+    ],
+    [
+     49,
+     "Frage 31",
+     "Antwort 31",
+     "[]",
+     49,
+     1,
+     1,
+     "",
+     "{\"tokens\": 12, \"speed\": 41.5, \"read\": 80, \"load\": 2.1, \"model\": \"Qwen4-35B\"}",
+     "[]"
+    ],
+    [
+     50,
+     "Frage 32",
+     "Antwort 32",
+     "[]",
+     50,
+     1,
+     1,
+     "",
+     "{\"tokens\": 12, \"speed\": 41.5, \"read\": 80, \"load\": 2.1, \"model\": \"Qwen4-35B\"}",
+     "[]"
+    ],
+    [
+     51,
+     "Frage 33",
+     "Antwort 33",
+     "[]",
+     51,
+     1,
+     1,
+     "",
+     "{\"tokens\": 12, \"speed\": 41.5, \"read\": 80, \"load\": 2.1, \"model\": \"Qwen4-35B\"}",
+     "[]"
+    ],
+    [
+     52,
+     "Frage 34",
+     "Antwort 34",
+     "[]",
+     52,
+     1,
+     1,
+     "",
+     "{\"tokens\": 12, \"speed\": 41.5, \"read\": 80, \"load\": 2.1, \"model\": \"Qwen4-35B\"}",
+     "[]"
+    ],
+    [
+     53,
+     "Frage 35",
+     "Antwort 35",
+     "[]",
+     53,
+     1,
+     1,
+     "",
+     "{\"tokens\": 12, \"speed\": 41.5, \"read\": 80, \"load\": 2.1, \"model\": \"Qwen4-35B\"}",
+     "[]"
+    ],
+    [
+     54,
+     "Frage 36",
+     "Antwort 36",
+     "[]",
+     54,
+     1,
+     1,
+     "",
+     "{\"tokens\": 12, \"speed\": 41.5, \"read\": 80, \"load\": 2.1, \"model\": \"Qwen4-35B\"}",
+     "[]"
+    ],
+    [
+     55,
+     "Frage 37",
+     "Antwort 37",
+     "[]",
+     55,
+     1,
+     1,
+     "",
+     "{\"tokens\": 12, \"speed\": 41.5, \"read\": 80, \"load\": 2.1, \"model\": \"Qwen4-35B\"}",
+     "[]"
+    ],
+    [
+     56,
+     "Frage 38",
+     "Antwort 38",
+     "[]",
+     56,
+     1,
+     1,
+     "",
+     "{\"tokens\": 12, \"speed\": 41.5, \"read\": 80, \"load\": 2.1, \"model\": \"Qwen4-35B\"}",
+     "[]"
+    ],
+    [
+     57,
+     "Frage 39",
+     "Antwort 39",
+     "[]",
+     57,
+     1,
+     1,
+     "",
+     "{\"tokens\": 12, \"speed\": 41.5, \"read\": 80, \"load\": 2.1, \"model\": \"Qwen4-35B\"}",
+     "[]"
+    ]
+   ],
+   "votes": [],
+   "more": true,
+   "all": [
+    18,
+    19,
+    20,
+    21,
+    22,
+    23,
+    24,
+    25,
+    26,
+    27,
+    28,
+    29,
+    30,
+    31,
+    32,
+    33,
+    34,
+    35,
+    36,
+    37,
+    38,
+    39,
+    40,
+    41,
+    42,
+    43,
+    44,
+    45,
+    46,
+    47,
+    48,
+    49,
+    50,
+    51,
+    52,
+    53,
+    54,
+    55,
+    56,
+    57
+   ],
+   "versions": [],
+   "notes": [
+    "Ich mag kurze Antworten."
+   ],
+   "assistant": null,
+   "past": [
+    [
+     "Frage 32",
+     "Antwort 32",
+     "[]"
+    ],
+    [
+     "Frage 33",
+     "Antwort 33",
+     "[]"
+    ],
+    [
+     "Frage 34",
+     "Antwort 34",
+     "[]"
+    ],
+    [
+     "Frage 35",
+     "Antwort 35",
+     "[]"
+    ],
+    [
+     "Frage 36",
+     "Antwort 36",
+     "[]"
+    ],
+    [
+     "Frage 37",
+     "Antwort 37",
+     "[]"
+    ],
+    [
+     "Frage 38",
+     "Antwort 38",
+     "[]"
+    ],
+    [
+     "Frage 39",
+     "Antwort 39",
+     "[]"
+    ]
+   ],
+   "markdown": "## Frage 0\n\nAntwort 0\n\n## Frage 1\n\nAntwort 1\n\n## Frage 2\n\nAntwort 2\n\n## Frage 3\n\nAntwort 3\n\n## Frage 4\n\nAntwort 4\n\n## Frage 5\n\nAntwort 5\n\n## Frage 6\n\nAntwort 6\n\n## Frage 7\n\nAntwort 7\n\n## Frage 8\n\nAntwort 8\n\n## Frage 9\n\nAntwort 9\n\n## Frage 10\n\nAntwort 10\n\n## Frage 11\n\nAntwort 11\n\n## Frage 12\n\nAntwort 12\n\n## Frage 13\n\nAntwort 13\n\n## Frage 14\n\nAntwort 14\n\n## Frage 15\n\nAntwort 15\n\n## Frage 16\n\nAntwort 16\n\n## Frage 17\n\nAntwort 17\n\n## Frage 18\n\nAntwort 18\n\n## Frage 19\n\nAntwort 19\n\n## Frage 20\n\nAntwort 20\n\n## Frage 21\n\nAntwort 21\n\n## Frage 22\n\nAntwort 22\n\n## Frage 23\n\nAntwort 23\n\n## Frage 24\n\nAntwort 24\n\n## Frage 25\n\nAntwort 25\n\n## Frage 26\n\nAntwort 26\n\n## Frage 27\n\nAntwort 27\n\n## Frage 28\n\nAntwort 28\n\n## Frage 29\n\nAntwort 29\n\n## Frage 30\n\nAntwort 30\n\n## Frage 31\n\nAntwort 31\n\n## Frage 32\n\nAntwort 32\n\n## Frage 33\n\nAntwort 33\n\n## Frage 34\n\nAntwort 34\n\n## Frage 35\n\nAntwort 35\n\n## Frage 36\n\nAntwort 36\n\n## Frage 37\n\nAntwort 37\n\n## Frage 38\n\nAntwort 38\n\n## Frage 39\n\nAntwort 39",
+   "html": "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">\n<title>Lang</title><style>\n:root{color-scheme:light dark;font:17px/1.6 system-ui}\nmain{max-width:44rem;margin:3rem auto;padding:0 1rem;overflow-wrap:anywhere}\nsection{padding:1rem 0;border-top:1px solid #8888}\np{white-space:pre-wrap}aside{border:2px solid #888;border-radius:8px;padding:.6rem 1rem}h2{font-size:1rem}h1{line-height:1.2}\n</style><main><small>DENBOX AI</small><h1 dir=\"auto\">Lang</h1><section><h2>You</h2><p dir=\"auto\">Frage 0</p><h2>Assistant</h2><p dir=\"auto\">Antwort 0</p></section><section><h2>You</h2><p dir=\"auto\">Frage 1</p><h2>Assistant</h2><p dir=\"auto\">Antwort 1</p></section><section><h2>You</h2><p dir=\"auto\">Frage 2</p><h2>Assistant</h2><p dir=\"auto\">Antwort 2</p></section><section><h2>You</h2><p dir=\"auto\">Frage 3</p><h2>Assistant</h2><p dir=\"auto\">Antwort 3</p></section><section><h2>You</h2><p dir=\"auto\">Frage 4</p><h2>Assistant</h2><p dir=\"auto\">Antwort 4</p></section><section><h2>You</h2><p dir=\"auto\">Frage 5</p><h2>Assistant</h2><p dir=\"auto\">Antwort 5</p></section><section><h2>You</h2><p dir=\"auto\">Frage 6</p><h2>Assistant</h2><p dir=\"auto\">Antwort 6</p></section><section><h2>You</h2><p dir=\"auto\">Frage 7</p><h2>Assistant</h2><p dir=\"auto\">Antwort 7</p></section><section><h2>You</h2><p dir=\"auto\">Frage 8</p><h2>Assistant</h2><p dir=\"auto\">Antwort 8</p></section><section><h2>You</h2><p dir=\"auto\">Frage 9</p><h2>Assistant</h2><p dir=\"auto\">Antwort 9</p></section><section><h2>You</h2><p dir=\"auto\">Frage 10</p><h2>Assistant</h2><p dir=\"auto\">Antwort 10</p></section><section><h2>You</h2><p dir=\"auto\">Frage 11</p><h2>Assistant</h2><p dir=\"auto\">Antwort 11</p></section><section><h2>You</h2><p dir=\"auto\">Frage 12</p><h2>Assistant</h2><p dir=\"auto\">Antwort 12</p></section><section><h2>You</h2><p dir=\"auto\">Frage 13</p><h2>Assistant</h2><p dir=\"auto\">Antwort 13</p></section><section><h2>You</h2><p dir=\"auto\">Frage 14</p><h2>Assistant</h2><p dir=\"auto\">Antwort 14</p></section><section><h2>You</h2><p dir=\"auto\">Frage 15</p><h2>Assistant</h2><p dir=\"auto\">Antwort 15</p></section><section><h2>You</h2><p dir=\"auto\">Frage 16</p><h2>Assistant</h2><p dir=\"auto\">Antwort 16</p></section><section><h2>You</h2><p dir=\"auto\">Frage 17</p><h2>Assistant</h2><p dir=\"auto\">Antwort 17</p></section><section><h2>You</h2><p dir=\"auto\">Frage 18</p><h2>Assistant</h2><p dir=\"auto\">Antwort 18</p></section><section><h2>You</h2><p dir=\"auto\">Frage 19</p><h2>Assistant</h2><p dir=\"auto\">Antwort 19</p></section><section><h2>You</h2><p dir=\"auto\">Frage 20</p><h2>Assistant</h2><p dir=\"auto\">Antwort 20</p></section><section><h2>You</h2><p dir=\"auto\">Frage 21</p><h2>Assistant</h2><p dir=\"auto\">Antwort 21</p></section><section><h2>You</h2><p dir=\"auto\">Frage 22</p><h2>Assistant</h2><p dir=\"auto\">Antwort 22</p></section><section><h2>You</h2><p dir=\"auto\">Frage 23</p><h2>Assistant</h2><p dir=\"auto\">Antwort 23</p></section><section><h2>You</h2><p dir=\"auto\">Frage 24</p><h2>Assistant</h2><p dir=\"auto\">Antwort 24</p></section><section><h2>You</h2><p dir=\"auto\">Frage 25</p><h2>Assistant</h2><p dir=\"auto\">Antwort 25</p></section><section><h2>You</h2><p dir=\"auto\">Frage 26</p><h2>Assistant</h2><p dir=\"auto\">Antwort 26</p></section><section><h2>You</h2><p dir=\"auto\">Frage 27</p><h2>Assistant</h2><p dir=\"auto\">Antwort 27</p></section><section><h2>You</h2><p dir=\"auto\">Frage 28</p><h2>Assistant</h2><p dir=\"auto\">Antwort 28</p></section><section><h2>You</h2><p dir=\"auto\">Frage 29</p><h2>Assistant</h2><p dir=\"auto\">Antwort 29</p></section><section><h2>You</h2><p dir=\"auto\">Frage 30</p><h2>Assistant</h2><p dir=\"auto\">Antwort 30</p></section><section><h2>You</h2><p dir=\"auto\">Frage 31</p><h2>Assistant</h2><p dir=\"auto\">Antwort 31</p></section><section><h2>You</h2><p dir=\"auto\">Frage 32</p><h2>Assistant</h2><p dir=\"auto\">Antwort 32</p></section><section><h2>You</h2><p dir=\"auto\">Frage 33</p><h2>Assistant</h2><p dir=\"auto\">Antwort 33</p></section><section><h2>You</h2><p dir=\"auto\">Frage 34</p><h2>Assistant</h2><p dir=\"auto\">Antwort 34</p></section><section><h2>You</h2><p dir=\"auto\">Frage 35</p><h2>Assistant</h2><p dir=\"auto\">Antwort 35</p></section><section><h2>You</h2><p dir=\"auto\">Frage 36</p><h2>Assistant</h2><p dir=\"auto\">Antwort 36</p></section><section><h2>You</h2><p dir=\"auto\">Frage 37</p><h2>Assistant</h2><p dir=\"auto\">Antwort 37</p></section><section><h2>You</h2><p dir=\"auto\">Frage 38</p><h2>Assistant</h2><p dir=\"auto\">Antwort 38</p></section><section><h2>You</h2><p dir=\"auto\">Frage 39</p><h2>Assistant</h2><p dir=\"auto\">Antwort 39</p></section></main></html>"
+  },
+  "archived": {
+   "current": 15,
+   "parent": null,
+   "branches": [],
+   "rows": [
+    [
+     58,
+     "Alt?",
+     "Hier steht Archivwort.",
+     "[]",
+     58,
+     1,
+     1,
+     "",
+     "{\"tokens\": 12, \"speed\": 41.5, \"read\": 80, \"load\": 2.1, \"model\": \"Qwen4-35B\"}",
+     "[]"
+    ]
+   ],
+   "votes": [],
+   "more": false,
+   "all": [
+    58
+   ],
+   "versions": [],
+   "notes": [
+    "Ich mag kurze Antworten."
+   ],
+   "assistant": null,
+   "past": [
+    [
+     "Alt?",
+     "Hier steht Archivwort.",
+     "[]"
+    ]
+   ],
+   "markdown": "## Alt?\n\nHier steht Archivwort.",
+   "html": "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">\n<title>Alt</title><style>\n:root{color-scheme:light dark;font:17px/1.6 system-ui}\nmain{max-width:44rem;margin:3rem auto;padding:0 1rem;overflow-wrap:anywhere}\nsection{padding:1rem 0;border-top:1px solid #8888}\np{white-space:pre-wrap}aside{border:2px solid #888;border-radius:8px;padding:.6rem 1rem}h2{font-size:1rem}h1{line-height:1.2}\n</style><main><small>DENBOX AI</small><h1 dir=\"auto\">Alt</h1><section><h2>You</h2><p dir=\"auto\">Alt?</p><h2>Assistant</h2><p dir=\"auto\">Hier steht Archivwort.</p></section></main></html>"
+  },
+  "orphan": {
+   "current": 17,
+   "parent": null,
+   "branches": [],
+   "rows": [
+    [
+     60,
+     "Elternfrage",
+     "Papierkorb eins",
+     "[]",
+     60,
+     1,
+     1,
+     "",
+     "{\"tokens\": 12, \"speed\": 41.5, \"read\": 80, \"load\": 2.1, \"model\": \"Qwen4-35B\"}",
+     "[]"
+    ]
+   ],
+   "votes": [],
+   "more": false,
+   "all": [
+    60
+   ],
+   "versions": [],
+   "notes": [
+    "Ich mag kurze Antworten."
+   ],
+   "assistant": null,
+   "past": [
+    [
+     "Elternfrage",
+     "Papierkorb eins",
+     "[]"
+    ]
+   ],
+   "markdown": "## Elternfrage\n\nPapierkorb eins",
+   "html": "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">\n<title>Branch · Eltern</title><style>\n:root{color-scheme:light dark;font:17px/1.6 system-ui}\nmain{max-width:44rem;margin:3rem auto;padding:0 1rem;overflow-wrap:anywhere}\nsection{padding:1rem 0;border-top:1px solid #8888}\np{white-space:pre-wrap}aside{border:2px solid #888;border-radius:8px;padding:.6rem 1rem}h2{font-size:1rem}h1{line-height:1.2}\n</style><main><small>DENBOX AI</small><h1 dir=\"auto\">Branch · Eltern</h1><section><h2>You</h2><p dir=\"auto\">Elternfrage</p><h2>Assistant</h2><p dir=\"auto\">Papierkorb eins</p></section></main></html>"
+  },
+  "once": {
+   "current": 18,
+   "parent": null,
+   "branches": [],
+   "rows": [
+    [
+     61,
+     "Nur hier ein anderes Modell",
+     "Gut.",
+     "[]",
+     61,
+     1,
+     1,
+     "",
+     "{\"tokens\": 12, \"speed\": 41.5, \"read\": 80, \"load\": 2.1, \"model\": \"Once-2B\"}",
+     "[]"
+    ]
+   ],
+   "votes": [],
+   "more": false,
+   "all": [
+    61
+   ],
+   "versions": [],
+   "notes": [
+    "Ich mag kurze Antworten."
+   ],
+   "assistant": null,
+   "past": [
+    [
+     "Nur hier ein anderes Modell",
+     "Gut.",
+     "[]"
+    ]
+   ],
+   "markdown": "## Nur hier ein anderes Modell\n\nGut.",
+   "html": "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">\n<title>Einmal</title><style>\n:root{color-scheme:light dark;font:17px/1.6 system-ui}\nmain{max-width:44rem;margin:3rem auto;padding:0 1rem;overflow-wrap:anywhere}\nsection{padding:1rem 0;border-top:1px solid #8888}\np{white-space:pre-wrap}aside{border:2px solid #888;border-radius:8px;padding:.6rem 1rem}h2{font-size:1rem}h1{line-height:1.2}\n</style><main><small>DENBOX AI</small><h1 dir=\"auto\">Einmal</h1><section><h2>You</h2><p dir=\"auto\">Nur hier ein anderes Modell</p><h2>Assistant</h2><p dir=\"auto\">Gut.</p></section></main></html>"
+  },
+  "draft": {
+   "current": 19,
+   "parent": null,
+   "branches": [],
+   "rows": [],
+   "votes": [],
+   "more": false,
+   "all": [],
+   "versions": [],
+   "notes": [
+    "Ich mag kurze Antworten."
+   ],
+   "assistant": null,
+   "past": [],
+   "markdown": "",
+   "html": "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">\n<title>Entwurf</title><style>\n:root{color-scheme:light dark;font:17px/1.6 system-ui}\nmain{max-width:44rem;margin:3rem auto;padding:0 1rem;overflow-wrap:anywhere}\nsection{padding:1rem 0;border-top:1px solid #8888}\np{white-space:pre-wrap}aside{border:2px solid #888;border-radius:8px;padding:.6rem 1rem}h2{font-size:1rem}h1{line-height:1.2}\n</style><main><small>DENBOX AI</small><h1 dir=\"auto\">Entwurf</h1></main></html>"
+  }
+ },
+ "list": [
+  [
+   2,
+   "Garten",
+   "Garten",
+   1,
+   0,
+   "Antworte kurz.\nNur Deutsch.",
+   0,
+   0,
+   0.0,
+   1766000008.0,
+   "",
+   0,
+   null,
+   ""
+  ],
+  [
+   19,
+   "Entwurf",
+   "",
+   0,
+   0,
+   "",
+   0,
+   0,
+   0.0,
+   1766000079.0,
+   "Noch nicht\ngesendet “…”",
+   0,
+   null,
+   ""
+  ],
+  [
+   18,
+   "Einmal",
+   "",
+   0,
+   0,
+   "",
+   0,
+   0,
+   0.0,
+   1766000078.0,
+   "",
+   0,
+   null,
+   ""
+  ],
+  [
+   17,
+   "Branch · Eltern",
+   "",
+   0,
+   0,
+   "",
+   0,
+   0,
+   0.0,
+   1766000075.0,
+   "",
+   0,
+   null,
+   ""
+  ],
+  [
+   16,
+   "Eltern",
+   "",
+   0,
+   0,
+   "",
+   0,
+   0,
+   1766000076.0,
+   1766000074.0,
+   "",
+   0,
+   null,
+   ""
+  ],
+  [
+   15,
+   "Alt",
+   "",
+   0,
+   1,
+   "",
+   1,
+   0,
+   0.0,
+   1766000072.0,
+   "",
+   0,
+   null,
+   ""
+  ],
+  [
+   14,
+   "Lang",
+   "",
+   0,
+   0,
+   "",
+   0,
+   0,
+   0.0,
+   1766000070.0,
+   "",
+   0,
+   null,
+   ""
+  ],
+  [
+   13,
+   "Fall",
+   "Case: Muster",
+   0,
+   0,
+   "",
+   0,
+   0,
+   0.0,
+   1766000029.0,
+   "",
+   0,
+   null,
+   ""
+  ],
+  [
+   12,
+   "Aus Akten",
+   "",
+   0,
+   0,
+   "",
+   0,
+   0,
+   0.0,
+   1766000027.0,
+   "",
+   0,
+   null,
+   ""
+  ],
+  [
+   11,
+   "Haus",
+   "Haus",
+   0,
+   0,
+   "",
+   0,
+   0,
+   0.0,
+   1766000025.0,
+   "",
+   1,
+   null,
+   ""
+  ],
+  [
+   10,
+   "Ohne Helfer",
+   "",
+   0,
+   0,
+   "",
+   0,
+   0,
+   0.0,
+   1766000023.0,
+   "",
+   0,
+   null,
+   ""
+  ],
+  [
+   9,
+   "Akten",
+   "",
+   0,
+   0,
+   "",
+   0,
+   0,
+   0.0,
+   1766000021.0,
+   "",
+   0,
+   2,
+   ""
+  ],
+  [
+   8,
+   "Suppe",
+   "",
+   0,
+   0,
+   "",
+   0,
+   0,
+   0.0,
+   1766000019.0,
+   "",
+   0,
+   1,
+   ""
+  ],
+  [
+   7,
+   "Copy of Garten",
+   "Garten",
+   0,
+   0,
+   "Antworte kurz.\nNur Deutsch.",
+   0,
+   0,
+   0.0,
+   1766000017.0,
+   "",
+   0,
+   null,
+   ""
+  ],
+  [
+   6,
+   "Branch · Garten",
+   "Garten",
+   0,
+   0,
+   "Antworte kurz.\nNur Deutsch.",
+   0,
+   0,
+   0.0,
+   1766000016.0,
+   "",
+   0,
+   null,
+   ""
+  ],
+  [
+   5,
+   "Branch · Garten",
+   "Haus",
+   0,
+   0,
+   "Antworte kurz.\nNur Deutsch.",
+   0,
+   0,
+   0.0,
+   1766000014.0,
+   "",
+   0,
+   null,
+   ""
+  ],
+  [
+   4,
+   "Branch · Branch · Garten",
+   "Garten",
+   0,
+   0,
+   "Antworte kurz.\nNur Deutsch.",
+   0,
+   0,
+   0.0,
+   1766000013.0,
+   "",
+   0,
+   null,
+   ""
+  ],
+  [
+   3,
+   "Branch · Garten",
+   "Garten",
+   0,
+   0,
+   "Antworte kurz.\nNur Deutsch.",
+   0,
+   0,
+   0.0,
+   1766000012.0,
+   "",
+   0,
+   null,
+   ""
+  ],
+  [
+   1,
+   "First conversation",
+   "",
+   0,
+   0,
+   "",
+   0,
+   0,
+   0.0,
+   1766000000.0,
+   "",
+   0,
+   null,
+   ""
+  ]
+ ],
+ "assistants": [
+  [
+   2,
+   "Archivar",
+   "Nur aus den Akten.",
+   [
+    1,
+    3
+   ],
+   false
+  ],
+  [
+   1,
+   "Köchin",
+   "Du kochst. Nenne {Menge} und \"Zeit\".",
+   [],
+   false
+  ]
+ ],
+ "prefs": {
+  "theme": "Dusk",
+  "size": "18",
+  "density": "Compact",
+  "depth": "Quick",
+  "sort": "Title",
+  "filter": "All chats",
+  "send": "Command Enter",
+  "motion": "Reduced"
+ },
+ "prompts": [
+  [
+   1,
+   "Kurz",
+   "Drei Punkte."
+  ],
+  [
+   2,
+   "Übersetzen",
+   "Nach Englisch."
+  ]
+ ],
+ "history": [
+  {
+   "id": 1,
+   "revisions": [
+    [
+     2,
+     "Zusammenfassen",
+     "Fasse in drei Punkten zusammen: {Text}",
+     1766000081.0
+    ],
+    [
+     1,
+     "Zusammenfassen",
+     "Fasse zusammen: {Text}",
+     1766000080.0
+    ]
+   ]
+  },
+  {
+   "id": 2,
+   "revisions": []
+  }
+ ],
+ "memory": [
+  [
+   1,
+   "",
+   "Ich mag kurze Antworten.",
+   1
+  ],
+  [
+   4,
+   "",
+   "Abgeschaltet.",
+   0
+  ],
+  [
+   2,
+   "Garten",
+   "Der Garten liegt im Schatten.",
+   1
+  ],
+  [
+   3,
+   "Haus",
+   "Das Haus ist alt.",
+   1
+  ]
+ ],
+ "export": {
+  "format": "denbox-chats",
+  "version": 1,
+  "chats": [
+   {
+    "title": "First conversation",
+    "project": "",
+    "instructions": "",
+    "messages": [],
+    "known": true
+   },
+   {
+    "title": "Garten",
+    "project": "Garten",
+    "instructions": "Antworte kurz.\nNur Deutsch.",
+    "messages": [
+     {
+      "question": "Wie lege ich einen Kompost an?",
+      "answer": "Kompost braucht Luft. Die Straße dorthin sei breit.",
+      "files": []
+     },
+     {
+      "question": "Und im Winter?",
+      "answer": "Das ist die zweite Fassung, \"kalt\" und 茶.",
+      "files": []
+     }
+    ],
+    "pin": true,
+    "known": true
+   },
+   {
+    "title": "Branch · Garten",
+    "project": "Garten",
+    "instructions": "Antworte kurz.\nNur Deutsch.",
+    "messages": [
+     {
+      "question": "Wie lege ich einen Kompost an?",
+      "answer": "Kompost braucht Luft. Die Straße dorthin sei breit.",
+      "files": []
+     },
+     {
+      "question": "Welche Würmer?",
+      "answer": "Rote. L'eau und Café nur wenig.",
+      "files": []
+     }
+    ],
+    "known": true,
+    "parentIndex": 1
+   },
+   {
+    "title": "Branch · Branch · Garten",
+    "project": "Garten",
+    "instructions": "Antworte kurz.\nNur Deutsch.",
+    "messages": [
+     {
+      "question": "Wie lege ich einen Kompost an?",
+      "answer": "Kompost braucht Luft. Die Straße dorthin sei breit.",
+      "files": []
+     }
+    ],
+    "known": true,
+    "parentIndex": 2
+   },
+   {
+    "title": "Branch · Garten",
+    "project": "Haus",
+    "instructions": "Antworte kurz.\nNur Deutsch.",
+    "messages": [
+     {
+      "question": "Wie lege ich einen Kompost an?",
+      "answer": "Kompost braucht Luft. Die Straße dorthin sei breit.",
+      "files": []
+     }
+    ],
+    "known": true,
+    "parentIndex": 1
+   },
+   {
+    "title": "Branch · Garten",
+    "project": "Garten",
+    "instructions": "Antworte kurz.\nNur Deutsch.",
+    "messages": [
+     {
+      "question": "Wie lege ich ein Beet an?",
+      "answer": "Mit Erde.\nZwei\n  Zeilen.",
+      "files": []
+     }
+    ],
+    "known": true,
+    "parentIndex": 1
+   },
+   {
+    "title": "Copy of Garten",
+    "project": "Garten",
+    "instructions": "Antworte kurz.\nNur Deutsch.",
+    "messages": [
+     {
+      "question": "Wie lege ich einen Kompost an?",
+      "answer": "Kompost braucht Luft. Die Straße dorthin sei breit.",
+      "files": []
+     },
+     {
+      "question": "Und im Winter?",
+      "answer": "Das ist die zweite Fassung, \"kalt\" und 茶.",
+      "files": []
+     }
+    ],
+    "known": true
+   },
+   {
+    "title": "Suppe",
+    "project": "",
+    "instructions": "",
+    "messages": [
+     {
+      "question": "Was koche ich?",
+      "answer": "Suppe, 100 % _genau_ so.",
+      "files": []
+     }
+    ],
+    "known": true
+   },
+   {
+    "title": "Akten",
+    "project": "",
+    "instructions": "",
+    "messages": [
+     {
+      "question": "Was steht da?",
+      "answer": "Nichts.",
+      "files": []
+     }
+    ],
+    "known": true
+   },
+   {
+    "title": "Ohne Helfer",
+    "project": "",
+    "instructions": "",
+    "messages": [
+     {
+      "question": "Noch da?",
+      "answer": "Ja.",
+      "files": []
+     }
+    ],
+    "known": true
+   },
+   {
+    "title": "Haus",
+    "project": "Haus",
+    "instructions": "",
+    "messages": [
+     {
+      "question": "Was kostet das?",
+      "answer": "Viel.",
+      "files": [
+       "Harbor-900.txt"
+      ]
+     }
+    ],
+    "known": true
+   },
+   {
+    "title": "Aus Akten",
+    "project": "",
+    "instructions": "",
+    "messages": [
+     {
+      "question": "Was sagt der Vertrag?",
+      "answer": "Er endet. [1]\n\n**Sources**\n- [1] vertrag.pdf, page 2",
+      "files": []
+     }
+    ],
+    "local": "knowledge",
+    "known": true
+   },
+   {
+    "title": "Fall",
+    "project": "Case: Muster",
+    "instructions": "",
+    "messages": [
+     {
+      "question": "Vergleiche.",
+      "answer": "Zwei Widersprüche.",
+      "files": []
+     }
+    ],
+    "local": "case",
+    "known": true
+   },
+   {
+    "title": "Lang",
+    "project": "",
+    "instructions": "",
+    "messages": [
+     {
+      "question": "Frage 0",
+      "answer": "Antwort 0",
+      "files": []
+     },
+     {
+      "question": "Frage 1",
+      "answer": "Antwort 1",
+      "files": []
+     },
+     {
+      "question": "Frage 2",
+      "answer": "Antwort 2",
+      "files": []
+     },
+     {
+      "question": "Frage 3",
+      "answer": "Antwort 3",
+      "files": []
+     },
+     {
+      "question": "Frage 4",
+      "answer": "Antwort 4",
+      "files": []
+     },
+     {
+      "question": "Frage 5",
+      "answer": "Antwort 5",
+      "files": []
+     },
+     {
+      "question": "Frage 6",
+      "answer": "Antwort 6",
+      "files": []
+     },
+     {
+      "question": "Frage 7",
+      "answer": "Antwort 7",
+      "files": []
+     },
+     {
+      "question": "Frage 8",
+      "answer": "Antwort 8",
+      "files": []
+     },
+     {
+      "question": "Frage 9",
+      "answer": "Antwort 9",
+      "files": []
+     },
+     {
+      "question": "Frage 10",
+      "answer": "Antwort 10",
+      "files": []
+     },
+     {
+      "question": "Frage 11",
+      "answer": "Antwort 11",
+      "files": []
+     },
+     {
+      "question": "Frage 12",
+      "answer": "Antwort 12",
+      "files": []
+     },
+     {
+      "question": "Frage 13",
+      "answer": "Antwort 13",
+      "files": []
+     },
+     {
+      "question": "Frage 14",
+      "answer": "Antwort 14",
+      "files": []
+     },
+     {
+      "question": "Frage 15",
+      "answer": "Antwort 15",
+      "files": []
+     },
+     {
+      "question": "Frage 16",
+      "answer": "Antwort 16",
+      "files": []
+     },
+     {
+      "question": "Frage 17",
+      "answer": "Antwort 17",
+      "files": []
+     },
+     {
+      "question": "Frage 18",
+      "answer": "Antwort 18",
+      "files": []
+     },
+     {
+      "question": "Frage 19",
+      "answer": "Antwort 19",
+      "files": []
+     },
+     {
+      "question": "Frage 20",
+      "answer": "Antwort 20",
+      "files": []
+     },
+     {
+      "question": "Frage 21",
+      "answer": "Antwort 21",
+      "files": []
+     },
+     {
+      "question": "Frage 22",
+      "answer": "Antwort 22",
+      "files": []
+     },
+     {
+      "question": "Frage 23",
+      "answer": "Antwort 23",
+      "files": []
+     },
+     {
+      "question": "Frage 24",
+      "answer": "Antwort 24",
+      "files": []
+     },
+     {
+      "question": "Frage 25",
+      "answer": "Antwort 25",
+      "files": []
+     },
+     {
+      "question": "Frage 26",
+      "answer": "Antwort 26",
+      "files": []
+     },
+     {
+      "question": "Frage 27",
+      "answer": "Antwort 27",
+      "files": []
+     },
+     {
+      "question": "Frage 28",
+      "answer": "Antwort 28",
+      "files": []
+     },
+     {
+      "question": "Frage 29",
+      "answer": "Antwort 29",
+      "files": []
+     },
+     {
+      "question": "Frage 30",
+      "answer": "Antwort 30",
+      "files": []
+     },
+     {
+      "question": "Frage 31",
+      "answer": "Antwort 31",
+      "files": []
+     },
+     {
+      "question": "Frage 32",
+      "answer": "Antwort 32",
+      "files": []
+     },
+     {
+      "question": "Frage 33",
+      "answer": "Antwort 33",
+      "files": []
+     },
+     {
+      "question": "Frage 34",
+      "answer": "Antwort 34",
+      "files": []
+     },
+     {
+      "question": "Frage 35",
+      "answer": "Antwort 35",
+      "files": []
+     },
+     {
+      "question": "Frage 36",
+      "answer": "Antwort 36",
+      "files": []
+     },
+     {
+      "question": "Frage 37",
+      "answer": "Antwort 37",
+      "files": []
+     },
+     {
+      "question": "Frage 38",
+      "answer": "Antwort 38",
+      "files": []
+     },
+     {
+      "question": "Frage 39",
+      "answer": "Antwort 39",
+      "files": []
+     }
+    ],
+    "known": true
+   },
+   {
+    "title": "Alt",
+    "project": "",
+    "instructions": "",
+    "messages": [
+     {
+      "question": "Alt?",
+      "answer": "Hier steht Archivwort.",
+      "files": []
+     }
+    ],
+    "fav": true,
+    "archive": true,
+    "known": true
+   },
+   {
+    "title": "Branch · Eltern",
+    "project": "",
+    "instructions": "",
+    "messages": [
+     {
+      "question": "Elternfrage",
+      "answer": "Papierkorb eins",
+      "files": []
+     }
+    ],
+    "known": true
+   },
+   {
+    "title": "Einmal",
+    "project": "",
+    "instructions": "",
+    "messages": [
+     {
+      "question": "Nur hier ein anderes Modell",
+      "answer": "Gut.",
+      "files": []
+     }
+    ],
+    "known": true
+   },
+   {
+    "title": "Entwurf",
+    "project": "",
+    "instructions": "",
+    "messages": [],
+    "known": true
+   }
+  ]
+ },
+ "library": [
+  [
+   "Harbor-900.txt",
+   11,
+   "Haus",
+   15,
+   "Was kostet das?",
+   7
+  ]
+ ],
+ "found": {
+  "kompost|False": {
+   "hits": [
+    [
+     7
+    ],
+    [
+     5
+    ],
+    [
+     4
+    ],
+    [
+     3
+    ],
+    [
+     2
+    ]
+   ],
+   "matches": [
+    [
+     7,
+     10,
+     "Wie lege ich einen Kompost an?"
+    ],
+    [
+     5,
+     8,
+     "Wie lege ich einen Kompost an?"
+    ],
+    [
+     4,
+     7,
+     "Wie lege ich einen Kompost an?"
+    ],
+    [
+     3,
+     5,
+     "Wie lege ich einen Kompost an?"
+    ],
+    [
+     2,
+     1,
+     "Wie lege ich einen Kompost an?"
+    ]
+   ],
+   "term": "kompost"
+  },
+  "kompost|True": {
+   "hits": [
+    [
+     7
+    ],
+    [
+     5
+    ],
+    [
+     4
+    ],
+    [
+     3
+    ],
+    [
+     2
+    ]
+   ],
+   "matches": [],
+   "term": "kompost"
+  },
+  "KOMPOST|False": {
+   "hits": [
+    [
+     7
+    ],
+    [
+     5
+    ],
+    [
+     4
+    ],
+    [
+     3
+    ],
+    [
+     2
+    ]
+   ],
+   "matches": [
+    [
+     7,
+     10,
+     "Wie lege ich einen Kompost an?"
+    ],
+    [
+     5,
+     8,
+     "Wie lege ich einen Kompost an?"
+    ],
+    [
+     4,
+     7,
+     "Wie lege ich einen Kompost an?"
+    ],
+    [
+     3,
+     5,
+     "Wie lege ich einen Kompost an?"
+    ],
+    [
+     2,
+     1,
+     "Wie lege ich einen Kompost an?"
+    ]
+   ],
+   "term": "KOMPOST"
+  },
+  "KOMPOST|True": {
+   "hits": [
+    [
+     7
+    ],
+    [
+     5
+    ],
+    [
+     4
+    ],
+    [
+     3
+    ],
+    [
+     2
+    ]
+   ],
+   "matches": [],
+   "term": "KOMPOST"
+  },
+  "straße|False": {
+   "hits": [
+    [
+     7
+    ],
+    [
+     5
+    ],
+    [
+     4
+    ],
+    [
+     3
+    ],
+    [
+     2
+    ]
+   ],
+   "matches": [
+    [
+     7,
+     10,
+     "…mpost braucht Luft. Die Straße dorthin sei breit."
+    ],
+    [
+     5,
+     8,
+     "…mpost braucht Luft. Die Straße dorthin sei breit."
+    ],
+    [
+     4,
+     7,
+     "…mpost braucht Luft. Die Straße dorthin sei breit."
+    ],
+    [
+     3,
+     5,
+     "…mpost braucht Luft. Die Straße dorthin sei breit."
+    ],
+    [
+     2,
+     1,
+     "…mpost braucht Luft. Die Straße dorthin sei breit."
+    ]
+   ],
+   "term": "straße"
+  },
+  "straße|True": {
+   "hits": [
+    [
+     7
+    ],
+    [
+     5
+    ],
+    [
+     4
+    ],
+    [
+     3
+    ],
+    [
+     2
+    ]
+   ],
+   "matches": [],
+   "term": "straße"
+  },
+  "STRASSE|False": {
+   "hits": [
+    [
+     7
+    ],
+    [
+     5
+    ],
+    [
+     4
+    ],
+    [
+     3
+    ],
+    [
+     2
+    ]
+   ],
+   "matches": [
+    [
+     7,
+     10,
+     "…mpost braucht Luft. Die Straße dorthin sei breit."
+    ],
+    [
+     5,
+     8,
+     "…mpost braucht Luft. Die Straße dorthin sei breit."
+    ],
+    [
+     4,
+     7,
+     "…mpost braucht Luft. Die Straße dorthin sei breit."
+    ],
+    [
+     3,
+     5,
+     "…mpost braucht Luft. Die Straße dorthin sei breit."
+    ],
+    [
+     2,
+     1,
+     "…mpost braucht Luft. Die Straße dorthin sei breit."
+    ]
+   ],
+   "term": "STRASSE"
+  },
+  "STRASSE|True": {
+   "hits": [
+    [
+     7
+    ],
+    [
+     5
+    ],
+    [
+     4
+    ],
+    [
+     3
+    ],
+    [
+     2
+    ]
+   ],
+   "matches": [],
+   "term": "STRASSE"
+  },
+  "\"kalt\"|False": {
+   "hits": [
+    [
+     7
+    ],
+    [
+     2
+    ]
+   ],
+   "matches": [
+    [
+     7,
+     11,
+     "…ist die zweite Fassung, \"kalt\" und 茶."
+    ],
+    [
+     2,
+     3,
+     "…ist die zweite Fassung, \"kalt\" und 茶."
+    ]
+   ],
+   "term": "\"kalt\""
+  },
+  "\"kalt\"|True": {
+   "hits": [
+    [
+     7
+    ],
+    [
+     2
+    ]
+   ],
+   "matches": [],
+   "term": "\"kalt\""
+  },
+  "“kalt”|False": {
+   "hits": [
+    [
+     7
+    ],
+    [
+     2
+    ]
+   ],
+   "matches": [
+    [
+     7,
+     11,
+     "…ist die zweite Fassung, \"kalt\" und 茶."
+    ],
+    [
+     2,
+     3,
+     "…ist die zweite Fassung, \"kalt\" und 茶."
+    ]
+   ],
+   "term": "“kalt”"
+  },
+  "“kalt”|True": {
+   "hits": [
+    [
+     7
+    ],
+    [
+     2
+    ]
+   ],
+   "matches": [],
+   "term": "“kalt”"
+  },
+  "l'eau|False": {
+   "hits": [
+    [
+     3
+    ]
+   ],
+   "matches": [
+    [
+     3,
+     6,
+     "Rote. L'eau und Café nur wenig."
+    ]
+   ],
+   "term": "l'eau"
+  },
+  "l'eau|True": {
+   "hits": [
+    [
+     3
+    ]
+   ],
+   "matches": [],
+   "term": "l'eau"
+  },
+  "l’eau|False": {
+   "hits": [
+    [
+     3
+    ]
+   ],
+   "matches": [
+    [
+     3,
+     6,
+     "Rote. L'eau und Café nur wenig."
+    ]
+   ],
+   "term": "l’eau"
+  },
+  "l’eau|True": {
+   "hits": [
+    [
+     3
+    ]
+   ],
+   "matches": [],
+   "term": "l’eau"
+  },
+  "Café|False": {
+   "hits": [
+    [
+     3
+    ]
+   ],
+   "matches": [
+    [
+     3,
+     6,
+     "Rote. L'eau und Café nur wenig."
+    ]
+   ],
+   "term": "Café"
+  },
+  "Café|True": {
+   "hits": [
+    [
+     3
+    ]
+   ],
+   "matches": [],
+   "term": "Café"
+  },
+  "Café|False": {
+   "hits": [
+    [
+     3
+    ]
+   ],
+   "matches": [
+    [
+     3,
+     6,
+     "Rote. L'eau und Café nur wenig."
+    ]
+   ],
+   "term": "Café"
+  },
+  "Café|True": {
+   "hits": [
+    [
+     3
+    ]
+   ],
+   "matches": [],
+   "term": "Café"
+  },
+  "zwei Zeilen|False": {
+   "hits": [
+    [
+     6
+    ]
+   ],
+   "matches": [
+    [
+     6,
+     9,
+     "Mit Erde. Zwei Zeilen."
+    ]
+   ],
+   "term": "zwei Zeilen"
+  },
+  "zwei Zeilen|True": {
+   "hits": [
+    [
+     6
+    ]
+   ],
+   "matches": [],
+   "term": "zwei Zeilen"
+  },
+  "erste Fassung|False": {
+   "hits": [],
+   "matches": [],
+   "term": "erste Fassung"
+  },
+  "erste Fassung|True": {
+   "hits": [],
+   "matches": [],
+   "term": "erste Fassung"
+  },
+  "zweite Fassung|False": {
+   "hits": [
+    [
+     7
+    ],
+    [
+     2
+    ]
+   ],
+   "matches": [
+    [
+     7,
+     11,
+     "Das ist die zweite Fassung, \"kalt\" und 茶."
+    ],
+    [
+     2,
+     3,
+     "Das ist die zweite Fassung, \"kalt\" und 茶."
+    ]
+   ],
+   "term": "zweite Fassung"
+  },
+  "zweite Fassung|True": {
+   "hits": [
+    [
+     7
+    ],
+    [
+     2
+    ]
+   ],
+   "matches": [],
+   "term": "zweite Fassung"
+  },
+  "Archivwort|False": {
+   "hits": [
+    [
+     15
+    ]
+   ],
+   "matches": [],
+   "term": "Archivwort"
+  },
+  "Archivwort|True": {
+   "hits": [
+    [
+     15
+    ]
+   ],
+   "matches": [
+    [
+     15,
+     58,
+     "Hier steht Archivwort."
+    ]
+   ],
+   "term": "Archivwort"
+  },
+  "Papierkorb|False": {
+   "hits": [
+    [
+     17
+    ]
+   ],
+   "matches": [
+    [
+     17,
+     60,
+     "Papierkorb eins"
+    ]
+   ],
+   "term": "Papierkorb"
+  },
+  "Papierkorb|True": {
+   "hits": [
+    [
+     17
+    ]
+   ],
+   "matches": [],
+   "term": "Papierkorb"
+  },
+  "Flüchtig|False": {
+   "hits": [],
+   "matches": [],
+   "term": "Flüchtig"
+  },
+  "Flüchtig|True": {
+   "hits": [],
+   "matches": [],
+   "term": "Flüchtig"
+  },
+  "100 %|False": {
+   "hits": [
+    [
+     8
+    ]
+   ],
+   "matches": [
+    [
+     8,
+     12,
+     "Suppe, 100 % _genau_ so."
+    ]
+   ],
+   "term": "100 %"
+  },
+  "100 %|True": {
+   "hits": [
+    [
+     8
+    ]
+   ],
+   "matches": [],
+   "term": "100 %"
+  },
+  "_genau_|False": {
+   "hits": [
+    [
+     8
+    ]
+   ],
+   "matches": [
+    [
+     8,
+     12,
+     "Suppe, 100 % _genau_ so."
+    ]
+   ],
+   "term": "_genau_"
+  },
+  "_genau_|True": {
+   "hits": [
+    [
+     8
+    ]
+   ],
+   "matches": [],
+   "term": "_genau_"
+  },
+  "gibt es nicht|False": {
+   "hits": [],
+   "matches": [],
+   "term": "gibt es nicht"
+  },
+  "gibt es nicht|True": {
+   "hits": [],
+   "matches": [],
+   "term": "gibt es nicht"
+  },
+  "茶|False": {
+   "hits": [
+    [
+     7
+    ],
+    [
+     2
+    ]
+   ],
+   "matches": [
+    [
+     7,
+     11,
+     "…ite Fassung, \"kalt\" und 茶."
+    ],
+    [
+     2,
+     3,
+     "…ite Fassung, \"kalt\" und 茶."
+    ]
+   ],
+   "term": "茶"
+  },
+  "茶|True": {
+   "hits": [
+    [
+     7
+    ],
+    [
+     2
+    ]
+   ],
+   "matches": [],
+   "term": "茶"
+  }
+ }
+}

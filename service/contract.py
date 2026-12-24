@@ -1,0 +1,102 @@
+"""The rules of contracts/bridge.json, on the Python side. host/Contract.cs holds the same rules; contracts/cases.json tests both.
+
+One message is one line of JSON. Host to service:  {"v":2,"type":"request","id":7,"body":{"action":"load"}}
+Service to host:  {"v":2,"type":"ready","python":"3.12"}, then one answer per request:
+{"v":2,"type":"reply","id":7,"pages":[{...}]} with what the page is to receive, or {"v":2,"type":"fault","id":7,"code":"failed"}.
+{"v":2,"type":"cancel","id":7} has no answer of its own: request 7 is answered with the fault "cancelled", or as usual if it was too late.
+{"v":2,"type":"step","pages":[{...}]} comes without a request: the next words of an answer, and its end.
+"""
+import json, pathlib
+
+RULES = json.loads(pathlib.Path(__file__).resolve().parent.parent.joinpath('contracts', 'bridge.json').read_text('utf-8'))
+VERSION, LIMITS = RULES['version'], RULES['limits']
+TOP = (1 << 53) - 1
+
+
+class Fault(ValueError):
+    """A refused message. `code` is the same word on both sides; `id` is the request it belongs to, if that much was readable."""
+    def __init__(self, code, id=None):
+        super().__init__(code)
+        self.code, self.id = code, id
+
+
+def whole(v, least=0): return type(v) is int and least <= v <= TOP
+
+
+TYPES = dict(id=whole, int=lambda v: whole(v, -TOP), text=lambda v: type(v) is str, flag=lambda v: type(v) is bool,
+             value=lambda v: type(v) in (str, bool, int, float), ids=lambda v: type(v) is list and len(v) <= LIMITS['list'] and all(map(whole, v)),
+             texts=lambda v: type(v) is list and len(v) <= LIMITS['list'] and all(type(t) is str for t in v))
+
+
+def depth(v):
+    if not isinstance(v, (dict, list)): return 0
+    return 1 + max(map(depth, v.values() if isinstance(v, dict) else v), default=0)
+
+
+def parse(raw, limit):
+    """One JSON object, as strict as the host: no double names, no NaN, no half characters, not too deep."""
+    if len(raw) > limit: raise Fault('too_large')
+    def once(pairs):
+        out = dict(pairs)
+        if len(out) != len(pairs): raise ValueError
+        return out
+    def never(_): raise ValueError
+    try:
+        value = json.loads(raw.decode('utf-8'), object_pairs_hook=once, parse_constant=never)
+        json.dumps(value, ensure_ascii=False).encode('utf-8')
+        if depth(value) > LIMITS['depth']: raise ValueError
+    except (ValueError, RecursionError): raise Fault('not_json') from None
+    if type(value) is not dict: raise Fault('not_object')
+    return value
+
+
+def body(x, sent=False):
+    """Checks one page message. `sent`: it comes from the host, which has added the path that the person picked.
+    Fields of actions that are not on Windows yet are not looked at."""
+    action = x.get('action')
+    if type(action) is not str: raise Fault('unknown_action')
+    if action in RULES['unavailable']: return x
+    fields = RULES['service'].get(action, RULES['host'].get(action))
+    if action in RULES['picked']: fields = RULES['picked'][action] | ({} if not sent else dict(paths='texts') if action in RULES['several'] else dict(path='text'))
+    if fields is None: raise Fault('unknown_action')
+    if set(x) - set(fields) - {'action'}: raise Fault('field')
+    for name, kind in fields.items():
+        if x.get(name) is None:
+            if not kind.endswith('?'): raise Fault('field')
+        elif not TYPES[kind.rstrip('?')](x[name]): raise Fault('field')
+    return x
+
+
+def page(raw): return body(parse(raw, LIMITS['page_bytes']))
+
+
+def request(raw, last=0):
+    """A line from the host: (number, body), or (number, None) to cancel that one. Numbers only go up, so a repeated line is never done twice."""
+    x = parse(raw, LIMITS['line_bytes'])
+    if type(x.get('v')) is not int or x['v'] != VERSION: raise Fault('version')
+    if x.get('type') == 'cancel' and set(x) == {'v', 'type', 'id'}:
+        if not whole(x['id'], 1) or x['id'] > last: raise Fault('id')
+        return x['id'], None
+    if x.get('type') != 'request' or set(x) != {'v', 'type', 'id', 'body'}: raise Fault('type')
+    if not whole(x['id'], 1): raise Fault('id')
+    if x['id'] <= last: raise Fault('replayed', x['id'])
+    if type(x['body']) is not dict: raise Fault('field', x['id'])
+    try: return x['id'], body(x['body'], True)
+    except Fault as e: raise Fault(e.code, x['id']) from None
+
+
+def answer(raw):
+    """A line from the service, checked the way the host does it."""
+    x = parse(raw, LIMITS['answer_bytes'])
+    if type(x.get('v')) is not int or x['v'] != VERSION: raise Fault('version')
+    kind = x.get('type')
+    keys = {'ready': {'python'}, 'reply': {'id', 'pages'}, 'step': {'pages'}, 'fault': {'id', 'code'}}.get(kind) if type(kind) is str else None
+    if keys is None or set(x) != keys | {'v', 'type'}: raise Fault('type')
+    if 'id' in keys and not whole(x['id'], 1) and not (kind == 'fault' and x['id'] is None): raise Fault('id')
+    pages = lambda: type(x['pages']) is list and all(type(p) is dict for p in x['pages'])
+    good = dict(ready=lambda: type(x['python']) is str, fault=lambda: type(x['code']) is str, reply=pages, step=pages)
+    if not good[kind](): raise Fault('field')
+    return x
+
+
+def line(**fields): return json.dumps(dict(v=VERSION, **fields), separators=(',', ':'), allow_nan=False).encode('ascii')

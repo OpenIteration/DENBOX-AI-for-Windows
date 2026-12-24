@@ -1,0 +1,26 @@
+{
+ "id": "X00",
+ "feature": "Example: search",
+ "covers": [
+  "search"
+ ],
+ "mac": {
+  "files": [
+   "example.py"
+  ],
+  "result": "verified",
+  "evidence": "tests/test_example.py"
+ },
+ "windows": {
+  "files": [
+   "service/example.py"
+  ],
+  "result": "partial",
+  "evidence": "check run 1, windows-2025: titles are found"
+ },
+ "fixture": "contracts/fixtures/example.json",
+ "cards": [
+  "W00"
+ ],
+ "gaps": "Text inside messages is not searched yet."
+}

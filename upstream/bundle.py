@@ -1,0 +1,45 @@
+import base64,hashlib,html,json,pathlib,re,runpy
+P=pathlib.Path
+def policy(page):
+ # Only scripts with a known fingerprint may run. The page shows model text and can reach a terminal,
+ # so text that slips past the sanitizer must still be unable to run anything.
+ code=re.findall(r'<script>(.*?)</script>',page,flags=re.S)
+ body=re.sub(r'<script>.*?</script>','',page,flags=re.S)
+ code+=[html.unescape(v) for v in re.findall(r'\son\w+="([^"]*)"',body)]
+ marks=dict.fromkeys("'sha256-"+base64.b64encode(hashlib.sha256(c.encode()).digest()).decode()+"'" for c in code)
+ return re.sub(r"script-src [^;]*;","script-src 'unsafe-hashes' "+' '.join(marks)+';',page,count=1)
+def characters():
+ # The page gets the public part of characters.py as plain data, so both sides always agree.
+ code=P('characters.js').read_text();assert code.count('/*CHARACTERS*/null')==1
+ return code.replace('/*CHARACTERS*/null',json.dumps(runpy.run_path('characters.py')['public'](),ensure_ascii=False).replace('</','<\\/'))
+def denbo():
+ # The robot alive: the modules of alive/ in one function, so that nothing of them gets out but what alive.js uses. His model goes in as data (see build).
+ out=[]
+ for n in ['model','view','mind','lines','denbo','hands','sounds']:
+  code=P('alive/'+n+'.mjs').read_text();code=re.sub(r"^import (\{[^}]*\}) from '\./(\w+)\.mjs';$",r"const \1=parts.\2;",code,flags=re.M)
+  code=re.sub(r"^export \{[^}]*\} from .*$",'',code,flags=re.M);names=re.findall(r'^export (?:const|(?:async )?function) (\w+)',code,flags=re.M);code=re.sub(r'^export (?=const|async function|function)','',code,flags=re.M)
+  assert names and not re.search(r'^\s*(?:import|export)\b',code,flags=re.M),n
+  out.append('parts.'+n+'=(()=>{'+code+'\nreturn{'+','.join(names)+'}})();\n')
+ code=P('alive.js').read_text();assert code.count('/*DENBO*/null')==1
+ return code.replace('/*DENBO*/null','(()=>{const parts={};\n'+''.join(out)+'return{...parts.denbo,...parts.hands,...parts.lines,...parts.sounds}})()')
+def articles():
+ # The Help texts are part of the page, so they are there without a model, without a network and also if the app's other half does not answer.
+ code=P('help.js').read_text();assert code.count('/*HELP*/null')==1
+ return code.replace('/*HELP*/null',json.dumps(json.loads(P('help.json').read_text()),ensure_ascii=False).replace('</','<\\/'))
+def build():
+ markup=P('studio.html').read_text()
+ vendor=P('vendor')
+ css=(vendor/'katex.min.css').read_text()
+ def embed(m):
+  return 'url(data:font/woff2;base64,'+base64.b64encode((vendor/m[1]).read_bytes()).decode()+')'
+ css=re.sub(r'url\((fonts/[^)]+\.woff2)\)',embed,css)
+ tags=''
+ for n in ['marked.umd','purify.min','highlight.min','katex.min','auto-render.min','lucide.min']:
+  code=(vendor/(n+'.js')).read_text().replace('</script','<\\/script')
+  code=re.sub('</script',lambda m:'<'+chr(92)+m[0][1:],code,flags=re.I)
+  tags+='<script>'+code+'\n</script>'
+ work='<script>'+P('terminal.js').read_text()+P('workspace.js').read_text()+P('agent.js').read_text()+P('voice.js').read_text()+P('tools.js').read_text()+P('knowledge.js').read_text()+P('assistants.js').read_text()+characters()+denbo()+P('sidebyside.js').read_text()+P('making.js').read_text()+P('health.js').read_text()+P('servers.js').read_text()+P('hub.js').read_text()+P('firstrun.js').read_text()+P('outgoing.js').read_text()+P('routing.js').read_text()+P('budget.js').read_text()+articles()+'</script>'
+ markup=markup.replace('<!--WORKSPACE_JS-->','<script type="application/octet-stream" id="denboModel">'+base64.b64encode(P('alive/denbo.glb').read_bytes()).decode()+'</script><script type="application/octet-stream" id="denboSounds">'+base64.b64encode(P('alive/denbo-sounds.m4a').read_bytes()).decode()+'</script><!--WORKSPACE_JS-->')   # data, not code: the browser never runs it
+ markup=markup.replace('<!--WORKSPACE_CSS-->','<style>'+P('workspace.css').read_text()+'</style>').replace('<!--WORKSPACE_JS-->',work)
+ return policy(markup.replace('<!--LIBS-->','<style>'+css+'</style>'+tags).replace('ICON_DATA',base64.b64encode(P('Harbor.iconset/icon_128x128.png').read_bytes()).decode()))
+if __name__=='__main__':P('built.html').write_text(build())

@@ -1,0 +1,265 @@
+# Card W57, only on GitHub's own Windows machine: the files of package.ps1 as a person would use them. The person is an ordinary Windows user whose name has a
+# space and an umlaut, and so have the folders. An administrator only makes that user, looks and presses buttons for them, and removes them again.
+. "$PSScriptRoot\..\engines\ordinary.ps1"
+$user = 'Jörg Müller'   # instead of the one that ordinary.ps1 names
+$root = Split-Path $PSScriptRoot; $dist = "$root\out\dist"; $seen = "$root\out\package"; $place = 'C:\denbox package'
+$version = [regex]::Match((Get-Content "$root\Common.props" -Raw), '<Version>([\d.]+)</Version>').Groups[1].Value
+$setup = "$place\$((Get-Item "$dist\*-Setup.exe").Name)"; $packed = "$place\$((Get-Item "$dist\*.zip").Name)"; $older = "$place\DENBOX-AI-0.0.9-Windows-x64-Setup.exe"
+if (Test-Path $place) { throw "$place is there already" }
+New-Item $place, $seen -ItemType Directory -Force | Out-Null
+function Is($ok, $name, $got) { if ($ok) { Write-Host "  ok    $name  $got" } else { Write-Host "  FAIL  $name  $got"; $script:bad = $true; $script:reds += "$name  $got" } }
+function Wait-For($what, $seconds = 60) { for ($i = 0; $i -lt $seconds * 5; $i++) { if (& $what) { return $true }; Start-Sleep -Milliseconds 200 }; return $false }
+
+Add-Type -AssemblyName System.Drawing, System.Windows.Forms, Microsoft.VisualBasic
+Add-Type 'using System; using System.Collections.Generic; using System.Runtime.InteropServices; using System.Text; public static class Win {
+  delegate bool Each(IntPtr h, IntPtr x);
+  [DllImport("user32.dll")] static extern bool EnumWindows(Each each, IntPtr x);
+  [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr h, Each each, IntPtr x);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr h);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessageTimeoutW(IntPtr h, uint m, IntPtr a, StringBuilder b, uint how, uint ms, out IntPtr back);
+  [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h, uint m, IntPtr a, IntPtr b);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  static string Text(IntPtr h) { var t = new StringBuilder(4096); IntPtr back; SendMessageTimeoutW(h, 0xD, (IntPtr)4096, t, 2, 2000, out back); return t.ToString(); }
+  static List<IntPtr> All(IntPtr parent) { var l = new List<IntPtr>(); Each each = (h, x) => { if (IsWindowVisible(h)) l.Add(h); return true; }; if (parent == IntPtr.Zero) EnumWindows(each, parent); else EnumChildWindows(parent, each, IntPtr.Zero); return l; }
+  // The first window with this title that also shows this text.
+  public static IntPtr Find(string title, string text) { foreach (var h in All(IntPtr.Zero)) if (Text(h).StartsWith(title) && (text == "" || Says(h).Contains(text))) return h; return IntPtr.Zero; }
+  public static string Says(IntPtr h) { var t = new List<string>(); foreach (var c in All(h)) t.Add(Text(c)); return string.Join(" | ", t); }
+  public static bool Press(IntPtr h, string button) { foreach (var c in All(h)) if (Text(c).Replace("&", "") == button) return PostMessageW(c, 0xF5, IntPtr.Zero, IntPtr.Zero); return false; }
+  // Whether a button can be pressed: 1 or 0, and -1 when there is none.
+  public static int Usable(IntPtr h, string button) { if (h != IntPtr.Zero) foreach (var c in All(h)) if (Text(c).Replace("&", "") == button) return IsWindowEnabled(c) ? 1 : 0; return -1; }
+  public static string Titles() { var t = new List<string>(); foreach (var h in All(IntPtr.Zero)) if (Text(h) != "") t.Add(Text(h)); return string.Join(" | ", t); } }'
+function Screen($name) {
+  $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $image = New-Object Drawing.Bitmap $b.Width, $b.Height
+  $g = [Drawing.Graphics]::FromImage($image); $g.CopyFromScreen(0, 0, 0, 0, $image.Size); $g.Dispose(); $image.Save("$seen\$name.png"); $image.Dispose()
+}
+function Front($title) {
+  try { [Microsoft.VisualBasic.Interaction]::AppActivate($title) } catch { $null = [Win]::SetForegroundWindow($window) }
+  Is (Wait-For { [Win]::GetForegroundWindow() -eq $window } 5) "$title is in front"
+}
+# Waits for a window, takes a picture and gives its handle.
+function Get-Window($title, $text, $name, $seconds = 90) {
+  $script:window = [IntPtr]::Zero
+  $ok = Wait-For { $script:window = [Win]::Find($title, $text); $window -ne [IntPtr]::Zero } $seconds
+  Start-Sleep 1
+  Screen $name
+  Is $ok "the window: $name" $(if ($ok) { [Win]::Says($window) -replace '\s+', ' ' } else { "there are only: $([Win]::Titles())" })
+  if (!$ok) { throw "No window $name" }
+  Front $title
+}
+# As a double click by this person: nothing is read and nothing is waited for.
+function Start-AsThem($program, $arguments = '') {
+  $i = [Diagnostics.ProcessStartInfo]::new($program, $arguments); $i.UserName = $user; $i.Domain = $env:COMPUTERNAME; $i.Password = $password; $i.LoadUserProfile = $true
+  $i.UseShellExecute = $false; $i.WorkingDirectory = $env:SystemRoot
+  return [Diagnostics.Process]::Start($i)
+}
+function Install($file, $name) { $null = Invoke-AsThem $file "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=`"$place\logs\$name.txt`"" 5; Is ($theirs.ExitCode -eq 0) $name $theirs.ExitCode }
+function Theirs { @(Get-CimInstance Win32_Process | Where-Object { "$($_.ExecutablePath)".StartsWith("$folder\", 'OrdinalIgnoreCase') -or "$($_.CommandLine)".Contains("$data\webview") }) }
+function Starts { if (Test-Path "$data\host.log") { @((Get-Content "$data\host.log") -match 'page has the chats').Count } else { 0 } }
+function Wait-Open($before, $name) {
+  Is (Wait-For { (Starts) -gt $before } 90) "$name opens and has the chats" $(if (Test-Path "$data\host.log") { (Get-Content "$data\host.log")[-1] })
+  $script:window = [Win]::Find('DENBOX AI', ''); Start-Sleep 1; Screen $name
+}
+function Close-It($name) {
+  $null = [Win]::PostMessageW([Win]::Find('DENBOX AI', ''), 0x10, [IntPtr]::Zero, [IntPtr]::Zero)
+  Is (Wait-For { !(Theirs) } 30) "$name closes and leaves no program" ((Theirs).Name -join ', ')
+  Is ((Get-Content "$data\host.log")[-1] -match '  end$') 'in order' (Get-Content "$data\host.log")[-1]
+}
+function Draft { "$(& $py -X utf8 -B -c "import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute('select draft from rooms').fetchall())" "$data\data\history.db")" }
+function Compare-List($where, $name) { $said = (& $py -X utf8 -B "$root\tools\package.py" verify $where) -join '; '; Is (!$LASTEXITCODE) "${name}: the files are those of SHA256SUMS.txt" $said }
+
+# One part after the other, the cheap ones first. A part that fails does not stop the others: each one makes what it needs by itself, says how long it took, and what it leaves running is
+# stopped. When the time is nearly up, the rest is named as not tried, so that the list is whole before GitHub ends the run.
+$clock = [Diagnostics.Stopwatch]::StartNew(); $script:all = 0
+function Say-It($line) { if ($env:GITHUB_STEP_SUMMARY) { $line | Add-Content $env:GITHUB_STEP_SUMMARY } }
+Say-It "| Part | Result | Seconds |`n|---|---|---|"
+function Left { @(Get-CimInstance Win32_Process | Where-Object { $p = $_; @("$place\", "$folder\", 'S:\') | Where-Object { $_ -ne '\' -and "$($p.ExecutablePath)".StartsWith($_, 'OrdinalIgnoreCase') } }) }
+function Step($part, $what) {
+  $began = $clock.Elapsed.TotalSeconds
+  Write-Host "`n$part"
+  $script:reds = @(); $script:bad = $false
+  if ($clock.Elapsed.TotalMinutes -gt 12) { Is $false "$part was tried" 'no, the time is up' }
+  else {
+    try { . $what } catch { Is $false "$part ran to its end" "$_ $($_.InvocationInfo.PositionMessage)" }
+    if ($bad) { try { Screen "failure in $part" } catch { Write-Host "  info  no picture: $_" } }
+  }
+  Left | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+  $took = [math]::Round($clock.Elapsed.TotalSeconds - $began)
+  Write-Host "  $(if ($bad) { "RED   $($reds.Count) point(s)" } else { 'green' })  $took s  $part"
+  Say-It "| $part | $(if ($bad) { 'RED: ' + (($reds -join '; ') -replace '[|\s]+', ' ') } else { 'ok' }) | $took |"
+  if ($bad) { $script:all++; Write-Host "::error title=${part}::$(($reds -join '; ') -replace '\s+', ' ')" }
+}
+function Listed { @(Get-ItemProperty "Registry::HKEY_USERS\$sid\Software\Microsoft\Windows\CurrentVersion\Uninstall\*" -ErrorAction SilentlyContinue | Where-Object DisplayName -eq 'DENBOX AI') }
+function Need-App { if (!(Test-Path $uninstall)) { Install $setup 'installed for this part' } }
+function Need-Chats {
+  if (Test-Path "$data\data\history.db") { return }
+  Need-App
+  $before = Starts; $null = Start-AsThem "$app\DENBOX AI.exe"; Wait-Open $before 'the app, once for this part'; Close-It 'the app, once for this part'
+}
+
+try {
+Step 'the texts and the rules' {
+  foreach ($file in 'test_package.py', 'test_page.py') { & $py -X utf8 -B -m unittest discover -s "$root\tests" -p $file; Is (!$LASTEXITCODE) $file "exit code $LASTEXITCODE" }
+}
+Step 'the host, with stand-ins' { & "$root\out\checks\Checks.exe" --installer "$root\out\app"; Is (!$LASTEXITCODE) 'the uninstaller is no open app, and missing files are named' "exit code $LASTEXITCODE" }
+Step 'the files to give out' {
+  Get-Content "$dist\SHA256SUMS.txt" | ForEach-Object { $hash, $file = $_ -split '  ', 2; Is ((Get-FileHash "$dist\$file" -Algorithm SHA256).Hash -eq $hash) "the hash of $file" $hash }
+  # The lines of READ ME, as a person copies them. Only the folder differs, and in a private test the names.
+  $lines = @([regex]::Matches((Get-Content "$PSScriptRoot\READ ME.txt" -Raw), 'Get-FileHash ".*?"').Value)
+  $found = $lines | ForEach-Object { $line = $_.Replace('$HOME\Downloads', $dist); if (Get-Item "$dist\*PRIVATE-TEST*") { $line = $line.Replace('-x64', '-x64-PRIVATE-TEST') }; (Invoke-Expression $line).Hash }
+  Is ($lines.Count -eq 2 -and @($found | Where-Object { $_ -and (Get-Content "$dist\SHA256SUMS.txt" -Raw) -match $_ }).Count -eq 2) 'the lines of READ ME give the hashes of the list' ($found -join ', ')
+}
+Copy-Item $dist\* $place
+New-Item "$place\logs" -ItemType Directory | Out-Null
+Step 'two installers for this check' {
+  # An older version: the same app with two files that the new one does not have, one other file that differs, and an own number.
+  robocopy "$root\out\app" "$place\older" /E /NFL /NDL /NJH /NJS /NP | Out-Null
+  'old' | Set-Content "$place\older\service\left_over.py"; 'old' | Set-Content "$place\older\left-over.dll"; 'old' | Set-Content "$place\older\NOTICES.txt"
+  & "$root\out\inno\ISCC.exe" /Qp /DQuick /DVersion=0.0.9 "/DApp=$place\older" "/DOut=$place" "$PSScriptRoot\DENBOX.iss"; Is (!$LASTEXITCODE) 'an older version' "exit code $LASTEXITCODE"
+  # One that asks for a Windows of the future, to see what a person reads who has the wrong PC.
+  (Get-Content "$PSScriptRoot\DENBOX.iss" -Raw).Replace('MinVersion=10.0.19041', 'MinVersion=10.0.65000') | Set-Content "$PSScriptRoot\refuses.iss" -NoNewline
+  & "$root\out\inno\ISCC.exe" /Qp /DQuick /DVersion=0.0.8 "/DApp=$place\older" "/DOut=$place" "$PSScriptRoot\refuses.iss"; Is (!$LASTEXITCODE) 'one that refuses this Windows' "exit code $LASTEXITCODE"
+  Remove-Item "$PSScriptRoot\refuses.iss"
+}
+# All that follows needs this person. Without them the check ends here.
+New-Them
+Grant-Them $place RX; Grant-Them "$place\logs" M
+$null = Invoke-AsThem "$env:SystemRoot\System32\cmd.exe" '/d /c exit' 2   # Windows makes their folder at the first program
+$folder = (Get-CimInstance Win32_UserProfile | Where-Object SID -eq $sid).LocalPath
+if (!$folder) { throw 'The person has no folder' }
+$app = "$folder\AppData\Local\Programs\DENBOX AI"; $data = "$folder\AppData\Local\DENBOX AI"; $uninstall = "$app\unins000.exe"; $entry = "$folder\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\DENBOX AI.lnk"
+Step 'the person' { Is (!(Get-LocalGroupMember -SID 'S-1-5-32-544' | Where-Object { $_.SID.Value -eq $sid })) 'is no administrator' $folder }
+
+Step 'a PC that does not fit' {
+  $null = Start-AsThem "$place\DENBOX-AI-0.0.8-Windows-x64-Setup.exe"
+  $script:window = [IntPtr]::Zero
+  Is (Wait-For { $script:window = [Win]::Find('', 'cannot be installed on this PC'); $window -ne [IntPtr]::Zero } 30) 'the installer says what it needs' $(if ($window -ne [IntPtr]::Zero) { [Win]::Says($window) -replace '\s+', ' ' } else { "there are only: $([Win]::Titles())" })
+  Screen 'refuses'; if ($window -ne [IntPtr]::Zero) { $null = [Win]::Press($window, 'OK') }
+  Is (Wait-For { !(Get-Process -Name 'DENBOX-AI-0.0.8*' -ErrorAction SilentlyContinue) } 10) 'and it ends' ''
+}
+Step 'the program alone, as Windows opens it inside a ZIP' {
+  $alone = "$folder\AppData\Local\Temp\alone"; New-Item $alone -ItemType Directory -Force | Out-Null
+  Copy-Item "$root\out\app\DENBOX AI.exe" $alone
+  $null = Start-AsThem "$alone\DENBOX AI.exe"
+  Get-Window 'DENBOX AI' 'Extract All' 'alone' 30; $null = [Win]::Press($window, 'OK')
+  Is (Wait-For { !(Theirs) } 10) 'it ends after the message' ((Theirs).Name -join ', ')
+}
+Step 'the ZIP on a stick, a made-up disk without rights' {
+  $stick = "$place\stick.vhd"
+  try {
+    "create vdisk file=`"$stick`" maximum=900 type=expandable", "select vdisk file=`"$stick`"", 'attach vdisk', 'create partition primary', 'format fs=exfat quick label=STICK', 'assign letter=S' | Set-Content "$place\make.txt"
+    $said = diskpart /s "$place\make.txt"; if ($LASTEXITCODE -or !(Test-Path 'S:\')) { throw "No made-up stick: $said" }
+    Write-Host '  info  the stick is there'
+    # Without /R and /W, robocopy tries a file that fails a million times, half a minute apart.
+    $said = robocopy "$root\out\app" 'S:\DENBOX AI' /E /XD engine licences /R:2 /W:2 /NFL /NDL /NJH /NJS /NP; if ($LASTEXITCODE -ge 8) { throw "The stick could not be filled: $($said -join ' ')" }
+    Write-Host '  info  the stick is filled'
+    $before = Starts
+    $null = Start-AsThem 'S:\DENBOX AI\DENBOX AI.exe'
+    Write-Host '  info  started from the stick'
+    Get-Window 'DENBOX AI' 'USB sticks' 'stick' 30; $null = [Win]::Press($window, 'OK')
+    Is (Wait-For { !@(Get-Process -Name 'DENBOX AI' -ErrorAction SilentlyContinue) } 10) 'it ends after the message' ''
+    Is ((Starts) -eq $before) 'and no window was opened before it' (Starts)
+  }
+  finally {
+    Left | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    "select vdisk file=`"$stick`"", 'detach vdisk' | Set-Content "$place\gone.txt"; $null = diskpart /s "$place\gone.txt"
+  }
+}
+
+Step 'the new version over an older one that is open' {
+  Install $older 'the older version installs without questions'
+  Is ((Test-Path "$app\service\left_over.py") -and (Test-Path "$app\left-over.dll")) 'it is in the folder of this person' $app
+  $before = Starts
+  $null = Start-AsThem "$app\DENBOX AI.exe"
+  Wait-Open $before 'the older version'
+  Front 'DENBOX AI'; Start-Sleep 1
+  [Windows.Forms.SendKeys]::SendWait('Typed before the update')
+  Start-Sleep 1
+  $null = Start-AsThem $setup   # as with a double click
+  Get-Window 'Setup - DENBOX AI' '' 'setup-1'
+  Is ([Win]::Press($window, 'Install')) 'one press'
+  $before = Starts
+  $script:cancel = @()
+  $null = Wait-For { $script:cancel += [Win]::Usable([Win]::Find('Setup - DENBOX AI', 'Please wait while Setup installs'), 'Cancel'); [Win]::Find('Setup - DENBOX AI', 'Finish') -ne [IntPtr]::Zero } 120
+  $seenThere = @($cancel | Where-Object { $_ -ge 0 })
+  Is ($seenThere.Count -and !($seenThere -contains 1)) 'while the files change, Cancel cannot be pressed' "looked $($cancel.Count) times, $($seenThere.Count) times at the button"
+  Get-Window 'Setup - DENBOX AI' 'Finish' 'setup-2' 20
+  Is (@((Get-Content "$data\host.log") -match 'closed by the installer').Count -eq 1 -and (Get-Content "$data\host.log")[-1] -match '  end$') 'the open app was closed in order' (Get-Content "$data\host.log")[-1]
+  Is ((Draft).Contains('Typed before the update')) 'the typed text is still there' (Draft)
+  Is ([Win]::Press($window, 'Finish')) 'and one more'
+  Wait-Open $before 'the new version'
+  $keys = Listed
+  Is ($keys.Count -eq 1 -and $keys.DisplayVersion -eq $version) 'Windows lists it once under the installed apps' $keys.DisplayVersion
+  Is ("$($keys.UninstallString)".Trim('"') -eq $uninstall) 'with its uninstaller' $keys.UninstallString
+  Write-Host "  info  it takes $([math]::Round((Get-ChildItem $app -Recurse -File | Measure-Object Length -Sum).Sum / 1MB)) MB on the disk"
+  Is (Test-Path $entry) 'and in the Start menu of this person'
+  Is (!(Get-ItemProperty 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue | Where-Object DisplayName -like 'DENBOX*') -and !(Test-Path "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\DENBOX AI.lnk")) 'and nothing for others'
+  Close-It 'the new version'
+  Compare-List $app 'installed, after it was used'
+}
+Step 'uninstalling by hand, with the usual answers' {
+  Need-App; Need-Chats; $had = Draft
+  $null = Start-AsThem $uninstall
+  Get-Window 'DENBOX AI' 'completely remove' 'uninstall-1'; $null = [Win]::Press($window, 'Yes')
+  Get-Window 'Uninstall' 'downloaded models' 'uninstall-2'   # our own questions carry the title that Inno Setup gives them
+  [Windows.Forms.SendKeys]::SendWait('{ENTER}')   # whoever only presses Enter keeps the chats
+  Get-Window 'DENBOX AI' 'successfully' 'uninstall-3'; $null = [Win]::Press($window, 'OK')
+  Is (Wait-For { !(Test-Path $app) } 30) 'the app is gone' "$(Get-ChildItem $app -Recurse -Name -ErrorAction SilentlyContinue)"
+  Is ($had -and (Draft) -eq $had) 'the chats stay' (Draft)
+  Is (!(Test-Path $entry)) 'the entry in the Start menu is gone'
+}
+Step 'the ZIP, in a folder with spaces and umlauts' {
+  Need-Chats; $had = Draft; $zip = "$folder\Für Zuhause ä ö ü 模型"
+  $null = Invoke-AsThem "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" "-NoProfile -Command `"Expand-Archive -LiteralPath '$packed' -DestinationPath '$zip'`"" 5
+  Is (Test-Path "$zip\DENBOX AI\DENBOX AI.exe") 'Windows itself unpacks it'
+  Compare-List "$zip\DENBOX AI" 'unpacked'
+  $before = Starts
+  $null = Start-AsThem "$zip\DENBOX AI\DENBOX AI.exe"
+  Wait-Open $before 'the ZIP'
+  Is ($had -and (Draft) -eq $had) 'with the same chats' (Draft)
+  Close-It 'the ZIP'
+  Compare-List "$zip\DENBOX AI" 'after it was used'
+}
+Step 'everything is to go, while the app is open' {
+  Install $setup 'the new version installs without questions'
+  # A made-up key and the two protected places, as after connecting a server, using a model and reading a file.
+  $said = Invoke-AsThem "$app\runtime\python.exe" "-I -B -X utf8 -c `"import sys; sys.path.insert(0, r'$app\service'); import cloud, container, files, guard, servers; k = next(iter(servers.shared()['KINDS'])); servers.keys().put(servers.account(k), 'made up'); servers.keys().put(cloud.ACCOUNT, 'made up'); print(servers.keys().get(servers.account(k)), *(container.Container(n).folder for n in (guard.NAME, files.NAME)), sep='|')`"" 2
+  $key, $places = $said -split '\|' -replace '\\AC$', ''
+  Is ($key -eq 'made up' -and @($places).Count -eq 2 -and !((Test-Path $places) -eq $false)) 'there is a key and a place for models and one for files' $said
+  $before = Starts
+  $null = Start-AsThem "$app\DENBOX AI.exe"; Wait-Open $before 'the app that is open while it is uninstalled'
+  $null = Invoke-AsThem $uninstall '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /data=delete' 3
+  Is (Wait-For { !(Test-Path $app) -and !(Test-Path $data) } 60) 'app and chats are gone' "$($theirs.ExitCode) $(Get-ChildItem $data -Name -ErrorAction SilentlyContinue)"
+  Is (@($places).Count -eq 2 -and !((Test-Path $places) -eq $true)) 'so are the two places' ($places -join ', ')
+  $said = Invoke-AsThem "$place\older\runtime\python.exe" "-I -B -X utf8 -c `"import sys; sys.path.insert(0, r'$place\older\service'); import cloud, servers; print([servers.keys().get(a) for a in [*(servers.account(k) for k in servers.shared()['KINDS']), cloud.ACCOUNT]])`"" 2
+  Is ($said -match '^\[None(, None)*\]$') 'and the key' $said
+}
+Step 'everything is to go, but the chats are in another place' {
+  Need-App
+  if (Test-Path $data) { Remove-Item $data -Recurse -Force }
+  $far = "$folder\große Platte"; New-Item $far, $data -ItemType Directory -Force | Out-Null; 'made up' | Set-Content "$far\history.db"
+  New-Item "$data\data" -ItemType Junction -Value $far | Out-Null
+  $null = Start-AsThem $uninstall '/VERYSILENT /NORESTART /data=delete'
+  Get-Window 'Uninstall' "are still in $far" 'uninstall-elsewhere' 60; $null = [Win]::Press($window, 'OK')
+  Is (Wait-For { !(Test-Path $app) -and !(Test-Path $data) } 30) 'the app and the link are gone' ''
+  Is (Test-Path "$far\history.db") 'the chats are where the message says' $far
+}
+Step 'the installer once more' {   # only for information: from another folder and with other times. What is published was made in a run of its own, so it matters whether that gives the same file
+  robocopy "$root\out\app" "$place\same" /E /NFL /NDL /NJH /NJS /NP | Out-Null
+  Get-ChildItem "$place\same" -Recurse -File | ForEach-Object { $_.LastWriteTime = (Get-Date).AddDays(-3) }
+  & "$root\out\inno\ISCC.exe" /Qp "/DVersion=$version" "/DApp=$place\same" "/DOut=$place\again" "$PSScriptRoot\DENBOX.iss"; Is (!$LASTEXITCODE) 'it can be made again' "exit code $LASTEXITCODE"
+  $both = Get-FileHash "$dist\*Setup.exe", "$place\again\*Setup.exe" -Algorithm SHA256
+  Write-Host "  info  the installer made a second time is $(if (@($both.Hash | Sort-Object -Unique).Count -eq 1) { 'the same file' } else { "ANOTHER file: $($both.Hash -join ', ')" })"
+}
+}
+catch { $script:all++; Write-Host "  FAIL  the check ran to its end  $_ $($_.InvocationInfo.PositionMessage)"; Say-It '| the check itself | RED: it did not run to its end | |' }
+finally {
+  Copy-Item "$place\logs\*" $seen -ErrorAction SilentlyContinue
+  if ($data -and (Test-Path "$data\host.log")) { Copy-Item "$data\host.log" $seen }
+  $script:bad = $false; Remove-Them; if ($bad) { $script:all++ }
+}
+Write-Host "`nall together: $([math]::Round($clock.Elapsed.TotalMinutes, 1)) minutes"
+if ($all) { Write-Host "$all part(s) are red"; exit 1 }
+Write-Host 'All checks passed'
+exit 0

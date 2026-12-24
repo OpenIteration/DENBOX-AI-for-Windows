@@ -1,0 +1,46 @@
+{
+ "about": "Card W16. The three downloads of engines/run.ps1, and what the files in the two packages are. In `files` the first pattern that fits the whole name counts; a file that fits none is reported as unknown. `from` says where the licence was read. Nothing of this ships.",
+ "downloads": [
+  {"name": "llama.cpp", "version": "1.2.0 (b13368)", "licence": "MIT", "file": "llama.zip", "size": 27446602,
+   "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13368/llama-b13368-bin-win-cpu-x64.zip",
+   "sha256": "6ddc1b22f4d41c191097cb1474e6ccc64d76f006c2b178cb04c61e64cddc103f"},
+  {"name": "llamafile", "version": "0.10.7", "licence": "Apache-2.0", "file": "llamafile.exe", "size": 47128540,
+   "url": "https://github.com/mozilla-ai/llamafile/releases/download/0.10.7/llamafile-0.10.7-thin",
+   "sha256": "ee84f603ad131458cb4c9be6c272286660ddff0b5dde09b19c132cd0f95a1e47"},
+  {"name": "Qwen3-0.6B-Q8_0", "version": "23749fefcc72300e3a2ad315e1317431b06b590a", "licence": "Apache-2.0", "file": "model.gguf", "size": 639446688,
+   "url": "https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/resolve/23749fefcc72300e3a2ad315e1317431b06b590a/Qwen3-0.6B-Q8_0.gguf",
+   "sha256": "9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031"},
+  {"name": "Granite-4.0-350M-Q4_K_M", "version": "e9eb7109c8415b16669bb0a2207c151babc4d18a", "licence": "Apache-2.0", "file": "second.gguf", "size": 236985760,
+   "url": "https://huggingface.co/ibm-granite/granite-4.0-350m-GGUF/resolve/e9eb7109c8415b16669bb0a2207c151babc4d18a/granite-4.0-350m-Q4_K_M.gguf",
+   "sha256": "771c588a49607f274a2bba3185733607ebe6f74b996ab90e2d6bee0d98bcec52"}
+ ],
+ "candidates": [
+  {"name": "Qwen3-1.7B-Q8_0", "version": "90862c4b9d2787eaed51d12237eafdfe7c5f6077", "licence": "Apache-2.0", "file": "first.gguf", "size": 1834426016,
+   "url": "https://huggingface.co/Qwen/Qwen3-1.7B-GGUF/resolve/90862c4b9d2787eaed51d12237eafdfe7c5f6077/Qwen3-1.7B-Q8_0.gguf",
+   "sha256": "061b54daade076b5d3362dac252678d17da8c68f07560be70818cace6590cb1a"},
+  {"name": "Qwen3-4B-Q4_K_M", "version": "bc640142c66e1fdd12af0bd68f40445458f3869b", "licence": "Apache-2.0", "file": "other.gguf", "size": 2497280256,
+   "url": "https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/bc640142c66e1fdd12af0bd68f40445458f3869b/Qwen3-4B-Q4_K_M.gguf",
+   "sha256": "7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5"}
+ ],
+ "files": {
+  "llama.cpp": [
+   {"pattern": "libomp*.dll", "what": "LLVM OpenMP 22.1.8", "licence": "Apache-2.0 WITH LLVM-exception", "from": "ggml/src/CMakeLists.txt of b13368"},
+   {"pattern": "*LICENSE*", "what": "licence text", "licence": "itself", "from": "its name"},
+   {"pattern": "ggml*", "what": "ggml, part of llama.cpp", "licence": "MIT", "from": "LICENSE of b13368"},
+   {"pattern": "llama*", "what": "llama.cpp, with what `inside` finds", "licence": "MIT, and those of the parts inside", "from": "LICENSE of b13368"},
+   {"pattern": "mtmd*.dll", "what": "llama.cpp, with what `inside` finds", "licence": "MIT, and those of the parts inside", "from": "LICENSE of b13368"}
+  ],
+  "llamafile": [
+   {"pattern": "llamafile.exe", "what": "llamafile, with what `inside` finds", "licence": "Apache-2.0, and those of the parts inside", "from": "LICENSE of 0.10.7"},
+   {"pattern": "inside/llama.cpp/ggml/*", "what": "source text of ggml", "licence": "MIT", "from": "LICENSE of llama.cpp"},
+   {"pattern": "inside/usr/share/zoneinfo/*", "what": "time zone data", "licence": "public domain", "from": "LICENSE of eggert/tz"},
+   {"pattern": "inside/third_party/mbedtls/sslroot/*", "what": "public certificates of certificate authorities", "licence": "NOT CHECKED", "from": ""},
+   {"pattern": "inside/.symtab.*", "what": "names of its own functions", "licence": "as llamafile.exe", "from": "its name"},
+   {"pattern": "inside/.cosmo", "what": "empty mark of Cosmopolitan", "licence": "none needed, it is empty", "from": "its size"}
+  ]
+ },
+ "inside": {
+  "BoringSSL": ["BoringSSL"], "OpenSSL": ["OpenSSL 3.", "OpenSSL 1."], "Mbed TLS": ["Mbed TLS", "mbedtls"], "LLVM OpenMP": ["LLVM OMP", "libomp"], "cpp-httplib": ["cpp-httplib"],
+  "nlohmann/json": ["nlohmann"], "miniaudio": ["miniaudio"], "Wuffs": ["wuffs", "Wuffs"], "Cosmopolitan": ["Cosmopolitan"], "stable-diffusion.cpp": ["stable-diffusion"], "whisper.cpp": ["whisper_"], "libcurl": ["libcurl"]
+ }
+}

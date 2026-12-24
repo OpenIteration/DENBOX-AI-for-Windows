@@ -1,0 +1,26 @@
+{
+ "id": "X00",
+ "feature": "Example: notes",
+ "covers": [
+  "chats"
+ ],
+ "mac": {
+  "files": [
+   "example.py"
+  ],
+  "result": "verified",
+  "evidence": "tests/test_example.py"
+ },
+ "windows": {
+  "files": [
+   "service/example.py"
+  ],
+  "result": "verified",
+  "evidence": "check run 1, windows-2025: the fixture passed"
+ },
+ "fixture": "contracts/fixtures/example.json",
+ "cards": [
+  "W00"
+ ],
+ "gaps": ""
+}

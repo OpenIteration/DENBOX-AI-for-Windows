@@ -1,0 +1,498 @@
+"""The DENBOX AI service: keeps the chats and answers the page.   python -I -X utf8 denbox_service.py <store.py>
+
+The host starts it with the data folder as the current folder. It speaks only through its own standard input and output
+(contract.py), opens no port, and ends when the host closes the input or is gone. It starts no other program before the first
+request, and then only the model engine (guard.py) and, for a restore, a short trial of the chats in the backup (backup.py), so everything it ever starts is inside the host's Job Object.
+"""
+import os, pathlib, platform, queue, re, shutil, sqlite3, sys, threading, traceback
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # -I leaves this folder out
+import answers, attach, backends, backup, chatfiles, cloud, contract, doctor, door, download, guard, hardware, health, hub, knowledge, memory, places, private, routes, servers, spare, windows as system
+
+DATA = ('backupMake', 'backupStop', 'backupRestore', 'restoreConfirm', 'restoreCancel', 'removeInfo', 'removeConfirm')
+CATALOGUE = ('recommend', 'search', 'details', 'source')   # what the page asks about models on Hugging Face
+FETCH = ('download', 'pause', 'resume', 'cancel', 'discard', 'check', 'use', 'firstrun', 'autooff')   # download.py
+PROGRAMS = ('serverconnect', 'servermodels', 'useserver', 'serverforget')   # and about Ollama and LM Studio
+CLOUD = ('token', 'cloudmodels', 'usecloud', 'consent')   # and about cloud models (cloud.py)
+MODEL = {'modelPick': 'import', 'modelCheck': 'doctor', 'modelReport': 'doctorSave'}   # the page's name for what a picked file is for
+RPC = ('dev', 'agent', 'models', 'health', 'tools', 'hands')   # the page waits for an answer with the same id
+TYPED = 60_000   # characters of a text in the message box that are kept. It cannot be sent before it is shorter, and the page shows how long it is
+LICENCES = 'The licences of everything in DENBOX AI are in the folder “licences”, in the folder where DENBOX AI is installed.'
+CLEANED = ('Your chat history had parts that DENBOX AI does not write. They were taken out or written anew, and what you had switched on is off. Chats, files and notes stay. '
+           'If you use cloud models, agree to them again.')
+NO_TOOLS = dict(links=[], plugins=[], skills=[], log=[], samples=[], project='')   # the page asks for this list at every start
+
+
+class Unopened(BaseException):
+    """The chats were closed and cannot be opened again. Nothing can go on, so nothing below may catch it."""
+
+
+class Service:
+    def __init__(self, store):
+        self.path, self.unpacked, self.gone = pathlib.Path(store).resolve(), None, False   # what is in a checked backup; whether the page still shows the data before a change
+        self.asking = threading.BoundedSemaphore(4)   # questions to Hugging Face at the same time
+        self.calling = threading.BoundedSemaphore(4)  # and to other programs on this PC, or about the account for cloud models
+        self.look = None      # the timer of a question that waits for a model
+        self.work = None      # the backup that is being made or checked
+        self.checked = self.report = None   # the path of the last checked model, for `again`, and what was found
+        self.later = None   # serve() sets it: takes a function that the first thread is to do, and sends the page what that returns
+        self.open()
+
+    def open(self):
+        guard.take_back()   # first of all: a removal that goes on here must not take the record along
+        self.told = backup.resume()
+        for name in ('artifacts', 'drafts'): pathlib.Path(name).mkdir(exist_ok=True)
+        self.store, self.set_aside, self.since = system.store(self.path)
+        # The files of messages carry their numbers. A history that is new, or older than the files, would give a number again: then the file cannot be added, and an old message shows a wrong one.
+        used = max((int(m[1]) for f in os.listdir('artifacts') if (m := re.fullmatch(r'Harbor-(\d{1,12})\..+', f))), default=0)
+        was = str(self.store.prefs.get('lastturn'))
+        if used > (int(was) if was.isascii() and was.isdigit() else 0): self.store.prefs['lastturn'] = str(used)   # store.next_turn() goes on from here
+        self.words = private.Words()
+        self.shelf = knowledge.Shelf(lambda do: self.later(do))
+        self.shelf.own(self.store)   # also after a restore, which opens everything anew
+        self.desk = attach.Desk(self.store, lambda do: self.later(do))
+        self.answers = answers.Answers(self.store, self.words, lambda do: self.later(do), self.desk, self.shelf, lambda: self.fetch.listing(backends.listing()), self.record)
+        self.fetch = download.Download(lambda do: self.later(do), self.answers.loaded)
+        self.typed, self.fresh = {}, False   # text in the message box that has not been saved yet, per chat; whether it came after the last try
+
+    def act(self, x):
+        """Does one checked request and returns what the page is to receive."""
+        action, store = x['action'], self.store
+        if self.gone and action != 'load': return []   # sent before the page was loaded again
+        if action == 'models' and x.get('op') in ('list', 'routes', 'route', 'remove', 'fit', 'import', 'doctor', *CATALOGUE, *FETCH, *PROGRAMS, *CLOUD) or action in MODEL: return self.models(x)
+        if action in contract.RULES['unavailable']: return self.refuse(x)
+        if action == 'sleep':
+            self.fetch.rest()
+            return self.answers.rest()
+        if action in ('health', 'healthReport'): return health.act(store.db, x, busy=bool(self.answers.job)) or self.refuse(x)
+        if action == 'about': return [dict(about=self.about())]
+        if action == 'licences': return [dict(notice=LICENCES)]
+        if action in DATA:
+            try: return self.data(x)
+            except places.Refused as e: return [dict(notice=str(e))]
+        if action == 'stop': return self.answers.stop() or []
+        if action == 'allowChat':
+            chatfiles.allow(store, x['id'])
+            return [dict(notice='Allowed. Send or export it once more.')]
+        if action in ('cloudYes', 'cloudNo', 'cloudFiles'):
+            agreed = self.answers.agreed(x)
+            if not agreed: return [] if action == 'cloudNo' else [dict(notice=cloud.CLOSED)]
+            x, yes = agreed
+            try: return [self.votes(p) for p in self.question(x, yes)]
+            except Exception as e: return self.failed(x | dict(action='cloudYes') if x.get('waited') else x, e)   # what was typed goes back into the message box, and what waits goes on waiting
+        if action == 'ask': return [self.votes(p) for p in self.question(x | dict(q=self.whole(x.get('q'), 1, x.get('replace'))))]
+        if action in ('knowledge', 'knowledgeAdd'): return self.shelf.act(x)
+        if action == 'stage': return self.desk.picked(x['paths'])
+        if action == 'stageData': return self.desk.part(x)
+        if action == 'unstage': return self.desk.remove(x['id'], x['room'])
+        if action == 'saveText': x = x | dict(text=self.whole(x.get('text'), 2))
+        if action in contract.RULES['picked']: return [self.votes(p) for p in chatfiles.act(store, x, self.words.show)]
+        if action == 'unwait':   # Edit and Take back, at a question that waits
+            waits = store.unwait() if x['room'] == store.current else None
+            return [self.votes(store.packet()), dict(unwaited=dict(waits, edit=x.get('edit') is True))] if waits else [dict(notice='That question is being answered already.')]
+        if action == 'typing':
+            if x['id'] == store.current: self.typed[x['id']], self.fresh = x['text'][:TYPED], True
+            return []
+        if action == 'load':
+            self.fetch.go_on()   # what was begun before the app was closed
+            self.keep(True)   # the page is new, also after Reload or a crash of its own: what was typed last comes back with it
+            damaged, since, said, self.set_aside, self.since, self.told, self.gone = self.set_aside, self.since, self.told, None, None, None, False
+            told = {'stay': 'back', 'notice': system.came_back(since, damaged)} if since else {'setAside': damaged}   # `stay`: until the person has read it
+            off, store.cleaned = store.cleaned, False
+            return [self.votes(store.packet())] + ([told] if since or damaged else []) + ([dict(stay='switchedoff', notice=CLEANED)] if off else []) + ([dict(stay='data', notice=said)] if said else []) + ([dict(backupBusy=True), *self.work.page()] if self.work else []) + self.need()
+        if action == 'promptSave' and x.get('id') and not store.db.execute('select 1 from prompts where id=?', (x['id'],)).fetchone():
+            return [dict(promptResult=x.get('request'), promptError='This prompt was removed. Save again to make a new copy.', missingPrompt=True)]
+        if str(x.get('project') if action in ('new', 'branch') else x['value'] if action == 'update' and x['key'] == 'project' else '').startswith('Case: '): return [self.votes(store.packet()), dict(notice=answers.CASES + ' Nothing was changed.')]
+        if action in spare.FOR_GOOD: spare.drop()
+        if action == 'draft' or action == 'update' and x['key'] in ('title', 'instructions'):
+            field = 'text' if action == 'draft' else 'value'
+            if self.answers.temporary(x['id']): x = x | {field: self.words.hide(str(x[field])[:TYPED if action == 'draft' else 12000])}
+        if action == 'more' and x.get('turn'):   # the page wants to show this message: all that is needed for it, at once
+            store.limit = max(store.limit, store.db.execute('select count(*) from turns where room=? and active=1 and slot>=(select slot from turns where id=? and room=?)', (store.current, x['turn'], store.current)).fetchone()[0])
+        result = store.manage({k: v for k, v in x.items() if v is not None})   # a missing field and null mean the same
+        if action == 'draft':
+            self.typed.pop(x['id'], None)
+            if len(x['text']) > 12000:   # more than one message holds, and the store would keep only the beginning
+                with store.db as db: db.execute('update rooms set draft=? where id=?', (x['text'][:TYPED], x['id']))
+        if action == 'feedback': result['feedbackRoom'] = store.current
+        if action == 'promptSave' and x.get('request') is not None: result['promptResult'] = x['request']
+        return [self.votes(result)] if result else []
+
+    def question(self, x, yes=None):
+        had = self.store.waits()
+        pages = self.answers.ask(x, yes)
+        began = self.store.waits() and not had   # it waits for a model from now on
+        room, box = self.store.current, x.get('room') is not None and not (x.get('replace') and not x.get('edit'))
+        if not x.get('waited') and (began or self.answers.job) and (box or self.typed.get(room, '').strip() == (x.get('q') or '').strip()): self.typed.pop(room, None)   # it is a message now, no draft any more
+        return pages + self.need() if began else pages
+
+    def about(self):
+        """What the pages Privacy and About show: the version, the folder and what is stored in it."""
+        try: m = backends.chosen('text')
+        except backends.EngineError: m = {}
+        return dict(version=system.VERSION, folder=os.path.abspath('.'), model=dict(id=m.get('name') or 'No model chosen', revision='', bytes=m.get('size') or 0), packs=[], stored=[[g['label'], g['bytes']] for g in backup.removable()])
+
+    def need(self):
+        """A question waits for a model: begins the download when nothing speaks against it, and tells the page to look again. When only the connection, the disk
+        or the memory is in the way, that is looked at again after a while."""
+        if not any(not self.store.waits(room)['why'] for room, _ in self.store.waiting()): return []
+        if not self.fetch.alone() and not self.look and self.fetch.may_change():
+            def again():
+                self.look = None
+                return self.need()
+            self.look = threading.Timer(download.AGAIN, lambda: self.later(again))
+            self.look.daemon = True
+            self.look.start()
+        return [dict(autoChanged=1)]
+
+    def waiting(self):
+        """After everything that happens: a question that waits is asked as soon as a model can answer it."""
+        return [] if self.gone or self.fetch.testing else self.answers.waiting()
+
+    def data(self, x):
+        """Backup, restore and removal (backup.py). Nothing changes before the person has said yes to what was shown."""
+        action = x['action']
+        if action == 'removeInfo': return [dict(removeInfo=backup.removable())]
+        if action == 'backupStop':
+            if self.work: self.work.stop = True
+            return []   # the end of the work says it
+        if self.work: return [] if action == 'restoreCancel' else [dict(notice='A backup is being made or checked. Wait until it is finished, or cancel it.')]
+        if action == 'backupMake':
+            self.keep()
+            ready = backup.begin(self.store.db, system.VERSION + ' for Windows')
+            return self.start(True, lambda step: dict(stay='data', notice=backup.make(ready, x['path'], step)))
+        about, self.unpacked = self.unpacked, None
+        if action == 'removeConfirm':
+            if {'chats', 'models'} & set(x['groups']): return self.change(lambda: backup.remove(x['groups']))
+            backup.remove(x['groups'])   # nothing of this is open
+            return [dict(stay='data', notice=backup.resume())]
+        if action == 'backupRestore':
+            return self.start(False, lambda step: dict(restoreCheck=backup.unpack(x['path'], self.path, step)))
+        if action == 'restoreConfirm' and about: return self.change(lambda: backup.restore(about))
+        backup.drop()
+        return [] if action == 'restoreCancel' else [dict(notice='That backup is not ready any more. Choose it again.')]
+
+    def start(self, making, do):
+        """Begins work on a backup. The page shows how far it is (host/adapter.js) and can go on meanwhile."""
+        def end(page):
+            self.work = None
+            if 'restoreCheck' in page: self.unpacked = page['restoreCheck']
+            return [dict(working=None), dict(backupBusy=False), page]
+        self.work = backup.Work(making, do, lambda do: self.later(do), end)
+        return [dict(backupBusy=True), *self.work.page()]
+
+    def change(self, agreed):
+        """The one place where the store is closed and opened again. `agreed` writes down what the person said yes to; open() does it."""
+        try:
+            self.close()   # also ends an answer: then no model is open, and the rights of its file are as before
+            wrong = None
+            try: agreed()
+            except (OSError, places.Refused) as e: wrong = str(e) if isinstance(e, places.Refused) else 'That could not be begun. Check free space and try again. Your data is as it was before.'
+            self.open()
+            self.told = self.told or wrong
+        except (OSError, sqlite3.Error, backup.CutOff) as e: raise Unopened from e
+        self.gone = True
+        return [dict(reopen=True)]   # host/adapter.js loads the page again
+
+    def whole(self, text, column, id=None):
+        """A question or an answer that the page sends back. It may have got only the beginning."""
+        if not text or not door.NOTICE.search(text): return text
+        whole = door.whole(text, self.answers.patch(self.store.rows()), column, id)
+        return whole if column == 2 else whole[:12000]   # as answers.ask() takes it
+
+    def votes(self, packet):
+        if 'rows' in packet: packet['rows'] = self.answers.patch(packet['rows']); packet['rows'], packet['votes'] = door.shown(packet), self.store.feedback(packet['current'])
+        if 'rows' in packet: packet['route'] = routes.view(self.store.db, packet['current'], self.answers.models())
+        return packet
+
+    def refuse(self, x):
+        """An honest answer to a button whose feature is not here yet. What the person typed stays with them."""
+        action = x['action']
+        if x.get('op') == 'view' and action == 'tools' and contract.whole(x.get('id')): return [{'dev': {'id': x['id'], 'ok': NO_TOOLS}}]
+        if action in RPC: return [{'dev': {'id': x['id'], 'error': system.NOT_YET}}] if contract.whole(x.get('id')) else []
+        return [dict(notice=system.NOT_YET)]
+
+    def models(self, x):
+        """The one model a person can have so far, downloaded or by its file, and the check of any model file. Only the host names a file. After a check the
+        page can ask for the same one again."""
+        op = MODEL.get(x['action']) or x['op']
+        if op in CATALOGUE: return self.catalogue(op, x) if contract.whole(x.get('id')) else []
+        if op in PROGRAMS + CLOUD: return self.program(op, x) if contract.whole(x.get('id')) else []
+        try:
+            try: total = hardware.memory()['total']
+            except (OSError, AttributeError): total = None
+            if op in ('import', 'doctor'):
+                path = x['path'] if x['action'] in MODEL else self.checked
+                if not path: raise backends.EngineError('Choose the model file once more.')
+            if op == 'doctor':
+                self.checked = path
+                self.report = doctor.inspect(path, total, memory.free()[0], shutil.disk_usage('.').free)
+                v = dict(doctor=self.report)
+            elif op == 'doctorSave':
+                if not self.report: raise backends.EngineError('Check a model file first.')
+                doctor.save(self.report, x['path'])
+                v = dict(notice='Saved the report. It is sent nowhere; you decide who gets it.')
+            elif op == 'fit': v = self.fits(x)
+            elif op == 'routes': v = routes.table(self.store.db, self.answers.models())
+            elif op == 'route':
+                if bad := routes.choose(self.store.db, self.answers.models(), x.get('scope'), x.get('task'), x.get('model')): raise backends.EngineError(bad)
+                v = self.listed(total)
+            else:
+                more, mine = {}, bool(download.by_key(x.get('key')))
+                if (op == 'remove' and mine or op == 'use') and self.answers.job: raise backends.EngineError('Wait until the current answer has finished.')
+                if op == 'firstrun': more = dict(available=shutil.disk_usage('.').free, **self.fetch.choices())
+                elif op == 'use': self.fetch.use(download.by_key(x.get('key')) or self.fetch.about())
+                elif op == 'autooff': self.fetch.act('cancel', x)
+                elif op in FETCH: more = self.fetch.act(op, x)
+                elif op == 'remove' and mine:   # deleting waits until the model has let go of its file
+                    self.fetch.act(op, x)
+                    self.fetch.remove(download.by_key(x['key']), lambda wrong='': [{'dev': dict(id=x['id'], error=wrong) if wrong else dict(id=x['id'], ok=self.listed(total))}])
+                    return []
+                if op == 'import':
+                    if bad := doctor.blocker(path): raise backends.EngineError(bad)
+                    backends.choose(path)
+                elif op == 'remove': backends.forget()
+                if op in ('import', 'remove', 'use'): self.answers.loaded.drop()
+                v = self.listed(total) | more
+                if op == 'import': v |= dict(notice='This model answers from now on.', doctor=None)   # the report has done its work
+            return [{'dev': {'id': x['id'], 'ok': v}}] if contract.whole(x.get('id')) else []
+        except (backends.EngineError, places.Refused, download.Problem) as e: return [{'dev': {'id': x['id'], 'error': str(e)}}] if contract.whole(x.get('id')) else []
+
+    def listed(self, total=None):
+        v = self.fetch.listing(backends.listing(total)) | cloud.state(self.store.prefs)
+        return v | dict(route=routes.view(self.store.db, self.store.current, v))
+
+    def record(self, key):
+        """What is needed to load a model of the list that is not the usual one. That is the downloaded one: a file that somebody picked is only there as the usual one."""
+        if not (m := download.by_key(key)): raise backends.EngineError('That model is not ready on this PC.')
+        return dict(runtime='llama-cpu', path=places.usual(backends.model(os.path.abspath(download.file(m)))), name=m['name'])
+
+    def catalogue(self, op, x):
+        """Only this goes online, and only after the person has opened the catalogue. It does so on a thread of its own, so that chats never wait for it."""
+        def answer(**more): return [{'dev': dict(id=x['id'], **more)}]
+        if op == 'recommend': return answer(ok=dict(recommended=[hub.recommended()]))
+        if op == 'source': return answer(error=f'Open this address in your browser: huggingface.co/{x["repo"]}' if hub.named(x.get('repo')) else 'That is not the name of a model on Hugging Face.')
+        def run():
+            try:
+                if op == 'search': page = answer(ok=hub.search(x.get('text') or '', x.get('kind'), x.get('sort'), x.get('page')))
+                else: page = answer(ok=hub.details(x.get('repo'), shutil.disk_usage('.').free))
+            except hub.HubError as e: page = answer(error=str(e))
+            except Exception as e:   # what they sent was odd in a new way
+                print('catalogue:', type(e).__name__, file=sys.stderr, flush=True)
+                page = answer(error=hub.UNREAD)
+            finally: self.asking.release()
+            self.later(lambda: page)
+        if not self.asking.acquire(blocking=False): return answer(error='Hugging Face has not answered yet. Try again in a moment.')
+        threading.Thread(target=run, daemon=True).start()
+        return []
+
+    def program(self, op, x):
+        """What the page asks about Ollama and LM Studio (servers.py), and about cloud models (cloud.py). They are asked on a thread of its own; what follows from their answer is done here."""
+        kind, busy = x.get('kind'), 'An answer is still being written. Wait for it or stop it, then try again.'
+        def answer(do):
+            try: return [{'dev': dict(id=x['id'], ok=do())}]
+            except (servers.Trouble, backends.EngineError) as e: why = str(e)
+            except OSError as e: print('program:', type(e).__name__, file=sys.stderr, flush=True); why = 'This could not be saved. The disk may be full.'
+            return [{'dev': dict(id=x['id'], error=why)}]
+        def use(entry):
+            if self.answers.job: raise servers.Trouble(busy)
+            if bad := backends.fault(entry): raise servers.Trouble(bad)   # it was disconnected meanwhile
+            backends.write(entry)
+            self.answers.loaded.drop()
+            return self.listed()
+        def forget():
+            if self.answers.job: raise servers.Trouble(busy)
+            servers.kind_of(kind)
+            try: used = backends.chosen()['runtime'] == kind
+            except backends.EngineError: used = False
+            if used: backends.forget()
+            servers.forget(kind)
+            return self.listed() | dict(notice='That program was answering. No model is chosen now: pick another before sending a message.' if used else None)
+        def consent():
+            self.store.setting(cloud.CONSENT, '1' if x.get('on') is True else '0')
+            if x.get('on') is not True: self.answers.withdrawn()
+            return self.listed()
+        def account(found):
+            text, name = found
+            cloud.keep(text)
+            if not text: self.answers.withdrawn()
+            return self.listed() | dict(user=name or None)
+        def far():
+            if not cloud.token(): raise cloud.Trouble('Add your Hugging Face token first.')
+            if self.store.prefs.get(cloud.CONSENT) != '1': raise cloud.Trouble('Confirm how cloud answers work first.')
+            return use(cloud.record(x.get('model')))
+        now = dict(serverforget=forget, consent=consent, usecloud=far)
+        if op == 'token' and not str(x.get('token') or '').strip(): now['token'] = lambda: account(('', ''))
+        if op in now: return answer(now[op])
+        ask, then = {'token': (lambda: cloud.tried(x.get('token')), account), 'cloudmodels': (lambda: cloud.hosted(x.get('text')), lambda v: v),
+                     'serverconnect': (lambda: servers.connect(kind, x.get('address'), x.get('token')), servers.keep), 'servermodels': (lambda: servers.models(kind), lambda v: v),
+                     'useserver': (lambda: servers.choose(kind, x.get('model')), use)}[op]
+        def run():
+            try: v = ask(); page = lambda: answer(lambda: then(v))
+            except Exception as e:
+                why = str(e) if isinstance(e, servers.Trouble) else 'The answer of the other program could not be read.'
+                if not isinstance(e, servers.Trouble): print('program:', type(e).__name__, file=sys.stderr, flush=True)
+                page = lambda: [{'dev': dict(id=x['id'], error=why)}]
+            finally: self.calling.release()
+            self.later(page)
+        if not self.calling.acquire(blocking=False): return [{'dev': dict(id=x['id'], error='The other program has not answered yet. Try again in a moment.')}]
+        threading.Thread(target=run, daemon=True).start()
+        return []
+
+    def fits(self, x):
+        """What the chosen model needs and what is free, for the page."""
+        room, _ = memory.free()
+        if room is None: raise backends.EngineError('Windows does not say how much memory is free.')
+        try: m = memory.look(backends.chosen('text')['path'])
+        except (backends.EngineError, KeyError): m = None   # no model, or one in another program
+        context = x['context'] if contract.whole(x.get('context')) else memory.CONTEXT
+        room += self.answers.loaded.holds()   # what the loaded model has is not free, but there for a model
+        return dict(fits={v['key']: memory.fit(m, context, room) for v in [self.listed()['active']]} if m else {}, room=room, link=dict(on=False, used=False), preferred='')
+
+    def failed(self, x, e):
+        """An error in one action must not end the service. Only the kind and place of the error are logged, never chat text."""
+        self.store.db.rollback()
+        place = traceback.extract_tb(e.__traceback__)[-1]
+        print(f'{x["action"]}: {type(e).__name__} at {pathlib.Path(place.filename).name}:{place.lineno}', file=sys.stderr, flush=True)
+        if spare.lost(e) and not spare.sound(spare.FILE): text = self.hurt()
+        else: text = system.explain(e, self.store.diskfull(e))
+        if x['action'] == 'ask': return self.answers.back(x, text + ' Your message was not sent.')
+        if x['action'] in (*MODEL, 'models') and contract.whole(x.get('id')): return [{'dev': {'id': x['id'], 'error': text}}]
+        return [dict(promptResult=x.get('request'), promptError=text) if x['action'] == 'promptSave' else dict(notice=text)]
+
+    def hurt(self):
+        """A part of the history cannot be read, which can come out long after the start. The next start goes back to the copy, if that is whole."""
+        return system.HURT + (system.AGAIN if spare.sound(spare.SPARE) else '')
+
+    def keep(self, back=False):
+        """Saves what was typed, so that a crash does not take it along. A temporary chat is never written; `back`: the page wants its words again, so there is a mark for them."""
+        self.fresh = False
+        with self.store.db as db:
+            for room, text in self.typed.items():
+                if not self.answers.temporary(room): db.execute('update rooms set draft=? where id=?', (text, room))
+                elif back: db.execute('update rooms set draft=? where id=?', (self.words.hide(text), room))
+        self.typed.clear()
+
+    def close(self):
+        db = self.store.db
+        try:
+            if self.look: self.look.cancel()
+            self.look = None
+            if self.work: backup.leave(self.work)
+            self.fetch.close()
+            self.desk.close()
+            self.answers.close()
+            self.shelf.close()   # after the answers, which may be looking something up
+            self.keep()
+            self.store.current = -1
+            self.store.drop_temporary()
+            db.commit()
+            spare.save(db)
+        finally: db.close()
+
+
+def serve(service, source, out):
+    """One answer per request, in order. A thread of its own reads, so a request can be cancelled while it waits or runs. In between, steps of
+    a model's answer go to the page without a request."""
+    limit, todo, lock = contract.LIMITS['line_bytes'], queue.SimpleQueue(), threading.Lock()
+    waiting, cancelled, running = {}, set(), None   # under the lock: numbers with their action, those to drop, the one at work
+
+    def read():
+        """A line that is too long is skipped to its end, so the next one is read from its start."""
+        last = 0
+        try:
+            while raw := source.readline(limit + 2):
+                if not raw.endswith(b'\n'):
+                    if len(raw) < limit + 2: break   # the host is gone in the middle of a line
+                    while (rest := source.readline(limit)) and not rest.endswith(b'\n'): pass
+                try: id, x = contract.request(raw.rstrip(b'\r\n'), last)
+                except contract.Fault as e:
+                    last = max(last, e.id or 0)
+                    todo.put((e.id, e))
+                    continue
+                last = max(last, id)
+                with lock:
+                    if x is not None: waiting[id] = x['action']
+                    elif waiting.get(id) in contract.RULES['latest']:
+                        cancelled.add(id)
+                        if running == id: service.store.db.interrupt()
+                if x is not None: todo.put((id, x))
+        except OSError: pass
+        finally: todo.put(None)
+
+    def say(raw):
+        out.write(raw + b'\n')
+        out.flush()
+    def step(do):
+        """An error here must not end the service either."""
+        try: pages = [service.votes(p) for p in [*do(), *service.waiting()]]
+        except Exception as e: pages = service.failed(dict(action='step'), e)
+        if not pages: return
+        raw = contract.line(type='step', pages=service.words.show(pages))
+        say(raw if len(raw) <= contract.LIMITS['answer_bytes'] else contract.line(type='step', pages=[dict(notice='That is too large to show at once.')]))
+    service.later = lambda do: todo.put((None, do))
+    say(contract.line(type='ready', python=platform.python_version()))
+    threading.Thread(target=read, daemon=True).start()
+    def following():
+        """The next request. When nothing comes for a second after typing, the typed text is saved, and so is an answer that could not be saved before."""
+        while True:
+            try: return todo.get(timeout=1 if service.fresh or service.answers.unsaved else None)
+            except queue.Empty:
+                step(lambda: service.answers.save(first=False))
+                try: service.keep()
+                except sqlite3.Error as e: print('typed text:', type(e).__name__, file=sys.stderr, flush=True)   # tried again after more typing, and at the end
+
+    while item := following():
+        id, x = item
+        if callable(x):
+            step(x)
+            continue
+        if isinstance(x, contract.Fault):
+            say(contract.line(type='fault', id=id, code=x.code))
+            continue
+        with lock: running, drop = id, id in cancelled
+        pages, error = [], None
+        if not drop:
+            try:
+                pages = service.act(x)
+                try: pages = pages + [service.votes(p) for p in [*service.answers.after(x['action']), *service.waiting()]]
+                except Exception as e: pages = pages + service.failed(dict(action='step'), e)   # the reply itself is right, and without it the window might not even open
+            except Exception as e: error = e
+        with lock:
+            running, drop = None, id in cancelled
+            cancelled.discard(id)
+            del waiting[id]
+        if drop:
+            say(contract.line(type='fault', id=id, code='cancelled'))
+            continue
+        if error: pages = service.failed(x, error)
+        raw = contract.line(type='reply', id=id, pages=service.words.show(pages))
+        say(raw if len(raw) <= contract.LIMITS['answer_bytes'] else contract.line(type='fault', id=id, code='too_large'))
+
+
+def main(store):
+    system.quiet()
+    source, out = sys.stdin.buffer, sys.stdout.buffer
+    sys.stdout = sys.stderr   # a stray print can never become part of an answer
+    def unopened(e):
+        print('store:', type(e).__name__, file=sys.stderr, flush=True)
+        out.write(contract.line(type='fault', id=None, code='restore' if isinstance(e, backup.CutOff) else 'store') + b'\n')
+        out.flush()
+        return 1
+    try: service = Service(store)
+    except (OSError, sqlite3.Error, backup.CutOff) as e: return unopened(e)
+    gone = False
+    try: serve(service, source, out)
+    except Unopened as e:
+        unopened(e.__cause__)
+        os._exit(1)   # as below
+    except OSError: gone = True   # nobody hears the answers any more
+    except BaseException:
+        service.close()
+        raise
+    service.close()
+    if gone: os._exit(0)          # the reading thread may still wait, and Python would wait for it
+    return 0
+
+
+if __name__ == '__main__': sys.exit(main(sys.argv[1]))

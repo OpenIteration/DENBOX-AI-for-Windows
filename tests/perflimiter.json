@@ -1,0 +1,136 @@
+{
+ "about": "What PerfLimiter for Windows was on the day it was read. docs/proposals/perflimiter.md explains it, tests/test_perflimiter.py uses it. Read from the source; the program was not run.",
+ "read": "2026-12-23",
+ "repository": "https://github.com/OpenIteration/PerfLimiter-Windows",
+ "version": "0.2.0-preview.3",
+ "commit": "be314656eb6e3e9b4ca6518af81625865ce06b80",
+ "release": {
+  "tag": "v0.2.0-preview.3",
+  "commit": "189be96d699483e05e42150b4531bb587227edc2",
+  "published": "2026-12-23T04:14:22Z",
+  "signed": false,
+  "sha256": {
+   "PerfLimiter-Windows-0.2.0-preview.3-x64-Setup.exe": "154ebd6ccedcb8e30f5122b2af4a858e392dd5e710d73d7c42e807812275353d",
+   "PerfLimiter-Windows-0.2.0-preview.3-x64.zip": "830ab0c3375892d0dd0739b104221fbcd0faadd4b2e6c0eae1e6d5126f20cc22"
+  }
+ },
+ "files": {
+  "Common.props": "9898226d6db3dda5c77fbd782f1a1d5616a4c823",
+  "README.md": "55067c81216249ce3a56746b48a023e0808f848b",
+  "docs/COMPATIBILITY.md": "06d06efbcf5377ba9e321946d39b9e8475e94624",
+  "installer/PerfLimiter.iss": "194cd64179032cb8a5d9a302b80bf55a2b5807ac",
+  "src/Data.cs": "4040e97509900391107c0d09aeb0ccf8d82fdc84",
+  "src/Engine.cs": "d1f10bce8044cd3111e0f64454f882299c34f519",
+  "src/GpuAgent.cs": "0097dacd710b171c9a98f2724049128c5b314fb2",
+  "src/Guard.cs": "59e88dc34df0ceb7b03501910440adeaf654cd63",
+  "src/PowerPlan.cs": "76f49e3991e4c41af8461dedece705a5a0b16db6",
+  "src/Processes.cs": "9fc1d82a062d38155165c3f4855ef79a49c5f760",
+  "src/Program.cs": "6455aa94c744b84b82948a06fd97114367cd4d14",
+  "src/RateJob.cs": "621d6e4a83ac80268c6b4ca26ba27e33803084e7",
+  "src/Report.cs": "9b75f985ac9b340057aa358aa8b665cf22c1bc1c"
+ },
+ "interface_for_programs": null,
+ "commands": {
+  "": "opens the window, or shows that of the running copy",
+  "--tray": "the same without a window, for the sign-in",
+  "--guard": "its recovery process",
+  "--gpu-agent": "its administrator part, with the name of a pipe",
+  "--restore": "puts the power plan back, at the next sign-in after a crash",
+  "--quit": "for the installer: puts everything back and ends the running copy",
+  "--report": "writes the report of the page This PC; it also puts the power plan back"
+ },
+ "private": [
+  "--tray",
+  "--guard",
+  "--gpu-agent",
+  "--restore",
+  "--quit",
+  "--report",
+  "PerfLimiter.Wake",
+  "PerfLimiter.Quit",
+  "PerfLimiter.PowerPlan",
+  "PerfLimiter-",
+  "PERFLIMITER_DATA"
+ ],
+ "profiles": [
+  {
+   "id": "balanced",
+   "name": "Balanced",
+   "cpu_max": 100,
+   "boost": null,
+   "preference": null,
+   "awake": false,
+   "plugged_in_only": false
+  },
+  {
+   "id": "gaming",
+   "name": "Gaming",
+   "cpu_max": 100,
+   "boost": 2,
+   "preference": 0,
+   "awake": false,
+   "plugged_in_only": true
+  },
+  {
+   "id": "ai",
+   "name": "Local AI",
+   "cpu_max": 100,
+   "boost": 1,
+   "preference": 20,
+   "awake": true,
+   "plugged_in_only": true
+  },
+  {
+   "id": "quiet",
+   "name": "Quiet",
+   "cpu_max": 100,
+   "boost": 0,
+   "preference": 60,
+   "awake": false,
+   "plugged_in_only": false
+  },
+  {
+   "id": "saver",
+   "name": "Power saving",
+   "cpu_max": 60,
+   "boost": 0,
+   "preference": 90,
+   "awake": false,
+   "plugged_in_only": false
+  }
+ ],
+ "workloads": [
+  {
+   "work": "Short answers in a chat, voice",
+   "profile": "balanced"
+  },
+  {
+   "work": "Long work on the processor while plugged in: many documents, a long answer",
+   "profile": "ai"
+  },
+  {
+   "work": "Long work on a graphics card",
+   "profile": "ai"
+  },
+  {
+   "work": "A large download, or work overnight",
+   "profile": "ai"
+  },
+  {
+   "work": "Work that should make less noise and heat",
+   "profile": "quiet"
+  },
+  {
+   "work": "Work on battery",
+   "profile": "saver"
+  },
+  {
+   "work": "Comparing the speed of models or engines",
+   "profile": "balanced"
+  },
+  {
+   "work": "A model that does not fit into memory",
+   "profile": null
+  }
+ ]
+}

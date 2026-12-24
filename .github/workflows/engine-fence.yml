@@ -1,0 +1,40 @@
+# Card W17: tries a fence around the engine, see docs/proposals/engine-fence.md. It downloads the model of 639 MB, so it never starts by itself:
+# only the label "engine-fence" on a pull request starts it. The engine comes from the cache of engine-build. If it is not
+# there, this stops at once and builds nothing.
+# The label runs the code of the pull request: read a stranger's change first (CONTRIBUTING.md).
+name: engine-fence
+on:
+  pull_request:
+    types: [labeled]
+permissions:
+  contents: read
+concurrency:
+  group: engine-fence
+  cancel-in-progress: false
+jobs:
+  fence:
+    if: github.event.label.name == 'engine-fence'
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            out/engine
+            out/engine.json
+          key: engine-${{ hashFiles('engines/build.*', 'engines/ordinary.ps1') }}
+          fail-on-cache-miss: true
+      - name: Check the engine and try it in the container
+        shell: pwsh
+        run: ./engines/fence.ps1
+      - name: Keep what was said, no programs and no model
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: engine-fence
+          path: out/engine-fence.txt
+          retention-days: 7
+          if-no-files-found: warn

@@ -1,0 +1,7 @@
+* text=auto eol=lf
+*.png binary
+*.zip binary
+# Files of the Mac app keep every byte, on every system.
+upstream/** -text
+# So do the licence texts, whose hashes are in licences/index.json.
+licences/texts/** -text

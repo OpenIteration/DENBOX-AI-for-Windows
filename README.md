@@ -1,0 +1,67 @@
+# DENBOX AI for Windows
+
+> **This is untested source code, not a release. There is nothing to download yet.**
+> The source as it stands here has never run on Windows. It is published so that it can be tested.
+
+A private AI workspace that runs language models on your own PC. This is the Windows version of
+[DENBOX AI](https://github.com/OpenIteration/DENBOX-AI), built as its own product.
+
+**Status: still being built, not released.** Before you use any of it, please know:
+
+- **Not tested as it is here.** Its Python tests pass on a Mac, where those that need Windows are skipped. The C# window program, the PowerShell scripts and the installer of this source have not been compiled or run.
+- **Earlier versions** passed checks on a server of GitHub, Windows Server 2025 on x64, while the app was built in a private repository. Those results do not carry over to this source. Run numbers and commit names in the documents belong to that private repository and cannot be opened from here.
+- **Nobody has tried it on an ordinary Windows 11 PC.**
+- **Nothing is signed, and nothing is published:** no installer, no ZIP, no release. Please do not pass on a build as if it were one.
+- **Three small AI models**, Qwen3 0.6B, 1.7B and 4B, which can be wrong. The app takes the one that suits the PC, and opens no other model in its own engine yet.
+
+## What is built
+
+"Tried" and "Tested" below speak of the earlier versions named above, not of this source.
+
+| | How far it was |
+|---|---|
+| Chats that stay on the PC, export and import, backup and restore | Tried in the real window on GitHub's server |
+| Answers from the smallest model, Stop, temporary chats | Tried there, too. The model runs in a closed container of Windows ([how](docs/proposals/engine-fence.md)) |
+| Getting the model: the first message starts the download from huggingface.co, 0.6 to 2.5 GB depending on the PC, with progress and Cancel | Tested there with a made-up site. Not yet tried on Windows with a real download |
+| Projects, notes, prompts, assistants, new versions of an answer, search | Compared on Windows with chats of the Mac app, by a test with a stand-in for the model. Not yet tried by hand in the window |
+| Files in a message: PDF, Word, Excel, PowerPoint, text, and the text in pictures | Read on GitHub's server, by tests and in the window. No real model has answered about a file there yet |
+| Knowledge: answers from your own documents, with file and page below them. It finds documents by their words, not yet by meaning | A document was added and found in the window there. No real model has answered from one there yet |
+| Answers from Ollama or LM Studio, if you run one on the same PC and connect it | Built. Tried with made-up servers only |
+| Answers from a cloud model through Hugging Face, with your own account, after your yes to the exact text each time | Written, but not yet part of the app as it is built, which says so. Tried on a Mac and in a check on Windows with a made-up provider only, never with a real account |
+
+## What does not work on Windows yet
+
+Answers from legal cases, understanding or making pictures, film and music, voice, plugins and connections, the coding agent, the
+code workspace and the terminal, computer use, browsing and scheduled tasks. Buttons for these are not shown, and pages of
+Preferences about them say so. In the app, Help lists them under **What Windows cannot do yet**.
+
+Every feature has a row in [parity/parity.json](parity/parity.json), with what was seen on Windows and what is missing;
+[docs/PARITY-AUDIT.md](docs/PARITY-AUDIT.md) puts them together. The supported
+systems are in [docs/SUPPORT.md](docs/SUPPORT.md), and how the app is made is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## What leaves your PC
+
+Your chats are kept on your PC, and the answers of the app's own model are made there. The app goes online to get the model, after you press the button or send a message
+while there is none, and when you open the catalogue of models. Both are at huggingface.co, which then sees your internet address. A connected Ollama or LM Studio gets your question and may pass it on. If you choose a cloud model,
+Hugging Face and the company that runs the model get the text that you were shown and agreed to, for each answer anew, and Hugging Face gets your token. The window is drawn by Microsoft Edge
+WebView2, a part of Windows that can send diagnostic data to Microsoft. More about this is in [SECURITY.md](SECURITY.md).
+
+## Help
+
+In the app, Help (F1) works without a model and without internet. If a copy that you built yourself does not install or open:
+
+- **Windows protected your PC:** the app is not signed yet. Go on (**More info**, **Run anyway**) only with a file from a place you trust, whose number is in `SHA256SUMS.txt`.
+- **It cannot be installed:** it needs Windows 11 (Windows 10 from version 2004 may work) and a 64-bit Intel or AMD processor, not ARM.
+- **Some files are missing:** if you opened it inside the ZIP, choose **Extract All** first.
+- **A part from Microsoft is missing:** the message says which one and opens Microsoft's page.
+
+Something does not work, or you have a question? [Open an issue](../../issues) and say which Windows you have, what you did, and what
+happened. Everybody can read issues, so leave out chats, documents, passwords and keys. For a security problem, read [SECURITY.md](SECURITY.md) first.
+
+## Licence
+
+The code of DENBOX AI for Windows is under the [MIT License](LICENSE). The artwork of Denbo, the robot in the app and in its icon, is not: all rights reserved, see
+[ARTWORK-LICENSE.md](upstream/docs/ARTWORK-LICENSE.md). Parts made by others keep their own licences: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+AI models are not part of it. They come from their publishers, under the publishers' licences.
+
+The files in `upstream/` come from the Mac app, at the version named in [UPSTREAM.json](UPSTREAM.json). They are unchanged, except for one line named there under `changed`.
