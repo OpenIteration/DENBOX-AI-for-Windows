@@ -255,6 +255,7 @@
     q.dir = 'auto'
     const take = receive
     window.receive = v => { if (v.prefs) keep(v.prefs); opening ? opened(v, take) : take(v)
+      if (v.stay === 'restart' && chatComing) { chatComing.count = 1; chatOpened() }   // the service was started again: the answer to `opened` will not come
       if (v.notice && !v.stay) { clearTimeout(timer); timer = setTimeout(noticeRest, Math.max(2300, Math.min(15000, v.notice.length * 60))) }   // time enough to read it
     }
     const keys = commandKeys   // it takes the list of commands over when all are there

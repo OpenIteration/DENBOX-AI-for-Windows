@@ -65,6 +65,7 @@ class Service:
             self.fetch.rest()
             return self.answers.rest()
         if action in ('health', 'healthReport'): return health.act(store.db, x, busy=bool(self.answers.job)) or self.refuse(x)
+        if action == 'opened': return [dict(opened=1)]   # the page asks this after `new`, `branch` and `select`; answers come in order, so those are done by now
         if action == 'about': return [dict(about=self.about())]
         if action == 'licences': return [dict(notice=LICENCES)]
         if action in DATA:

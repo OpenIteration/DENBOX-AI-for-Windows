@@ -1,6 +1,6 @@
 """The Python side of the shared cases, and the service as the host sees it: a program with an input and an output.
 DENBOX_STORE names another store.py to run the same checks with."""
-import json, os, pathlib, sqlite3, subprocess, sys, tempfile, threading, unittest, unittest.mock
+import json, os, pathlib, re, sqlite3, subprocess, sys, tempfile, threading, unittest, unittest.mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'service'))
@@ -36,6 +36,15 @@ class Contract(unittest.TestCase):
         self.assertEqual(len(names), len(set(names)))
         self.assertLessEqual(set(r['latest']), set(r['service']))
         self.assertLessEqual({k.rstrip('?') for f in (*r['service'].values(), *r['picked'].values(), *r['host'].values()) for k in f.values()}, set(contract.TYPES))
+
+
+    def test_every_action_of_the_page_is_known(self):
+        """An action that the page of the Mac app sends and that stands nowhere here would be refused in the window."""
+        said = ''.join(f.read_text('utf-8') for f in [*(ROOT / 'upstream').glob('*.js'), ROOT / 'upstream' / 'studio.html'])
+        sent = set(re.findall(r"\b(?:post|toApp)\('(\w+)'", said))
+        r = contract.RULES
+        self.assertIn('opened', sent)
+        self.assertEqual(sent - {*r['service'], *r['picked'], *r['host'], *r['unavailable']}, set())
 
 
 class Program(unittest.TestCase):

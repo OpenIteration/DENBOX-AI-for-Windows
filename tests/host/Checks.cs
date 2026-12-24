@@ -515,11 +515,12 @@ static partial class Checks {
     await Run("window.testBack=0;window.testWas=receive;receive=v=>{if(v.rooms)testBack++;testWas(v)};q.value='typed before the crash';q.dispatchEvent(new Event('input',{bubbles:true}))");
     await Task.Delay(1500);
     for (var n = 1; n <= 3; n++) {
-      await Run("testBack=0");
+      await Run("testBack=0;chatLeave()");   // as if another chat had been asked for, and the service stopped before it answered
       window.Crash();
       Is(await Until(async () => await Run("testBack>0") == "true"), $"crash {n}: the chats are there again", await Run("notice.textContent"));
       var typed = await Run("q.value");
       Is(typed == "\"typed before the crash\"", $"crash {n}: the typed text stays", typed);
+      Is(await Until(async () => await Run("chatComing===null") == "true"), $"crash {n}: the page does not go on waiting for that chat");
     }
     var box = CloseBox();
     window.Crash();

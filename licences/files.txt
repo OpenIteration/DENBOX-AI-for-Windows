@@ -874,6 +874,7 @@ runtimes/win-x64/native/WebView2Loader.dll
 upstream/LICENSE
 upstream/THIRD_PARTY_NOTICES.md
 upstream/agent.py
+upstream/backends.py
 upstream/caseingest.py
 upstream/casestore.py
 upstream/characters.py
@@ -882,6 +883,8 @@ upstream/doctor.py
 upstream/knowledge.py
 upstream/licences/texts/katex/OFL-openfontlicense.txt
 upstream/licences/texts/katex/fonts-notice.txt
+upstream/own.py
+upstream/rescue.py
 upstream/servers.py
 upstream/store.py
 upstream/vendor/LICENSE

@@ -28,6 +28,7 @@
   "more": {"turn": "id?"},
   "select": {"id": "id"},
   "new": {"project": "text?", "temp": "flag?", "assistant": "id?", "character": "text?"},
+  "opened": {},
   "update": {"id": "id", "key": "text", "value": "value"},
   "branch": {"id": "id", "project": "text?"},
   "duplicate": {"id": "id"},
@@ -64,6 +65,7 @@
   "removeConfirm": {"groups": "texts"},
   "health": {"op": "text", "id": "id?", "what": "text?", "token": "text?", "key": "text?", "pictures": "int?", "page": "text?", "do": "text?"}
  },
+ "about_opened": "The page sends this right after new, branch and select, and keeps what is typed until the answer comes: by then the other chat is there, or the reason why it is not.",
  "about_stageData": "A file that was dropped or pasted, as Base64. host/adapter.js sends a larger one in parts: at is the byte at which this one begins, last is false until the last one. The answer nextPart asks for the next part.",
  "about_cloud": "The three answers to the question before each answer of a cloud model: send it, do not, or show it once more with the text of the attached files. mark stands for the text that was shown.",
  "about_picked": "For these the host first opens a file window of Windows. Only then it adds the field path, a text, and sends the message to the service. The page can never name a path. Those in several may be more than one file: the field is paths, a list of texts.",
