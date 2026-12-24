@@ -38,6 +38,7 @@ try {
   # GitHub's machine has every certificate root already. A new PC does not: there Windows fetches one when a program asks it to check a certificate. So the roots behind huggingface.co
   # go first, and Python alone must refuse the site then. Otherwise this check could not see whether the app gets through on a new PC.
   function Get-Roots { 'LocalMachine\Root', 'LocalMachine\AuthRoot', 'LocalMachine\CA', 'CurrentUser\Root', 'CurrentUser\CA' | ForEach-Object { Get-ChildItem "Cert:\$_" -ErrorAction SilentlyContinue } | Where-Object Subject -match 'O=Amazon\b|O="?Starfield' }
+  wevtutil.exe set-log Microsoft-Windows-CAPI2/Operational /enabled:true /maxsize:33554432
   $had = @(Get-Roots | Select-Object -ExpandProperty Subject -Unique)
   Get-Roots | ForEach-Object { Remove-Item $_.PSPath -ErrorAction SilentlyContinue }
   $policy = Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\SystemCertificates\AuthRoot' -ErrorAction SilentlyContinue
@@ -48,6 +49,18 @@ try {
   $said = Invoke-AsThem "$place\checks\Checks.exe" "--download `"$place\app`" `"$place\own data`" `"$signs`" `"$place\pictures`"" 13
   $said | Tee-Object "$kept\download.txt" | Write-Host
   if ($theirs.ExitCode) { Write-Host "  FAIL  the download ended with $($theirs.ExitCode)"; $bad = $true }
+  if ($theirs.ExitCode) {
+    Get-WinEvent -LogName Microsoft-Windows-CAPI2/Operational -ErrorAction SilentlyContinue | Group-Object Id | ForEach-Object { Write-Host "  see   events $($_.Name): $($_.Count)" }
+    Get-WinEvent -LogName Microsoft-Windows-CAPI2/Operational -ErrorAction SilentlyContinue | Where-Object { $_.Level -le 3 -or $_.Id -in 40, 41, 42, 50, 51, 52, 53, 80, 81, 82, 90 } | Select-Object -First 25 | ForEach-Object { $x = $_.ToXml(); Write-Host "  see   $($_.Id) $($x.Substring(0, [Math]::Min(2500, $x.Length)))" }
+    foreach ($k in 'HKLM:\SOFTWARE\Microsoft\SystemCertificates\AuthRoot\AutoUpdate', 'HKLM:\SOFTWARE\Policies\Microsoft\SystemCertificates\AuthRoot', 'HKLM:\SOFTWARE\Policies\Microsoft\SystemCertificates\ChainEngine\Config') {
+      $v = Get-ItemProperty $k -ErrorAction SilentlyContinue
+      Write-Host "  see   $k : $(if ($v) { ($v.PSObject.Properties | Where-Object Name -notlike 'PS*' | ForEach-Object { if ($_.Value -is [byte[]]) { "$($_.Name)=$($_.Value.Length) bytes" } else { "$($_.Name)=$($_.Value)" } }) -join '; ' } else { 'not there' })"
+    }
+    New-Item "$place\seen" -ItemType Directory | Out-Null
+    Grant-Them "$place\seen" M
+    Write-Host (Invoke-AsThem $py "-I -B `"$PSScriptRoot\certsee.py`" `"$place\app\service`" `"$place\seen`"" 2)
+    Write-Host (Invoke-AsThem "$env:SystemRoot\System32\certutil.exe" "-user -verify -urlfetch `"$place\seen\sent0.cer`"" 3)
+  }
   Write-Host "  in the store now: $(@(Get-Roots | Select-Object -ExpandProperty Subject -Unique) -join '; ')"
   Stop-Job $cut; Receive-Job $cut -ErrorAction Continue | Write-Host
   Copy-Item "$place\pictures\*.png" $kept -ErrorAction SilentlyContinue
