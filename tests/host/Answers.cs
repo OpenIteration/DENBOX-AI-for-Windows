@@ -137,7 +137,7 @@ static partial class Checks {
     Is(said.Contains("could not be opened for its protected place") && Engines().Length == 0, "but not opened, because this user may not change its rights. It says so, and starts nothing", said);
     said = await Take(model);
     Is(said.StartsWith("ok "), "the same model of this user is chosen in the file window", said);
-    Is(await Until(async () => (await Text("statusText.textContent")).StartsWith("Qwen3-0.6B-Q8_0 ")), "the line below the message box names it", await Text("statusText.textContent"));
+    Is(await Until(async () => await Text("statusText.textContent") == "Qwen3 0.6B · On this PC"), "the line below the message box names it", await Text("statusText.textContent"));
 
     await Send("What is the capital of France? Answer in one word.");
     said = await Done();
