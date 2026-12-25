@@ -1,5 +1,5 @@
 """The check of the finished app finds a file nobody knows, a missing licence and a missing part. The app here is made of empty files."""
-import hashlib, importlib, io, json, pathlib, platform, re, runpy, shutil, sys, tempfile, unittest, unittest.mock
+import fnmatch, hashlib, importlib, io, json, pathlib, platform, re, runpy, shutil, sys, tempfile, unittest, unittest.mock
 
 import pypdf   # a part of the app
 
@@ -107,26 +107,42 @@ class Parts(unittest.TestCase):
         plan, built = (json.loads((ROOT / f'engines/{n}.json').read_text('utf-8')) for n in ('build', 'built'))
         self.assertEqual(set(built['files']), set(plan['files']))
         self.assertEqual([built[k] for k in ('version', 'build', 'commit')], [plan[k] for k in ('version', 'build', 'commit')])
-        self.assertNotIn('needs_from_microsoft', built)   # it has Microsoft's runtime inside; the app no longer looks for it in Windows
+        self.assertEqual(built['runtime'], 'none')   # no code of Microsoft's C++ runtime is in it: llvm-mingw built it
         for name in plan['files']: self.assertRegex(P['owner']('engine/' + name), '^(llama.cpp|LLVM|Parts inside llama.cpp)', name)
+        options = ' '.join(o for group in plan['options'].values() for o in group)
+        self.assertIn('CMAKE_C_COMPILER=x86_64-w64-mingw32-clang ', options)
+        self.assertNotRegex(options, r'(?i)msvc|MultiThreaded|ucrt\.lib|libucrt')
 
     def test_files_of_microsoft_are_not_given_out(self):
-        self.assertEqual(P['MICROSOFT']['give_out'], dict(python=False, engine=False))   # only after the owner of the project has decided; whoever changes one changes this line, too
-        engine, python = "the model engine, which has code of Microsoft's C++ runtime inside", ['runtime/vcruntime140.dll', 'runtime/vcruntime140_1.dll']
-        def found(publish, **yes):
-            with unittest.mock.patch.dict(P['MICROSOFT'], give_out=dict(python=False, engine=False) | yes): return [f.split(': ')[1] for f in P['withheld'](self.app, publish)]
-        self.assertEqual(found(False), [])   # a private test
-        self.assertEqual(found(True), [*python, engine])
-        self.assertEqual(found(True, python=True), [engine])
-        self.assertEqual(found(True, engine=True), python)
-        self.assertEqual(found(True, python=True, engine=True), [])
-        self.assertEqual(found(True, python='yes', engine=1), [*python, engine])
-        (self.app / 'engine/MSVCP140.dll').write_bytes(b'')
-        self.assertEqual((found(False), found(True, python=True, engine=True)), (['engine/MSVCP140.dll'], ['engine/MSVCP140.dll']))
-        self.assertEqual(json.loads((ROOT / 'engines/built.json').read_text('utf-8'))['runtime'], 'linked')   # as engines/build.json tells the linker
-        self.assertIn('MultiThreaded', (ROOT / 'engines/build.json').read_text('utf-8'))
-        self.assertEqual({P['owner'](n) for n in P['MICROSOFT']['with Python']}, {'Microsoft Visual C++ runtime, in Python'})   # and nothing else is taken out of the rule
+        def found(): return [f.split(': ')[1] for f in P['withheld'](self.app)]
+        self.assertNotIn('give_out', P['MICROSOFT'])   # nothing can be switched on: no file of the runtime, and no engine with its code
+        self.assertNotIn('with Python', P['MICROSOFT'])
+        self.assertEqual(found(), [])
+        for name in ('runtime/vcruntime140.dll', 'runtime/vcruntime140_1.dll', 'engine/MSVCP140.dll'):
+            self.new(name)
+            self.assertEqual(found(), [name]); self.assertIn(f'belongs to no part: {name}', P['problems'](self.app))
+            (self.app / name).unlink()
+        self.assertEqual([n for n in P['MAY'] if any(fnmatch.fnmatchcase(n.rsplit('/', 1)[-1].lower(), p) for p in P['MICROSOFT']['files'])], [])
+        unsaid = {k: v for k, v in P['BUILT'].items() if k != 'runtime'}
+        for built in (unsaid | dict(runtime='linked'), unsaid):   # a list that does not say so counts as one with the code inside
+            with unittest.mock.patch.dict(P['BUILT'], built, clear=True):
+                self.assertEqual(P['withheld'](self.app), ['may not be given out, see "microsoft" in parts.json: the model engine, which has code of Microsoft\'s C++ runtime inside'])
         self.assertLessEqual(set(json.loads((ROOT / 'engines/build.json').read_text('utf-8'))['never needed']), set(P['MICROSOFT']['files']))
+        build = (ROOT / 'build.ps1').read_text('utf-8')   # the two files that Python's publisher puts beside python.exe are taken out
+        for name in ('vcruntime140.dll', 'vcruntime140_1.dll'): self.assertRegex(build, rf'(?m)^Remove-Item .*[ ,]{re.escape(name)}[, ]')
+
+    def test_the_terms_for_the_code_inside_python(self):
+        """Python's notice, unchanged, in the file that the installer shows before anything is installed and that lies beside the app, also in the ZIP."""
+        terms, notice = ((ROOT / n).read_text('utf-8') for n in ('installer/TERMS.txt', 'licences/texts/python/crtlicense.txt'))
+        self.assertIn(notice.strip('\n'), terms)
+        for said in ('BY INSTALLING OR USING DENBOX AI, OR BY PASSING IT ON, YOU AGREE', 'you require the distributors and the end users', 'Microsoft\'s trademarks', 'malicious, deceptive or unlawful', 'other than Microsoft operating systems', 'notice in it'):
+            self.assertIn(said, terms)
+        terms.encode('ascii')
+        self.assertIn('\nLicenseFile={#App}\\TERMS.txt\n', (ROOT / 'installer/DENBOX.iss').read_text('utf-8'))
+        self.assertIn('installer\\TERMS.txt out\\app', (ROOT / 'build.ps1').read_text('utf-8'))
+        (self.app / 'TERMS.txt').unlink()
+        self.assertIn('TERMS.txt is missing', P['withheld'](self.app)[0])
+        self.assertIn('Python: licence text TERMS.txt is missing', P['problems'](self.app))
 
     def test_every_start_of_python_keeps_the_app_clean(self):
         # Without -B, Python keeps its translated files beside its library. Then the finished app is no longer made of the files on its list.
@@ -149,7 +165,8 @@ class Parts(unittest.TestCase):
             if p not in ours: self.assertNotRegex(p.read_text('utf-8-sig'), r'(?i)Compress-Archive|gh(\.exe)? release|contents: write|makeappx|signtool|\biscc\b|\bwix\b|makensis|dotnet publish|CreateFromDirectory', p.name)
         for p in ours: self.assertNotRegex(p.read_text('utf-8'), r'(?i)gh(\.exe)? release|https?://')   # nothing leaves this machine
         kept = {p.name: re.findall(r'(?s)upload-artifact.*?path: (.*?)\n +retention', p.read_text('utf-8')) for p in (ROOT / '.github/workflows').glob('*.yml')}
-        self.assertEqual({n: ' '.join(k).split() for n, k in kept.items()}, {'check.yml': ['out/evidence'], 'engine-answer.yml': ['out/engine-answer.txt'], 'engine-fence.yml': ['out/engine-fence.txt'], 'engine-build.yml': ['|', 'out/engine.json', 'out/engine-log.txt'], 'engines.yml': ['|', 'out/engines/results/*.json', 'out/engines/results/*.txt'], 'window.yml': ['out/window']})
+        self.assertEqual({n: ' '.join(k).split() for n, k in kept.items()}, {'check.yml': ['out/evidence'], 'engine-answer.yml': ['out/engine-answer.txt'], 'engine-fence.yml': ['out/engine-fence.txt'], 'engine-build.yml': ['|', 'out/engine.json', 'out/engine-log.txt'], 'engines.yml': ['|', 'out/engines/results/*.json', 'out/engines/results/*.txt'], 'window.yml': ['out/window'],
+            'package.yml': ['|', 'out/dist/*-Setup.exe', 'out/dist/*.zip', 'out/dist/SHA256SUMS.txt', 'out/package']})
         script = (ROOT / 'package.ps1').read_text('utf-8')
         self.assertLess(script.index('build.ps1 -Release'), script.index('package.py zip'))
         self.assertNotIn('-Test', script)
@@ -171,7 +188,17 @@ class Parts(unittest.TestCase):
             text = f.read_text('utf-8')
             self.assertIn('\npermissions:\n  contents: read\n', text, f.name)
             self.assertNotRegex(text, r'secrets|github\.token|GITHUB_TOKEN|GH_TOKEN|: write|pull_request_target', f.name)
-            self.assertNotRegex(text, r'path: .*(dist|out/app)\b', f.name)
+            self.assertNotRegex(text, r'out/app\b' if f.name == 'package.yml' else r'out/(dist|app)\b', f.name)   # one workflow keeps the files to give out
+
+    def test_the_workflow_that_keeps_the_files_to_give_out(self):
+        """Only a person starts it, on main. It publishes nothing, and keeps the files only after they were made strictly and tried."""
+        text = (ROOT / '.github/workflows/package.yml').read_text('utf-8')
+        self.assertEqual(re.findall(r'^  (\w+):$', text.split('\npermissions:')[0].split('\non:\n')[1], re.M), ['workflow_dispatch'])
+        self.assertIn("    if: github.ref == 'refs/heads/main'\n", text)
+        steps = [text.index(s) for s in ('fail-on-cache-miss: true', 'run: ./package.ps1 -Publish\n', 'run: ./installer/check.ps1\n', 'name: download\n', 'if: always()')]
+        self.assertEqual(steps, sorted(steps))
+        self.assertEqual((text.count('retention-days: 7\n'), text.count('retention-days:'), text.count('if: always()')), (2, 2, 1))   # the download is not kept after a failure
+        self.assertNotRegex(text, r'(?i)continue-on-error|gh\.?(exe)? |api\.github')
 
     @unittest.skipUnless(sys.platform == 'win32', 'Python for Windows says which tools built it')
     def test_the_runtime_is_new_enough_for_python(self):

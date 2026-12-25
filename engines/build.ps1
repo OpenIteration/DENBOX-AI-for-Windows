@@ -1,4 +1,5 @@
-# Card W17, only on GitHub's own Windows machine: builds llama.cpp's server from its source, by build.json. The compiler is unpacked, not installed.
+# Card W17, only on GitHub's own Windows machine: builds llama.cpp's server from its source, by build.json, with llvm-mingw, so that no code of
+# Microsoft's compiler is in it. The compiler is unpacked, not installed.
 # An ordinary user builds it, with no network. The result is out\engine and the list of its hashes out\engine.json; if both are there, they are only checked.
 . "$PSScriptRoot\ordinary.ps1"
 $clock = [Diagnostics.Stopwatch]::StartNew()
@@ -13,29 +14,17 @@ $work = 'C:\llama-build'   # outside of our repository, or llama.cpp would take 
 if (Test-Path $work) { throw "$work is there already" }
 New-Item $work, "$work\temp", $out -ItemType Directory -Force | Out-Null
 
-# What Microsoft's script for its libraries adds, and nothing else of this machine: no token, no setting of GitHub, no other tools.
+# llvm-mingw, CMake, Ninja and Windows, and nothing else of this machine: no token, no setting of GitHub, and no compiler, library or header
+# of Microsoft. Its variables INCLUDE and LIB are not there, so the compiler has only what llvm-mingw brings.
 function Get-Variables {
-  $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-  "@call `"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul`r`n@set" | Set-Content "$work\variables.cmd" -Encoding ascii
-  $v = @{}
-  foreach ($line in cmd.exe /d /c "$work\variables.cmd") {
-    $name, $value = $line -split '=', 2
-    if ($name -eq 'PATH') { $all = $value } elseif ([Environment]::GetEnvironmentVariable($name) -cne $value) { $v[$name] = $value }
-  }
-  if (!$v.INCLUDE -or !$v.LIB) { throw "No Microsoft libraries were found in '$vs'" }
-  $before = $env:PATH -split ';'
   $tools = 'cmake', 'ninja' | ForEach-Object { Split-Path (Get-Command "$_.exe").Source }
-  $v.PATH = (@("$work\llvm\bin") + @($all -split ';' | Where-Object { $_ -and $_ -notin $before }) + $tools + "$env:SystemRoot\System32" + $env:SystemRoot) -join ';'
+  $v = @{ PATH = (@("$work\llvm\bin") + $tools + "$env:SystemRoot\System32" + $env:SystemRoot) -join ';' }
   foreach ($name in 'SystemRoot', 'SystemDrive', 'ComSpec', 'PATHEXT', 'ProgramData', 'ProgramFiles', 'ProgramFiles(x86)', 'PROCESSOR_ARCHITECTURE', 'NUMBER_OF_PROCESSORS') { $v[$name] = [Environment]::GetEnvironmentVariable($name) }
   foreach ($name in 'TEMP', 'TMP', 'USERPROFILE') { $v[$name] = "$work\temp" }
   $v.SOURCE_DATE_EPOCH = '1'   # what clang writes instead of the time of day
+  $theirs = $v.PATH -split ';' | Where-Object { (Test-Path "$_\cl.exe") -or (Test-Path "$_\link.exe") }
+  if ($theirs) { throw "Microsoft's compiler is in the way: $($theirs -join ', ')" }
   return $v
-}
-# Whether LLVM's own release workflow, on a machine of GitHub, made this very file from the tag of this version. GitHub's program asks Sigstore; it gets no token.
-function Test-Signed($file) {
-  $said = & gh.exe attestation verify $file --bundle "$work\llvm.jsonl" --repo llvm/llvm-project --signer-workflow llvm/llvm-project/.github/workflows/release-binaries.yml --source-ref refs/tags/llvmorg-22.1.8 --deny-self-hosted-runners 2>&1 | Out-String
-  if ($LASTEXITCODE -and $file -like '*llvm.exe') { Write-Host $said }
-  return !$LASTEXITCODE
 }
 function Build {
   $before = $clock.Elapsed
@@ -52,11 +41,10 @@ try {
   Get-Checked (Get-Content "$PSScriptRoot\build.json" -Raw -Encoding utf8 | ConvertFrom-Json).downloads $work
   & $py -I $build source $work
   if ($LASTEXITCODE) { throw 'The source was not taken' }
-  if (!(Test-Signed "$work\llvm.exe")) { throw "The signature of LLVM's file could not be confirmed" }
-  if (Test-Signed "$work\llama.cpp.tar.gz") { throw 'The check of the signature takes any file' }
-  Write-Host "  ok    LLVM's file is signed by its own release build, and another file is refused"
-  & 7z.exe x "$work\llvm.exe" "-o$work\llvm" -y -bso0 -bsp0
-  if ($LASTEXITCODE -or !(Test-Path "$work\llvm\bin\clang.exe")) { throw 'LLVM could not be unpacked' }
+  & 7z.exe x "$work\llvm-mingw.zip" "-o$work" -y -bso0 -bsp0
+  if ($LASTEXITCODE) { throw 'llvm-mingw could not be unpacked' }
+  Rename-Item "$work\llvm-mingw-20260616-ucrt-x86_64" llvm
+  if (!(Test-Path "$work\llvm\bin\x86_64-w64-mingw32-clang.exe")) { throw 'There is no compiler in llvm-mingw' }
   $variables = Get-Variables
   Write-Host "  info  ready to build after $([int]$clock.Elapsed.TotalSeconds) s"
   Test-Network $true 'the ordinary user has a network before'
@@ -67,13 +55,13 @@ try {
   $took = Build
   & $py -I $build check "$work\made" $list
   if ($LASTEXITCODE) { throw 'The result is not what was expected' }
-  # Microsoft's own tool looks for the same thing in another way. It must name what it saw, so that silence is no pass.
-  $dumpbin = $variables.PATH -split ';' | Where-Object { $_ } | ForEach-Object { Join-Path $_ 'dumpbin.exe' } | Where-Object { Test-Path $_ } | Select-Object -First 1
+  # Microsoft's own tool looks at the finished files in another way. It only reads them; nothing of it goes in. It must name what it saw, so that silence is no pass.
+  $dumpbin = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -find 'VC\Tools\MSVC\**\bin\Hostx64\x64\dumpbin.exe' | Select-Object -First 1
   if (!$dumpbin) { throw 'dumpbin was not found' }
   $needs = foreach ($file in Get-ChildItem "$work\made\*" -Include *.exe, *.dll) {
     $said = & $dumpbin /nologo /dependents $file.FullName | Out-String
     if ($LASTEXITCODE -or $said -notmatch 'KERNEL32\.dll') { Write-Host "  FAIL  dumpbin cannot read $($file.Name)"; $bad = $true }
-    if ($said -match '(?i)\b(msvcp|vcruntime|concrt)\w*\.dll') { Write-Host "  FAIL  $($file.Name) needs $($Matches[0])"; $bad = $true }
+    if ($said -match '(?i)\b(msvcp|vcruntime|concrt|vccorlib|vcomp|vcamp|msvcr)\w*\.dll') { Write-Host "  FAIL  $($file.Name) needs $($Matches[0])"; $bad = $true }
     [regex]::Matches($said, '(?im)^\s+(\S+\.dll)\s*$').ForEach({ $_.Groups[1].Value.ToLower() })
   }
   Write-Host "  info  dumpbin: all together they need $(($needs | Sort-Object -Unique) -join ', ')"

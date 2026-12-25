@@ -152,7 +152,7 @@ Step 'the model engine' {
 Step 'the host' { & out\checks\Checks.exe out\app contracts\cases.json; if ($LASTEXITCODE) { $script:bad++ } }
 # Only on GitHub's own machine, which is thrown away afterwards, and not on a runner of somebody else: a check must not change the
 # registry, the firewall or the users of a real PC.
-if (!$github) { Write-Host 'NOT CHECKED on this PC: without WebView2, without the C++ runtime beside Python, without a network, a second Windows user' }
+if (!$github) { Write-Host 'NOT CHECKED on this PC: without WebView2, which C++ runtime is used, without a network, a second Windows user' }
 else { Step 'without WebView2, then with it' {
   # Apps find WebView2 through these keys, which its installer writes. Without them it is not installed; with them again, it is.
   $id = '{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
@@ -173,20 +173,16 @@ else { Step 'without WebView2, then with it' {
   $app.Refresh(); $null = $app.CloseMainWindow()
   Is ($app.WaitForExit(15000) -and $app.ExitCode -eq 0) 'closes in order' $app.ExitCode
 }
-Step 'without the C++ runtime beside Python' {   # what an app would do that does not bring Microsoft's files, on a PC that has them
-  $away = 'vcruntime140.dll', 'vcruntime140_1.dll'
-  New-Item out\away -ItemType Directory -Force | Out-Null
-  try {
-    foreach ($f in $away) { Move-Item "out\app\runtime\$f" out\away }
-    Start-App
-    $line = @(Get-Content $log | Select-Object -Skip $lines) -match 'Visual C\+\+ runtime' | Select-Object -First 1
-    Is ($line -match 'runtime in Windows, 14\.') 'the host finds the one of Windows' $line
-    $used = @(Ours | Where-Object Name -eq 'python.exe' | ForEach-Object { (Get-Process -Id $_.ProcessId).Modules.FileName }) -match 'vcruntime140' | Sort-Object -Unique
-    Is ($used -and !($used -notlike "$env:SystemRoot\System32\*")) 'and Python uses it' ($used -join ', ')
-    $null = $app.CloseMainWindow()
-    Is ($app.WaitForExit(15000) -and $app.ExitCode -eq 0) 'closes in order' $app.ExitCode
-  }
-  finally { $null = Wait-For { !(Ours) }; foreach ($f in $away) { if (Test-Path "out\away\$f") { Move-Item "out\away\$f" out\app\runtime -Force } } }
+Step 'the C++ runtime is that of Windows' {   # the app does not come with it; without it, host\Checks.cs shows the message that names Microsoft's page
+  $brought = @(Get-ChildItem out\app -Recurse -File -Force | Where-Object Name -match '^(vcruntime|msvcp|concrt|vccorlib|vcomp|vcamp|vc_redist).*\.(dll|exe)$')
+  Is (!$brought) 'the app brings none of its files' ($brought.Name -join ', ')
+  Start-App
+  $line = @(Get-Content $log | Select-Object -Skip $lines) -match 'Visual C\+\+ runtime' | Select-Object -First 1
+  Is ($line -match 'runtime in Windows, 14\.') 'the host finds the one of Windows' $line
+  $used = @(Ours | Where-Object Name -eq 'python.exe' | ForEach-Object { (Get-Process -Id $_.ProcessId).Modules.FileName }) -match 'vcruntime140' | Sort-Object -Unique
+  Is ($used -and !($used -notlike "$env:SystemRoot\System32\*")) 'and Python uses it' ($used -join ', ')
+  $null = $app.CloseMainWindow()
+  Is ($app.WaitForExit(15000) -and $app.ExitCode -eq 0) 'closes in order' $app.ExitCode
 }
 Step 'without a network, as a new person' {
   Remove-NetFirewallRule -DisplayName 'DENBOX no net'

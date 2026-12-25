@@ -1,5 +1,5 @@
 """Checks a finished app folder against parts.json, writes its NOTICES.txt, and lists the SHA-256 of every file.
-    python tools/parts.py <app folder> <new list> [release | publish]     with the Python of the app; `release` also asks whether each file may be packed, `publish` whether it may be published"""
+    python tools/parts.py <app folder> <new list> [release | publish]     with the Python of the app; `release` and `publish` also ask whether each file may be given out"""
 import fnmatch, hashlib, json, pathlib, re, runpy, sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -49,14 +49,13 @@ def problems(app, release=False):
     return out
 
 
-def withheld(app, publish=False):
-    """What keeps this app from being packed, and with `publish` from being published."""
+def withheld(app):
+    """What keeps this app from being packed for others."""
     out = [] if (app / 'engine').is_dir() else ['there is no model engine in it']
+    out += [] if (app / 'TERMS.txt').is_file() else ["TERMS.txt is missing: the terms for the Microsoft code inside Python's programs"]
     names = sorted(p.relative_to(app).as_posix() for p in app.rglob('*') if any(fnmatch.fnmatchcase(p.name.lower(), s) for s in MICROSOFT['files']))
-    settled = MICROSOFT['give_out']
-    if not publish or settled['python'] is True: names = [n for n in names if n not in MICROSOFT['with Python']]
     linked = BUILT.get('runtime') != 'none'   # only an engine whose list says that it has none may pass
-    if publish and settled['engine'] is not True and linked and (app / 'engine').is_dir(): names.append("the model engine, which has code of Microsoft's C++ runtime inside")
+    if linked and (app / 'engine').is_dir(): names.append("the model engine, which has code of Microsoft's C++ runtime inside")
     return out + [f'may not be given out, see "microsoft" in parts.json: {n}' for n in names]
 
 
@@ -81,6 +80,6 @@ if __name__ == '__main__':
     lines = [f'{hashlib.sha256(p.read_bytes()).hexdigest()}  {n}\n' for n, p in sorted((p.relative_to(app).as_posix(), p) for p in app.rglob('*') if not p.is_dir())]
     pathlib.Path(sys.argv[2]).write_bytes(''.join(lines).encode())
     release = sys.argv[3:] in (['release'], ['publish'])
-    bad = problems(app, release) + versions() + (withheld(app, sys.argv[3:] == ['publish']) if release else [])
+    bad = problems(app, release) + versions() + (withheld(app) if release else [])
     print('\n'.join(bad) or f'{len(lines)} files, each from a known part with its licence')
     sys.exit(bool(bad))

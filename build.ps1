@@ -1,7 +1,7 @@
 # Builds the app into out\app and its test program into out\checks. Everything it needs is in parts.json or downloaded by it into
 # out\cache; nothing is installed. -Cache takes the downloads of another copy. -Test leaves the check of the parts to check.ps1.
 # -Engine is the folder with our build of llama.cpp (engines\build.ps1). Without it the app is complete except that it has no model engine.
-# -Release is for package.ps1, which makes the installer and the ZIP. It refuses an app with a file that may not be in them; -Publish asks more strictly, see "microsoft" in parts.json.
+# -Release is for package.ps1, which makes the installer and the ZIP. It refuses an app with a file that may not be in them, see "microsoft" in parts.json. -Publish gives the files their published names.
 param($Cache = "$PSScriptRoot\out\cache", $Engine = "$PSScriptRoot\out\engine", [switch]$Test, [switch]$Release, [switch]$Publish)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -37,9 +37,10 @@ tar -xf $python -C out\app
 if ($LASTEXITCODE) { throw 'Python could not be unpacked' }
 Rename-Item out\app\python runtime
 # Not used by the service: installing packages, making other Pythons (venv, with two programs that have Microsoft's C++ runtime inside), windows drawn by Tk with its zlib1.dll, Python's own
-# tests, and files for building extensions.
+# tests, and files for building extensions. Not given out: the two files of Microsoft's C++ runtime that lie beside python.exe. Python uses the one of
+# Windows, and the app names Microsoft's page to whoever does not have it (host/VisualC.cs).
 Push-Location out\app\runtime
-Remove-Item Scripts, include, libs, tcl, Lib\site-packages, Lib\ensurepip, Lib\idlelib, Lib\tkinter, Lib\turtledemo, Lib\turtle.py, Lib\venv, Lib\test, DLLs\_tkinter.pyd, DLLs\tcl86t.dll, DLLs\tk86t.dll, DLLs\zlib1.dll, DLLs\_test*.pyd, DLLs\_ctypes_test.pyd -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item Scripts, include, libs, tcl, Lib\site-packages, Lib\ensurepip, Lib\idlelib, Lib\tkinter, Lib\turtledemo, Lib\turtle.py, Lib\venv, Lib\test, DLLs\_tkinter.pyd, DLLs\tcl86t.dll, DLLs\tk86t.dll, DLLs\zlib1.dll, DLLs\_test*.pyd, DLLs\_ctypes_test.pyd, vcruntime140.dll, vcruntime140_1.dll -Recurse -Force -ErrorAction SilentlyContinue
 Pop-Location
 New-Item out\app\runtime\Lib\site-packages -ItemType Directory | Out-Null
 tar -xf $pypdf -C out\app\runtime\Lib\site-packages   # a wheel is a zip
@@ -48,7 +49,7 @@ if ($LASTEXITCODE) { throw 'pypdf could not be unpacked' }
 New-Item out\app\service, out\app\contracts, out\app\licences, out\app\upstream\vendor -ItemType Directory -Force | Out-Null
 Copy-Item service\*.py out\app\service
 Copy-Item contracts\bridge.json out\app\contracts
-Copy-Item LICENSE, 'installer\READ ME.txt' out\app
+Copy-Item LICENSE, 'installer\READ ME.txt', installer\TERMS.txt out\app
 Copy-Item licences\* out\app\licences -Recurse
 (Get-Content parts.json -Raw | ConvertFrom-Json).parts | Where-Object file -like 'licences/*' | ForEach-Object { Copy-Item (Get-Part $_.name $Cache) out\app\licences }
 Copy-Item out\nuget\microsoft.web.webview2\*\LICENSE.txt out\app\licences\webview2.txt

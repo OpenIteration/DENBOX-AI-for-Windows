@@ -1,0 +1,55 @@
+# Makes the files to give out and tries them as an ordinary user: the installer, the portable ZIP and SHA256SUMS.txt. They are kept as files of
+# this run for 7 days. Nothing is published: it makes no release and no tag, and needs no secret. Only a person starts it, on main. The engine
+# comes from the cache of engine-build; if it is not there, this stops at once. Whoever is signed in to GitHub can download the files of a run.
+name: package
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: package
+  cancel-in-progress: false
+jobs:
+  package:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            out/engine
+            out/engine.json
+          key: engine-${{ hashFiles('engines/build.*', 'engines/ordinary.ps1') }}
+          fail-on-cache-miss: true
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: out/cache
+          key: parts-${{ runner.os }}-${{ hashFiles('parts.json') }}
+      - name: Make the installer, the ZIP and their hashes
+        shell: pwsh
+        run: ./package.ps1 -Publish
+      - name: Try both as an ordinary user
+        shell: pwsh
+        run: ./installer/check.ps1
+      - name: Keep the installer, the ZIP and their hashes, only after everything passed
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: download
+          path: |
+            out/dist/*-Setup.exe
+            out/dist/*.zip
+            out/dist/SHA256SUMS.txt
+          retention-days: 7
+          if-no-files-found: error
+      - name: Keep pictures and logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-check
+          path: out/package
+          retention-days: 7
+          if-no-files-found: warn

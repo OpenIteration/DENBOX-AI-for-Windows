@@ -177,7 +177,15 @@ Step 'the new version over an older one that is open' {
   [Windows.Forms.SendKeys]::SendWait('Typed before the update')
   Start-Sleep 1
   $null = Start-AsThem $setup   # as with a double click
+  Get-Window 'Setup - DENBOX AI' 'agreement' 'setup-terms'
+  function Next-Usable { foreach ($name in 'Next >', 'Next') { $is = [Win]::Usable($window, $name); if ($is -ge 0) { return $is } }; return -1 }
+  Is ([Win]::Says($window) -match 'Microsoft Distributable Code') 'the first page shows the terms for the Microsoft code inside Python' ''
+  Is ((Next-Usable) -eq 0) 'and nothing goes on without a yes' (Next-Usable)
+  Is ([Win]::Press($window, 'I accept the agreement')) 'a yes'
+  Is (Wait-For { (Next-Usable) -eq 1 } 10) 'then one can go on' (Next-Usable)
+  Is ([Win]::Press($window, 'Next >') -or [Win]::Press($window, 'Next')) 'on'
   Get-Window 'Setup - DENBOX AI' '' 'setup-1'
+  Is (Wait-For { [Win]::Usable($window, 'Install') -eq 1 } 10) 'the button to install' ''
   Is ([Win]::Press($window, 'Install')) 'one press'
   $before = Starts
   $script:cancel = @()
@@ -197,6 +205,7 @@ Step 'the new version over an older one that is open' {
   Is (!(Get-ItemProperty 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue | Where-Object DisplayName -like 'DENBOX*') -and !(Test-Path "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\DENBOX AI.lnk")) 'and nothing for others'
   Close-It 'the new version'
   Compare-List $app 'installed, after it was used'
+  Is ((Get-FileHash "$app\TERMS.txt").Hash -eq (Get-FileHash "$PSScriptRoot\TERMS.txt").Hash) 'the terms are beside the app, the same as on the page' "$app\TERMS.txt"
 }
 Step 'uninstalling by hand, with the usual answers' {
   Need-App; Need-Chats; $had = Draft
@@ -214,6 +223,7 @@ Step 'the ZIP, in a folder with spaces and umlauts' {
   $null = Invoke-AsThem "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" "-NoProfile -Command `"Expand-Archive -LiteralPath '$packed' -DestinationPath '$zip'`"" 5
   Is (Test-Path "$zip\DENBOX AI\DENBOX AI.exe") 'Windows itself unpacks it'
   Compare-List "$zip\DENBOX AI" 'unpacked'
+  Is ((Get-FileHash "$zip\DENBOX AI\TERMS.txt").Hash -eq (Get-FileHash "$PSScriptRoot\TERMS.txt").Hash) 'with the same terms as the installer' "$zip\DENBOX AI\TERMS.txt"
   $before = Starts
   $null = Start-AsThem "$zip\DENBOX AI\DENBOX AI.exe"
   Wait-Open $before 'the ZIP'

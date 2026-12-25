@@ -1,5 +1,6 @@
 # Makes the files to give out, into out\dist: the installer, the portable ZIP and their SHA-256. Nothing is published or signed.
-# -Engine and -Cache as in build.ps1. -Publish is for making a release, which this repository has no workflow for: it stops when something in the app may not be published. installer\check.ps1 then tries them as an ordinary user.
+# -Engine and -Cache as in build.ps1. It stops when something in the app may not be given out. -Publish gives the files their published names; without it
+# their names say PRIVATE-TEST. installer\check.ps1 then tries them as an ordinary user.
 param($Cache = "$PSScriptRoot\out\cache", $Engine = "$PSScriptRoot\out\engine", [switch]$Publish)
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot

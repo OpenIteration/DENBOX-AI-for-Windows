@@ -129,15 +129,17 @@ static partial class Checks {
     Console.WriteLine("the Visual C++ runtime");
     var python = Path.GetDirectoryName(paths.Python)!; var windows = Environment.SystemDirectory;
     var empty = Directory.CreateDirectory(Path.Combine(folder, "empty")).FullName; var other = Directory.CreateDirectory(Path.Combine(folder, "other")).FullName;
-    Is(VisualC.Look(python, empty) is (null, _, "beside Python"), "the app brings it, and Windows need not have it", FileVersionInfo.GetVersionInfo(Path.Combine(python, "vcruntime140.dll")).FileVersion);
-    Is(VisualC.Look(empty, empty) is ("vcruntime140.dll missing", false, _), "it is missing");
-    Console.WriteLine($"  info  this Windows alone: {VisualC.Look(empty, windows)}");
+    var brought = Directory.GetFiles(Path.GetDirectoryName(python)!, "*.dll", SearchOption.AllDirectories).Where(f => new[] { "vcruntime", "msvcp", "concrt", "vccorlib", "vcomp", "vcamp" }.Any(n => Path.GetFileName(f).StartsWith(n, StringComparison.OrdinalIgnoreCase))).ToArray();
+    Is(brought.Length == 0, "Python brings no file of Microsoft's C++ runtime", string.Join(", ", brought));
+    var (wrong, _, from) = VisualC.Look(python, windows);
+    Is(wrong == null && from.StartsWith("in Windows, 14."), "the one of this Windows is found and new enough", wrong ?? from);
+    Is(VisualC.Look(python, empty) is ("vcruntime140.dll missing", false, _), "it is missing where Windows does not have it");
     foreach (var name in new[] { "vcruntime140.dll", "vcruntime140_1.dll" }) File.WriteAllText(Path.Combine(other, name), "no version");
     Is(VisualC.Look(empty, other).Old, "a file without a good version is too old", VisualC.Look(empty, other).Wrong);
     // The message itself: "Try again" while it is still missing asks again, once the files are there it goes on; closing it ends the app.
     Application.EnableVisualStyles();
     foreach (var (name, press, want) in new[] { ("try again", true, true), ("close", false, false) }) {
-      var beside = Directory.CreateDirectory(Path.Combine(folder, name)).FullName; var asked = 0;
+      var installed = Directory.CreateDirectory(Path.Combine(folder, name)).FullName; var asked = 0;
       using var done = new ManualResetEventSlim();
       var person = new Thread(() => {
         nint before = 0;
@@ -146,12 +148,12 @@ static partial class Checks {
           if (message == 0 || message == before) continue;
           before = message; asked++; Thread.Sleep(700);
           if (press && asked == 1) Photo(message, @"out\evidence\no-visual-c.png");
-          if (press && asked == 2) foreach (var f in new[] { "vcruntime140.dll", "vcruntime140_1.dll" }) File.Copy(Path.Combine(python, f), Path.Combine(beside, f));
+          if (press && asked == 2) foreach (var f in new[] { "vcruntime140.dll", "vcruntime140_1.dll" }) File.Copy(Path.Combine(windows, f), Path.Combine(installed, f));   // as Microsoft's installer would
           PostMessageW(message, press ? 0x466u : 0x10u, press ? 100 : 0, 0);   // TDM_CLICK_BUTTON with the first own button, or WM_CLOSE
         }
       });
       person.Start();
-      var ready = VisualC.Ready(log, beside, empty);
+      var ready = VisualC.Ready(log, python, installed);
       done.Set(); person.Join();
       Is(ready == want && asked == (press ? 2 : 1), $"the message, {name}", $"asked {asked} times, goes on: {ready}");
     }

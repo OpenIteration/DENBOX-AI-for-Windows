@@ -39,7 +39,7 @@ def why(log, code):
     if re.search(r'failed to allocate|out of memory|insufficient memory|bad allocation', text, re.I): return 'There is not enough free memory for this model. Close other programs, or choose a smaller model.'
     if 'unknown model architecture' in text: return 'The model engine does not support this kind of model.'
     if 'chat template parsing error' in text: return 'The chat template of this model cannot be read, so it was not started.'
-    if code == 0xC0000135: return 'A part of Windows that the model engine needs is missing: the Microsoft Visual C++ Redistributable.'
+    if code == 0xC0000135: return 'A file of the model engine, or a part of Windows that it needs, is missing. Install or unpack DENBOX AI again.'
     found = re.search(r'error loading model: (?!llama_model_loader: failed to load)(?:error loading model \w+: )?(.+)|gguf_init_from_\w+: (.+)', text)
     said = re.sub(r"'?(?:[A-Za-z]:|\\)?[\\/](?:[^'\n]*[\\/])?([^'\\/\n]+)'?", r'\1', next(filter(None, found.groups()))) if found else ''
     return f'The model engine could not load this model ({" ".join(said.split())[:110] or f"it ended with code {code}"}).'

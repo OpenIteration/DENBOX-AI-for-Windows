@@ -4,12 +4,20 @@
  "downloads": [
   {"name": "llama.cpp", "file": "llama.cpp.tar.gz", "size": 41286370, "sha256": "37b7738ab4410424bc0534720c39b9cfd0157f2ee99f971b2428f512c386f895", "licence": "MIT",
    "url": "https://codeload.github.com/ggml-org/llama.cpp/tar.gz/refs/tags/v1.2.0", "from": "MacPorts, llm/llama.cpp/Portfile, pins the same archive with this size and hash"},
-  {"name": "LLVM 22.1.8", "file": "llvm.exe", "size": 455545840, "sha256": "16e5709785fef73c854646241c4a92c5cd574318d1b33c63330dd7721903e55c", "licence": "Apache-2.0 WITH LLVM-exception",
-   "url": "https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/LLVM-22.1.8-win64.exe", "from": "LLVM's own signed record of its release build, the next file; llama.cpp pins the same"},
-  {"name": "signed record of LLVM", "file": "llvm.jsonl", "size": 11207, "sha256": "cf5e958a316021d1c1f66b9a9ac10367aa471adee01b3d6a3f8f27af0400d4be", "licence": "read only, not kept",
-   "url": "https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/LLVM-22.1.8-win64.exe.jsonl", "from": "beside LLVM's file, read on 2026-12-23; build.ps1 has its signature checked before LLVM is unpacked"},
+  {"name": "llvm-mingw 20260616", "file": "llvm-mingw.zip", "size": 187504083, "sha256": "b9b68a4d276e16fa25802aaba458e4638f64b3884c290aaccdc2d87083b6ca35", "licence": "ISC for its own scripts; the compiler and its libraries under their own, below",
+   "url": "https://github.com/mstorsjo/llvm-mingw/releases/download/20260616/llvm-mingw-20260616-ucrt-x86_64.zip", "from": "the release of that day, with LLVM 22.1.8 as llama.cpp pins it; the hash is the one GitHub names for the file (read on 2026-12-24). The publisher signs no record of its build, so the hash is all that is checked"},
   {"name": "licence of LLVM OpenMP", "file": "LICENSE-LLVM-OpenMP", "size": 19741, "sha256": "fdad1758a9e1f9d5a81e18879b3406772115edc92c24bfa36b70c654f325e8e4", "licence": "itself",
-   "url": "https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-22.1.8/openmp/LICENSE.TXT", "from": "llama.cpp, ggml/src/CMakeLists.txt"}
+   "url": "https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-22.1.8/openmp/LICENSE.TXT", "from": "LLVM 22.1.8"},
+  {"name": "licence of LLVM libc++", "file": "LICENSE-libcxx", "size": 16703, "sha256": "539dd7aed86e8a4f12cbdd0e6c50c189c7d74847e4fecc64ce2c6ee3a01da38b", "licence": "itself",
+   "url": "https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-22.1.8/libcxx/LICENSE.TXT", "from": "LLVM 22.1.8"},
+  {"name": "licence of LLVM libc++abi", "file": "LICENSE-libcxxabi", "size": 16706, "sha256": "e2b35be49f7284a45b7baca8fc7b3ab7440e7902392b2528a457816b5bb2a15c", "licence": "itself",
+   "url": "https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-22.1.8/libcxxabi/LICENSE.TXT", "from": "LLVM 22.1.8"},
+  {"name": "licence of LLVM libunwind", "file": "LICENSE-libunwind", "size": 16706, "sha256": "b5efebcaca80879234098e52d1725e6d9eb8fb96a19fce625d39184b705f7b6d", "licence": "itself",
+   "url": "https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-22.1.8/libunwind/LICENSE.TXT", "from": "LLVM 22.1.8"},
+  {"name": "licence of LLVM compiler-rt", "file": "LICENSE-compiler-rt", "size": 16708, "sha256": "1a8f1058753f1ba890de984e48f0242a3a5c29a6a8f2ed9fd813f36985387e8d", "licence": "itself",
+   "url": "https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-22.1.8/compiler-rt/LICENSE.TXT", "from": "LLVM 22.1.8"},
+  {"name": "licence of the MinGW-w64 runtime", "file": "LICENSE-mingw-w64", "size": 12155, "sha256": "1db8da07b436c68833c0673ffee3d9fcb2526047f3820b81661865dfedc79a1f", "licence": "itself",
+   "url": "https://raw.githubusercontent.com/mingw-w64/mingw-w64/c28e9555bb8800c53449f42a465ad9a5676fce88/COPYING.MinGW-w64-runtime/COPYING.MinGW-w64-runtime.txt", "from": "the commit of MinGW-w64 that build-mingw-w64.sh of llvm-mingw 20260616 names"}
  ],
  "tree": "a9bae5759585c4ddb18a0978dbae7bb74018ecb4",
  "options": {
@@ -18,15 +26,18 @@
   "only the server, and it starts no other program": ["LLAMA_BUILD_TESTS=OFF", "LLAMA_BUILD_EXAMPLES=OFF", "LLAMA_BUILD_APP=OFF", "LLAMA_CONNECT=OFF", "GGML_RPC=OFF", "LLAMA_SUBPROCESS=OFF"],
   "the version it names": ["LLAMA_BUILD_IS_DEV=OFF", "LLAMA_BUILD_NUMBER=13368", "LLAMA_BUILD_COMMIT=7b923e60a"],
   "not tied to the machine that builds it": ["CMAKE_BUILD_TYPE=Release", "GGML_NATIVE=OFF", "GGML_CCACHE=OFF"],
-  "one part for each kind of processor, chosen at the start": ["BUILD_SHARED_LIBS=ON", "GGML_BACKEND_DL=ON", "GGML_CPU_ALL_VARIANTS=ON", "GGML_OPENMP=ON", "GGML_OPENMP_FETCH=ON"],
-  "Microsoft's C++ runtime inside each file, so that nobody has to install it": ["CMAKE_POLICY_DEFAULT_CMP0091=NEW", "CMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded"],
-  "no time of day in the files, and the C runtime that is a part of Windows (ucrtbase.dll) instead of a second one inside": ["CMAKE_EXE_LINKER_FLAGS=-Wl,/Brepro,/NODEFAULTLIB:libucrt.lib,/DEFAULTLIB:ucrt.lib", "CMAKE_SHARED_LINKER_FLAGS=-Wl,/Brepro,/NODEFAULTLIB:libucrt.lib,/DEFAULTLIB:ucrt.lib", "CMAKE_MODULE_LINKER_FLAGS=-Wl,/Brepro,/NODEFAULTLIB:libucrt.lib,/DEFAULTLIB:ucrt.lib"]
+  "one part for each kind of processor, chosen at the start": ["BUILD_SHARED_LIBS=ON", "GGML_BACKEND_DL=ON", "GGML_CPU_ALL_VARIANTS=ON", "GGML_OPENMP=ON", "GGML_OPENMP_FETCH=OFF"],
+  "llvm-mingw's compiler and libraries, and nothing of Microsoft's compiler": ["CMAKE_C_COMPILER=x86_64-w64-mingw32-clang", "CMAKE_CXX_COMPILER=x86_64-w64-mingw32-clang++", "CMAKE_RC_COMPILER=x86_64-w64-mingw32-windres"],
+  "for Windows 10 and newer, and a program ends when its stack was overwritten": ["CMAKE_C_FLAGS=-D_WIN32_WINNT=0x0A00 -fstack-protector-strong", "CMAKE_CXX_FLAGS=-D_WIN32_WINNT=0x0A00 -fstack-protector-strong"],
+  "no time of day and no names of its own functions in the files": ["CMAKE_EXE_LINKER_FLAGS=-Wl,--no-insert-timestamp,-s", "CMAKE_SHARED_LINKER_FLAGS=-Wl,--no-insert-timestamp,-s", "CMAKE_MODULE_LINKER_FLAGS=-Wl,--no-insert-timestamp,-s"]
  },
- "files": ["llama-server.exe", "llama-server-impl.dll", "llama-common.dll", "llama.dll", "mtmd.dll", "ggml.dll", "ggml-base.dll", "libomp.dll", "LICENSE", "LICENSE-LLVM-OpenMP",
+ "files": ["llama-server.exe", "llama-server-impl.dll", "llama-common.dll", "llama.dll", "mtmd.dll", "ggml.dll", "ggml-base.dll", "libomp.dll", "libc++.dll", "libunwind.dll",
+  "LICENSE", "LICENSE-LLVM-OpenMP", "LICENSE-libcxx", "LICENSE-libcxxabi", "LICENSE-libunwind", "LICENSE-compiler-rt", "LICENSE-mingw-w64",
   "ggml-cpu-x64.dll", "ggml-cpu-sse42.dll", "ggml-cpu-sandybridge.dll", "ggml-cpu-ivybridge.dll", "ggml-cpu-piledriver.dll", "ggml-cpu-haswell.dll", "ggml-cpu-skylakex.dll",
   "ggml-cpu-cannonlake.dll", "ggml-cpu-cascadelake.dll", "ggml-cpu-cooperlake.dll", "ggml-cpu-icelake.dll", "ggml-cpu-zen4.dll", "ggml-cpu-alderlake.dll", "ggml-cpu-sapphirerapids.dll"],
  "never inside": ["_app/immutable", "LlamaSans", "LlamaMono", "llama-brand", "BoringSSL"],
  "part of Windows": ["kernel32.dll", "advapi32.dll", "user32.dll", "gdi32.dll", "shell32.dll", "shlwapi.dll", "ole32.dll", "oleaut32.dll", "ws2_32.dll", "iphlpapi.dll", "bcrypt.dll", "crypt32.dll",
   "ntdll.dll", "psapi.dll", "dbghelp.dll", "winmm.dll", "ucrtbase.dll", "api-ms-win-*.dll"],
- "never needed": ["vcruntime*.dll", "msvcp*.dll", "concrt*.dll"]
+ "never needed": ["vcruntime*.dll", "msvcp*.dll", "concrt*.dll", "vccorlib*.dll", "vcomp*.dll", "vcamp*.dll"],
+ "from llvm-mingw": ["libomp.dll", "libc++.dll", "libunwind.dll"]
 }

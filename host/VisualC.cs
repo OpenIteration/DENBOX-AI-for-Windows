@@ -2,9 +2,9 @@ using System.Diagnostics;
 
 namespace Denbox;
 
-/// Looks for Microsoft's Visual C++ runtime, which Python needs, and helps when it is missing or too old. It counts beside Python, as
-/// Python's publisher put it there, or in Windows, where Microsoft's own installer puts it. Python itself looks in the same order.
-/// The model engine does not need it: it has its own inside (engines/build.json).
+/// Looks for Microsoft's Visual C++ runtime, which Python needs, and helps when it is missing or too old. DENBOX AI does not come with it:
+/// it is in Windows, where Microsoft's own installer puts it, on most PCs. One beside Python counts, too, because Python looks there first.
+/// The model engine does not need it: it is built with llvm-mingw (engines/build.json).
 static class VisualC {
   /// Microsoft asks for a runtime at least as new as the tools that built the program. tests/test_parts.py compares this with what Python says of itself.
   static readonly Version Needed = new(14, 44);

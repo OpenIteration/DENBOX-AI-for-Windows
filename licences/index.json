@@ -22,6 +22,7 @@
   "llama/zonos3.txt": {"from": "https://raw.githubusercontent.com/Zyphra/ZONOS3-Mini/afa8e4b23138a195817116ac0ae2dc572f5e0131/LICENSE", "sha256": "98216c34413fa17aeaaba8aeec41d157609b6b8f6c07cf6250239128cf616bb5", "note": "as published on 2026-12-23; llama.cpp does not say which version it took"},
   "python/CC0-1.0.txt": {"from": "https://creativecommons.org/publicdomain/zero/1.0/legalcode.txt", "sha256": "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499"},
   "python/blake2.txt": {"from": "https://raw.githubusercontent.com/python/cpython/v3.12.16/Modules/_blake2/impl/blake2b.c", "lines": "1-13", "sha256": "df6a2a9994ff39c2ec167aae0be9d4eaab4c2b7d89168337d2c107ec66d3ceef"},
+  "python/crtlicense.txt": {"from": "https://raw.githubusercontent.com/python/cpython/v3.12.16/PC/crtlicense.txt", "sha256": "3c71b3ae243121f6f227374cd1ef7c59ed07b1969b330d0e947f91a3a1b3fd73"},
   "python/expat.txt": {"from": "https://raw.githubusercontent.com/python/cpython/v3.12.16/Modules/expat/COPYING", "sha256": "31b15de82aa19a845156169a17a5488bf597e561b2c318d159ed583139b25e87"},
   "python/hacl-sha3.txt": {"from": "https://raw.githubusercontent.com/python/cpython/v3.12.16/Modules/_hacl/Hacl_Hash_SHA3.c", "lines": "1-22", "sha256": "964361468338dbed9e90e896e2f6312140a0ad79ba503df884e0c7a2288b4087"},
   "python/libffi.txt": {"from": "https://raw.githubusercontent.com/libffi/libffi/v3.8.3/LICENSE", "sha256": "17b64dc60f3b6897a60f971e288b973f655c2edcdf08b25f3c3dd5549857881c"},

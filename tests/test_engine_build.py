@@ -88,26 +88,40 @@ class Build(unittest.TestCase):
         options = [o for group in PLAN['options'].values() for o in group]
         self.assertEqual(len({o.split('=')[0] for o in options}), len(options))
         self.assertIn(f"LLAMA_BUILD_NUMBER={PLAN['build']}", options); self.assertIn(f"LLAMA_BUILD_COMMIT={PLAN['commit']}", options)
-        for kind in ('EXE', 'SHARED', 'MODULE'): self.assertIn(f'CMAKE_{kind}_LINKER_FLAGS=-Wl,/Brepro,/NODEFAULTLIB:libucrt.lib,/DEFAULTLIB:ucrt.lib', options)
+        for kind in ('EXE', 'SHARED', 'MODULE'): self.assertIn(f'CMAKE_{kind}_LINKER_FLAGS=-Wl,--no-insert-timestamp,-s', options)   # no time of day in the files
+        # llvm-mingw's compiler and no other: nothing of Microsoft's compiler and its libraries goes into a file.
+        for language, program in (('C', 'clang'), ('CXX', 'clang++'), ('RC', 'windres')): self.assertIn(f'CMAKE_{language}_COMPILER=x86_64-w64-mingw32-{program}', options)
+        self.assertNotRegex(' '.join(options), r'(?i)msvc|toolchain|MultiThreaded|\.lib\b')
+        script = (ROOT / 'engines/build.ps1').read_text('utf-8')
+        self.assertNotRegex(script, r'(?i)vcvars|\.INCLUDE\b|\.LIB\b')
+        self.assertIn('if ($theirs) { throw "Microsoft\'s compiler is in the way', script)
+        self.assertIn("if target != 'x86_64-w64-windows-gnu':", (ROOT / 'engines/build.py').read_text('utf-8'))
+        for name in PLAN['from llvm-mingw']: self.assertIn(name, PLAN['files'])
         self.assertEqual(sum(f.startswith('ggml-cpu-') for f in PLAN['files']), 14)
         for d in PLAN['downloads']: self.assertRegex(f"{d['url']} {d['sha256']} {d['size']}", r'^https://(codeload\.github\.com|github\.com|raw\.githubusercontent\.com)/\S+ [0-9a-f]{64} \d+$')
 
-    def test_the_signature_of_the_compiler_comes_first(self):
+    def test_the_compiler_is_checked_before_it_is_unpacked(self):
+        """llvm-mingw publishes no signed record of its build, so the pinned hash is the one check. The licence texts are of the same versions."""
         script = (ROOT / 'engines/build.ps1').read_text('utf-8')
-        steps = [script.index(t) for t in ('  Get-Checked (', 'if (!(Test-Signed "$work\\llvm.exe")) { throw', '& 7z.exe x "$work\\llvm.exe"', '  Block-Network ')]
+        steps = [script.index(t) for t in ('  Get-Checked (', '& 7z.exe x "$work\\llvm-mingw.zip"', '  Block-Network ')]
         self.assertEqual(steps, sorted(steps))
-        version = re.search(r'LLVM (\S+)', PLAN['downloads'][1]['name'])[1]
-        self.assertIn(f'--source-ref refs/tags/llvmorg-{version} ', script)
-        self.assertEqual(sum(f'/llvmorg-{version}/' in d['url'] for d in PLAN['downloads']), 3)
+        compiler = PLAN['downloads'][1]
+        release = re.fullmatch(r'llvm-mingw (\d{8})', compiler['name'])[1]
+        self.assertEqual(compiler['url'], f'https://github.com/mstorsjo/llvm-mingw/releases/download/{release}/llvm-mingw-{release}-ucrt-x86_64.zip')
+        self.assertIn(f'"$work\\llvm-mingw-{release}-ucrt-x86_64"', script)
+        self.assertEqual((compiler['size'], compiler['sha256']), (187504083, 'b9b68a4d276e16fa25802aaba458e4638f64b3884c290aaccdc2d87083b6ca35'))
+        version = re.search(r'compiler identification is Clang ([\d.]+)', (ROOT / 'engines/build.py').read_text('utf-8'))[1]
+        self.assertEqual(sum(f'/llvmorg-{version}/' in d['url'] for d in PLAN['downloads']), 5)
+        self.assertEqual({d['file'] for d in PLAN['downloads'] if d['file'].startswith('LICENSE-')}, {n for n in PLAN['files'] if n.startswith('LICENSE-')})
 
     def test_it_starts_only_by_its_label_or_by_hand_and_keeps_only_our_own_files(self):
         kept = dict(build=['out/engine', 'out/engine.json', 'out/engine.json', 'out/engine-log.txt'], answer=['out/engine', 'out/engine.json'], fence=['out/engine', 'out/engine.json'])
         keys = set()
         for name, paths in kept.items():
             flow = (ROOT / f'.github/workflows/engine-{name}.yml').read_text('utf-8')
-            by_hand = name == 'build'   # a person may start it on main, so that the checks of all pull requests find the engine; the others start by their label only
-            self.assertEqual(re.findall(r'^    if: (.+)$', flow, re.M), ["github.event_name == 'workflow_dispatch' || " * by_hand + f"github.event.label.name == 'engine-{name}'"]); self.assertIn('types: [labeled]', flow)
-            self.assertEqual(re.findall(r'^  (\w+):$', flow.split('\npermissions:')[0].split('\non:\n')[1], re.M), ['pull_request'] + ['workflow_dispatch'] * by_hand)
+            # By a label, or by a person with the right to write, never by itself.
+            self.assertEqual(re.findall(r'^    if: (.+)$', flow, re.M), [f"github.event_name == 'workflow_dispatch' || github.event.label.name == 'engine-{name}'"]); self.assertIn('types: [labeled]', flow)
+            self.assertEqual(re.findall(r'^  (\w+):$', flow.split('\npermissions:')[0].split('\non:\n')[1], re.M), ['pull_request', 'workflow_dispatch'])
             self.assertNotRegex(flow, r'secrets|: write')
             self.assertEqual([u for u in re.findall(r'uses: (\S+)', flow) if not re.fullmatch(r'[\w/-]+@[0-9a-f]{40}', u)], [])
             self.assertEqual(re.findall(r'^ +(out/\S+)$', flow, re.M), paths)

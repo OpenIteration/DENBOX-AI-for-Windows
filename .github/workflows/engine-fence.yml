@@ -1,11 +1,12 @@
 # Card W17: tries a fence around the engine, see docs/proposals/engine-fence.md. It downloads the model of 639 MB, so it never starts by itself:
-# only the label "engine-fence" on a pull request starts it. The engine comes from the cache of engine-build. If it is not
+# only the label "engine-fence" on a pull request starts it, or a person by hand. The engine comes from the cache of engine-build. If it is not
 # there, this stops at once and builds nothing.
 # The label runs the code of the pull request: read a stranger's change first (CONTRIBUTING.md).
 name: engine-fence
 on:
   pull_request:
     types: [labeled]
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
@@ -13,7 +14,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   fence:
-    if: github.event.label.name == 'engine-fence'
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'engine-fence'
     runs-on: windows-2025
     timeout-minutes: 20
     steps:

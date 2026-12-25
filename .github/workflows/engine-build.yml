@@ -1,4 +1,4 @@
-# Card W17: builds the model engine from its source. It downloads about 497 MB and takes long, so it never starts by itself:
+# Card W17: builds the model engine from its source with llvm-mingw. It downloads about 229 MB and takes long, so it never starts by itself:
 # only the label "engine-build" on a pull request starts it, or a person by hand. Kept is only what we built ourselves, in the cache of this repository.
 # A cache that was made on main can be used by every pull request, one made on a pull request only by that one. So by hand on main, after a change of engines/build.*.
 # A label runs the code of the pull request: read a stranger's change first (CONTRIBUTING.md).

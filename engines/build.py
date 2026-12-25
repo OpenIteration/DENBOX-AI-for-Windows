@@ -39,34 +39,26 @@ def source(work):
     print(f'  ok    the source has the git tree {got}')
 
 
-def one(folder, name):
-    """The file of this name, somewhere below the folder. If there are several, they must be the same."""
-    found = sorted(folder.rglob(name))
-    if len({p.read_bytes() for p in found}) != 1: sys.exit(f'{name}: not exactly one in LLVM: {[str(p) for p in found]}')
-    return found[0]
-
-
 def make(work):
-    """The same folder for every build, so its name cannot make two builds differ. libomp is put where llama.cpp would otherwise download it to."""
+    """The same folder for every build, so its name cannot make two builds differ. The libraries of llvm-mingw that the engine needs beside it are copied from llvm-mingw."""
     out, made, llvm = work / 'out', work / 'made', work / 'llvm'
     for old in (out, made):
         if old.exists(): shutil.rmtree(old)
-    omp = out / '_deps/llvm-openmp-22.1.8-x64'
-    for name, to in (('libomp.lib', 'lib'), ('libomp.dll', 'bin'), ('omp.h', 'include')):
-        (omp / to).mkdir(parents=True); shutil.copy(one(llvm, name), omp / to)
-    shutil.copy(work / 'LICENSE-LLVM-OpenMP', omp / 'LICENSE.TXT')
+    compiler = llvm / 'bin/x86_64-w64-mingw32-clang.exe'
+    target = subprocess.run([str(compiler), '-dumpmachine'], capture_output=True, text=True, stdin=subprocess.DEVNULL).stdout.strip()
+    if target != 'x86_64-w64-windows-gnu': sys.exit(f'The compiler does not build for MinGW: {target!r}')
     options = [f'-D{o}' for group in PLAN['options'].values() for o in group]
+    options.append(f"-DCMAKE_PROJECT_INCLUDE={pathlib.Path(__file__).with_name('build.cmake').resolve().as_posix()}")
     with open(work / 'log.txt', 'wb') as log:
-        for step in (['-S', str(work / 'source'), '-B', str(out), '-G', 'Ninja', f"-DCMAKE_TOOLCHAIN_FILE={(work / 'source/cmake/x64-windows-llvm.cmake').as_posix()}", *options],
-                     ['--build', str(out), '--target', 'llama-server']):
+        for step in (['-S', str(work / 'source'), '-B', str(out), '-G', 'Ninja', *options], ['--build', str(out), '--target', 'llama-server']):
             if subprocess.run(['cmake', *step], stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL).returncode: sys.exit('llama.cpp could not be built')
     said = ' '.join((work / 'log.txt').read_text('utf-8', 'replace').split())   # CMake breaks its lines
-    for want in ('compiler identification is Clang 22.1.8', 'building without an embedded UI'):
+    for want in ('compiler identification is Clang 22.1.8', 'Found OpenMP: TRUE', 'building without an embedded UI'):
         if want not in said: sys.exit(f'The build did not say: {want}')
     made.mkdir()
     for name in PLAN['files']:
-        at = {'LICENSE': work / 'source/LICENSE', 'LICENSE-LLVM-OpenMP': work / name}.get(name) or out / 'bin' / name
-        if not at.is_file(): sys.exit(f'The build made no {name}')
+        at = llvm / 'x86_64-w64-mingw32/bin' / name if name in PLAN['from llvm-mingw'] else work / 'source/LICENSE' if name == 'LICENSE' else work / name if name.startswith('LICENSE-') else out / 'bin' / name
+        if not at.is_file(): sys.exit(f'The build made no {name}; it made: {sorted(p.name for p in (out / "bin").iterdir())}')
         shutil.copyfile(at, made / name)
     extra = sorted(p.name for p in (out / 'bin').iterdir() if p.suffix in ('.dll', '.exe') and p.name not in PLAN['files'])
     if extra: sys.exit(f'The build made programs nobody expected: {extra}')
@@ -106,12 +98,13 @@ def check(folder, to):
         bad += [f'{p.name} contains {w}' for w in PLAN['never inside'] if w.encode() in b]
         try: needs = imports(p)
         except (ValueError, StopIteration, struct.error) as e: bad.append(f'{p.name}: {e or "cannot be read"}'); continue
+        print(f'  info  {p.name} imports {", ".join(needs) or "nothing"}')
         for n in needs:
             if fits(n, 'never needed'): bad.append(f'{p.name} needs {n} from Microsoft, which not every Windows has')
             elif n not in beside and not fits(n, 'part of Windows'): bad.append(f'{p.name} needs {n}, which is neither beside it nor known as a part of Windows')
     for b in bad: print(f'  FAIL  {b}')
     if bad: sys.exit(1)
-    to.write_text(json.dumps(dict(version=PLAN['version'], build=PLAN['build'], commit=PLAN['commit'], files=hashes(folder)), indent=1), 'utf-8')
+    to.write_text(json.dumps(dict(version=PLAN['version'], build=PLAN['build'], commit=PLAN['commit'], runtime='none', files=hashes(folder)), indent=1), 'utf-8')
     print(f'  ok    {len(there)} files, {sum(p.stat().st_size for p in folder.iterdir()) // 2 ** 20} MB, without web page and TLS, and none needs a file of Microsoft that is not in Windows')
 
 

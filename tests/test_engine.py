@@ -143,7 +143,7 @@ class Engine(unittest.TestCase):
             with self.model() as m, self.assertRaisesRegex(engine.EngineError, 'in the middle of the answer'): self.ask(m, how)
         (self.dir / engine.PROGRAM).unlink()
         with self.assertRaisesRegex(engine.EngineError, 'has no model engine'), self.model(): pass
-        for said, code, text in (('ggml: failed to allocate buffer', 1, 'not enough free memory'), ("unknown model architecture: 'x'", 1, 'does not support'), ('', 0xC0000135, 'Visual C'), ('', 7, 'code 7')):
+        for said, code, text in (('ggml: failed to allocate buffer', 1, 'not enough free memory'), ("unknown model architecture: 'x'", 1, 'does not support'), ('', 0xC0000135, 'Install or unpack DENBOX AI again'), ('', 7, 'code 7')):
             self.assertIn(text, engine.why([said], code))
 
 

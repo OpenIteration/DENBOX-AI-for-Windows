@@ -1,0 +1,62 @@
+DENBOX AI FOR WINDOWS: TERMS FOR THE MICROSOFT CODE INSIDE PYTHON'S PROGRAMS
+
+DENBOX AI comes with Python. Python's programs for Windows have code of Microsoft inside, which Python's notice below calls "Microsoft Distributable Code". It is in the .exe, .dll and .pyd files of the folder "runtime". That code is not under the MIT License of DENBOX AI and not under Python's licence.
+
+BY INSTALLING OR USING DENBOX AI, OR BY PASSING IT ON, YOU AGREE TO THESE TERMS. If you do not agree, do not install it, do not use it and do not pass it on.
+
+1. You use the Microsoft Distributable Code only as a part of the programs that it is in. You do not take it out of them, and you do not reverse engineer, decompile or disassemble it, except where the law allows that in spite of this term.
+
+2. You do not alter any copyright, trademark or patent notice in it.
+
+3. You do not use Microsoft's trademarks in the names of your programs, or in a way that suggests that your programs come from Microsoft or are endorsed by Microsoft.
+
+4. You do not distribute it to run on a platform other than Microsoft operating systems, run-time technologies or application platforms.
+
+5. You do not include it in malicious, deceptive or unlawful programs.
+
+6. If you pass on DENBOX AI, or programs of Python from it, you pass these terms on with them, and you require the distributors and the end users who get them from you to agree to these terms, or to terms that protect the Microsoft Distributable Code at least as much.
+
+Microsoft gives you no support and no warranty for this code through DENBOX AI.
+
+These terms are about the Microsoft Distributable Code only. They take nothing away from what the MIT License allows for the code of DENBOX AI (file LICENSE), or from what Python's licence allows for Python (file runtime\LICENSE.txt). The other parts and their licences are named in NOTICES.txt.
+
+PYTHON'S NOTICE, unchanged, from CPython 3.12.16, file PC/crtlicense.txt:
+
+Additional Conditions for this Windows binary build
+---------------------------------------------------
+
+This program is linked with and uses Microsoft Distributable Code,
+copyrighted by Microsoft Corporation. The Microsoft Distributable Code
+is embedded in each .exe, .dll and .pyd file as a result of running
+the code through a linker.
+
+If you further distribute programs that include the Microsoft
+Distributable Code, you must comply with the restrictions on
+distribution specified by Microsoft. In particular, you must require
+distributors and external end users to agree to terms that protect the
+Microsoft Distributable Code at least as much as Microsoft's own
+requirements for the Distributable Code. See Microsoft's documentation
+(included in its developer tools and on its website at microsoft.com)
+for specific details.
+
+Redistribution of the Windows binary build of the Python interpreter
+complies with this agreement, provided that you do not:
+
+- alter any copyright, trademark or patent notice in Microsoft's
+Distributable Code;
+
+- use Microsoft's trademarks in your programs' names or in a way that
+suggests your programs come from or are endorsed by Microsoft;
+
+- distribute Microsoft's Distributable Code to run on a platform other
+than Microsoft operating systems, run-time technologies or application
+platforms; or
+
+- include Microsoft Distributable Code in malicious, deceptive or
+unlawful programs.
+
+These restrictions apply only to the Microsoft Distributable Code as
+defined above, not to Python itself or any programs running on the
+Python interpreter. The redistribution of the Python interpreter and
+libraries is governed by the Python Software License included with this
+file, or by other licenses as marked.

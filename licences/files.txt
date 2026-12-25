@@ -6,6 +6,7 @@ Microsoft.Web.WebView2.Core.dll
 Microsoft.Web.WebView2.WinForms.dll
 NOTICES.txt
 READ ME.txt
+TERMS.txt
 System.Buffers.dll
 System.IO.Pipelines.dll
 System.Memory.dll
@@ -868,8 +869,6 @@ runtime/python.exe
 runtime/python3.dll
 runtime/python312.dll
 runtime/pythonw.exe
-runtime/vcruntime140.dll
-runtime/vcruntime140_1.dll
 runtimes/win-x64/native/WebView2Loader.dll
 upstream/LICENSE
 upstream/THIRD_PARTY_NOTICES.md

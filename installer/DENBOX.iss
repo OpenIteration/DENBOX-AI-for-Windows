@@ -29,6 +29,9 @@ CloseApplications=no
 RestartApplications=no
 OutputDir={#Out}
 OutputBaseFilename=DENBOX-AI-{#Version}-Windows-x64-Setup
+; The page before anything is installed: the terms for the Microsoft code inside Python's programs. The same file goes into the folder of the app and the ZIP.
+; Without questions (/VERYSILENT) there is no page; the file says that installing it means agreeing.
+LicenseFile={#App}\TERMS.txt
 WizardStyle=modern
 ; The same files give the same installer, whenever and wherever it is made
 TouchDate=2026-01-01
