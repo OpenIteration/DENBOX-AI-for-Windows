@@ -75,7 +75,20 @@ its builds, so its file is checked by size and SHA-256 only. An ordinary user wi
 the C runtime of Windows, and three files of llvm-mingw beside them: libc++, libunwind and libomp. The check reads the imports of every file, and Microsoft's
 `dumpbin` reads them a second time.
 
-**The runs and numbers below, up to "Memory before loading", are of the earlier build, made with Microsoft's compiler**, unless llvm-mingw is named.
+**With llvm-mingw, on 25 December 2026 (UTC)**, every point passed of the window check (run 51709850723, with a real download that was cancelled and cut), of the fence (run 51709856848: 33 tokens a second
+with the small model, inside and outside) and of the two larger models (run 51709853733). That last one ran on an AMD EPYC 9V45 with 2 cores, 4 threads and `ggml-cpu-zen4.dll`:
+
+| | Qwen3-1.7B-Q8_0 | Qwen3-4B-Q4_K_M |
+|---|---|---|
+| Loading | about 1 s | 1.5 to 1.8 s |
+| A short question, 22 tokens: first word, then tokens per second | 0.3 s, 20.3 | 0.3 s, 17.0 |
+| A first message of 767 tokens | 8.7 s, 19.0 | 9.0 s, 13.5 |
+| One of 2,009 tokens | 24.6 s, 16.6 | 26.6 s, 11.2 |
+| The next question in each of these chats | 0.7, 0.8 and 1.0 s | 0.6, 1.0 and 1.6 s |
+| Memory with 4,096 tokens: in use, and its own | 2,261 and 2,307 MB | 3,028 and 3,090 MB |
+| Easy questions right, a very small sample | 5 of 6 | 6 of 6 |
+
+The machine is not the one of the tables further down, so the two do not compare the compilers. **The other runs and numbers below are of the earlier build, made with Microsoft's compiler.**
 
 `engines/answer.ps1` asked it with the small model on 23 December 2026 (runs 51457460510 and 51459485107), as an ordinary user without a network, on 2 threads of a server
 processor: 22 tokens per second, the first step after 0.5 s, 1138 MB of memory at most. It listens on this PC only, refuses a request without the key, and ends
@@ -160,7 +173,7 @@ half answer was there each time. The words of a temporary chat were in no file t
 
 Since then the script first lets the app get its model by itself: a message begins the download, Cancel ends it and holds after a new start, and the button begins it again. Then, with other data, a message
 begins it, the firewall cuts the connection in the middle, and the rest up to the answer needs no press. Meanwhile
-`engines/alone.py` looks whether the container of the engine reaches the network that the app has. This part has not run yet.
+`engines/alone.py` looks whether the container of the engine reaches the network that the app has. Run 51709850723 passed this part: outside the network was reached, inside it was refused.
 
 `engines/fence.ps1` tried the fence of `docs/proposals/engine-fence.md` with this engine and the small model, as an ordinary user with a working
 network (run 51461898776, windows-2025, no graphics card). Every point passed: files, documents, another model, the internet, names, programs outside of

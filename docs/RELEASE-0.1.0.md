@@ -53,17 +53,19 @@ The processor and the free memory and storage count, too. The app says which one
 people's PCs: yours may be faster or slower than expected. **All three can be wrong and sound sure of themselves**, the smallest one often. Check everything that matters. They know nothing newer than themselves.
 In this version, no other model can be used inside DENBOX AI. They run on the processor only; a graphics card is not used.
 
-**How long an answer takes** depends on your processor, and we have measured it on one machine only: a server of GitHub with Windows Server 2025, of which the app had two threads. It is no promise for your PC.
+**How long an answer takes** depends on your processor. These numbers are from one server of GitHub with Windows Server 2025 and a fast server processor (AMD EPYC 9V45), of which the app used two threads. They are no promise for your PC.
 
 | On that machine | Qwen3 1.7B | Qwen3 4B |
 |---|---|---|
-| First word after a short question | about 1 second | 1 to 2 seconds |
-| First word after a message of about 500 words | 38 seconds | 57 seconds |
-| First word after one of about 1,200 words | 2 minutes and 25 seconds | 2 minutes and 40 seconds |
-| The next short question in the same chat, after a short answer | 3 to 5 seconds | 4 to 9 seconds |
-| Then, words in a second | 3 to 6 | 2 to 4 |
+| First word after a short question | less than 1 second | less than 1 second |
+| First word after a message of about 500 words | 9 seconds | 9 seconds |
+| First word after one of about 1,200 words | 25 seconds | 27 seconds |
+| The next short question in the same chat, after a short answer | about 1 second | 1 to 2 seconds |
+| Then, words in a second | 12 to 15 | 8 to 12 |
 
-After a long answer, the next question takes longer, because the model reads its own answer again. While it reads, the window says how far it is, and Stop works.
+An earlier build of the model engine, on a slower server of GitHub, needed four to six times as long for the first word after a long message. Your PC may be anywhere in between, or slower.
+
+After a long answer, the next question may take longer, because the model reads its own answer again. While it reads, the window says how far it is, and Stop works.
 
 ## What your PC needs
 
