@@ -882,7 +882,9 @@ upstream/doctor.py
 upstream/knowledge.py
 upstream/licences/texts/katex/OFL-openfontlicense.txt
 upstream/licences/texts/katex/fonts-notice.txt
+upstream/outgoing.py
 upstream/own.py
+upstream/redact.py
 upstream/rescue.py
 upstream/servers.py
 upstream/store.py
