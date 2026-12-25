@@ -1,12 +1,12 @@
 # DENBOX AI for Windows
 
-> **There is no release yet, and no download on the Releases page.**
-> It is being made ready as a first, unsigned preview. It was tested only on GitHub's Windows Server 2025, and on no real PC.
+> **[The first preview, v0.1.0, is on the Releases page](https://github.com/OpenIteration/DENBOX-AI-for-Windows/releases/tag/v0.1.0).**
+> It is not signed, so Windows warns before running it. It was tested only on GitHub's Windows Server 2025, and on no real PC.
 
 A private AI workspace that runs language models on your own PC. This is the Windows version of
 [DENBOX AI](https://github.com/OpenIteration/DENBOX-AI), built as its own product.
 
-**Status: still being built, not released.** Before you use any of it, please know:
+**Status: a first preview, still being built.** Before you use any of it, please know:
 
 - **Tested only on GitHub's Windows Server 2025 on x64.** There the checks of this repository build the app, test it, use the real window and ask a real model.
 - **The shared files are those of the Mac app 0.18.0.** With them the checks of this repository passed on that server: run 51728228662 (the main checks) and run 51724996821 (the window). The speed and memory figures, and the answers of the three models, are from earlier builds with the files of 0.17.1.
@@ -14,7 +14,7 @@ A private AI workspace that runs language models on your own PC. This is the Win
 - **Nothing is signed.** Windows warns before running it, and **Smart App Control blocks it**: with Smart App Control on, it cannot run.
 - **It needs Microsoft's Visual C++ Redistributable**, which many PCs have. DENBOX AI does not come with it; if it is missing, the app says so and names Microsoft's page.
 - **Parts of it have code of Microsoft inside:** the programs of Python. Whoever installs, uses or passes on DENBOX AI has to accept [the terms for that code](installer/TERMS.txt).
-- **There is no release.** A workflow of this repository can build the installer and the ZIP and keep them for 7 days, for testing. Please do not pass on such a build as if it were a release.
+- **Take it only from the Releases page.** A workflow of this repository also builds the installer and the ZIP and keeps them for 7 days, for testing. Please do not pass on such a build as if it were a release.
 - **Three small AI models**, Qwen3 0.6B, 1.7B and 4B, which can be wrong. The app takes the one that suits the PC, and opens no other model in its own engine yet.
 
 ## What is built

@@ -24,7 +24,7 @@ def render(data):
             '**With the shared files of the Mac app 0.18.0**, run 51728228662 (the main checks) and run 51724996821 (the window) passed. A row that names an older run was not tried again by hand with them.', '',
             'A pass is a pass of the commit that its run names; a row that names an older run was not read again. All runs were on rented Windows Server 2025 machines without',
             'a graphics card. Never done: a PC that people use, Windows 11 or 10 itself, a screen reader, a real cloud account, the real Ollama, LM Studio or PerfLimiter, a',
-            'download of a model over a home or a metered connection, a signed build, a published release.', '',
+            'download of a model over a home or a metered connection, a signed build.', '',
             '## Counts', '', f'{len(rows)} rows.', '', '| Result for Windows | Rows |', '|---|---|']
     out += [f'| {k} | {len(of[k])} |' for k in data['results']]
     for kind, (title, about) in PARTS.items():

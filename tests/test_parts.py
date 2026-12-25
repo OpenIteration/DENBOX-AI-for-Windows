@@ -173,7 +173,7 @@ class Parts(unittest.TestCase):
         self.assertIn("if ($Publish) { 'publish' } elseif ($Release) { 'release' }", (ROOT / 'build.ps1').read_text('utf-8'))
 
     def test_nothing_runs_on_a_tag(self):
-        """There is no release from this repository yet: a tag starts nothing, and no workflow makes a release or a tag."""
+        """A person makes a release by hand: a tag starts nothing, and no workflow makes a release or a tag."""
         flows = sorted((ROOT / '.github/workflows').glob('*.yml'))
         self.assertGreater(len(flows), 4)
         for f in flows:

@@ -19,7 +19,7 @@ Made from [parity.json](../parity/parity.json) by `parity/audit.py`, table of 20
 
 A pass is a pass of the commit that its run names; a row that names an older run was not read again. All runs were on rented Windows Server 2025 machines without
 a graphics card. Never done: a PC that people use, Windows 11 or 10 itself, a screen reader, a real cloud account, the real Ollama, LM Studio or PerfLimiter, a
-download of a model over a home or a metered connection, a signed build, a published release.
+download of a model over a home or a metered connection, a signed build.
 
 ## Counts
 
@@ -86,7 +86,7 @@ A run on Windows saw part of the feature. What is under "Open" was not seen ther
 - **F37 VoiceOver names and keyboard** (run 51555873133)
   Open: Narrator was never used, and the names that screen readers hear and the order of the focus were never checked there.
 - **F38 Disk image (on Windows: installer and portable ZIP)** (run 51555920059)
-  Open: Not signed, so SmartScreen warns. Never installed on a PC that people use. An update from a really older version, a full disk and an ending in the middle are W58. No release is published.
+  Open: Not signed, so SmartScreen warns. Never installed on a PC that people use. An update from a really older version, a full disk and an ending in the middle are W58. Published only as an unsigned preview.
 - **X01 Export and import chats (Markdown, HTML, JSON)** (run 51555873133)
   Open: The export of one chat as Markdown or HTML was not tried through the page. A path of more than 260 characters in the file windows, and a real network drive, need a real PC.
 - **X03 Privacy page: what is stored and what is sent** (run 51555873133)
