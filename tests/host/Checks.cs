@@ -426,7 +426,7 @@ static partial class Checks {
     Is(await Until(() => Task.FromResult(GetForegroundWindow() == (nint)window.Handle)), "the window is in front");
     await Run("document.querySelectorAll('dialog[open]').forEach(d=>d.close());q.focus()");
     // With `slow` the page gets every answer 400 ms later. They always come in their order, as in the app: none overtakes one that is still held back.
-    await Run("window.was=receive;window.slow=false;window.held=0;window.late=[];receive=v=>{if(!slow&&!held)return was(v);held++;setTimeout(()=>{held--;const p=v.prefs&&{left:v.prefs.left,send:v.prefs.send};was(v);if(p)late.push({...p,hidden:side.hidden,at:document.activeElement?.id})},400)}");
+    await Run("window.was=receive;window.slow=false;window.heldBack=0;window.late=[];receive=v=>{if(!slow&&!heldBack)return was(v);heldBack++;setTimeout(()=>{heldBack--;const p=v.prefs&&{left:v.prefs.left,send:v.prefs.send};was(v);if(p)late.push({...p,hidden:side.hidden,at:document.activeElement?.id})},400)}");
     // For a failure: the last calls and answers, by name only, and what the service has not answered.
     var calls = new List<string>();
     window.View.CoreWebView2.WebMessageReceived += (_, e) => { using var m = JsonDocument.Parse(e.TryGetWebMessageAsString()); calls.Add($"{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() % 100000} {m.RootElement.GetProperty("action")}"); };
