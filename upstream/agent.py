@@ -18,6 +18,7 @@ TEST = ' Choose another model, or test it %s, in Preferences, Models.'
 def fit(model, can, mode):
     """Why this model may not do a task in this mode, for the owner, or ''. can: what its tests showed (tested.py): True, False or None for tools and controls.
     A project needs tools. Apps and web pages need the test for exactly that: naming controls by number and not listening to what a window says."""
+    if own := fit.__dict__.get(mode): return own(model, can)   # a mode that brings its own check (workroom.py)
     engine, project = model.get('runtime'), mode in MODES
     if engine == 'omlx' and (project or can.get('controls') is not False): return ''   # the owner's own installation, as before; see unproven()
     if engine not in ('bundled', 'llama', 'omlx'): return 'The coding agent needs a model that DENBOX AI runs itself on this Mac. Choose one in Preferences, Models.'
@@ -39,13 +40,33 @@ ROW, WRONG = 3, 6   # a task outside the project ends after so many steps that c
 
 
 def secret(path):
-    return any(fnmatch.fnmatch(part.lower(), s) for part in P(path).parts for s in SECRET) and not path.endswith(('.example', '.sample', '.template'))
+    """Whether the agent's file tools leave this path alone. A Git folder's settings can hold an address with a password in it."""
+    name = '/' + P(path).as_posix().lower()
+    if any(fnmatch.fnmatch(part.lower(), s) for part in P(path).parts for s in SECRET) and not path.endswith(('.example', '.sample', '.template')):
+        return True
+    return bool(re.search(r'/\.git/(.*/)?config$', name)) or any(re.search(r, name) for r in NAMES) and not re.search(r'/\.env(\.[^/]*)?\.(example|sample|template)$', name)
 
 
 # Names that a sandbox rule closes, in capitals and small letters alike: macOS 27 compares them so by itself, but nothing promises it for every macOS and disk.
 either = lambda *rules: ' '.join('(regex #"%s")' % re.sub('[a-z]', lambda c: '[%s%s]' % (c[0], c[0].upper()), r) for r in rules)
 GIT = either(r'/\.git($|/(hooks|config|commondir|modules|worktrees|(info|objects|objects/info)$))', '/(info/attributes|objects/info/alternates)$')
-PRIVATE = either(r'/(\.env(\.(local|production|development|staging|test))*|\.netrc|\.npmrc|\.pypirc|id_rsa|id_ed25519|id_ecdsa)$', r'\.(pem|p12|pfx)$')
+# The list of names that look like a secret, word for word as in extend.py. Here it also closes them to the agent's own file tools.
+DATA = r'(json|ya?ml|toml|ini|env|txt|xml|properties|cfg|conf|csv|plist|enc|gpg|db|sqlite3?)'
+NAMES = (
+    r'/\.env(\.[^/]*)?$',                                 # .env and every .env.something (.env.prod, .env.production.local)
+    r'/(\.netrc|\.npmrc|\.pypirc|\.git-credentials|known_hosts)$',
+    r'/id_(rsa|dsa|ecdsa|ed25519)([-_.][^/]*)?$',         # a private ssh key (and its .pub beside it)
+    r'/(credentials?|secrets?)$',                         # a file called just credentials or secrets
+    r'/(credentials?|secrets?)([-_.][^/]*)?\.' + DATA + '$',   # credentials.json, secrets.prod.yml, secrets-prod.env
+    r'/service[-_]?account[^/]*\.json$',                  # serviceAccountKey.json and the like
+    r'\.(pem|key|keystore|jks|p12|pfx|mobileprovision)$',
+    r'\.keychain[^/]*$',
+)
+PRIVATE = either(*NAMES)
+# Files made to be shared, such as .env.example, and the public lists of certificates that programs need for https.
+SAMPLES = either(r'/\.env(\.[^/]*)?\.(example|sample|template)$')
+PUBLIC = r'(literal "/private/etc/ssl/cert.pem") (regex #"^(/opt/homebrew|/usr/local)/etc/(openssl(@[0-9.]+)?|ca-certificates)/cert\.pem$") (regex #"/certifi/cacert\.pem$")'
+CLOSED = '(require-all (require-not (vnode-type DIRECTORY)) (require-any %s) (require-not (require-any %s)))'   # extend.py's SECRET
 
 
 # A disk image must not become a folder of the project or a disk of this Mac: what it holds was never written under these rules. The same text as in extend.py.
@@ -74,6 +95,33 @@ def keepout(app, own):
             '(deny file-write-unlink file-clone %s)' % ' '.join('(literal %s)' % q(p) for p in app.parents if p != p.parent)]   # nor carried away with a folder around it
 
 
+def own_mask():
+    """The owner's umask, for what is made in their projects (devspace.py has the same). The app itself runs with 077."""
+    try:
+        return int(os.environ.get('DENBOX_UMASK', '022'), 8) & 0o777
+    except ValueError:
+        return 0o022
+
+
+# Apple's mktemp takes the Mac's shared temporary folder unless it is told another one, and a command may not write there.
+MKTEMP = '''#!/bin/sh
+prefix= named=
+for a in "$@"; do
+  case "$prefix:$a" in 1:*) prefix= ;; :-*t) prefix=1 ;; :-*) ;; *) named=1 ;; esac
+done
+[ -n "$named" ] && exec /usr/bin/mktemp "$@"
+exec /usr/bin/mktemp -p "$TMPDIR" "$@"
+'''
+
+
+def tools():
+    """Folders in the home folder where programs like cargo, pip --user, pyenv and nvm put their commands. The sandbox lets a command read them."""
+    home = P.home()
+    number = lambda p: [int(x) for x in re.findall(r'\d+', p.parent.name)]
+    found = [home / d for d in ('.cargo/bin', '.local/bin', '.pyenv/shims', '.rbenv/shims')] + sorted(home.glob('.nvm/versions/node/*/bin'), key=number)[-1:]
+    return [str(d) for d in found if d.is_dir()]
+
+
 def profile(root, temp):
     q = lambda p: json.dumps(str(p), ensure_ascii=False)
     home = P.home().resolve()   # the real folder: where it is a link to another disk, closing only the link would leave that disk open
@@ -85,49 +133,118 @@ def profile(root, temp):
         '(deny device-camera device-microphone)', *NODISK, *OTHERS,
         '(deny user-preference-read user-preference-write)', '(allow user-preference-read (preference-domain "kCFPreferencesAnyApplication"))',   # what other apps keep in their settings, like their files below. Language and region stay readable, as for every app
         '(deny signal)', '(allow signal (target same-sandbox))',
-        '(deny file-write*)', f'(allow file-write* (subpath {q(root)}) (subpath {q(temp)}) (literal "/dev/null") (literal "/dev/tty") (literal "/dev/dtracehelper"))',
+        '(deny file-write*)', f'(allow file-write* (subpath {q(root)}) (subpath {q(temp)}) (literal "/dev/null") (literal "/dev/tty") (literal "/dev/dtracehelper") (literal "/dev/stdout") (literal "/dev/stderr") (regex #"^/dev/fd/[0-9]+$"))',   # the last three lead back to what is already open
         '(deny file-write* ' + GIT + ')',   # also not by renaming the folder: DENBOX runs Git outside this sandbox
-        '(deny file-write-unlink file-link ' + PRIVATE + ')',   # nor read under another name
+        '(deny file-write-unlink file-link ' + CLOSED % (PRIVATE, SAMPLES) + ')',   # nor read under another name
         f'(deny file-read* (subpath {q(home)}))', f'(allow file-read-metadata (subpath {q(home)}))',
         *(f'(allow file-read* (subpath {q(home / d)}))' for d in ('.cargo', '.rustup', '.nvm', '.pyenv', '.rbenv', '.local/bin', '.local/share/uv')),
         f'(allow file-read* (subpath {q(base)}))',  # DENBOX's own Python runtime, read-only
         f'(allow file-read* (subpath {q(root)}) (subpath {q(temp)}))',
-        '(deny file-read-data ' + PRIVATE + ')',
+        '(deny file-read-data ' + CLOSED % (PRIVATE, SAMPLES + ' ' + PUBLIC) + ')',
         *keepout(P('.').resolve(), [root, temp, base])])
+
+
+# The system calls that Python needs to count, to work with files, threads and time, by their numbers in sys/syscall.h. Whatever is not here is refused: every network
+# call, other programs, shared memory, what is known of other programs, disks and devices, and what a later macOS adds. A number that an older one does not have does no harm.
+CALLS = ' '.join(str(n) for part in (
+    (1, 20, 24, 25, 39, 43, 47, 59, 79, 81, 89, 117, 194, 195, 202, 274, 286, 327, 366, 372, 380, 381, 482, 500, 520, 521, 529),   # itself: end, numbers of its own, limits, start, chance
+    (3, 4, 5, 6, 10, 12, 13, 15, 33, 41, 42, 54, 58, 60, 90, 92, 95, 120, 121, 124, 128, 136, 137, 138, 139, 149, 153, 154, 157, 158, 187, 188, 189, 190, 191, 192, 196, 199, 200, 201, 215, 220, 221, 228, 229,
+     234, 235, 236, 237, 238, 239, 240, 241, 338, 339, 340, 344, 345, 346, 461, 463, 465, 466, 467, 469, 470, 472, 473, 475, 476, 488, 524, 540, 541, 551),   # files; which, is up to the rules for files
+    (396, 397, 398, 399, 405, 406, 407, 408, 410, 411, 412, 414, 415, 417, 422, 423, 441, 442, 464, 485, 542, 543),   # the same, for threads that cannot be interrupted
+    (65, 73, 74, 75, 78, 197, 203, 204, 294, 536, 550),   # memory
+    (46, 48, 52, 53, 83, 86, 93, 111, 116, 184, 186, 230, 328, 329, 330, 331, 332, 333, 334, 394, 395),   # signals to itself, time, waiting. Not the event queues (kqueue): Python does without them
+    (271, 272, 273, *range(297, 310), 312, 322, 336, 360, 361, 367, 368, 478, 515, 516, 544)) for n in part)   # threads
+
+
+def alone_rules(root, temp):
+    """The rules for a program that nobody has looked at (work.py). Everything is closed first and only what Python needs is opened: its folder, Python itself and
+    what macOS needs to start it. No other place on any disk can be read, listed or tested for; it starts nothing, leaves nothing running and asks no service."""
+    q = lambda p: json.dumps(str(p), ensure_ascii=False)
+    base, own = pathlib.Path(sys.base_prefix).resolve(), f'(subpath {q(root)}) (subpath {q(temp)})'
+    inside = f'(require-any {own}) (require-not (literal {q(root)})) (require-not (literal {q(temp)}))'   # the two folders themselves cannot be moved, removed or replaced
+    return '\n'.join([
+        '(version 1)', '(deny default)',
+        '(deny file-test-existence)', '(deny process-info*)', '(deny process-fork)', '(deny file-link)',   # macOS leaves these open under "deny default"
+        f'(deny syscall-unix)(allow syscall-unix (syscall-number {CALLS}))', '(deny network*)', '(deny iokit*)', '(deny iokit-get-properties)', '(deny syscall-mig (kernel-mig-routine host_get_io_master))',   # the last three: devices, their names and numbers
+        '(allow process-info* (target self))', '(deny process-info-codesignature)',   # the last also names other programs, whatever stands before it
+        f'(allow process-exec* (subpath {q(base)}))',
+        f'(allow file-read* file-test-existence (literal "/") (subpath "/usr/lib") (subpath "/usr/share") (subpath "/System/Library") (subpath "/System/Volumes/Preboot/Cryptexes") (literal "/etc/localtime") (literal "/private/etc/localtime") (subpath "/var/db/timezone") (subpath "/private/var/db/timezone") (literal "/dev/null") (literal "/dev/random") (literal "/dev/urandom") (subpath {q(base)}) {own})',
+        '(allow file-read-metadata file-test-existence %s)' % ' '.join(f'(literal {q(p)})' for p in sorted({'/etc', '/var', '/private/etc', '/private/var', *(str(a) for p in (root, temp) for a in p.parents)})),
+        '(allow file-write-data (literal "/dev/null"))',
+        f'(allow file-write* (require-all {inside}))', '(deny file-write-mount file-write-unmount file-write-setugid file-write-owner)',
+        '(deny file-write-create (require-not (require-any (vnode-type REGULAR-FILE) (vnode-type DIRECTORY))))',   # no links, no pipes, no sockets
+        '(allow sysctl-read (sysctl-name-prefix "hw.") (sysctl-name "kern.argmax") (sysctl-name "kern.osproductversion") (sysctl-name "kern.osrelease") (sysctl-name "kern.ostype") (sysctl-name "kern.osversion") (sysctl-name "kern.version"))'])
+
+
+# Python asks for the name of the computer when it starts to count; the rules above do not tell it, so this answers with a plain one.
+ALONE = """import os, resource, sys
+n = os.uname_result(('Darwin', 'mac', %r, '', %r))
+os.uname = lambda: n
+resource.setrlimit(resource.RLIMIT_CORE, (0, 0)); resource.setrlimit(resource.RLIMIT_FSIZE, (100000000, 100000000)); resource.setrlimit(resource.RLIMIT_CPU, (400, 400))
+exec(compile(sys.argv.pop(1), '<string>', 'exec'), {'__name__': '__main__', '__builtins__': __builtins__})"""
+NONE = 'The macOS sandbox is not available, so the command was not run.'
+
+
+def alone(code, root, stop, seconds=20, memory=None):
+    """Runs a Python program that nobody has looked at under alone_rules. Returns (exit code or None, output). It is stopped above `memory` bytes:
+    without that, one program that runs away would push the whole Mac into swapping (macOS does not keep a limit set with setrlimit)."""
+    if memory is None: memory = max(2 ** 30, min(4 * 2 ** 30, os.sysconf('SC_PAGE_SIZE') * os.sysconf('SC_PHYS_PAGES') // 4))   # a quarter of this Mac, 1 to 4 GB
+    if not os.access('/usr/bin/sandbox-exec', os.X_OK): return None, NONE
+    made = tempfile.TemporaryDirectory(prefix='denbox-run-', ignore_cleanup_errors=True)
+    try:
+        temp = P(made.name).resolve(); own = temp / 'temp'; own.mkdir()
+        (temp / 'rules.sb').write_text(alone_rules(root, own))
+        env = dict(HOME=str(root), TMPDIR=str(own), LANG='en_US.UTF-8', PYTHONDONTWRITEBYTECODE='1')
+        inner = pathlib.Path(sys.base_prefix).resolve() / 'Resources/Python.app/Contents/MacOS/Python'   # a framework build (python.org) starts this from a second program, which the rules refuse
+        # the app starts Python through a link in its data folder, and the rules let only the real file run
+        return _watched(['/usr/bin/sandbox-exec', '-f', str(temp / 'rules.sb'), str(inner) if inner.is_file() else os.path.realpath(sys.executable), '-I', '-c', ALONE % (os.uname().release, os.uname().machine), code], root, env, temp, stop, seconds, memory=memory)
+    finally:   # a program can leave very many files: after Stop nobody waits until they are gone
+        t = threading.Thread(target=made.cleanup, daemon=True); t.start()
+        while t.is_alive() and not stop.is_set(): t.join(.05)
 
 
 def sandboxed(command, root, stop, seconds=180):
     """Runs one approved command. Returns (exit code or None, output)."""
-    if not os.access('/usr/bin/sandbox-exec', os.X_OK):
-        return None, 'The macOS sandbox is not available, so the command was not run.'
+    if not os.access('/usr/bin/sandbox-exec', os.X_OK): return None, NONE
     with tempfile.TemporaryDirectory(prefix='denbox-run-') as temp:
         temp = P(temp).resolve()
         rules = temp / 'rules.sb'
         rules.write_text(profile(root, temp))
-        env = dict(PATH='/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin', HOME=str(P.home()), TMPDIR=str(temp), TMPPREFIX=str(temp / 'zsh'), LANG='en_US.UTF-8', TERM='dumb', CI='1', PYTHONDONTWRITEBYTECODE='1', GIT_CONFIG_GLOBAL='/dev/null', GIT_TERMINAL_PROMPT='0',
+        (temp / 'bin').mkdir()
+        (temp / 'bin' / 'mktemp').write_text(MKTEMP)
+        (temp / 'bin' / 'mktemp').chmod(0o755)
+        env = dict(PATH=':'.join([str(temp / 'bin'), *tools(), '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin']), HOME=str(P.home()), TMPDIR=str(temp), TMPPREFIX=str(temp / 'zsh'), LANG='en_US.UTF-8', TERM='dumb', CI='1', PYTHONDONTWRITEBYTECODE='1', GIT_CONFIG_GLOBAL='/dev/null', GIT_TERMINAL_PROMPT='0',
                    xcrun_db=str(temp / 'xcrun_db'))   # where Apple's tools note their places: the one every program of this account shares stays as it is
-        with open(temp / 'output', 'w+b') as out:
-            p = subprocess.Popen(['/usr/bin/sandbox-exec', '-f', str(rules), '/bin/zsh', '-fc', command], cwd=root, env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=out, start_new_session=True)
-            end, note = time.time() + seconds, ''
-            while p.poll() is None:
-                if stop.is_set() or time.time() > end or os.fstat(out.fileno()).st_size > 20_000_000:
-                    note = '\n[Stopped by the owner]' if stop.is_set() else '\n[Stopped: it took too long or printed too much]'
-                    break
-                time.sleep(.05)
-            try:
-                os.killpg(p.pid, signal.SIGKILL)  # also ends anything it left in the background
-            except (ProcessLookupError, PermissionError):
-                pass
-            code = p.wait()
-            size = out.seek(0, 2)
-            out.seek(0)
-            text = out.read(6000).decode('utf-8', 'replace')
-            if size > 12000:
-                out.seek(-6000, 2)
-                text += '\n[%d characters left out]\n' % (size - 12000) + out.read().decode('utf-8', 'replace')
-            else:
-                text += out.read().decode('utf-8', 'replace')
-        return (None if note else code), re.sub(r'\x1b\[[0-9;?]*[A-Za-z]', '', text) + note
+        return _watched(['/usr/bin/sandbox-exec', '-f', str(rules), '/bin/zsh', '-fc', command], root, env, temp, stop, seconds, umask=own_mask())
+
+
+def _watched(argv, root, env, temp, stop, seconds, umask=-1, memory=0):
+    with open(temp / 'output', 'w+b') as out:
+        p = subprocess.Popen(argv, cwd=root, env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=out, start_new_session=True, umask=umask)
+        end, note = time.time() + seconds, ''
+        footprint = runpy.run_path(str(HERE / 'llamacpp.py'))['footprint'] if memory else None   # the most that a process has held, as macOS counts it
+        while p.poll() is None:
+            if stop.is_set() or time.time() > end or os.fstat(out.fileno()).st_size > 20_000_000:
+                note = '\n[Stopped by the owner]' if stop.is_set() else '\n[Stopped: it took too long or printed too much]'
+                break
+            if memory and footprint(p.pid) > memory:
+                note = '\n[Stopped: it used too much memory]'
+                break
+            time.sleep(.05)
+        try:
+            os.killpg(p.pid, signal.SIGKILL)  # also what it left in the background, unless that made a session of its own (alone_rules allows no second process)
+        except (ProcessLookupError, PermissionError):
+            pass
+        code = p.wait()
+        size = out.seek(0, 2)
+        out.seek(0)
+        text = out.read(6000).decode('utf-8', 'replace')
+        if size > 12000:
+            out.seek(-6000, 2)
+            text += '\n[%d characters left out]\n' % (size - 12000) + out.read().decode('utf-8', 'replace')
+        else:
+            text += out.read().decode('utf-8', 'replace')
+    return (None if note else code), re.sub(r'\x1b\[[0-9;?]*[A-Za-z]', '', text) + note
 
 
 # ---- what DENBOX AI puts under the report of a task. The report is the model's own claim; this comes from the record of the steps alone.
@@ -237,6 +354,7 @@ def known(state, steps, kept):
 def noted(mode, state, steps, saved):
     """[dict(text, names)] for the owner: text is only fixed words and numbers; names are what the model or the owner chose, as [name, note], and are
     shown apart from it. Says what was recorded and nothing about whether it is any good."""
+    if own := noted.__dict__.get(mode): return own(state, steps)   # a mode that brings its own words for its record (workroom.py)
     out, add = [], lambda text, names=(): out.append(dict(text=text, names=[[tidy(n) or '?', note] for n, note in list(names)[:500]]))
     many = lambda n, one, more: '1 ' + one if n == 1 else '%d %s' % (n, more)
     title = lambda s: s.get('title') or ' '.join(x for x in (s['name'].replace('_', ' ') if s['name'] != 'run_command' else '', s.get('target')) if x)
@@ -634,7 +752,7 @@ class Agent:
             try:
                 p = self.dev.place(self.dev.root, x['path'], change=True)
                 now = hashlib.sha256(p.read_bytes()).hexdigest() if p.is_file() else None
-                if now != x['after']:
+                if now != x['after'] or x.get('outside'):
                     kept.append(x['path'])
                     continue
                 if x['existed']:
@@ -873,6 +991,8 @@ class Agent:
                 said += '\n[Only the first %d of %s places are shown. Search for a longer or rarer text to see the others.]' % (len(lines), many)
             if v['cut']:
                 said += '\n[The search stopped early, so this is only a part. Search for a longer or rarer text, or look into the folders one by one.]'
+            if v.get('left'):
+                said += '\n[Not searched: %s. Read files in there one by one if they matter.]' % ', '.join(v['left'])
             return said, 'done', '%s lines found' % many + ', only the first %d read' % len(lines) * more + ', search cut short' * v['cut']
         if name in CHANGES:
             return self.change(run, step, name, path, args)
@@ -1037,14 +1157,21 @@ class Agent:
         if name == 'create_file':
             if os.path.lexists(target):
                 raise self.Problem('That file already exists. Use edit_file.')
-            before, after, hash, ends = '', args.get('content', ''), None, 'lf'
+            if 'content' not in args:
+                raise self.Problem('Give the text of the new file as “content”. Nothing was written.')
+            before, after, hash, ends = '', args['content'], None, 'lf'
             after += '' if after.endswith('\n') or not after else '\n'
         else:
             v = self.text(root, path)
             if v['readonly']:
                 raise self.Problem('That file is read-only.')
             before, hash, ends = v['text'], v['hash'], v['ends']
-            old, new = args.get('old', ''), args.get('new', '')
+            # edited again, but no longer as this task left it: somebody or something else wrote in between, and Undo must not take that away
+            for x in run['saved']:
+                if x['path'] == path and hash != x['after']: x['outside'] = True
+            if 'new' not in args:
+                raise self.Problem('Give the text to put there as “new”; an empty one removes the old text. Nothing was changed.')
+            old, new = args.get('old', ''), args['new']
             count = before.count(old) if old else 0
             if count != 1:
                 raise self.Problem('The old text was not found exactly. Read the file again.' if not count else 'The old text appears %d times. Include more surrounding lines.' % count)
@@ -1062,7 +1189,10 @@ class Agent:
             if not ok:
                 return 'The owner declined this edit.' + (' They said: ' + note if note else ''), 'declined', 'You declined this edit.' + (' ' + note if note else '')
         self.checkpoint(run, path, target)
+        made = [d for d in target.parents if not d.exists()]
         target.parent.mkdir(parents=True, exist_ok=True)
+        for d in made:
+            d.chmod(0o777 & ~own_mask())
         v = dev.write(root, path, after, hash, ends)
         if 'conflict' in v:
             raise self.Problem('The file changed on disk in the meantime. Nothing was written. Read it again.')

@@ -60,9 +60,9 @@ function easyNow(){
  if(o.short)return{id:'full',text:[why,ask,o.doubt].filter(Boolean).join(' ')}
  return{id:'need',text:[why,easySaid,ask].filter(Boolean).join(' '),get:o,auto:autoSay(),lost:!!hubState.auto?.lost&&!!waits}
 }
-async function easyGo(o,about=o.about){
+async function easyGo(o,about=o.about,more={}){   // more: {task:true} when nobody pressed the button but sent a task (work.js): it then waits for another network over a phone
  if(easyAsks)return;easyAsks=true;setPref('setup.done','1');setupBar()
- try{let r=await hubAsk('download',{repo:o.repo,about,first:true,skip:easySkip})
+ try{let r=await hubAsk('download',{repo:o.repo,about,first:true,skip:easySkip,...more})
   if(r.larger){easyBig={repo:o.repo,size:r.larger};easySaid='The download is '+gb(r.larger)+', more than the '+gb(about)+' expected. Nothing was downloaded yet.'}
   else if(r.refused){easySkip.push(o.repo);easySaid=(r.gone?'':o.say+' cannot be used on this Mac. ')+sentence(r.refused)+(r.easy?' This is the next smaller one.':'');hubState.easy=r.easy}
   else{easySaid='';easyBig=null;hubProgress[r.key]={key:r.key,state:'DOWNLOADING',done:0,total:r.size};await hubRefresh()}
@@ -99,6 +99,8 @@ function setupPlace(){
 function setupDoes(s){window.denboDoes?.(s?.bar?'progress':s?.id==='ready'?'done':s&&(waits||!['need','before'].includes(s.id))?'waiting':'',s?.bar?.total>0?s.bar.done/s.bar.total:null)}
 function setupBar(){
  setupPlace();let b=setupLine,v=firstNow(),here=routeNow(),end=followLatest||chat.scrollHeight-chat.clientHeight-chat.scrollTop<4;if(!b)return
+ // Once another model answers, a first download that stopped or failed has nothing left to say above the message box; one that goes on still does.
+ if(hubState?.active&&!['DOWNLOADING','VERIFYING','LOADING','SMOKE TEST'].includes(v?.state))v=null
  waitPaint();let page=easyPage()
  if(firstStop!=='…'&&!(v&&['DOWNLOADING','VERIFYING','CANCELED'].includes(v.state)))firstStop=null
  if(v)firstKey=v.key
@@ -127,9 +129,9 @@ go.addEventListener('click',()=>{if(firstReady&&!q.value){firstReady=null;setupB
 // A question that was sent before a model could answer stands in its chat (store.py, waits). It is asked once, by itself, when there is a model on this Mac.
 const waitText=()=>waits.why?'Not answered yet. '+waits.why:hubState?.active?'Will be answered in a moment.':firstNow()&&setupLook(firstNow())?.id!=='stop'?setupLook(firstNow())?.go?'Waits: the AI model is not ready yet. The line below says why, and how to go on.':'Will be answered as soon as the model is ready.':'Will be answered as soon as there is an AI model. The line below shows the way to one.'
 function waitDraw(parent){
- let s=el(parent,'section','','waits');el(s,'div',waits.q||'Attached files','bubble');let l=el(s,'div','','waitline');icon(l,'clock');el(l,'span').id='waittext';if(waits.files.length)el(l,'span','· '+waits.files.length+(waits.files.length===1?' file':' files'))
+ let s=el(parent,'section','','waits');el(s,'div',waits.q||'Attached files','bubble');if(waits.urgent)el(s,'p',HELP_NOW,'waithelp').setAttribute('role','alert');let l=el(s,'div','','waitline');icon(l,'clock');el(l,'span').id='waittext';if(waits.files.length)el(l,'span','· '+waits.files.length+(waits.files.length===1?' file':' files'))
  let r=el(s,'div','','row');if(waits.why)btn(r,'arrow-up','Send now',()=>post('ask',{waited:1,room:current})).className='primary'
- btn(r,'pencil','Edit',()=>post('unwait',{room:current,edit:true}),'Edit the waiting question');btn(r,'undo-2','Take back',()=>post('unwait',{room:current}),'Take back the waiting question');el(s,'div').id='waitbox';waitPaint();window.charWaits?.(s)
+ btn(r,'pencil','Edit',()=>post('unwait',{room:current,edit:true}),'Edit the waiting question');btn(r,'undo-2','Take back',()=>post('unwait',{room:current}),'Take back the waiting question');el(s,'div').id='waitbox';waitPaint();if(!waits.urgent)window.charWaits?.(s)
 }
 function waitPaint(){let n=$('waittext');if(n&&waits){let t=waitText();if(n.textContent!==t){n.textContent=t;announceText('Your question: '+t)}}}
 function waitBack(w){let put=()=>{q.value=[w.q,q.value.trim()].filter(Boolean).join('\n\n');q.oninput();q.focus();if(w.skill)pickSkill(w.skill)};w.edit||!w.q?put():message('Taken back','Put it into the message box',put)}

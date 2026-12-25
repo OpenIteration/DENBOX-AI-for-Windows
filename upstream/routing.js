@@ -40,7 +40,7 @@ async function routeMenu(e){
  try{await hubRefresh()}catch(x){return message(x.message)}
  if(!hubState.active&&!hubState.installed.some(m=>m.state==='READY'))return easyShow()
  let r=routeNow(),pick=k=>()=>{routeOnce=k;routeShow();$('q').focus()}
- menu(at,[...(agentFor?[]:hubState.installed.filter(m=>m.state==='READY').map(m=>[r?.source==='once'&&r.key===m.key?'check':'cpu','Only this message: '+modelName(m),pick(m.key)])),
+ menu(at,[...(agentFor?[]:hubState.installed.filter(m=>m.state==='READY').map(m=>[r?.source==='once'&&r.key===m.key?'check':'cpu','Only this message: '+modelName(m),pick(m.key),false,r?.source==='once'&&r.key===m.key])),
   !agentFor&&r?.source==='once'&&['rotate-ccw','Use the usual model',pick(editing&&route.picks[editing]?'-':'')],'-',['folder-cog','Models for projects and tasks…',()=>routePage()]])
 }
 function routePage(){settings('Model');setTimeout(()=>$('routes')?.scrollIntoView({block:'start'}),400)}

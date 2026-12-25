@@ -168,7 +168,7 @@ class Remove(test_backup.Data):
                 self.assertEqual({n: os.path.exists(n) for g in groups for n in groups[g]}, {n: g not in chosen for g in groups for n in groups[g]} | ({'download.json': True} if 'models' in chosen else {}))
                 if 'models' in chosen: self.assertEqual((download.record()['state'], download.record()['deleted']), ('CANCELED', True))   # so that no question brings the model back by itself
                 self.assertEqual([n for n in others if not os.path.exists(n)], [])
-                self.assertEqual((content()['turns'] == [], pathlib.Path('history.before-v2.db').read_bytes() != b'x'), ('chats' in chosen,) * 2)   # the new history makes a new one
+                self.assertEqual((content()['turns'] == [], not os.path.exists('history.before-v2.db')), ('chats' in chosen,) * 2)   # an empty new history makes no copy of itself
                 self.end()
                 os.chdir(self.root.parent)
                 shutil.rmtree(self.root)

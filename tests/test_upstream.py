@@ -32,7 +32,7 @@ class Upstream(unittest.TestCase):
         """build.ps1 copies single files of upstream/ into the app. One that is missing there would fail only on the PC of a person."""
         line, = [l for l in (ROOT / 'build.ps1').read_text('utf-8').splitlines() if l.startswith('Copy-Item upstream\\store.py')]
         shipped = set(re.findall(r'upstream\\(\w+\.py)', line))
-        mac_only = {'agentworker.py', 'gate.py', 'health.py', 'models.py', 'ocr.py'}   # loaded only for what Windows does not do
+        mac_only = {'agentworker.py', 'gate.py', 'llamacpp.py', 'health.py', 'models.py', 'ocr.py'}   # loaded only for what Windows does not do
         for name in shipped:
             for loaded in re.findall(r"'(\w+\.py)'", (ROOT / 'upstream' / name).read_text('utf-8')):
                 with self.subTest(file=name, loads=loaded): self.assertIn(loaded, shipped | mac_only)

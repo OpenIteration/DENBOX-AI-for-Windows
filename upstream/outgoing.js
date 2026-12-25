@@ -13,7 +13,8 @@ function cloudQuestion(v){
   for(let s of a.secrets){let row=el(modal,'label','','removepick'),c=el(row,'input');c.type='checkbox';c.value=s.id;el(row,'span','Send the '+s.kind+' in '+s.where+' ('+s.hint+')');boxes.push(c);c.onchange=ticks}}
  send=command(a.program?'send':'cloud',a.program?'Send to '+a.program:'Send to the cloud',()=>{decided=true
   if(v.keep!==undefined&&v.retryRoom===current&&q.value===v.keep){clearTimeout(draftTimer);draftSave=null;setEditing(0);q.value='';q.style.height='auto';staged=[];routeOnce='';pickSkill('');submitting=true;clearTimeout(submitTimer);submitTimer=setTimeout(()=>{if(submitting){submitting=false;composer()}},15000);drawAttach()}
-  post('cloudYes',{mark:a.mark,secrets:boxes.map(b=>b.value)})})
+  post('cloudYes',{mark:a.mark,secrets:boxes.map(b=>b.value)})
+  if(beside&&v.retryRoom===current&&q.value)q.oninput()})   // the app takes the message box for sent: what else is typed there is saved again
  send.className='primary';ticks();askedGate(more,texts,v=>{ready=v;ticks()})
  command('x','Cancel',()=>{}).focus()
  modal.addEventListener('close',()=>{if(!decided){post('cloudNo',{mark:a.mark});if(beside&&(v.retryRoom==null||v.retryRoom===current))giveBack(v.keep,v.skill)}},{once:true});icons()

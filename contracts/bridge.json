@@ -22,6 +22,7 @@
   "stop": {},
   "sleep": {},
   "typing": {"id": "id", "text": "text"},
+    "unsent": {"text": "text"},
   "draft": {"id": "id", "text": "text"},
   "pref": {"key": "text", "value": "value"},
   "find": {"term": "text", "request": "id?", "archive": "flag?"},

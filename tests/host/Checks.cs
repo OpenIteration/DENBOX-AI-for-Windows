@@ -412,6 +412,8 @@ static partial class Checks {
     await Comes("(p=>p.length>0&&[...p].every(e=>getComputedStyle(e).display==='none'))(modal.querySelectorAll('.perms .perm, .perms > h3'))", "no permissions of the Mac are shown");
     await Run("settings('Model')");
     await Comes("modal.innerText.includes('Cloud models are not part of this version')&&![...modal.querySelectorAll('h3')].some(h=>h.textContent==='Cloud AI (optional)')&&!modal.innerText.includes('Save token')", "the page Model offers no cloud models and asks for no token of them");
+    await Run("settings('Privacy')");
+    await Comes("modal.open&&[...modal.querySelectorAll('.websearch')].every(e=>getComputedStyle(e).display==='none')", "no search service is asked for, because tasks that DENBOX does alone are not on Windows");
     await Run("modal.close()");
     Is(refused.Count == 0, "nothing was opened", string.Join(", ", refused));
   }

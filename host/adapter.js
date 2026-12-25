@@ -83,7 +83,7 @@
   const style = new CSSStyleSheet()
   // Models for messages with documents and for coding cannot be chosen, because Windows has neither yet.
   // Legal cases do not exist here yet, so none is offered: neither in the list on the left nor among the commands, see below. The service refuses them, too.
-  style.replaceSync('.shortcut:has(> kbd:empty), [onclick="newCase()"], #codebutton, #agentuse, #talkbutton, #support, header [title="Workspace"], [title="Read aloud or stop"], [title="Open as a new file in Code"], .perms > h3, .perms .perm, .routes label:has(select:is([aria-label^="Messages with documents"], [aria-label^="Coding and agent tasks"])) { display: none } kbd { font-family: inherit }')
+  style.replaceSync('.shortcut:has(> kbd:empty), [onclick="newCase()"], #codebutton, #agentuse, #talkbutton, #support, header [title="Workspace"], [title="Read aloud or stop"], [title="Open as a new file in Code"], .perms > h3, .perms .perm, .websearch, .routes label:has(select:is([aria-label^="Messages with documents"], [aria-label^="Coding and agent tasks"])) { display: none } kbd { font-family: inherit }')
   // Nothing in an answer is drawn over what stands beside it, so no formula covers a question of the app. And a message from the person has the direction of its own script.
   style.insertRule('.assistant { clip-path: inset(-4px) }')
   style.insertRule('.bubble, #heading, #rooms button span { unicode-bidi: plaintext }')
@@ -139,7 +139,7 @@
   new MutationObserver(handOver).observe(document, {childList: true, subtree: true})
   // What could only answer that Windows cannot do it yet is not offered: here in Commands, on the start page and in the settings of a character, and above with
   // `style` its buttons. Help lists it in one place, so that nobody has to look for it.
-  const GONE = ['New legal case', 'Code workspace', 'Memory for answers', 'Open folder', 'Go to file', 'Search in all files', 'New terminal', 'Coding agent', 'Go to line', 'Read file or transcribe',
+  const GONE = ['Task that DENBOX does alone', 'New legal case', 'Code workspace', 'Memory for answers', 'Open folder', 'Go to file', 'Search in all files', 'New terminal', 'Coding agent', 'Go to line', 'Read file or transcribe',
     'Task for the agent in apps', 'Task for the agent on the web', 'Connected tools', 'Read a web page', 'Voice chat', 'Scheduled tasks', 'Search the web', 'Buy me a beer', 'Toggle workspace']
   const START = ['Illustrate', 'Make a video', 'Research']
   const label = b => [...b.childNodes].filter(n => n.nodeName !== 'KBD').map(n => n.textContent).join('').trim()
@@ -191,7 +191,7 @@
       'Voice chat, reading answers aloud, and writing down sound or video.',
       'Making pictures, videos, PDF files and other files. Files in chats that came from the Mac app are kept and listed, but they cannot be opened here.',
       'Looking at pictures. Only text in them is read.',
-      'The workspace for code, the coding agent, and tasks for an agent in apps or on the web.',
+      'The workspace for code, the coding agent, tasks for an agent in apps or on the web, and tasks that DENBOX does alone.',
       'Searching the web, reading web pages, and opening links in answers. The address of a link stands behind its words.',
       'Models in MLX format, and model files other than the three that Preferences, Model, names.',
       'Scheduled tasks, skills, plugins and connected tools.',
@@ -271,12 +271,13 @@
     window.setupWords = () => { const w = short(); return w && typeof firstNow()?.lost === 'string' ? [w[0].replace('waiting for the internet', 'waiting for Hugging Face'), w[1]] : w }
     const keys = commandKeys   // it takes the list of commands over when all are there
     window.commandKeys = filter => { drop('dialog[open] button', GONE); keys(filter) }
+    window.workSearch = async () => {}   // the search on the web for tasks, which Windows does not have, is not asked about
     windowsHelp()
   })
   new MutationObserver(() => {
     drop('.examples button', START)
     document.querySelectorAll('.assistant a[href]').forEach(a => { a.title = a.href; a.onclick = null; a.removeAttribute('href') })   // Windows does not open them yet: the address can be read
-    drop('#menu button', ['Small window on top', 'Back to the usual window'])
+    drop('#menu button', ['Small window on top', 'Back to the usual window', 'DENBOX does it alone'])
     document.querySelectorAll('#char-talk option').forEach(o => { if (o.value.startsWith('Voice')) o.remove() })
     for (const id of ['char-top', 'char-menubar']) { const s = document.getElementById(id); if (s) { s.previousSibling.remove(); s.remove() } }
     drop('dialog .settings button', ['Small window on top', 'Back to the usual window'])

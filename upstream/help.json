@@ -1,5 +1,5 @@
 {
- "version": "0.17.1",
+ "version": "0.18.0",
  "topics": ["Start", "Models", "This Mac", "Your data", "Working with DENBOX", "Fix a problem"],
  "articles": [
   {"id": "which-model", "topic": "Models", "title": "Which model should I choose for this Mac?", "words": "memory ram out of memory size fit fits big small large recommend choose best gigabytes gb tokens",

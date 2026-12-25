@@ -338,7 +338,7 @@ class Restore(Data):
         with self.subTest('a huge size, claimed twice'): self.refused('bad.zip')
         self.made_up(('artifacts/a', b'1'))
         with self.subTest('a full disk'), mock.patch.object(shutil, 'disk_usage', return_value=mock.Mock(free=1000)): self.refused('bad.zip', 'not enough free space')
-        self.assertEqual(files(self.root / 'data').keys() - {'good.db'}, {'history.db', 'history.spare.db', 'history.before-v2.db'})
+        self.assertEqual(files(self.root / 'data').keys() - {'good.db'}, {'history.db', 'history.spare.db'})   # without messages there is no copy from before an upgrade
         self.assertFalse((self.root / 'a.txt').exists())
 
     def other_database(self):

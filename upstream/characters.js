@@ -95,8 +95,10 @@ function charMood(at=Date.now()){
  let rest=(at-charNow.at)/1000
  return rest>900?'sleepy':rest>240?'idle':rest>60&&charNow.mood!=='error'?'waiting':charNow.mood
 }
+// What he picked up in one chat, a mood or a way of answering, stays with that chat: in another he starts calm.
+function charRoom(){if(charNow.room!==current){if(charNow.room!==undefined){charNow.mood='idle';charNow.mode='';charNow.at=Date.now()}charNow.room=current}}
 function charShow(){
- aliveCheck();let bar=$('charbar'),chip=$('charChip');if(!bar||!CHARS)return
+ charRoom();aliveCheck();let bar=$('charbar'),chip=$('charChip');if(!bar||!CHARS)return
  let who=charOf(current);chip.hidden=!who;bar.hidden=!who||charPref(who,'place')==='Hidden'||!rows.length
  if(!who)return
  let c=CHARS.list[who],mood=charMood(),m=CHARS.moods[mood],mode=charPref(who,'mode'),shown=mode==='Automatic'&&charNow.mode?'Automatic: '+charWord(charNow.mode):charWord(mode)
@@ -115,6 +117,7 @@ addEventListener('focus',charShow);document.addEventListener('visibilitychange',
 function charReceive(v){
  if(v.speaking!==undefined)charNow.speaking=!!v.speaking
  if(v.small!==undefined)charNow.small=v.small
+ charRoom()
  if(v.mood&&(v.room===undefined||v.room===current)){charNow.mood=v.mood;charNow.at=Date.now();if(v.mode)charNow.mode=v.mode}
  if(v.ready){
   let who=charOf(v.room),tell=who&&charPref(who,'notices'),away=!document.hasFocus()
@@ -127,7 +130,7 @@ function charNew(who){modal.close();newChat('',false,null,who)}
 const charSmall=()=>{post('companionWindow',{small:!charNow.small});if(!charNow.small!==focus)focusMode()}
 const charSet=(id,who)=>post('character',{id,character:who})
 function charMenu(e,who){
- let tick=(k,v)=>[charPref(who,k)===v?'check':k==='mode'?CHARS.modes[v]?.icon||'wand-sparkles':'minus',charWord(v),()=>setPref(who+'.'+k,v)]
+ let tick=(k,v)=>[charPref(who,k)===v?'check':k==='mode'?CHARS.modes[v]?.icon||'wand-sparkles':'minus',charWord(v),()=>setPref(who+'.'+k,v),false,charPref(who,k)===v]
  menu(e,[...CHARS.choices.mode.of.map(v=>tick('mode',v)),'-',['message-circle','How he communicates…',()=>charOpen(who)],['picture-in-picture-2',charNow.small?'Back to the usual window':'Small window on top',charSmall],['user-round-x','Answer without '+CHARS.list[who].name+' here',free(()=>charSet(current,''))],['settings-2',CHARS.list[who].name+'’s settings…',()=>charOpen(who)]])
 }
 // An empty chat with him: his portrait, a greeting and things to start with.
@@ -138,13 +141,14 @@ function charEmpty(a,who){
 }
 
 // The start page of an ordinary chat shows him too, but only while he is switched on and not hidden. He does not answer there; that is a choice for each chat.
-function charStart(a){
+function charStart(a,still){
  let who=charAll().find(w=>charPref(w,'place')!=='Hidden');if(!who)return false
- let b=charFace(a,who,'idle',{Small:72,Medium:104,Large:140}[charPref(who,'size')]);if(!b)return false;if(!aliveIn(b,who))charArrive(b,who,'idle');b.removeAttribute('role');b.removeAttribute('aria-label');b.setAttribute('aria-hidden','true');return true
+ let b=charFace(a,who,'idle',{Small:72,Medium:104,Large:140}[charPref(who,'size')]);if(!b)return false;if(!still&&!aliveIn(b,who))charArrive(b,who,'idle');b.removeAttribute('role');b.removeAttribute('aria-label');b.setAttribute('aria-hidden','true');return true
 }
 
-// While the first question waits for its model he waits with it, below the line that says how far the download is (firstrun.js, waitDraw).
-function charWaits(a){if(!rows.length&&!caseOf(current)){let b=el(a,'div','','charwait');if(!charStart(b))b.remove()}}
+// While the first question waits for its model he waits with it, below the line that says how far the download is (firstrun.js, waitDraw). He stands still
+// and says nothing: a waiting question has not been read by anything yet, and it can be about a life in danger.
+function charWaits(a){if(!rows.length&&!caseOf(current)){let b=el(a,'div','','charwait');if(!charStart(b,true))b.remove()}}
 
 let charPage=''
 SETTINGS_INDEX.Characters+=' '+Object.values(CHARS.list).map(c=>c.name.toLowerCase()).join(' ')   // his name finds his settings

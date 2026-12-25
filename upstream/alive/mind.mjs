@@ -107,7 +107,7 @@ export function createMind(model,options={}){
  let now=0,act=null,held={},at='you',gaze=[0,0],off=[0,0],saccade=0,fixed=0,seen=null,lastMove=-99,over=false,gone=false,far=false,poked=[],pressed=null,carried=null,lids={},blinkAt=1.5,spin=null,air=null,fly=0,whirl=0,fold=1,folding=null
  let typing=-99,deletes=[],keys=[],textAt=null,barAt=null,job='',breath=0,glow=o.still===null?1:0,quiet=4,idle=0,asleep=false,dozing=0,still=0,balance=0,below=-99,swiped=-99,stroke=[],circle=[],tickled=[],hops=[],scrolls=[],world=model.joints.map(()=>new Float32Array(16)),scratch=new Float32Array(16)
  let bubble=null,said=0,nextLine=8+4*rnd(),lastSpoken=-99,touched=-99;const told=o.told??new Set();let lastLine=[...told].at(-1)??''
- const chance=p=>rnd()<p,event=n=>o.onEvent(n),sideOf=x=>x/Math.hypot(x,11),upOf=y=>y/Math.hypot(y,11)
+ const chance=p=>rnd()<p,event=(n,asked=true)=>o.onEvent(n,asked),sideOf=x=>x/Math.hypot(x,11),upOf=y=>y/Math.hypot(y,11)
  // Never the same twice in a row: the side changes, and so do the size and the speed.
  function vary(name,s){
   const was=recent[name],v={s:s??(was?-was.s:chance(.5)?1:-1),k:.86+.26*rnd(),q:.9+.22*rnd(),p:rnd(),m:was?1-was.m:+chance(.35)}
@@ -116,12 +116,12 @@ export function createMind(model,options={}){
  function start(name,rank=1,s){
   if(act&&act.rank>rank&&now<act.end-.05)return false
   const v=vary(name,s),steps=ACTS[name](v).map(([t,d])=>[t/v.q,d]).sort((a,b)=>a[0]-b[0])
-  if(name==='unfold')v.q=1;act={name,rank,v,steps,from:now,next:0,end:now+steps.at(-1)[0]};whirl=0;held={};for(const c of clips)if(!c.keep)c.out=true
-  if(folding?.to===0||fold<1&&!folding)folding={from:fold,to:1,t:0};o.onAct(name,v.q,rank>1&&now-touched<1.5);run();return true}
+  if(name==='unfold')v.q=1;const asked=rank>1&&now-touched<1.5;act={name,rank,v,asked,steps,from:now,next:0,end:now+steps.at(-1)[0]};whirl=0;held={};for(const c of clips)if(!c.keep)c.out=true
+  if(folding?.to===0||fold<1&&!folding)folding={from:fold,to:1,t:0};o.onAct(name,v.q,asked);run();return true}
  function rest(){act=null;held={};at='you';whirl=0}
  function run(){
   while(act&&act.next<act.steps.length&&now>=act.from+act.steps[act.next][0]-1e-6){
-   const d=act.steps[act.next++][1],v=act.v
+   const d=act.steps[act.next++][1],v=act.v,asked=act.asked
    if(act.next===act.steps.length){const name=act.name;rest();if(name.startsWith('offended'))m.grump=Math.min(m.grump,.35);if(name==='hop'&&hops.length>9){hops=[];start('puffed',2)}return}
    for(const [k,x] of Object.entries(d))if(!FREE.includes(k)){if(x===null)delete held[k];else held[k]=x}
    if(d.at){at=d.at;saccade=0}if(d.blink)lids={t:0,how:d.blink}
@@ -129,7 +129,7 @@ export function createMind(model,options={}){
    if(d.unclip)for(const c of clips)c.out=true
    if(d.clip)play(d.clip,{mirror:d.mirror??v.m,size:d.clipSize??.88+.12*v.p,speed:v.q})
    if(d.signs)sign(...d.signs);if(d.air){S.y.x+=fly;fly=0;air={high:d.air[0]*(o.lively<1?.5:1),long:d.air[1]/v.q,t:0}}if(d.spin)spin={axis:'yaw',by:d.spin,t:0,long:.62};if(d.flip)spin={axis:'roll',by:d.flip,t:0,long:.66};if(d.whirl!==undefined)whirl=d.whirl
-   if(d.fold!==undefined)folding={from:fold,to:d.fold,t:0};if(d.knock){S.roll.v+=60*v.s;S.y.v+=4;event('knock')}
+   if(d.fold!==undefined)folding={from:fold,to:d.fold,t:0};if(d.knock){S.roll.v+=60*v.s;S.y.v+=4;event('knock',asked)}
   }}
  // Gestures from Blender. One at a time fades in while the one before fades out; 'keep' holds a pose as long as it is needed.
  function play(name,{mirror=0,size=1,speed=1,keep=false,quick=.12}={}){

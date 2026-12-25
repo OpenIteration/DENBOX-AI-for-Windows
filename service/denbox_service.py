@@ -7,7 +7,7 @@ request, and then only the model engine (guard.py) and, for a restore, a short t
 import os, pathlib, platform, queue, re, shutil, sqlite3, sys, threading, traceback
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # -I leaves this folder out
-import answers, attach, backends, backup, chatfiles, cloud, contract, doctor, door, download, guard, hardware, health, hub, knowledge, memory, places, private, routes, servers, spare, windows as system
+import answers, attach, backends, backup, chatfiles, cloud, contract, danger, doctor, door, download, guard, hardware, health, hub, knowledge, memory, places, private, routes, servers, spare, windows as system
 
 DATA = ('backupMake', 'backupStop', 'backupRestore', 'restoreConfirm', 'restoreCancel', 'removeInfo', 'removeConfirm')
 CATALOGUE = ('recommend', 'search', 'details', 'source')   # what the page asks about models on Hugging Face
@@ -104,6 +104,8 @@ class Service:
         if action == 'unwait':   # Edit and Take back, at a question that waits
             waits = store.unwait() if x['room'] == store.current else None
             return [self.votes(store.packet()), dict(unwaited=dict(waits, edit=x.get('edit') is True))] if waits else [dict(notice='That question is being answered already.')]
+        if action == 'unsent':   # Return while an answer is written: the text waits in the page, and nothing has read it
+            return [dict(help=True)] if danger.danger(x.get('text')) else []
         if action == 'typing':
             if x['id'] == store.current: self.typed[x['id']], self.fresh = x['text'][:TYPED], True
             return []
@@ -219,6 +221,13 @@ class Service:
         if 'rows' in packet: packet['rows'] = self.answers.patch(packet['rows']); packet['rows'], packet['votes'] = door.shown(packet), self.store.feedback(packet['current'])
         if 'rows' in packet: packet['route'] = routes.view(self.store.db, packet['current'], self.answers.models())
         return packet
+
+    def urgent(self, pages):
+        """Where nobody answers yet, at a text that goes back to the message box or a question that waits, the page says where help is, as the Mac app does."""
+        for p in pages:
+            if 'keep' in p and danger.danger(p['keep']): p['help'] = True
+            if p.get('waits') and danger.danger(p['waits'].get('q')): p['waits'] = dict(p['waits'], urgent=True)
+        return pages
 
     def refuse(self, x):
         """An honest answer to a button whose feature is not here yet. What the person typed stays with them."""
@@ -443,7 +452,7 @@ def serve(service, source, out):
         try: pages = [service.votes(p) for p in [*do(), *service.waiting()]]
         except Exception as e: pages = service.failed(dict(action='step'), e)
         if not pages: return
-        raw = contract.line(type='step', pages=service.words.show(pages))
+        raw = contract.line(type='step', pages=service.words.show(service.urgent(pages)))
         say(raw if len(raw) <= contract.LIMITS['answer_bytes'] else contract.line(type='step', pages=[dict(notice='That is too large to show at once.')]))
     service.later = lambda do: todo.put((None, do))
     say(contract.line(type='ready', python=platform.python_version()))
@@ -481,7 +490,7 @@ def serve(service, source, out):
             say(contract.line(type='fault', id=id, code='cancelled'))
             continue
         if error: pages = service.failed(x, error)
-        raw = contract.line(type='reply', id=id, pages=service.words.show(pages))
+        raw = contract.line(type='reply', id=id, pages=service.words.show(service.urgent(pages)))
         say(raw if len(raw) <= contract.LIMITS['answer_bytes'] else contract.line(type='fault', id=id, code='too_large'))
 
 

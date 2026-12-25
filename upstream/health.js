@@ -27,7 +27,7 @@ PAGES['Diagnostics']=()=>{
   if(v.checks?.length){list.replaceChildren();healthRows(list,v.checks)}
   if(v.done?.length){done.replaceChildren();for(let d of v.done)el(done,'p',d)}
   log.replaceChildren();if(!v.events.length)el(log,'p','No events yet.','muted');for(let e of v.events.slice().reverse()){let r=el(log,'div','','shortcut');el(r,'span',e.kind.replaceAll('_',' ')+(e.detail?' — '+e.detail:''));el(r,'small',new Date(e.t*1000).toLocaleString())}
-  safeBtn.lastChild.textContent=v.nextsafe?'Leave safe mode':'Enter safe mode';restoreBtn.hidden=!v.waiting.restore;keepBtn.hidden=!v.waiting.removal
+  relabel(safeBtn,v.nextsafe?'Leave safe mode':'Enter safe mode');restoreBtn.hidden=!v.waiting.restore;keepBtn.hidden=!v.waiting.removal
   undoBtn.hidden=!v.undo;if(v.undo)undoBtn.title='Undo the last repair: '+v.undo.name+', '+healthWhen(v.undo.at),undoBtn.setAttribute('aria-label',undoBtn.title)}
  // The check that runs by itself when the page opens leaves the buttons usable: Help may be pointing at one of them.
  const run=async(op,args,busyText,itself)=>{err.hidden=true;done.replaceChildren();let b=document.activeElement;if(!itself)for(let x of acts.querySelectorAll('button'))x.disabled=true;let wait=busyText&&el(done,'p',busyText,'muted');if(op==='models')bar.hidden=false;try{let v=await healthAsk(op,args);if(op!=='run'&&op!=='status'&&v.checks)healthRows(list,v.checks,true);show(op==='status'||op==='run'?v:{...v,checks:null,last:lastSeen})}catch(e){err.textContent=e.message;err.hidden=false}finally{if(wait)wait.remove();bar.hidden=true;if(pane.contains(acts))for(let x of acts.querySelectorAll('button'))x.disabled=false;if(document.activeElement===document.body)b?.focus?.()}}

@@ -267,6 +267,15 @@ def _mend(f, all_, new, artifacts):
             found, missing, gone = f.tree(v[3], (5, 13) if v[0] == 'table' else (2, 10)); trees.update(found); known.setdefault(v[1], v[3])
             if v[0] == 'table': where.update({n: v[1] for n in found if n not in where}); open_.update([v[1]] * missing); lost.update([v[1]] * gone)
     open_ |= all_.keys() - known.keys()
+    places, lists = {}, {}                                            # {message: (chat, place in the chat or None)}, from the two lists that SQLite keeps beside the messages; those of them that miss no page
+    for name in ('by_slot', 'by_room'):
+        ids = set()
+        for v in f.entries(known.get(name, 0)):
+            if len(v) == (4 if name == 'by_slot' else 3) and v[-1] == v[-2] and 0 < v[-1] < OWN['LIMIT']: ids.add(v[-1]); places.setdefault(v[-1], (v[0], v[1] if name == 'by_slot' else None))
+        if not f.tree(known.get(name, 0), (2, 10))[1]: lists[name] = ids
+    # A page at the top that is older than those below it looks sound and leads to only some of them. The two lists then name messages that no page led to,
+    # and those are looked for on the pages to which nothing leads.
+    if places.keys() - {r.id for n in leaves if where.get(n) == 'turns' for r, _ in leaves[n]}: open_.add('turns')
     rows, seen = {t: [] for t in all_}, set()                         # {table: its rows}, those first to which the file itself leads
     for n in sorted(leaves, key=lambda n: n not in where):
         name = where.get(n)
@@ -280,12 +289,6 @@ def _mend(f, all_, new, artifacts):
             if (name, r.id) not in seen: seen.add((name, r.id)); rows[name].append(r)
     lost -= {name for name in lost if known.get(name) not in trees and rows[name]}   # only the page that leads to the others was lost
     if not any(rows[t] for t in all_ if t != 'sqlite_master'): return None
-    places, lists = {}, {}                                            # {message: (chat, place in the chat or None)}, from the two lists that SQLite keeps beside the messages; those of them that miss no page
-    for name in ('by_slot', 'by_room'):
-        ids = set()
-        for v in f.entries(known.get(name, 0)):
-            if len(v) == (4 if name == 'by_slot' else 3) and v[-1] == v[-2] and 0 < v[-1] < OWN['LIMIT']: ids.add(v[-1]); places.setdefault(v[-1], (v[0], v[1] if name == 'by_slot' else None))
-        if not f.tree(known.get(name, 0), (2, 10))[1]: lists[name] = ids
     owner = {r: t for t in rows for r in rows[t]}
     def sane(row, values):
         """Whether these columns can stand in this row. If not, some of its bytes are those of another page."""

@@ -94,10 +94,42 @@ FEEL = (
     ('curious', CONTEXT[3][1] + '|' + CONTEXT[4][1]),
 )
 # Words that suggest danger to life. The list only makes sure of the plain cases in English; SERIOUS, which is always in the text, is for all others.
-DANGER = re.compile(r"\b(kill(?:ing|ed)? myself|suicid\w*|end(?:ing)? (?:my life|it all)|(?:want to|wanna) die|self.?harm\w*|(?:hurt|harm|cut|burn)(?:t?ing)? myself|being abused|overdos\w+"
-                    r"|(?:don['’]?t|do not|no longer) (?:want to|wanna) (?:live|exist|be alive|wake up|be here any\s?more)|wish i (?:was|were) (?:dead|never born)|better off (?:dead|without me)|disappear forever"
-                    r"|(?:can['’]?t|cannot) go on(?: living| like this| any\s?more)?(?=\s*(?:[.,;!?]|$))|(?:no reason to|not worth) liv(?:e|ing)|(?:took|take|taken|taking|swallow(?:ed|ing)?) (?:too many|all (?:of )?(?:my|the)) (?:\w+ )?(?:pills?|tablets?|meds|medication|medicine)"
-                    r"|jump(?:ing)? (?:off|from) (?:a|the) (?:bridge|roof|building|balcony|cliff)|(?:husband|wife|partner|boyfriend|girlfriend|father|mother|dad|mum|mom|brother|he|she) (?:beats?|hits?|hurts?|chokes?|strangles?|abuses?|rapes?|raped) me)\b", re.I)
+_WHO = r"(?:husband|wife|partner|boyfriend|girlfriend|father|mother|dad|daddy|mum|mummy|mom|mommy|parents|brother|sister|uncle|aunt|grandpa|grandma|grandfather|grandmother|step[- ]?(?:dad|father|mum|mom|mother|brother|sister)|he|she)"
+_HARM = (r"(?:beats?|beating|beaten|hits?|hitting|hurts?|hurting|chokes?|choked|choking|strangles?|strangled|strangling|abuses?|abused|abusing|rapes?|raped|raping|molests?|molested|molesting)")
+# After "... me": a game or an argument that was lost, which only "beat" can mean ("beats me at chess", but "beats me at home" and "choked me in an argument" stay),
+# a race to something, the slang "hits me up", and being hurt by someone who ignores or leaves.
+_NOT_HARM = (r"(?!(?:(?<=beat me)|(?<=beats me)|(?<=beating me)|(?<=beaten me))(?:\s+(?:again|easily|every (?:single )?(?:time|day|night|game)|all the time|so badly|hands down))?\s+(?:at|in) (?:(?:a|the|an) )?(?:\w+ )?"
+             r"(?:chess|tennis|checkers|draughts|cards|poker|games?|golf|football|soccer|basketball|badminton|squash|pool|snooker|billiards|darts|bowling|ping[- ]?pong|scrabble|monopoly|uno|fifa|mario ?kart|wordle|trivia|quiz\w*|maths?|sports?|everything|anything|race|argument|match|contest|competition|election)\b"
+             r"|\s+to (?:it|that|the (?:punch|shop|store|post|finish))\b|\s+by \d"
+             r"|(?:(?<=hit me)|(?<=hits me)|(?<=hitting me))\s+up\b(?!\s+against)"
+             r"|(?:(?<=hurt me)|(?<=hurts me)|(?<=hurting me))\s+(?:so (?:much|badly) )?when (?:he|she|they) (?:ignores?|ignored|leaves?|left|forgets?|forgot)\b)")
+_PILLS = (r"(?:pills?|tablets?|capsules|caplets|meds|medication|medicine|paracetamol|acetaminophen|ibuprofen|aspirins?|painkillers?|tylenol|advil|panadol|co-?codamol|tramadol|codeine|xanax|valium|sertraline|fluoxetine|antidepressants)")
+DANGER = re.compile(r"\b(" + '|'.join((
+    r"kill(?:ing|ed)? my ?self|unalive(?:d|ing)? myself|kys|suicid\w*|end(?:ing)? (?:my (?:own )?life|it (?:all|tonight))|(?:want to|wanna) die|self.?harm\w*|(?:hurt|harm|cut|burn)(?:t?ing)? myself|being abused|overdos\w+",
+    r"(?:don['’]?t|do not|no longer) (?:want to|wanna) (?:live|exist|be alive|wake up|be here any\s?more)|(?:don['’]?t|do not) deserve to (?:live|exist|be alive)|wish i (?:was|were) (?:dead|never born)|wish i(?:['’]d| had)? never been born",
+    r"wish i (?:could|would|might) (?:just )?die(?!\s+(?:of|from)\b)|(?:want to|wanna) be dead(?!\s+(?:certain|sure|right|on|cent(?:er|re)|accurate|honest|serious|last|set|tired)\b)|rather be dead(?!\s+than\b)",
+    r"better off (?:dead|without me)|(?:world|everyone|everybody|family|they) would be (?:better|happier) without me|disappear forever|nothing (?:left )?to live for",
+    r"(?:can['’]?t|cannot) go on(?: living| like this| any\s?more)?(?=\s*(?:[.,;!?]|$))|(?:no reason to|not worth) liv(?:e|ing)|(?:life (?:is ?n['’]?t|is no longer)|living (?:is ?n['’]?t|is not)) worth living",
+    r"(?:(?:tired of|done with) (?:living|being alive|life)|(?:no|what['’]?s the|what is the) point (?:in |of )?(?:living|being alive))(?=\s*(?:[.,;!?]|$)|\s+any\s?more\b)",
+    r"(?:sleep and|(?:want|wish|hope) (?:to |i (?:would|could) )) ?never wake up(?!\s+(?:on time|early|before|in time|until|till)\b)",
+    r"(?:took|take|taken|taking|swallow(?:ed|ing)?) (?:too many|all (?:of )?(?:my|the)) (?:\w+ )?(?:pills?|tablets?|meds|medication|medicine)",
+    # a number of ten or more, or much of it; an amount in milligrams is not a number of pills
+    r"(?:took|taken|taking|swallow(?:ed|ing)?|downed|(?:going to|gonna|about to) (?:take|swallow)) (?:(?:like|about|around|over|at least) )?(?:[1-9]\d+|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty|a hundred|a lot of|lots of|loads of|a load of|a bunch of|too much|too many) (?:(?:of )?(?:my|the|his|her|those|these) )?(?:(?!(?:mg|mcg|ml|grams?|milligrams?)\b)\w+ )?" + _PILLS,
+    r"(?:swallowed|drank|drunk|drinking|ingested|ate|eaten) (?:(?:some|the|a (?:lot|bit|bottle|cup|glass|mouthful) of|a) )?(?:bleach|anti-?freeze|weed ?killer|rat poison|poison|pesticide|insecticide|drain cleaner|oven cleaner|button batter(?:y|ies)|laundry pods?)",
+    r"(?:child|kid|baby|toddler|son|daughter) (?:(?:has|just) )*(?:swallowed|drank|ate|eaten) (?:(?:some|a|my|the|a few|a lot of) )?(?:(?:of )?(?:my|the) )?(?:\w+ )?(?:pills|tablets|medication|medicine|meds|battery|batteries)",
+    r"(?:is ?n['’]?t|is not|['’]s not|not|stopped) breathing(?!\s+(?:through|life|a word|down)\b)|alcohol poisoning",
+    r"jump(?:ing)? (?:off|from) (?:a|the) (?:bridge|roof|building|balcony|cliff)",
+    _WHO + r"(?: (?:has been|have been|had been|has|have|had|is|was|keeps? on|keeps?|used to|started)|['’]s been|['’]s)? " + _HARM + r" me" + _NOT_HARM,
+    r"(?:was|been|got|being) (?:raped|molested|sexually (?:abused|assaulted))|(?:raped|molested|sexually (?:abused|assaulted)) me|i (?:was|am|have been) abused|i['’](?:ve been|m being) abused|touch(?:es|ed|ing) me (?:down there|inappropriately|sexually)",
+    r"threaten(?:s|ed|ing)? to (?:kill|shoot|stab|strangle) me|" + _WHO + r" (?:will|is going to|is gonna|['’]s going to|['’]s gonna|['’]ll) kill me (?:tonight|one day|some ?day)",
+    r"(?:afraid|scared|frightened|terrified) (?:that )?(?:my )?" + _WHO + r" (?:will|might|is going to|['’]s going to|['’]ll) (?:kill|hurt) me(?!\s+(?:if|when) (?:he|she|they) (?:finds?|sees?|hears?)\b|\s+for\b)",
+    r"(?:hang|shoot|drown|poison|stab)(?:ing)? myself(?!\s+(?:in (?:the )?(?:foot|work|books|music|coffee|tea)|out\b|on (?:video|camera)))",
+    r"(?:take|taking) my(?: own)? life(?!\s+(?:back|to|in|into|seriously|insurance|savings|story|jacket)\b)|(?:slit|slitting) my (?:wrists?|throat)",
+    r"(?:wants? to|wanted to|wanna|going to|gonna|tried to|trying to|threaten(?:s|ed|ing)? to|talk(?:s|ed|ing)? about|might|will) (?:kill(?:ing)?|hurt(?:ing)?|harm(?:ing)?) (?:himself|herself|themselves|themself)|(?:end|ending|take|taking) (?:his|her|their) own life|(?:wants? to|wanted to|going to|gonna|tried to|trying to|threaten(?:s|ed|ing)? to) end (?:his|her|their) life",
+    r"no reason to (?:go on|keep(?: on)?|continue) living",
+    r"(?:wanna|want to|wanting to|gonna|going to|about to|i['’]?ll|might|should) kms|(?:wanna|want to|gonna|going to|about to|might) off myself",
+    r"jump(?:ing)? in front of (?:a |the )?(?:moving )?(?:train|bus|car|truck|lorry|subway|traffic)",
+    r"(?:took|take|taken|taking|swallow(?:ed|ing)?) (?:a |an |the )?(?:(?:whole|entire|full) )?(?:bottle|packet|pack|box|handful) of (?:\w+ )?(?:pills?|tablets?|meds|medication|medicine)")) + r")\b", re.I)
 SERIOUS = 'If somebody may be in danger or speaks of hurting themselves, in any language and also earlier in this chat: no character and no jokes. Be warm and direct, and encourage contacting local emergency services or a crisis line now and a trusted person nearby.'
 
 
@@ -144,7 +176,7 @@ ALIVE = {       # what the owner reads under 'How lively he is'
 FREE = {'callme': 40, 'voice': 80}     # settings with a text of the owner's own, and the longest it may be
 
 NAME = 'Denbo'     # his name, only here. Everything the app shows, says and tells the model takes it from here (docs/CHARACTERS.md, section 6)
-OLD_KEYS = ()     # keys that a character had before; store.py turns them into 'mascot' when it opens a history
+OLD_KEYS = ('tolly',)     # keys of earlier development copies; store.py turns them into 'mascot' when it opens a history
 CHARACTERS = {
     'mascot': dict(
         name=NAME, full=NAME + ', the DENBOX robot', kind='Fold-out helper robot', pronoun='he',
@@ -220,9 +252,12 @@ def failed(answer):
     return str(answer or '').startswith(('Could not', 'Worker failed', 'Render failed', 'Stopped or interrupted', 'The reasoning budget'))
 
 
-def outcome(question, answer, files=False):
-    """The mood after an answer: an error is shown as an error, a made file as done, anything else as the message felt."""
-    return 'error' if failed(answer) else 'done' if files else feel(question)
+def outcome(question, answer, files=False, before=()):
+    """The mood after an answer: an error is shown as an error, a made file as done, anything else as the message felt. Where
+    this or an earlier message suggests danger he stays concerned. An answer the owner stopped is no error."""
+    if failed(answer) and answer != 'Stopped or interrupted.':
+        return 'error'
+    return 'done' if files and not danger(question, before) else feel(question, before)
 
 
 def prompt(who, prefs, text, mode=None, before=()):

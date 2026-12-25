@@ -41,6 +41,12 @@ def program(entry):
     return SERVERS['KINDS'].get(entry.get('runtime'), {}).get('name', '')
 
 
+def here(q):
+    """Whether the app answers this itself, with its calculator or its web search (coordinator.py, research.py). Then no model is asked, so no yes is asked for."""
+    q = (q or '').strip()
+    return bool(re.fullmatch(r'(?:calculate|evaluate|run python|compute)[: ]+([0-9+*%/.() -]{1,250})', q, re.I) or re.fullmatch(r'(?:search (?:the )?web for|search online for|research online:|web search:|search wikipedia for)\s+([^\n]{2,180})', q, re.I))
+
+
 def asks(entry):
     """Whether each answer needs a yes: a cloud model always, another program unless its address is surely on this Mac."""
     if not program(entry): return entry.get('runtime') == 'cloud'
@@ -179,32 +185,44 @@ def _blocked(db, room, cards, spoken):
     if spoken: return 'Your spoken words stay on this Mac.'
     why = (db.execute('select local from rooms where id=?', (room,)).fetchone() or [''])[0]
     if why: return LOCAL.get(why.split(' ')[-1], LOCAL['case'])   # 'mended voice': it will stay here also when it was allowed
-    for (a,) in db.execute("select attached from turns where room=? and attached not in ('[]','')", (room,)):
-        try: cards = [*cards, *(c for c in json.loads(a) if isinstance(c, dict))]
-        except (ValueError, TypeError): return 'The files of an earlier message in this chat could not be checked, so nothing was sent.'
+    for a, kind, stats in db.execute("select attached,kind,stats from turns where room=? and (attached not in ('[]','') or kind='import')", (room,)):
+        try:
+            cards = [*cards, *(c for c in json.loads(a or '[]') if isinstance(c, dict))]
+            read = json.loads(stats or '{}').get('source') if kind == 'import' else None   # the file that “Read file or transcribe” read
+        except (ValueError, TypeError, AttributeError): return 'The files of an earlier message in this chat could not be checked, so nothing was sent.'
+        if isinstance(read, dict): cards = [*cards, read]
     return private(db, cards) if cards else ''
 
 
 def private(db, cards):
     """Why one of these files stays on this Mac, or ''. Files are compared by their contents, so another name changes nothing."""
+    return held(db, cards)[1]
+
+
+def held(db, cards):
+    """private() together with the mark of LOCAL that the chat of such a file gets: (mark, why). The mark is '' when nothing was found, nothing could be checked, or the file is only
+    in a chat that waits to be looked through: that wait belongs to the chat that was read out of a damaged history and is never written to a chat."""
     for path, table, says in (('cases/cases.db', 'documents', 'belongs to a legal case'), ('knowledge/knowledge.db', 'docs', 'is in Knowledge')):
         p = pathlib.Path(path).resolve()
         if not p.exists(): continue
         try:
             with sqlite3.connect('%s?mode=ro' % p.as_uri(), uri=True) as other: known = {r[0] for r in other.execute('select sha256 from ' + table)}
             other.close()
-        except (sqlite3.Error, UnicodeDecodeError): return 'Your %s could not be checked, so files are not sent.' % ('legal cases' if 'cases' in path else 'Knowledge documents')
+        except (sqlite3.Error, UnicodeDecodeError): return '', 'Your %s could not be checked, so files are not sent.' % ('legal cases' if 'cases' in path else 'Knowledge documents')
         for c in cards:
-            if c.get('sha256') in known: return '“%s” %s, so it stays on this Mac.' % (c.get('name'), says)
-    want = {(c.get('size'), c.get('sha256')): c.get('name') for c in cards}; sizes = {s for s, _ in want}
+            if c.get('sha256') in known: return 'case' if table == 'documents' else 'knowledge', '“%s” %s, so it stays on this Mac.' % (c.get('name'), says)
+    want = {(c.get('size'), c.get('sha256')): c.get('name') for c in cards}; sizes = {s for s, _ in want}; waits = ''
     for files, why in db.execute("select t.files,r.local from turns t join rooms r on r.id=t.room where r.local<>'' and t.files not in ('[]','')"):
         try: names = [pathlib.Path(n).name for n in json.loads(files)]
         except (ValueError, TypeError): continue
         for f in (pathlib.Path('artifacts') / n for n in names):
             if f.is_file() and f.stat().st_size in sizes:
                 name = want.get((f.stat().st_size, hashlib.sha256(f.read_bytes()).hexdigest()))
-                if name: return '“%s” comes from a chat that stays on this Mac. %s' % (name, LOCAL.get(why.split(' ')[-1], LOCAL['case']))
-    return ''
+                if not name: continue
+                mark = why.split(' ')[-1]; says = '“%s” comes from a chat that stays on this Mac. %s' % (name, LOCAL.get(mark, LOCAL['case']))
+                if mark != 'mended': return mark if mark in LOCAL else 'case', says
+                waits = says   # another chat may hold the same file for a reason that lasts
+    return '', waits
 
 
 # ---------- for the worker

@@ -131,7 +131,7 @@ class Page(unittest.TestCase):
         icon = (UP / 'Harbor.iconset/icon_128x128.png').read_bytes()
         self.assertEqual([base64.b64decode(v) for v in re.findall(r'data:image/png;base64,([^"]+)', page[page.index('<img id=logo '):][:200000].split('>')[0])], [icon])
         self.assertEqual((icon[:8], icon[16:24]), (b'\x89PNG\r\n\x1a\n', bytes([0, 0, 0, 128] * 2)))
-        self.assertEqual(sorted(set(re.findall(r'[^.!?{}\'"]{0,40}(?:no AI model yet|sends nothing)', page))), ['There is no AI model yet'], 'shown above the message box, and only while there is none')
+        self.assertEqual(sorted(set(re.findall(r'[^.!?{}\'"]{0,40}(?:no AI model yet|sends nothing)', re.sub(r'(?m)^// .*$', '', page)))), ['There is no AI model yet'], 'shown above the message box, and only while there is none')
 
     def test_words_about_models_are_still_true(self):
         """A model or a provider that comes in must bring its own words for privacy in the same change."""
@@ -195,6 +195,11 @@ class Page(unittest.TestCase):
         got = json.loads(p.stdout)
         for (question, article), found in zip(asked.items(), got['found']): self.assertEqual(found[:1], [article], (question, found))
         self.assertIn('allow nothing', got['permissions']['text'][0]); self.assertNotIn('Accessibility for tasks', json.dumps(got['permissions']))
+
+    def test_what_the_mac_does_alone_is_not_offered(self):
+        """Tasks that DENBOX does alone (work.js) need the agent, which Windows does not have. Their ways in are taken away."""
+        adapter = (ROOT / 'host/adapter.js').read_text('utf-8')
+        for text in ("'DENBOX does it alone'", "'Task that DENBOX does alone'", '.websearch', 'window.workSearch = '): self.assertIn(text, adapter)
 
     def test_keys(self):
         """No key of a Mac is shown, and each key that is shown is one that host/adapter.js or the page listens for. tests/host/Checks.cs presses them in the window."""

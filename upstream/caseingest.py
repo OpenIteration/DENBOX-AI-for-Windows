@@ -15,6 +15,19 @@ spent = [0.0]
 MAX_UNPACKED = 150_000_000
 
 
+def sentence_end(text, limit):
+    """Where the last sentence that ends within `limit` characters ends, as casestore.sentences() sees sentences: not behind an
+    abbreviation such as "Mr.", and not inside a quotation or the name of a law. 0 when none ends there."""
+    same = text.translate({0x2018: "'", 0x2019: "'", 0x201c: '"', 0x201d: '"'})   # character for character, so places stay
+    same = same[:2 * limit]   # enough to see where a quotation closes; a whole book at each cut would take too long
+    inside = [(a, b) for a, b, _ in cs.quotations(same) + cs.laws(same)]
+    end = 0
+    for m in re.finditer(r'[.!?\u2026]["\')\]]*\s+(?=["\'(\[]*[^\Wa-z_])|[\u3002\uff01\uff1f][\u300d\u300f"\')\]]*\s*', same[:limit + 1]):
+        if m.end() <= limit and not cs._SHORT.search(same[max(0, m.start() - 40):m.start() + 1]) and not any(a <= m.start() and m.end() <= b for a, b in inside):
+            end = m.end()
+    return end
+
+
 def paragraphs(text, limit=1400):
     """Split raw text into paragraphs, breaking very long ones at sentence ends."""
     text = text.replace('\r', '')
@@ -26,8 +39,8 @@ def paragraphs(text, limit=1400):
         for piece in re.split(r'(?<=[.!?:;])\s+(?=\d{1,3}\.\s+[A-Z])', block):
             piece = piece.strip()
             while len(piece) > limit:
-                cut = max(piece.rfind('. ', 0, limit), piece.rfind('? ', 0, limit), piece.rfind('! ', 0, limit))
-                cut = cut + 1 if cut > limit // 3 else limit
+                cut = sentence_end(piece, limit)
+                cut = cut if cut > limit // 3 else limit
                 result.append(piece[:cut].strip())
                 piece = piece[cut:].strip()
             if piece:
@@ -55,31 +68,141 @@ def _ocr_pdf_page(path, index):
             spent[0] += time.monotonic() - began
 
 
+STAMPED = 600   # characters: a page with a picture over most of it and less text of its own than this may be a scan with a filing stamp or a header
+
+
+def picture_share(page):
+    """The part of the page that its largest picture covers, from where the page draws it; 0 when that cannot be told."""
+    from pypdf.generic import ContentStream
+    largest = [0.0]
+
+    def walk(operations, resources, ctm, depth):
+        saved, drawn = [], (resources.get('/XObject') or {}) if resources else {}
+        for operands, operator in operations:
+            if operator == b'q':
+                saved.append(ctm)
+            elif operator == b'Q' and saved:
+                ctm = saved.pop()
+            elif operator == b'cm':
+                a, b, c, d = (float(x) for x in operands[:4])
+                ctm = (a * ctm[0] + b * ctm[2], a * ctm[1] + b * ctm[3], c * ctm[0] + d * ctm[2], c * ctm[1] + d * ctm[3])
+            elif operator == b'INLINE IMAGE':
+                largest[0] = max(largest[0], abs(ctm[0] * ctm[3] - ctm[1] * ctm[2]))
+            elif operator == b'Do' and operands[0] in drawn:
+                what = drawn[operands[0]].get_object()
+                if what.get('/Subtype') == '/Image':
+                    largest[0] = max(largest[0], abs(ctm[0] * ctm[3] - ctm[1] * ctm[2]))
+                elif what.get('/Subtype') == '/Form' and depth < 3:
+                    a, b, c, d = (float(x) for x in (what.get('/Matrix') or (1, 0, 0, 1))[:4])
+                    walk(ContentStream(what, page.pdf).operations, what.get('/Resources') or resources,
+                         (a * ctm[0] + b * ctm[2], a * ctm[1] + b * ctm[3], c * ctm[0] + d * ctm[2], c * ctm[1] + d * ctm[3]), depth + 1)
+    try:
+        walk(page.get_contents().operations, page.get('/Resources'), (1.0, 0.0, 0.0, 1.0), 0)
+        return largest[0] / abs(float(page.mediabox.width) * float(page.mediabox.height))
+    except Exception:
+        return 0
+
+
+def shows_something(page):
+    """Whether a picture on the page is more than one plain surface, as the scan of an empty page is. Made small first, so that specks of dust do not count."""
+    try:
+        for picture in page.images:
+            small = picture.image.convert('L')
+            small.thumbnail((64, 64))
+            low, high = small.getextrema()
+            if high - low > 24:
+                return True
+        return False
+    except Exception:   # it cannot be looked at, so nobody read it
+        return True
+
+
 def scanned(page, text):
-    """A page to read from its picture: no text, or only a line such as a stamped number beside a picture."""
+    """A page to read from its picture: no text, only a line such as a stamped number beside a picture, or a little text on a page that is mostly picture."""
     if not text.strip():
         return True
     try:
-        return len(text.strip()) < 60 and len(page.images) > 0
+        if len(text.strip()) < 60:
+            return len(page.images) > 0
+        return len(text.strip()) < STAMPED and picture_share(page) >= 0.5
     except Exception:
         return False
+
+
+def filled(page):
+    """What was typed or ticked on a page of a PDF form, and boxes of text laid over it. extract_text() sees none of it."""
+    out = {}
+    try:
+        notes = page.get('/Annots') or []
+        notes = notes.get_object() if hasattr(notes, 'get_object') else notes
+    except Exception:
+        return []
+    for k, ref in enumerate(notes):
+        try:
+            note = ref.get_object()
+            if note.get('/Subtype') == '/FreeText':
+                if said := ' '.join(str(note.get('/Contents') or '').split()):
+                    out[('text', k)] = said
+                continue
+            if note.get('/Subtype') != '/Widget':
+                continue
+            names, label, kind, value, flags, node = [], '', None, None, None, note
+            for _ in range(16):   # a field may keep its name, kind and value in the fields above it
+                if node.get('/T') is not None:
+                    names.insert(0, str(node['/T']))
+                label = label or str(node.get('/TU') or '')
+                kind = kind or node.get('/FT')
+                value = node.get('/V') if value is None else value
+                flags = node.get('/Ff') if flags is None else flags
+                if node.get('/Parent') is None:
+                    break
+                node = node['/Parent'].get_object()
+            name = ' '.join((label or '.'.join(names)).split()) or 'field'
+            if kind == '/Btn':
+                if int(flags or 0) & 65536:   # a push button holds nothing
+                    continue
+                on = str(value if value is not None else note.get('/AS') or '/Off').lstrip('/')
+                said = 'not ticked' if on == 'Off' else 'ticked' if on in ('Yes', 'On') else 'chosen: ' + on
+            elif kind == '/Tx' and int(flags or 0) & 8192:   # a password field
+                continue
+            elif kind == '/Sig':   # its value is the signature itself, pages of bytes: only that it is there, and the name in it
+                if value is None:
+                    continue
+                signer = ' '.join(str(value.get_object().get('/Name') or '').split())
+                said = 'has an electronic signature' + (' in the name of ' + signer if signer else '')
+            else:
+                value = value.get_object() if hasattr(value, 'get_object') else value
+                said = ', '.join(map(str, value)) if isinstance(value, list) else str(value or '')
+                said = ' '.join(said.split())
+            if said:
+                out[('.'.join(names) or k,)] = f'{name}: {said}'
+        except Exception:
+            continue
+    return list(out.values())
 
 
 def pdf_text(path, index, page, look=True):
     """(text of one page, how). `how` is '' for the page's own text, 'ocr' when recognised in its picture, and 'left'
     when that would have been needed but `look` is off. 'part' is added when parts of the picture could not be read, 'now' when macOS
-    refused to read it: then nothing is known about what is missing."""
-    text = page.extract_text() or ''
+    refused to read it: then nothing is known about what is missing. 'looked' is a picture that was read and gave no more than the page's own
+    text; it counts against the limit like any other. What is filled in on a form is added to the text."""
+    text = (page.extract_text() or '').encode('utf-8', 'replace').decode('utf-8')   # a broken character table can give half characters, which nothing can store
+    said = '; '.join(filled(page)).encode('utf-8', 'replace').decode('utf-8')
+    form = lambda t: (t + '\n\n' if t.strip() else '') + 'Filled in on this page: ' + said if said else t
     if not scanned(page, text):
-        return text, ''
+        return form(text), ''
     if not look:
-        return text, 'left'
+        return form(text), 'left'
     try:
         seen, missing = _ocr_pdf_page(Path(path), index)
     except Exception:
         seen, missing = '', True
     more = ' now' if missing == 'now' else ' part' if missing else ''
-    return (seen, 'ocr' + more) if len(seen.strip()) > len(text.strip()) else (text, more.strip())
+    if len(seen.strip()) <= len(text.strip()):
+        return form(text), 'looked' + more
+    if len(text.strip()) >= 60 and ' '.join(text.split()) not in ' '.join(seen.split()):
+        seen = text + '\n\n' + seen   # a little text of its own beside the picture: both are kept
+    return form(seen), 'ocr' + more
 
 
 def partly(pages):
@@ -105,22 +228,135 @@ def _run(node):
         return ''
     if kind == 't':
         return node.text or ''
-    return {'tab': '\t', 'br': '\n', 'cr': '\n'}.get(kind, '') + ''.join(map(_run, node)) + ('\n' if kind == 'p' else '')
+    if kind == 'checkBox':   # a box of a form: it has no text of its own
+        state = next((c for name in ('checked', 'default') for c in node if _tag(c) == name), None)
+        return _ticked(state is not None and _attr(state, 'val') not in ('0', 'false', 'off'))
+    if kind == 'ddList':   # a list to choose from in a form: the entry that was chosen
+        entries = [_attr(c, 'val') or '' for c in node if _tag(c) == 'listEntry']
+        chosen = next((_attr(c, 'val') for name in ('result', 'default') for c in node if _tag(c) == name), '0')
+        return entries[int(chosen)] if str(chosen).isdigit() and int(chosen) < len(entries) else ''
+    if kind == 'sym':   # a sign from a symbol font, among them the usual boxes and marks of a form
+        try:
+            code = int(_attr(node, 'char') or '', 16)
+        except ValueError:
+            return ''
+        font = (_attr(node, 'font') or '').lower()
+        return SIGNS.get((font, code & 0xff) if font.startswith('wingdings') else ('', code), '')
+    return {'tab': '\t', 'br': '\n', 'cr': '\n', 'noBreakHyphen': '-'}.get(kind, '') + ''.join(map(_run, node)) + ('\n' if kind == 'p' else '')
 
 
-def lines(node):
-    """Paragraphs and table rows below `node`, in reading order. The cells of a row stay together."""
+def _ticked(on):
+    return '[ticked]' if on else '[not ticked]'
+
+
+SIGNS = {**{('wingdings', c): _ticked(False) for c in (0x6f, 0x71, 0xa8)}, **{('wingdings', c): _ticked(True) for c in (0xfd, 0xfe)}, ('wingdings', 0xfb): '\u2717', ('wingdings', 0xfc): '\u2713',
+         ('wingdings 2', 0xa3): _ticked(False), **{('wingdings 2', c): _ticked(True) for c in (0x51, 0x52, 0x53, 0x54)}, ('wingdings 2', 0x4f): '\u2717', ('wingdings 2', 0x50): '\u2713',
+         ('', 0x2610): _ticked(False), ('', 0x2611): _ticked(True), ('', 0x2612): _ticked(True), ('', 0x2713): '\u2713', ('', 0x2714): '\u2713', ('', 0x2717): '\u2717', ('', 0x2718): '\u2717'}
+
+
+def _cells(row):
+    """The cells of a table row, also those that a content control of a form wraps."""
+    for c in row:
+        if _tag(c) == 'tc':
+            yield c
+        elif _tag(c) in ('sdt', 'sdtContent', 'customXml', 'smartTag', 'ins', 'moveTo'):
+            yield from _cells(c)
+
+
+def _attr(node, name):
+    return next((v for k, v in node.attrib.items() if k.rsplit('}', 1)[-1] == name), None)
+
+
+def _child(node, *names):
+    for name in names:
+        node = None if node is None else next((c for c in node if _tag(c) == name), None)
+    return node
+
+
+def _span(cell):
+    """How many columns a cell of a Word table takes."""
+    span = _child(cell, 'tcPr', 'gridSpan')
+    try:
+        return max(1, int(_attr(span, 'val'))) if span is not None else 1
+    except (TypeError, ValueError):
+        return 1
+
+
+def lines(node, mark=lambda p: ''):
+    """Paragraphs and table rows below `node`, in reading order. The cells of a row stay together, and an empty cell keeps
+    its place, so that a value stays under its heading. `mark` gives what stands before a paragraph, such as a list number."""
     out = []
     for child in node:
         kind = _tag(child)
         if kind == 'p':
-            out += [t for t in _run(child).split('\n') if t.strip()]
+            text = [t for t in _run(child).split('\n') if t.strip()]
+            if text and (before := mark(child)):
+                text[0] = before + ' ' + text[0]
+            out += text
         elif kind == 'tr':
-            cells = [' '.join(' '.join(lines(c)).split()) for c in child if _tag(c) == 'tc']
-            out += [' | '.join(c for c in cells if c)] if any(cells) else []
+            before = _child(child, 'trPr', 'gridBefore')
+            cells = [''] * (int(_attr(before, 'val') or 0) if before is not None else 0)
+            for c in _cells(child):
+                cells += [' '.join(' '.join(lines(c, mark)).split())] + [''] * (_span(c) - 1)
+            while cells and not cells[-1]:
+                cells.pop()
+            out += [' | '.join(cells)] if cells else []
         elif kind not in GONE:
-            out += lines(child)
+            out += lines(child, mark)
     return out
+
+
+def _numbered(number, form):
+    if form in ('lowerLetter', 'upperLetter'):
+        said = chr(97 + (number - 1) % 26) * ((number - 1) // 26 + 1)
+    elif form in ('lowerRoman', 'upperRoman'):
+        said, left = '', number
+        for value, sign in ((1000, 'm'), (900, 'cm'), (500, 'd'), (400, 'cd'), (100, 'c'), (90, 'xc'), (50, 'l'), (40, 'xl'), (10, 'x'), (9, 'ix'), (5, 'v'), (4, 'iv'), (1, 'i')):
+            said, left = said + sign * (left // value), left % value
+    else:
+        return str(number)
+    return said.upper() if form.startswith('upper') else said
+
+
+def _numbering(read):
+    """A function that gives each paragraph of a Word file the number its list shows, in reading order."""
+    numbering, styles = read('word/numbering.xml'), read('word/styles.xml')
+    if numbering is None:
+        return lambda p: ''
+    value = lambda node, *names: None if (found := _child(node, *names)) is None else _attr(found, 'val')
+    abstract, nums, styled, counts, restart = {}, {}, {}, {}, {}
+    for node in numbering:
+        if _tag(node) == 'abstractNum':
+            abstract[_attr(node, 'abstractNumId')] = {int(_attr(l, 'ilvl')): (int(value(l, 'start') or 1), value(l, 'numFmt') or 'decimal', value(l, 'lvlText') or '') for l in node if _tag(l) == 'lvl'}
+        elif _tag(node) == 'num':
+            nums[_attr(node, 'numId')] = value(node, 'abstractNumId')
+            for over in node:   # a list that begins again, although it looks like the one before
+                if _tag(over) == 'lvlOverride' and value(over, 'startOverride') is not None:
+                    restart[_attr(node, 'numId'), int(_attr(over, 'ilvl') or 0)] = int(value(over, 'startOverride'))
+    for node in styles if styles is not None else []:
+        if _tag(node) == 'style' and value(node, 'pPr', 'numPr', 'numId'):
+            styled[_attr(node, 'styleId')] = (value(node, 'pPr', 'numPr', 'numId'), int(value(node, 'pPr', 'numPr', 'ilvl') or 0))
+
+    def mark(p):
+        style = styled.get(value(p, 'pPr', 'pStyle'), (None, 0))
+        num = value(p, 'pPr', 'numPr', 'numId') or style[0]
+        level = int(value(p, 'pPr', 'numPr', 'ilvl') or style[1])
+        levels = abstract.get(nums.get(num))
+        if not levels or level not in levels:
+            return ''
+        count = counts.setdefault(nums[num], {})
+        if (num, level) in restart:
+            count[level] = restart.pop((num, level)) - 1
+        count[level] = count.get(level, levels[level][0] - 1) + 1
+        for deeper in [k for k in count if k > level]:
+            del count[deeper]
+        form, text = levels[level][1], levels[level][2]
+        if form == 'bullet':
+            return '-'
+        if form == 'none':
+            return ''
+        return re.sub(r'%([1-9])', lambda m: _numbered(count.get(int(m[1]) - 1, levels.get(int(m[1]) - 1, (1,))[0]), levels.get(int(m[1]) - 1, (1, form))[1]), text)
+    return mark
 
 
 def _parts(path):
@@ -132,10 +368,53 @@ def _parts(path):
 
 
 def word(path):
-    """The paragraphs and table rows of a Word file."""
+    """The paragraphs and table rows of a Word file, with their list numbers, then its headers, footers, footnotes and endnotes."""
     from defusedxml.ElementTree import fromstring
     with _parts(path) as z:
-        return lines(fromstring(z.read('word/document.xml')))
+        read = lambda name: fromstring(z.read(name)) if name in z.namelist() else None
+        document, mark = fromstring(z.read('word/document.xml')), _numbering(read)
+        called = {}   # (kind, its number inside the file) -> the number a reader sees
+        for node in document.iter():
+            if _tag(node) in ('footnoteReference', 'endnoteReference'):
+                kind = _tag(node).removesuffix('Reference')
+                called.setdefault((kind, _attr(node, 'id')), 1 + sum(k == kind for k, _ in called))
+        def refs(p):
+            found = [f'[{_tag(n).removesuffix("Reference")} {called[(_tag(n).removesuffix("Reference"), _attr(n, "id"))]}]' for n in p.iter() if _tag(n) in ('footnoteReference', 'endnoteReference')]
+            return ' '.join(found)
+        out = []
+        for child in document.iter():
+            if _tag(child) == 'body':
+                for block in child:
+                    holder = [block]
+                    said = lines(holder, mark)
+                    if said and (r := refs(block)):
+                        said[-1] += ' ' + r
+                    out += said
+        seen = set()
+        for part, label in (('header', 'Header'), ('footer', 'Footer')):
+            for name in sorted(n for n in z.namelist() if re.fullmatch(rf'word/{part}\d*\.xml', n)):
+                said = ' '.join(' '.join(lines(fromstring(z.read(name)))).split())
+                if said and not said.isdigit() and (label, said) not in seen:
+                    seen.add((label, said))
+                    out.append(f'{label}: {said}')
+        for kind in ('footnote', 'endnote'):
+            notes = read(f'word/{kind}s.xml')
+            for note in notes if notes is not None else []:
+                if _attr(note, 'type') in (None, 'normal') and (said := ' '.join(' '.join(lines(note)).split())):
+                    out.append(f'{kind.capitalize()} {called.get((kind, _attr(note, "id")), "(not referred to)")}: {said}')
+        return out
+
+
+def not_read(path):
+    """What an Office file holds that the readers above leave out, as a sentence for the note, or ''."""
+    with _parts(path) as z:
+        names = z.namelist()
+    found = [what for what, where in (('comments', r'(word|ppt|xl)/comments?[^/]*\.xml|ppt/comments/.*'), ('charts', r'(word|ppt|xl)/charts/chart\d+\.xml'),
+                                      ('SmartArt', r'(word|ppt|xl)/diagrams/data\d*\.xml')) if any(re.fullmatch(where, n) for n in names)]
+    said = ['the text of %s was not read' % ' and '.join([', '.join(found[:-1])] * (len(found) > 1) + found[-1:])] if found else []
+    if pictures := sum(bool(re.fullmatch(r'(word|ppt|xl)/media/[^/]+\.(png|jpe?g|gif|bmp|tiff?|emf|wmf|webp|heic)', n, re.I)) for n in names):
+        said.append('%d picture(s) were not read' % pictures)
+    return '; '.join(said)
 
 
 def slides(path):
@@ -151,7 +430,20 @@ def slides(path):
             order = []
         if not order or not set(order) <= set(names):
             order = sorted(names, key=lambda n: int(re.sub(r'\D', '', n)))
-        return [lines(fromstring(z.read(n))) for n in order]
+
+        def notes(slide):
+            """What the speaker wrote for this slide: the text box of its notes page, without the slide number beside it."""
+            links = 'ppt/slides/_rels/' + slide.rsplit('/', 1)[1] + '.rels'
+            for link in fromstring(z.read(links)) if links in z.namelist() else []:
+                page = 'ppt/' + link.get('Target', '').removeprefix('../').removeprefix('/ppt/')
+                if link.get('Type', '').endswith('/notesSlide') and page in z.namelist():
+                    said = []
+                    for shape in fromstring(z.read(page)).iter():
+                        if _tag(shape) == 'sp' and any(_tag(n) == 'ph' and _attr(n, 'type') == 'body' for n in shape.iter()):
+                            said += lines(shape)
+                    return ['Speaker notes: ' + ' '.join(said)] if said else []
+            return []
+        return [lines(fromstring(z.read(n))) + notes(n) for n in order]
 
 
 def sheets(path, limit=20000):
@@ -159,13 +451,26 @@ def sheets(path, limit=20000):
     from openpyxl import load_workbook
     _parts(path).close()
     book, out, count = load_workbook(path, read_only=True, data_only=True), [], 0
+    written = load_workbook(path, read_only=True)   # the same cells with their formulas, for those that were saved without a result
+
+    def shown(cell, formula):
+        value = cell.value
+        if value is None:
+            return f'[formula {formula}, result not saved]' if isinstance(formula, str) and formula.startswith('=') else ''
+        # A percent sign in quotes or behind a backslash is only shown, and the number is not a hundredth.
+        if type(value) in (int, float) and '%' in re.sub(r'"[^"]*"|\\.|\[[^\]]*\]', '', getattr(cell, 'number_format', '') or ''):
+            return f'{value * 100:.10g}%'
+        return str(value).removesuffix(' 00:00:00').strip()
     try:
-        for sheet in book.worksheets:
+        for sheet, formulas in zip(book.worksheets, written.worksheets):
             rows = []
             out.append((sheet.title, rows))
             sheet.reset_dimensions()   # some programs write a wrong size of the sheet; then rows would be left out silently
-            for row in sheet.iter_rows(values_only=True):
-                cells = [str(c).removesuffix(' 00:00:00').strip() for c in row if c is not None and str(c).strip()]
+            formulas.reset_dimensions()
+            for row, under in zip(sheet.iter_rows(), formulas.iter_rows(values_only=True)):
+                cells = [shown(c, under[k] if k < len(under) else None) for k, c in enumerate(row)]
+                while cells and not cells[-1]:   # an empty cell in the middle keeps its place: a value stays under its heading
+                    cells.pop()
                 if cells and count >= limit:
                     return out, True
                 if cells:
@@ -173,7 +478,23 @@ def sheets(path, limit=20000):
                     count += 1
     finally:
         book.close()
+        written.close()
     return out, False
+
+
+def older(raw):
+    """(text, name of the character table) for a text file that is not Unicode: Windows-1252, or Mac Roman where the bytes fit that better."""
+    letter = rb'(?:(?<=[A-Za-z])%s|%s(?=[a-z]))'
+    mac, windows = (len(re.findall(letter % (some, some), raw)) for some in (rb'[\x87\x88\x8a\x8e\x8f\x9a\x9f]', rb'[\xc0-\xd6\xd8-\xf6\xf8-\xff]'))
+    if mac <= windows:
+        try:
+            return raw.decode('cp1252'), 'Windows-1252'
+        except UnicodeDecodeError:
+            pass
+    try:
+        return raw.decode('mac_roman'), 'Mac Roman'
+    except UnicodeDecodeError:
+        return raw.decode('latin-1'), 'Latin-1'
 
 
 def read_pages(path):
@@ -188,38 +509,44 @@ def read_pages(path):
         total = len(reader.pages)
         if total > MAX_PAGES:
             notes.append(f'only the first {MAX_PAGES} of {total} pages were indexed')
-        pages, looked, used, left, blank, part, now, some = [], 0, [], 0, 0, [], [], []
+        pages, looked, used, left, blank, part, now, some, dark = [], 0, [], [], 0, [], [], [], []
         for index, page in enumerate(reader.pages[:MAX_PAGES]):
             text, how = pdf_text(path, index, page, looked < MAX_OCR_PAGES)
-            looked += 'ocr' in how or not text.strip()
+            looked += 'ocr' in how or 'looked' in how or not text.strip()
             if 'ocr' in how:
                 used.append(index + 1)
             if 'part' in how:
                 part.append(index + 1)
             if 'now' in how:
                 (some if text.strip() else now).append(index + 1)
-            left += how == 'left'
-            blank += how not in ('left', 'now') and not text.strip()
+            if how == 'left':
+                left.append(index + 1)
+            if how != 'left' and 'now' not in how and not text.strip():   # a page macOS refused is not called empty
+                blank += 1
+                if shows_something(page):   # empty, or a photograph in which nothing could be made out: that one was not read
+                    dark.append(index + 1)
             pages.append(paragraphs(text))
         if used:
             notes.append('text recognition (OCR) was used on ' + cs.spans(used))   # casestore.py finds the pages in it again (`pictured`)
         if left:
-            notes.append(f'{left} page(s) that are pictures were not read, because text recognition stops after {MAX_OCR_PAGES} pages')
+            notes.append(f'{len(left)} page(s) that are pictures were not read, because text recognition stops after {MAX_OCR_PAGES} pages ({cs.spans(left)})')
         if part:
             notes.append(partly(part))
         notes += [cs.refused(p, p is some) for p in (now, some) if p]
         if blank:
             notes.append(f'{blank} page(s) have no readable text')
+        if dark:
+            notes.append('no text could be made out in the picture on ' + cs.spans(dark))
         return pages, '; '.join(notes)
     if ext == '.docx':
-        return [[q for item in word(path) for q in paragraphs(item)]], 'Word files have no fixed pages; all text is page 1'
+        return [[q for item in word(path) for q in paragraphs(item)]], '; '.join(filter(None, ('Word files have no fixed pages; all text is page 1', not_read(path))))
     if ext in ('.txt', '.md', '.csv'):
         raw = path.read_bytes()
         try:
             text = raw.decode('utf-16' if raw[:2] in (b'\xff\xfe', b'\xfe\xff') else 'utf-8-sig')
         except UnicodeDecodeError:
-            text = raw.decode('latin-1')
-            notes.append('file was not UTF-8; read as Latin-1')
+            text, table = older(raw)
+            notes.append(f'file was not UTF-8; read as {table}. Check accented letters and symbols')
         if ext == '.csv':   # one passage per row, so that a value stays in one line with its label
             return [[q for row in text.splitlines() if row.strip() for q in paragraphs(row)]], '; '.join(notes)
         return [paragraphs(text)], '; '.join(notes)
@@ -233,10 +560,12 @@ def read_pages(path):
     if ext == '.pptx':
         pages = [[q for item in slide for q in paragraphs(item)] for slide in slides(path)]
         empty = sum(not p for p in pages)
-        return pages, 'each slide is a page' + (f'; {empty} slide(s) have no text' if empty else '')
+        return pages, '; '.join(filter(None, ('each slide is a page', f'{empty} slide(s) have no text' if empty else '', not_read(path))))
     if ext == '.xlsx':
         found, cut = sheets(path)
-        return [rows for _, rows in found], 'each sheet is a page' + ('; only the first 20,000 rows were read' if cut else '')
+        unsaved = any('result not saved]' in row for _, rows in found for row in rows)
+        return [rows for _, rows in found], '; '.join(filter(None, ('each sheet is a page', 'only the first 20,000 rows were read' if cut else '',
+                                                                    'some formulas were saved without a result and are shown as formulas' if unsaved else '', not_read(path))))
     return [[]], 'stored as an original only; this file type is not text-indexed yet'
 
 

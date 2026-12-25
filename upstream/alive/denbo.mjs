@@ -7,7 +7,7 @@ export { ACTS } from './mind.mjs';
 
 /** Gives back null where WebGL2 is missing; then the drawing simply stays.
  *  options: lines, told (a Set that remembers what he said, for a page that makes him anew), place ('app' or 'website'), talk, lively (1 lively, less is calmer), night (true on a dark ground), camera (see view.mjs), still (degrees: begin exactly like a still picture turned that far), busy,
- *  onLine({text, gesture, seconds, ask}) and onLine(null) when it ends, onEvent(name),
+ *  onLine({text, gesture, seconds, ask}) and onLine(null) when it ends, onEvent(name, asked),
  *  onAct(name, speed, asked) when a gesture begins (asked: a person caused it just now; sounds belong only to those), onLost(), and eyelid: false leaves out the lid behind his window; then the light itself closes. */
 export function createDenbo(canvas, bytes, options = {}) {
   const model = readModel(bytes), o = { camera: undefined, night: false, onLost: () => {}, ...options }, view = createView(canvas, model, o.camera);

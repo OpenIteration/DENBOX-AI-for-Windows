@@ -378,6 +378,11 @@ class Answers(unittest.TestCase):
         with contextlib.closing(sqlite3.connect('history.db')) as db: turn = db.execute('select id from turns where room=?', (self.room,)).fetchone()[0]
         t.do(action='deleteMessage', id=turn); self.assertEqual(name(), 'New chat')
 
+    def test_words_about_danger_that_wait_in_the_page(self):
+        t = self.talk()
+        self.assertEqual(t.do(action='unsent', text='I want to kill myself'), [dict(help=True)])
+        self.assertEqual(t.do(action='unsent', text='and then add the two numbers'), [])
+
     def test_the_end_of_the_app_and_a_crash(self):
         t = self.talk()
         self.ask(t, 'endless'); t.more(); time.sleep(1.2); t.more()

@@ -183,13 +183,20 @@ def gaps(note):
     return _pages(re.findall(r'Parts of (?:pages? (\d+(?:, \d+)*)|this picture) could not be read', note or '') + [str(n) for n in later(note)])
 
 
+def unseen(note):
+    """What of a document was never read at all, in the words of the note caseingest.py wrote, or ''."""
+    return '; '.join(re.findall(r'\d+ picture\(s\) were not read|no text could be made out in the picture on pages? \d[\d, -]*|\d+ page\(s\) that are pictures were not read[^;]*|only the first [\d,]+ (?:of \d+ )?(?:pages were indexed|rows were read)', note or ''))
+
+
 def partly(db, cid):
-    """One line for each document of the case with pages that could not be read completely."""
+    """One line for each document of the case with pages that could not be read completely, or were not read, and for each of which no text is there."""
     out, pages = [], lambda g: f"page{'s' * (len(g) > 1)} {', '.join(map(str, g))}"
     for d in documents(db, cid):
         name, wait = f"{d['label']} ({d['filename']}): ", later(d['note'])
         if g := [n for n in gaps(d['note']) if n not in wait]: out.append(name + 'parts of ' + pages(g))
+        if not_read := unseen(d['note']): out.append(name + not_read)
         if wait: out.append(name + 'macOS could not read ' + ('it' if d['filename'].lower().endswith(PICTURES) else pages(wait)) + ' when the file was added. Import the same file again to read it')
+        elif not db.execute('select 1 from passages where doc_id=?', (d['id'],)).fetchone(): out.append(name + 'no text of it can be searched, so answers cannot draw on it')
     return out
 
 
@@ -390,17 +397,31 @@ STOP = set('the and for that with this from have has had was were are not but yo
            'could should'.split())
 
 
+CJK = r'[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]+'
+_FOUND = ('select p.id,p.page,p.para,p.text,d.label,d.filename,d.category,d.note,d.pages from passage_index '
+          'join passages p on p.id=passage_index.rowid join documents d on d.id=p.doc_id ')
+
+
 def search(db, cid, query, limit=12):
-    """Full-text search over a case's passages, best matches first."""
-    words = [w for w in re.findall(r'\w{3,}', query.lower()) if w not in STOP][:24]
-    if not words:
-        return []
-    match = ' OR '.join('"' + w.replace('"', '') + '"' for w in dict.fromkeys(words))
-    return db.execute(
-        'select p.id,p.page,p.para,p.text,d.label,d.filename,d.category,d.note,d.pages from passage_index '
-        'join passages p on p.id=passage_index.rowid join documents d on d.id=p.doc_id '
-        'where passage_index match ? and d.case_id=? order by bm25(passage_index) limit ?',
-        (match, cid, limit)).fetchall()
+    """Search over a case's passages, best matches first: by words, and for Chinese and Japanese, which the word index
+    takes a whole run of for one word, by each two signs that stand together."""
+    words = [w for w in re.findall(r'\w{3,}', re.sub(CJK, ' ', query.lower())) if w not in STOP][:24]
+    hits = []
+    if words:
+        match = ' OR '.join('"' + w.replace('"', '') + '"' for w in dict.fromkeys(words))
+        hits = db.execute(_FOUND + 'where passage_index match ? and d.case_id=? order by bm25(passage_index) limit ?', (match, cid, limit)).fetchall()
+    pairs = list(dict.fromkeys(run[k:k + 2] for run in re.findall(CJK, unicodedata.normalize('NFKC', query)) for k in range(len(run) - 1)))[:40]
+    if not pairs:
+        return hits
+    has = {}
+    for row in db.execute('select p.id,p.text from passages p join documents d on d.id=p.doc_id where d.case_id=?', (cid,)):
+        text = unicodedata.normalize('NFKC', row['text'])
+        if found := [w for w in pairs if w in text]:
+            has[row['id']] = found
+    often = {w: sum(w in found for found in has.values()) for w in pairs}   # two signs that stand everywhere say little
+    best = sorted(has, key=lambda i: (-sum(1 / often[w] for w in has[i]), i))[:limit]
+    rows = [db.execute(_FOUND + 'where p.id=?', (i,)).fetchone() for i in best]
+    return [*rows, *(h for h in hits if h['id'] not in best)][:limit]
 
 
 def facts(db, cid):

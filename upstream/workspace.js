@@ -7,14 +7,14 @@ const fileName=p=>p.replace(/\/$/,'').split('/').pop(),folderOf=p=>p.includes('/
 function failure(e){if(e.message.length<90)return message(e.message,'OK',()=>{});modalStart('That did not work');let a=el(modal,'pre',e.message);a.style.cssText='white-space:pre-wrap;font:12px ui-monospace,monospace;max-height:40vh;overflow:auto';command('check','OK',()=>{}).focus();icons()}
 const attempt=async(op,args)=>{try{return await askHost(op,args)??true}catch(e){failure(e);return null}}
 const unsaved=()=>dev.tabs.filter(t=>t.dirty)
-function choice(title,text,options){modalStart(title);if(text)el(modal,'p',text,'muted');for(let [n,label,fn,style] of options){let a=command(n,label,fn);if(style)a.className=style}command('x','Cancel',()=>{});icons()}
+function choice(title,text,options){title=clearText(title);text=text&&clearText(text);modalStart(title);if(text)el(modal,'p',text,'muted');for(let [n,label,fn,style] of options){let a=command(n,label,fn);if(style)a.className=style}command('x','Cancel',()=>{});icons()}
 
 async function codeMode(on=!dev.on){
  dev.on=on;codepane.hidden=!on;document.body.classList.toggle('code',on);$('codebutton').classList.toggle('selected',on)
  if(on){if(!right.hidden)workspace(false);dev.chat=dev.chat&&innerWidth>=1100;layout();if(!dev.ready){dev.ready=true;let v=await attempt('start');if(v)await entered(v)}else recheck();dev.active?.area?.focus();if(dev.on&&!modal.open&&(document.activeElement===document.body||!document.activeElement.getClientRects().length))[...codepane.querySelectorAll('button')].find(b=>b.getClientRects().length)?.focus()}   // without an open file the keyboard would stay in the hidden chat
  else{document.body.classList.remove('nochat');$('agentpane').hidden=true;lastAuto='';if(rows.length)draw();q.focus()}
 }
-function layout(){document.body.classList.toggle('nochat',dev.on&&(!dev.chat||agentUI.on));$('agentpane').hidden=!dev.on||!agentUI.on;$('agentbutton').classList.toggle('on',agentUI.on);$('devterm').hidden=!dev.showTerm;$('chatbutton').classList.toggle('on',dev.chat&&!agentUI.on);$('termbutton').classList.toggle('on',dev.showTerm);applyPrefs();$('devreveal').hidden=!side.hidden;fitTerminals()}
+function layout(){document.body.classList.toggle('nochat',dev.on&&(!dev.chat||agentUI.on));$('agentpane').hidden=!dev.on||!agentUI.on;$('devterm').hidden=!dev.showTerm;for(let [id,on] of [['agentbutton',agentUI.on],['chatbutton',dev.chat&&!agentUI.on],['termbutton',dev.showTerm]]){$(id).classList.toggle('on',on);$(id).setAttribute('aria-pressed',!!on)}applyPrefs();$('devreveal').hidden=!side.hidden;fitTerminals()}
 function remember(){clearTimeout(remember.t);let f=dev.folder?.path;remember.t=setTimeout(()=>{if(f&&f===dev.folder?.path)tell('remember',{state:{open:dev.tabs.filter(t=>t.path&&t.kind==='file').map(t=>t.path),active:dev.active?.path||'',folders:[...dev.open].slice(0,300),list:dev.list,height:document.body.style.getPropertyValue('--term')}})},400)}
 
 // ---- folder
@@ -25,7 +25,7 @@ async function entered(v){
  if(dev.folder&&moved){let s=dev.folder.state||{};dev.list=s.list||'files';dev.open=new Set(s.folders||[]);if(s.height)document.body.style.setProperty('--term',s.height);drawSide();await refreshList();for(let p of s.open||[]){if(dev.folder?.path!==now)return;await openFile(p,0,true)}if(dev.folder?.path!==now)return;let t=dev.tabs.find(t=>t.path===s.active)||dev.tabs[0];if(t)activate(t)}
  drawSide();drawTabs();if(!dev.tabs.length)welcome();if(moved){agentLoad();await refreshGit();drawSide()}   // Git may take minutes, for example during a push
 }
-function leaveFolder(then){let n=unsaved();if(!n.length)return then();choice('Save your changes first?',n.map(t=>t.name).join(', ')+(n.length===1?' has':' have')+' unsaved changes.',[['save','Save all and continue',async()=>{if(await saveAll())then()},'primary'],['trash-2','Discard changes and continue',()=>{for(let t of n)t.dirty=false;then()},'danger']])}
+function leaveFolder(then){let n=unsaved();if(!n.length)return then();choice('Save your changes first?',n.map(t=>t.name).join(', ')+(n.length===1?' has':' have')+' unsaved changes.',[['save','Save all and continue',async()=>{if(await saveAll())then()},'primary'],['trash-2','Discard changes and continue',then,'danger']])}   // the tabs and their changes go when another folder has really been entered (entered), not before
 const chooseFolder=()=>leaveFolder(async()=>{if(!dev.on)await codeMode(true);let v=await attempt('choose');if(v&&v!==true)await entered(v)})
 const openFolder=path=>leaveFolder(async()=>{let v=await attempt('open',{path});if(v)await entered(v)})
 function folderMenu(e){menu(e,[['folder-open','Open another folder…',chooseFolder],...dev.recent.filter(r=>r[0]!==dev.folder?.path&&r[2]).slice(0,6).map(r=>['folder',r[1],()=>openFolder(r[0])]),dev.folder&&'-',dev.folder&&['external-link','Reveal in Finder',()=>attempt('reveal',{path:''})],dev.folder&&['copy','Copy path',()=>post('copy',{text:dev.folder.path})],dev.folder&&['folder-minus','Remove from list',()=>leaveFolder(async()=>{let v=await attempt('forget',{path:dev.folder.path});if(v){await entered(v);message('Removed from the list. The folder itself was not touched.','OK',()=>{})}})]])}
@@ -49,21 +49,31 @@ async function refreshGit(){if(!dev.folder)return;let path=dev.folder.path,s;try
 const refreshAll=async()=>{if(!dev.folder)return;await refresh();drawSide()}
 function gitMarks(){let s=dev.status,m=new Map();if(s?.repo)for(let [k,l] of [['staged',s.staged],['changed',s.changed],['conflicts',s.conflicts]])for(let [p,c] of l)if(p.startsWith(s.prefix||''))m.set(p.slice((s.prefix||'').length),c);return m}
 function leaf(root,n,name,fn,depth=0,title){let a=el(root,'div','','leaf'),b=btn(a,n,name,fn,title||name);b.style.paddingLeft=6+depth*13+'px';return a}
+// A list that is drawn again, for one after a command in the terminal has printed, gives the keyboard back to where it was.
+const sideKey=b=>{if(b.id)return b.id;let a=b.closest('.leaf'),g=a;if(a?.dataset.commit)return a.dataset.commit;while(g&&!g.classList.contains('label'))g=g.previousElementSibling;return[a?.dataset.path??'',g?.textContent||'',b.title].join('\n')}
+function sideFocus(){
+ let b=document.activeElement;if(b===devlist||!devlist.contains(b))return;let key=sideKey(b),at=b.id==='commitbox'&&[b.selectionStart,b.selectionEnd,b.scrollTop]
+ let until=Date.now()+3000   // the history arrives a moment after the rest
+ sideFocus.back=()=>{if(document.activeElement!==document.body||Date.now()>until)return;let n=[...devlist.querySelectorAll('button,textarea,input')].find(x=>sideKey(x)===key);if(!n)return
+  if(n.classList.contains('act'))n.closest('.leaf').querySelector('button').focus({preventScroll:true});n.focus({preventScroll:true});if(at){n.setSelectionRange(at[0],at[1]);n.scrollTop=at[2]}}
+}
 function drawSide(){
  let f=dev.folder;$('foldername').textContent=f?f.name:'No folder';$('folderbutton').title=f?f.shown:'Open a folder'
  for(let [k,id] of [['files','tabfiles'],['search','tabsearch'],['git','tabgit']]){$(id).classList.toggle('on',dev.list===k);$(id).setAttribute('aria-pressed',dev.list===k)}
  let n=dev.status?.repo?dev.status.changed.length+dev.status.staged.length+dev.status.conflicts.length:0;$('tabgit').lastChild.textContent='Git'+(n?' '+n:'')
  if(dev.list==='search'&&devlist.querySelector('#devfind')&&f)return
- let top=devlist.scrollTop,message_=devlist.querySelector('#commitbox')?.value||dev.message||'';dev.message=message_;devlist.replaceChildren();if(!f)return
- ;({files:drawTree,search:drawSearch,git:drawGit})[dev.list]();icons();devlist.scrollTop=top
+ let top=devlist.scrollTop,message_=devlist.querySelector('#commitbox')?.value||dev.message||'';dev.message=message_;sideFocus();devlist.replaceChildren();if(!f)return
+ ;({files:drawTree,search:drawSearch,git:drawGit})[dev.list]();icons();devlist.scrollTop=top;sideFocus.back?.()
 }
-function showList(k){dev.list=k;devlist.replaceChildren();drawSide();remember();if(k==='search')devlist.querySelector('input')?.focus();if(k==='git')refreshGit().then(drawSide)}
+function showList(k){dev.list=k;devlist.replaceChildren();if(agentUI.on&&!devlist.offsetParent){agentUI.on=false;layout()}drawSide();remember();if(k==='search')devlist.querySelector('input')?.focus();if(k==='git')refreshGit().then(drawSide)}
 function drawTree(){
  let marks=gitMarks(),row=el(devlist,'div','','gitrow');btn(row,'file-plus','',()=>make('',false),'New file');btn(row,'folder-plus','',()=>make('',true),'New folder');btn(row,'refresh-cw','',refreshAll,'Refresh');btn(row,'text-search','',quickOpen,'Find file by name (⌘P)')
  const level=(dir,depth)=>{let v=dev.cache.get(dir);if(!v)return
   for(let [name,folder,link] of v.entries){let path=dir?dir+'/'+name:name,open=dev.open.has(path)
    let a=leaf(devlist,folder?(open?'folder-open':'folder'):link?'link':'file',name,async()=>{if(!folder)return openFile(path);if(open)dev.open.delete(path);else{dev.open.add(path);if(!dev.cache.has(path)){let v=await attempt('tree',{rel:path});if(v)dev.cache.set(path,v);else dev.open.delete(path)}}remember();drawSide()},depth,path)
-   a.dataset.path=path;a.classList.toggle('on',dev.active?.path===path);a.oncontextmenu=e=>fileMenu(e,path,folder);if(folder)a.firstChild.setAttribute('aria-expanded',open)
+   a.dataset.path=path;a.classList.toggle('on',dev.active?.path===path);if(dev.active?.path===path)a.firstChild.setAttribute('aria-current','true');a.oncontextmenu=e=>fileMenu(e,path,folder);
+   // what the right button offers, also without one: a button in the row, and Shift-F10
+   btn(a,'ellipsis','',e=>fileMenu(e,path,folder),'Options for '+name).classList.add('opts');a.onkeydown=e=>{if(e.key==='F10'&&e.shiftKey)fileMenu(e,path,folder)};if(folder)a.firstChild.setAttribute('aria-expanded',open)
    let m=marks.get(path)||(folder&&[...marks.keys()].some(k=>k.startsWith(path+'/'))?'•':'');if(m)el(a,'em',m==='?'?'N':m,'g'+(m==='?'?'q':m==='•'?'M':m))
    if(folder&&open)level(path,depth+1)
   }
@@ -74,13 +84,13 @@ function fileMenu(e,path,folder){menu(e,[folder&&['file-plus','New file here',()
 const make=(dir,folder)=>form(folder?'New folder':'New file','',async name=>{if(!name)return;let v=await attempt('create',{folder:dir,name,directory:folder});if(!v)return;if(dir)dev.open.add(dir);await refreshAll();if(!folder)openFile(v.path)})
 function quickOpen(){
  if(!dev.folder)return message('Open a folder first');modalStart('Go to file');let input=el(modal,'input'),box=el(modal,'div');input.placeholder='Type part of a name…';input.setAttribute('aria-label','File name');let turn=0
- const look=async()=>{let n=++turn,v=await attempt('names',{term:input.value.trim()});if(!v||n!==turn||!modal.open)return;box.replaceChildren();for(let p of v.files.slice(0,12))btn(box,'file',p,()=>{modal.close();openFile(p)});if(!v.files.length)el(box,'p',v.cut?'No match so far, but this folder is so large that not every file was looked at.':'No file has that name.','muted');icons()}
+ const look=async()=>{let n=++turn,v=await attempt('names',{term:input.value.trim()});if(!v||n!==turn||!modal.open)return;box.replaceChildren();for(let p of v.files.slice(0,12))btn(box,'file',p,()=>{modal.close();openFile(p)});if(!v.files.length)el(box,'p',v.cut?'No match so far, but this folder is so large that not every file was looked at.':'No file has that name.','muted');if(v.left)el(box,'p','Not looked into: '+v.left.join(', '),'muted');icons()}
  input.oninput=look;input.onkeydown=e=>{if(e.key==='Enter')box.querySelector('button')?.click()};look();input.focus()
 }
 function drawSearch(){
  let input=el(devlist,'input');input.id='devfind';input.placeholder='Search in all files';input.setAttribute('aria-label','Search in all files');let row=el(devlist,'label','','muted'),box=el(row,'input');box.type='checkbox';box.style.cssText='width:auto;margin:8px 6px';row.append('Match capitals');let out=el(devlist,'div'),turn=0,timer
  const go_=async()=>{let n=++turn,term=input.value;out.replaceChildren();if(term.length<2)return;el(out,'p','Searching…','muted');let v;try{v=await askHost('search',{term,case:box.checked})}catch(e){out.replaceChildren();return failure(e)}if(n!==turn)return
-  out.replaceChildren();el(out,'p',v.hits.length?v.hits.length+(v.cut?' shown, search cut short':v.hits.length===1?' line':' lines')+' in '+v.files+(v.files===1?' file':' files'):v.cut?'Nothing found before the time limit.':'Nothing found.','muted');let last=''
+  out.replaceChildren();el(out,'p',v.hits.length?v.hits.length+(v.cut?' shown, search cut short':v.hits.length===1?' line':' lines')+' in '+v.files+(v.files===1?' file':' files'):v.cut?'Nothing found before the time limit.':'Nothing found.','muted');if(v.left)el(out,'p','Not searched: '+v.left.join(', '),'muted');let last=''
   for(let [p,line,at,text] of v.hits){if(p!==last){leaf(out,'file',fileName(p),()=>openFile(p),0,p);last=p}let b=el(out,'button',line+'  '+text,'snippet');b.title=p+', line '+line;b.onclick=()=>openFile(p,line)}icons()}
  input.oninput=()=>{clearTimeout(timer);timer=setTimeout(go_,250)};input.onkeydown=e=>{if(e.key==='Enter'){clearTimeout(timer);go_()}};box.onchange=go_
 }
@@ -94,9 +104,10 @@ function drawGit(){
  gitWaits();if(s.tools===false){el(devlist,'p',"Git needs Apple's free command line tools, and they are not on this Mac yet.",'muted');btn(devlist,'download',"Install Apple's tools",async()=>{let v=await attempt('tools');if(v?.said)message(v.said)}).className='primary';return}
  if(!s.repo){el(devlist,'p','This folder has no Git history yet.','muted');btn(devlist,'git-branch','Start tracking with Git',()=>gitDo('init')).className='primary';return}
  if(s.error){el(devlist,'p',s.error,'muted');return}
- let row=el(devlist,'div','','gitrow');btn(row,'git-branch',s.branch,branchMenu,'Switch branch').classList.add('branch')
- btn(row,'arrow-down',s.behind?String(s.behind):'',async()=>{let v=await gitDo('pull');if(v){message(v.said.split('\n').pop()||'Up to date');recheck();refreshAll()}},'Pull').disabled=!s.upstream
- btn(row,'arrow-up',s.ahead?String(s.ahead):'',pushBox,'Push')
+ let row=el(devlist,'div','','gitrow'),branch=btn(row,'git-branch',s.branch,branchMenu,'Switch branch');branch.classList.add('branch');branch.setAttribute('aria-label','Branch '+s.branch+', switch branch')
+ const count_=(b,word,n)=>{if(n)b.setAttribute('aria-label',word+', '+n+(n===1?' commit':' commits'))}
+ let pull=btn(row,'arrow-down',s.behind?String(s.behind):'',async()=>{let v=await gitDo('pull');if(v){message(v.said.split('\n').pop()||'Up to date');recheck();refreshAll()}},'Pull');pull.disabled=!s.upstream;count_(pull,'Pull',s.behind)
+ count_(btn(row,'arrow-up',s.ahead?String(s.ahead):'',pushBox,'Push'),'Push',s.ahead)
  let box=el(devlist,'textarea');box.id='commitbox';box.rows=2;box.placeholder='Commit message';box.setAttribute('aria-label','Commit message');box.value=dev.message;let count=s.staged.length+(s.stagedMore||0),running=false;const send=async()=>{running=true;ready();let v=await gitRun('commit',{text:box.value});if(v){box.value=dev.message='';message('Committed '+v.commit)}await refreshGit();drawSide()},save=btn(devlist,'check',count?'Commit '+count+(count===1?' file':' files'):'Commit',()=>s.who?.known===false?whoBox(s.who,send):send());save.className='primary';save.style.width='100%'
  const ready=()=>save.disabled=running||!count||!box.value.trim();box.oninput=()=>{dev.message=box.value;ready()};ready();if(!s.staged.length&&s.changed.length)el(devlist,'p','Press + to choose what goes in the commit.','muted');if(unsaved().length)el(devlist,'p',unsaved().length+' open file(s) have unsaved changes that Git cannot see yet.','muted')
  const inside=p=>p.startsWith(s.prefix||''),group=(name,items,kind,more,whole)=>{if(!items.length)return;let l=el(devlist,'div','','label');el(l,'span',name);if(kind==='changed')btn(l,'plus','',()=>gitDo('stage',{paths:items.map(i=>i[0])}),'Stage all shown');if(kind==='staged')btn(l,'minus','',()=>gitDo('unstage',{paths:items.flatMap(i=>i[2]?[i[0],i[2]]:[i[0]])}),'Unstage all shown')
@@ -109,7 +120,7 @@ function drawGit(){
  const both=(name,items,kind,more)=>{let here=items.filter(i=>inside(i[0])),out=items.filter(i=>!inside(i[0]));group(name,here,kind,out.length?0:more);group(name+', outside this folder',out,kind,more,true)}
  both('Conflicts',s.conflicts,'conflicts');both('In this commit',s.staged,'staged',s.stagedMore);group('Changes',s.changed,'changed',s.changedMore);if(!s.staged.length&&!s.changed.length&&!s.conflicts.length)el(devlist,'p','Nothing has changed since the last commit.','muted')
  if(s.inner?.length)el(devlist,'p',s.inner.length===1?'Not part of these commits, because it is a project of its own: '+s.inner[0]+'. Open that folder to work with it.':'Not part of these commits, because they are projects of their own: '+s.inner.join(', ')+'. Open such a folder to work with it.','muted')
- let l=el(devlist,'div','','label');el(l,'span','History');let h=el(devlist,'div');askHost('log').then(v=>{if(!h.isConnected)return;for(let [id,text,who,when] of v.log)leaf(h,'git-commit-horizontal',text,()=>openCommit(id),0,id+' · '+who+' · '+when).dataset.commit=id;if(!v.log.length)el(h,'p','No commits yet.','muted');icons()}).catch(()=>{})
+ let l=el(devlist,'div','','label');el(l,'span','History');let h=el(devlist,'div');askHost('log').then(v=>{if(!h.isConnected)return;for(let [id,text,who,when] of v.log){let a=leaf(h,'git-commit-horizontal',text,()=>openCommit(id),0,id+' · '+who+' · '+when);a.dataset.commit=id;a.firstChild.setAttribute('aria-label',[text,id,who,when].join(', '))}if(!v.log.length)el(h,'p','No commits yet.','muted');icons();sideFocus.back?.()}).catch(()=>{})
 }
 // Asked once, before the first commit in a project for which Git knows no name.
 function whoBox(who,then){
@@ -118,17 +129,17 @@ function whoBox(who,then){
  let row=el(modal,'div','','row'),save=btn(row,'check','Save and commit',async()=>{save.disabled=true;let v=await attempt('identify',{name:name.value.trim(),email:mail.value.trim()});if(!v)return ready();modal.close();then()});save.className='primary';btn(row,'x','Cancel',()=>modal.close())
  const ready=()=>save.disabled=!name.value.trim();name.oninput=ready;name.onkeydown=mail.onkeydown=e=>{if(e.key==='Enter'&&!save.disabled)save.click()};ready();icons();name.focus()
 }
-async function branchMenu(e){let at={clientX:e.clientX,clientY:e.clientY,preventDefault(){},stopPropagation(){},currentTarget:e.currentTarget},v=await attempt('branches');if(!v)return;const to=(name,create)=>{if(unsaved().length)return message('Save or close your unsaved files first','OK',()=>{});gitDo('switch',{name,create}).then(v=>{if(v){message('Now on '+name+(v.said||''));recheck();refreshAll()}})};menu(at,[...v.branches.slice(0,15).map(b=>[b===dev.status.branch?'check':'git-branch',b,()=>b!==dev.status.branch&&to(b,false)]),'-',['plus','New branch…',()=>form('New branch name','',n=>n&&to(n,true))]])}
+async function branchMenu(e){let at={clientX:e.clientX,clientY:e.clientY,preventDefault(){},stopPropagation(){},currentTarget:e.currentTarget},v=await attempt('branches');if(!v)return;const to=(name,create)=>{if(unsaved().length)return message('Save or close your unsaved files first','OK',()=>{});gitDo('switch',{name,create}).then(v=>{if(v){message('Now on '+name+(v.said||''));recheck();refreshAll()}})};menu(at,[...v.branches.slice(0,15).map(b=>[b===dev.status.branch?'check':'git-branch',b,()=>b!==dev.status.branch&&to(b,false),false,b===dev.status.branch]),'-',['plus','New branch…',()=>form('New branch name','',n=>n&&to(n,true))]])}
 async function pushBox(){let v=await attempt('remotes');if(!v)return;if(!v.remotes.length)return message('This repository has no remote to push to.','OK',()=>{});choice('Push “'+dev.status.branch+'”?','This uploads your commits. Anyone who can read the destination will see them.',v.remotes.map(([n,url])=>['arrow-up',n+' · '+url,async()=>{message('Pushing…');let r=await gitDo('push',{remote:n});if(r)message(r.said)},'primary']))}
 
 // ---- tabs and editor
 function drawTabs(){
- let box=$('devtabs');box.replaceChildren();for(let t of dev.tabs){let a=el(box,'div','','tab'+(t===dev.active?' on':'')+(t.dirty?' dirty':''));btn(a,null,t.name,()=>activate(t),t.path||t.name);btn(a,'x','',()=>closeTab(t),'Close '+t.name).className='x';t.handle=a}
+ let box=$('devtabs');box.replaceChildren();for(let t of dev.tabs){let a=el(box,'div','','tab'+(t===dev.active?' on':'')+(t.dirty?' dirty':''));let b=btn(a,null,t.name,()=>activate(t),t.path||t.name);if(t===dev.active)b.setAttribute('aria-current','true');btn(a,'x','',()=>closeTab(t),'Close '+t.name).className='x';t.handle=a;tabName(t)}
  icons();dev.active?.handle?.scrollIntoView({block:'nearest',inline:'nearest'})
 }
 function activate(t){
  dev.active=t;for(let o of dev.tabs)o.box.hidden=o!==t;if(!t){welcome();drawTabs();return drawStatus()}
- editorBox.querySelector('.welcome')?.remove();if(!t.box.isConnected)editorBox.append(t.box);drawTabs();for(let a of devlist.querySelectorAll('.leaf'))if(dev.list==='files')a.classList.toggle('on',a.dataset.path===t.path);t.area?.focus();drawStatus();remember()
+ editorBox.querySelector('.welcome')?.remove();if(!t.box.isConnected)editorBox.append(t.box);drawTabs();for(let a of devlist.querySelectorAll('.leaf'))if(dev.list==='files'){let on=a.dataset.path===t.path;a.classList.toggle('on',on);on?a.firstChild.setAttribute('aria-current','true'):a.firstChild.removeAttribute('aria-current')}t.area?.focus();drawStatus();remember()
 }
 function closeTab(t=dev.active){
  if(!t)return;const shut=()=>{t.dirty=false;let i=dev.tabs.indexOf(t);if(i<0)return;dev.tabs.splice(i,1);t.box.remove();tally();activate(dev.active===t?dev.tabs[Math.min(i,dev.tabs.length-1)]||null:dev.active);remember()}
@@ -147,10 +158,14 @@ function addTab(t){
 function newTab(text='',ext='txt'){if(!dev.folder)return message('Open a folder first');let t=addTab({kind:'file',path:null,name:'untitled-'+ ++dev.fresh+'.'+ext,saved:'',text,hash:null,ends:'lf'});changed(t);activate(t);return t}
 function makeEditor(t){
  let gutter=el(t.box,'pre','','gutter'),code=el(t.box,'div','','codearea'),paintBox=el(el(code,'pre'),'code'),area=el(code,'textarea');t.area=area;t.gutter=gutter;t.paint=paintBox;t.code=code;area.spellcheck=false;area.wrap='off';area.setAttribute('autocorrect','off');area.setAttribute('autocapitalize','off');area.setAttribute('aria-label','Contents of '+t.name);area.value=t.text;area.readOnly=!!t.readonly;repaint(t)
+ gutter.setAttribute('aria-hidden','true');paintBox.parentNode.setAttribute('aria-hidden','true')   // the numbers and the coloured copy are only seen: VoiceOver reads the text once
+ if(!t.readonly)area.setAttribute('aria-description','Tab indents. Press Escape, then Tab, to leave the editor.')
  area.onscroll=()=>{gutter.style.transform='translateY('+-area.scrollTop+'px)';paintBox.parentNode.style.transform='translate('+-area.scrollLeft+'px,'+-area.scrollTop+'px)'}
  area.oninput=()=>{t.text=area.value;changed(t);repaint(t)};area.onkeyup=area.onclick=drawStatus;area.onkeydown=e=>editKey(t,e)
 }
-function changed(t){let was=t.dirty;t.dirty=t.text!==t.saved||!!t.gone||!t.path;if(was!==t.dirty){t.handle?.classList.toggle('dirty',t.dirty);tally()}}
+function changed(t){let was=t.dirty;t.dirty=t.text!==t.saved||!!t.gone||!t.path;if(was!==t.dirty){t.handle?.classList.toggle('dirty',t.dirty);tabName(t);tally()}}
+// The dot on a tab is only seen: its name says it too.
+function tabName(t){let b=t.handle?.firstChild;b?.setAttribute('aria-label',(t.path||t.name)+(t.dirty?', unsaved changes':''))}
 function repaint(t){
  let lines=t.text.split('\n').length;if(lines!==t.lines){t.lines=lines;t.gutter.textContent=Array.from({length:lines},(_,i)=>i+1).join('\n')}
  // Colour follows every keystroke, so very large files are shown without it.
@@ -161,6 +176,10 @@ const comments={py:'#',sh:'#',bash:'#',zsh:'#',rb:'#',yml:'#',yaml:'#',toml:'#',
 function editKey(t,e){
  if(e.isComposing)return;let a=t.area,v=a.value,s=a.selectionStart,f=a.selectionEnd
  if(t.readonly)return
+ // Tab indents here, so Escape frees the next Tab or Shift-Tab to move on, as in other code editors.
+ if(e.key==='Escape'){e.preventDefault();e.stopPropagation();a.dataset.leave=1;return}
+ let leave=a.dataset.leave;if(e.key!=='Shift')delete a.dataset.leave
+ if(leave&&e.key==='Tab')return
  const unit=/^\t/m.test(v)?'\t':/^ {2}\S/m.test(v)&&!/^ {4}\S/m.test(v)?'  ':/\.(js|ts|tsx|jsx|json|html|css|ya?ml)$/.test(t.name)&&!/^ {4}\S/m.test(v)?'  ':'    '
  const block=fn=>{let from=v.lastIndexOf('\n',s-1)+1,last=f>s&&v[f-1]==='\n'?f-1:f,to=v.indexOf('\n',last);if(to<0)to=v.length;let out=fn(v.slice(from,to).split('\n')).join('\n');e.preventDefault();replace_(a,from,to,out,from,from+out.length)}
  if(e.key==='Tab'&&!e.metaKey&&!e.ctrlKey&&!e.altKey){if(e.shiftKey)return block(l=>l.map(x=>x.startsWith('\t')?x.slice(1):x.replace(new RegExp('^ {1,'+unit.length+'}'),'')));if(v.slice(s,f).includes('\n'))return block(l=>l.map(x=>x?unit+x:x));e.preventDefault();return replace_(a,s,f,unit)}
@@ -199,11 +218,12 @@ async function recheck(){
 function findIn(){
  let t=dev.active;if(!t?.area)return;let old=$('findbar');if(old){let i=old.querySelector('input');i.focus();i.select();return}
  let bar=document.createElement('div');bar.id='findbar';bar.className='findbar';editorBox.prepend(bar);let input=el(bar,'input'),count=el(bar,'small','','muted'),now=()=>dev.active,a=()=>now()?.area;input.placeholder='Find';input.setAttribute('aria-label','Find in file');input.value=a().value.slice(a().selectionStart,a().selectionEnd).split('\n')[0]
- const spots=()=>{let out=[],v=a()?.value.toLowerCase()||'',n=input.value.toLowerCase();if(n)for(let i=v.indexOf(n);i>=0&&out.length<20000;i=v.indexOf(n,i+n.length))out.push(i);return out}
+ // Matching is done on the text as it is: a lower-case copy can be longer than the text (the Turkish capital İ), and its places would be wrong.
+ const sought=()=>input.value.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),spots=()=>{let out=[];if(input.value)for(let m of (a()?.value||'').matchAll(new RegExp(sought(),'giu'))){out.push(m.index);if(out.length>=20000)break}return out}
  const step=(d,keep)=>{if(!a())return;let s=spots(),at=a().selectionStart;if(!s.length){count.textContent=input.value?'None':'';return}let i=d>0?s.findIndex(p=>keep?p>=at:p>at):s.findLastIndex(p=>p<at);if(i<0)i=d>0?0:s.length-1;a().setSelectionRange(s[i],s[i]+input.value.length);let line=a().value.slice(0,s[i]).split('\n').length;a().scrollTop=Math.max(0,(line-1)*20-a().clientHeight/2);count.textContent=(i+1)+' of '+s.length;drawStatus()}
  const shut=()=>{bar.remove();a()?.focus()}
  input.oninput=()=>step(1,true);btn(bar,'chevron-up','',()=>step(-1),'Previous match');btn(bar,'chevron-down','',()=>step(1),'Next match')
- let other=el(bar,'input');other.placeholder='Replace with';other.setAttribute('aria-label','Replace with');btn(bar,null,'Replace',()=>{let x=a(),s=x?.selectionStart;if(!x||x.readOnly)return;if(input.value&&x.value.slice(s,x.selectionEnd).toLowerCase()===input.value.toLowerCase())replace_(x,s,x.selectionEnd,other.value);step(1,true)})
+ let other=el(bar,'input');other.placeholder='Replace with';other.setAttribute('aria-label','Replace with');btn(bar,null,'Replace',()=>{let x=a(),s=x?.selectionStart;if(!x||x.readOnly)return;if(input.value&&new RegExp('^'+sought()+'$','iu').test(x.value.slice(s,x.selectionEnd)))replace_(x,s,x.selectionEnd,other.value);step(1,true)})
  btn(bar,null,'All',()=>{let x=a(),s=spots();if(!x||x.readOnly||!s.length)return;let out='',at=0;for(let i of s){out+=x.value.slice(at,i)+other.value;at=i+input.value.length}replace_(x,0,x.value.length,out+x.value.slice(at),0);message(s.length+' replaced. ⌘Z undoes it.')},'Replace all');btn(bar,'x','',shut,'Close find')
  bar.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();step(e.shiftKey?-1:1)}if(e.key==='Escape'){e.stopPropagation();shut()}};icons();input.focus();input.select();if(input.value)step(1,true)
 }
@@ -224,7 +244,7 @@ class TermView{
  }
  send(data){if(data&&!this.ended)tell('keys',{term:this.id,data});this.follow=true}
  key(e){if(e.isComposing||e.keyCode===229)return;let b=keyBytes(e,this.screen.appKeys);if(b!==null){e.preventDefault();e.stopPropagation();this.send(b)}}
- pasted(t){if(!t)return;const go_=()=>{this.send(pasteBytes(t,this.screen.paste));this.keys.focus()};if(this.screen.paste||!/[\r\n]./s.test(t))return go_();let n=t.trimEnd().split('\n').length;choice('Paste '+n+' lines?','This program runs each line as soon as it arrives.\n\n'+t.slice(0,300),[['clipboard-paste','Paste',go_,'primary']])}
+ pasted(t){if(!t)return;const go_=()=>{this.send(pasteBytes(t,this.screen.paste));this.keys.focus()};if(this.screen.paste||!/[\r\n]./s.test(t))return go_();let shown=t.replace(/\r\n?/g,'\n'),n=shown.trimEnd().split('\n').length;modalStart('Paste '+n+' lines?');el(modal,'p','This program runs each line as soon as it arrives.','muted');let text=askedText(modal,shown,'What is pasted'),gate=el(modal,'div'),yes=command('clipboard-paste','Paste',go_);yes.className='primary';command('x','Cancel',()=>{}).focus();askedGate(gate,[text],ready=>{yes.disabled=!ready});icons()}
  write(t){this.screen.write(t);this.later()}
  later(){if(!this.timer)this.timer=setTimeout(()=>{this.timer=0;this.render()},16)}
  row(node,l,cursor=-1){

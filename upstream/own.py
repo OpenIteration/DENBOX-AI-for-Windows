@@ -144,7 +144,7 @@ for block in MADE.strip().split('\n\n'):
 SWITCHES = [dict(folders=('trusted=0', 'opened=case when opened>0 then -1.0/opened else opened end'),   # below 0: listed in the same order, but not opened by itself
                  links=('isOn=0', 'tested=null', "tools='[]'"), plugins=('isOn=0',), skill_use=("scope='new'",), schedules=('active=0',),
                  agent_runs=("saved='[]'", "state=case state when 'running' then 'interrupted' else state end"),   # its undo copies are not in a backup
-                 settings=("v='0' where +k in ('cloud.consent','perflimiter')",)),
+                 settings=("v='0' where +k in ('cloud.consent','perflimiter')", "v='' where +k in ('search.service','search.address')")),
             dict(settings=("value='off' where +key='online_research'",)), {}]
 
 
@@ -261,6 +261,15 @@ def quiet(db, which=0, strict=False, mended=False):
     if not which:                                         # a skill without a row is off, too: this one stands for all of them (see Extend.skills)
         db.execute('create table if not exists skill_use(source text,name text collate nocase,scope text,primary key(source,name))')
         db.execute("insert or replace into skill_use values('','*','new')")
+    db.commit()
+
+
+def textual(db):
+    """A value in a text column of the history that is not text becomes text: the app reads these as text and hands them to the window."""
+    for table, in db.execute("select name from sqlite_master where type='table'").fetchall():
+        if ('table', table) not in PARTS[0]: continue
+        for column in [c[1] for c in db.execute('pragma table_info(%s)' % table) if c[2].lower() == 'text']:
+            db.execute("update {0} set {1}=cast({1} as text) where typeof({1})='blob'".format(table, column))
     db.commit()
 
 

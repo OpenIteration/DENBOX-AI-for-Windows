@@ -287,7 +287,7 @@ class ChatFiles(unittest.TestCase):
             p.stdin.flush()
             for _ in range(3 if WINDOWS else 2): line = p.stdout.readline()
             if WINDOWS: self.assertIn('Exported 1 chat', contract.answer(line)['pages'][0]['notice'])
-            others = ['history.before-v2.db', 'history.spare.db'] + ([file] if WINDOWS else [])
+            others = ['history.spare.db'] + ([file] if WINDOWS else [])
             for name in others: os.rename(name, name + '.moved')
             if WINDOWS:
                 with self.assertRaises(PermissionError): os.rename('history.db', 'history.moved')   # this one is in use, so the test can tell the difference

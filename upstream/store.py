@@ -159,8 +159,10 @@ class Store:
         have = lambda table: [c[1] for c in db.execute(f'pragma table_info({table})')]
         unmarked, first = 'local' not in have('rooms'), 'room' not in have('turns')
         if first:
-            with sqlite3.connect('history.before-v2.db') as backup:
-                db.backup(backup)
+            # The copy from before the first upgrade: only of a history that has messages, and never written over an earlier one
+            if db.execute('select 1 from turns limit 1').fetchone() and not os.path.lexists('history.before-v2.db'):
+                with sqlite3.connect('history.before-v2.db') as backup:
+                    db.backup(backup)
             db.execute('alter table turns add column room integer default 1')
         db.execute("create table if not exists rooms(id integer primary key,title text,project text default '',pin integer default 0,archive integer default 0,instructions text default '')")
         for table, columns in (('turns', (('slot', 'integer'), ('active', 'integer default 1'), ('kind', "text default ''"), ('stats', "text default ''"), ('attached', "text default '[]'"), ('extract', "text default ''"), ('partial', 'text'), ('pick', "text default ''"),
@@ -298,9 +300,15 @@ class Store:
             out.append((q, r and r.split(self.KEPT)[0], f))   # f also names attached files: the engine finds a picture or video to edit through it
         return out
 
+    def attached_names(self, room=None):
+        """The names under which the files attached to the messages of a chat are kept. past() lists them beside the files that an answer made."""
+        rows = self.db.execute("select attached from turns where room=? and attached not in ('[]','')", (room or self.current,))
+        return [c['file'] for r, in rows for c in records(r) if isinstance(c, dict) and isinstance(c.get('file'), str)]
+
     def runs(self):
         """The agent tasks that messages refer to: {task: message}."""
-        return {json.loads(s).get('run'): i for i, s in self.db.execute("select id,stats from turns where kind='agent'") if shaped(s, dict)}
+        found = ((json.loads(s).get('run'), i) for i, s in self.db.execute("select id,stats from turns where kind='agent'") if shaped(s, dict))
+        return {run: i for run, i in found if type(run) is int}   # a task has a number; anything else there names none
 
     def feedback(self, room=None):
         """The owner's own marks on answers in a chat: [answer version, 1 for helpful or -1 for unhelpful]. They stay in this
@@ -492,6 +500,23 @@ class Store:
         self.db.execute("update rooms set local=ltrim(local||' '||?) where id=? and local in ('','mended')", (why, self.current))
         self.db.commit()
 
+    def keep_files_local(self, turns):
+        """A file that is in Knowledge or in a legal case stays on this Mac (outgoing.py), and later answers of its chat can repeat it. So the chat is marked for good, also
+        when the message with the file is deleted, or left out of an export, which carries no files. turns: the messages to look at."""
+        rooms = {}
+        for turn in turns:
+            row = self.db.execute("select room,attached,kind,stats from turns where id=? and (attached not in ('[]','') or kind='import')", (turn,)).fetchone()
+            if not row: continue
+            room, attached, kind, stats = row; cards = [c for c in records(attached) if isinstance(c, dict)]
+            if kind == 'import' and shaped(stats, dict) and isinstance(read := json.loads(stats).get('source'), dict): cards.append(read)   # what “Read file or transcribe” read
+            if cards: rooms.setdefault(room, []).extend(cards)
+        if not rooms: return
+        held = runpy.run_path(str(pathlib.Path(__file__).with_name('outgoing.py')))['held']
+        for room, cards in rooms.items():
+            try: why = held(self.db, cards)[0]
+            except (TypeError, ValueError, AttributeError, OSError, sqlite3.Error): traceback.print_exc(); continue   # a damaged record must not keep a message from being saved or deleted
+            if why: self.db.execute("update rooms set local=ltrim(local||' '||?) where id=? and local in ('','mended')", (why, room))
+
     def held(self, rooms=None):
         """Those of these chats, or of all, that were read out of a damaged history (rescue.py) and not allowed yet. A text may stand in the wrong message there, or be back after it was
         deleted, so nothing of them goes to a cloud model, to another program or into an export."""
@@ -579,6 +604,7 @@ class Store:
             if attached:
                 self.db.execute('update turns set question=?,attached=?,files=? where id=?',
                                 (text,json.dumps(attached),json.dumps([a['file'] for a in attached]),turn))
+                self.keep_files_local([turn])
             self.db.commit()
         except Exception:
             self.db.rollback()
@@ -608,6 +634,17 @@ class Store:
             return self.db.execute('select max(slot) from turns where room=?', (self.current,)).fetchone()[0]
         self.copy_room(self.current, row[0], 'Branch · ', carry=True)
         return None
+
+    def retitle(self, room, gone):
+        """A chat that was named after a message that is deleted gets its name from what is left, so that the words do not stay as its title."""
+        title = (self.db.execute('select title from rooms where id=?', (room,)).fetchone() or [''])[0] or ''
+        words = lambda q: ' '.join((q or '').split())[:58]
+        named = [n for q, attached in gone for n in (words(q), words('Attached: ' + ', '.join(str(a.get('name')) for a in records(attached) if isinstance(a, dict)))) if n not in ('', 'Attached:')]
+        own = title
+        while own.startswith('Branch · '): own = own[9:]
+        if not own or not any(own == n or len(title) >= 64 and n.startswith(own) for n in named): return
+        left = self.db.execute('select question from turns where room=? and active=1 order by slot limit 1', (room,)).fetchone()
+        self.db.execute('update rooms set title=? where id=?', ((words(left[0]) if left else '') or 'New chat', room))
 
     def copy_room(self, source, before=None, prefix='', project=None, carry=False):
         db = self.db
@@ -653,6 +690,7 @@ class Store:
     def remove_turns(self, turns):
         """Delete message rows and any generated file that no remaining message refers to."""
         db, names = self.db, set()
+        self.keep_files_local(turns)   # what was added to Knowledge or a case since: the record of the file is about to go
         for turn in turns:
             for (files,) in db.execute('select files from turns where id=?', (turn,)):
                 names.update(json.loads(files or '[]'))
@@ -711,6 +749,20 @@ p{white-space:pre-wrap}aside{border:2px solid #888;border-radius:8px;padding:.6r
         return ''.join(parts) + '</main></html>'
 
     @staticmethod
+    def save_copy(source, path):
+        """A copy of a file at the place the person chose. A file that is there stays as it was until the copy is whole."""
+        import os, shutil, tempfile
+        target = pathlib.Path(path)
+        number, name = tempfile.mkstemp(dir=target.parent, prefix='.denbox-')
+        os.close(number)
+        try:
+            shutil.copyfile(source, name)
+            if target.is_file(): shutil.copymode(target, name)
+            os.replace(name, target)
+        finally:
+            pathlib.Path(name).unlink(missing_ok=True)
+
+    @staticmethod
     def save_export(path, text):
         """Replace the selected destination only after writing the entire UTF-8 document."""
         import os, tempfile
@@ -729,6 +781,7 @@ p{white-space:pre-wrap}aside{border:2px solid #888;border-radius:8px;padding:.6r
     def export(self, rooms=None):
         chosen = sorted(set(rooms)) if rooms is not None else [r[0] for r in self.db.execute('select id from rooms where trashed=0 and temp=0 order by id')]
         chats, positions = [], {}
+        self.keep_files_local([i for room in chosen for i, in self.db.execute('select id from turns where room=?', (room,)).fetchall()]); self.db.commit()   # before the marks are read: an export carries no files
         for room in chosen:
             row = self.db.execute('select title,project,instructions,pin,fav,archive,parent,local from rooms where id=? and temp=0 and trashed=0', (room,)).fetchone()
             if not row or (row[-1] or '').startswith('mended'):   # a temporary chat is never written to a file, a chat that no longer exists is skipped, and one of a damaged history waits (held)
@@ -892,7 +945,9 @@ p{white-space:pre-wrap}aside{border:2px solid #888;border-radius:8px;padding:.6r
             row = db.execute('select room,slot from turns where id=?', (int(x['id']),)).fetchone()
             if not row or row[0] != self.current:
                 return None
+            gone = db.execute('select question,attached from turns where room=? and slot=?', row).fetchall()
             self.remove_turns([r[0] for r in db.execute('select id from turns where room=? and slot=?', row).fetchall()])
+            self.retitle(row[0], gone)
         elif a == 'trash':
             db.executemany('update rooms set trashed=? where id=? and temp=0', [(time.time(), i) for i in ids])
             self.purge([i for i in ids if db.execute('select 1 from rooms where id=? and temp=1', (i,)).fetchone()])

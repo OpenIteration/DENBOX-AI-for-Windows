@@ -24,7 +24,7 @@ function aliveWake(){
  if(!alive.denbo){
   let c=alive.canvas=document.createElement('canvas'),never=false;spot.append(c);aliveFit()
   try{
-   alive.denbo=DENBO.createDenbo(c,aliveBytes('denboModel'),{lines:DENBO.lines,told:alive.told,place:'app',eyelid:true,onAct:aliveSound,onEvent:n=>aliveSound(n,1,true),onLine:aliveSay,onLost:()=>aliveLost()});never=!alive.denbo
+   alive.denbo=DENBO.createDenbo(c,aliveBytes('denboModel'),{lines:DENBO.lines,told:alive.told,place:'app',eyelid:true,onAct:aliveSound,onEvent:(n,asked)=>aliveSound(n,1,asked),onLine:aliveSay,onLost:()=>aliveLost()});never=!alive.denbo
   }catch(e){console.warn('He stays a drawing: '+e.message)}
   if(!alive.denbo){aliveLost(never);return}
   alive.denbo.hello(alive.first);alive.first=false

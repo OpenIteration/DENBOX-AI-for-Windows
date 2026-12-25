@@ -65,7 +65,7 @@ $py = Resolve-Path out\app\runtime\python.exe
 & $py -X utf8 -B tools\replaced.py out\app; if ($LASTEXITCODE) { throw 'The piece of pypdf could not be replaced' }
 & $py -X utf8 -B tools\upstream.py check; if ($LASTEXITCODE) { throw 'upstream\ was changed' }
 & $py -X utf8 -B tools\page.py out\app\web\index.html; if ($LASTEXITCODE) { throw 'The page could not be built' }
-Copy-Item upstream\store.py, upstream\own.py, upstream\rescue.py, upstream\backends.py, upstream\characters.py, upstream\agent.py, upstream\doctor.py, upstream\servers.py, upstream\knowledge.py, upstream\casestore.py, upstream\caseingest.py, upstream\LICENSE, upstream\THIRD_PARTY_NOTICES.md out\app\upstream
+Copy-Item upstream\store.py, upstream\own.py, upstream\rescue.py, upstream\backends.py, upstream\characters.py, upstream\agent.py, upstream\doctor.py, upstream\servers.py, upstream\knowledge.py, upstream\casestore.py, upstream\caseingest.py, upstream\outgoing.py, upstream\redact.py, upstream\LICENSE, upstream\THIRD_PARTY_NOTICES.md out\app\upstream
 Copy-Item upstream\vendor\*LICENSE* out\app\upstream\vendor
 Copy-Item upstream\docs, upstream\licences out\app\upstream -Recurse   # only licence texts are in these two
 if (Test-Path $Engine) {

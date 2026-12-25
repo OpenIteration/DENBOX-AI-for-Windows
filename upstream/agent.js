@@ -5,7 +5,7 @@ const AWAY=['Browse','Computer']
 const askAgent=(op,args={})=>new Promise((ok,no)=>{let id=dev.next++;dev.waiting.set(id,[ok,no]);post('agent',{op,id,args})}),agentTry=async(op,args)=>{try{return await askAgent(op,args)}catch(e){failure(e);return null}}
 function showChat(){if(agentUI.on){agentUI.on=false;dev.chat=true}else dev.chat=!dev.chat;layout()}
 async function agentMode(on=!agentUI.on){if(!dev.on)await codeMode(true);agentUI.on=on;layout();if(on){await agentLoad();$('agenttask').focus()}}
-function agentModes(e){menu(e,AGENT_MODES.map(([m,n,l,about])=>[m===agentUI.mode?'check':n,l,()=>{agentUI.mode=m;agentBar()}]));for(let [i,a] of [...document.querySelectorAll('#menu button')].entries()){el(a,'small',AGENT_MODES[i][3]);a.title=AGENT_MODES[i][3]}$('menu').classList.add('modes')}
+function agentModes(e){menu(e,AGENT_MODES.map(([m,n,l,about])=>[m===agentUI.mode?'check':n,l,()=>{agentUI.mode=m;agentBar()},false,m===agentUI.mode]));for(let [i,a] of [...document.querySelectorAll('#menu button')].entries()){el(a,'small',AGENT_MODES[i][3]);a.title=AGENT_MODES[i][3]}$('menu').classList.add('modes')}
 async function agentLoad(){let v=await agentTry('view');if(v)agentTake(v)}
 function agentTake(v){if(v.route)routeTake(v.route);agentUI.runs=v.runs.filter(r=>r.state!=='running');agentUI.live=v.live;agentUI.repeats=v.repeats||[];agentUI.keep=v.keep;drawAgent();chatLive();chatKeep()}
 // What to know before a task in an app or on the web with this model.
@@ -103,7 +103,7 @@ function agentApproval(box,w){
  let boxes=[],answered=false,yes=[],asks=(t,name,diff)=>boxes.push(askedText(a,t,name,diff))
  w=Object.fromEntries(Object.entries(w).map(([k,v])=>[k,typeof v==='string'&&['title','note','yes','always'].includes(k)?clearText(v):v]))
  let a=el(box,'div','','approval');a.setAttribute('role','group');a.setAttribute('aria-label','The agent asks')
- if(w.kind==='command'){el(a,'b','Run this command?');asks(w.command,'The command');el(a,'small','Runs in the project folder with no network and no access to your other files. Undo does not cover files it changes.')}
+ if(w.kind==='command'){el(a,'b','Run this command?');asks(w.command,'The command');el(a,'small','Runs in the project folder with no network. It cannot read the rest of your home folder, except a few folders of programming tools; other disks, shared and temporary folders and some files with keys in the project can be read. Undo does not cover files it changes.')}
  else if(w.kind==='tool'){el(a,'b','Use this tool?');askedFacts(a,[['Tool',w.tool],['From',w.label],['Sends to',w.where],['It describes itself as',w.about]]);asks(w.sent,'What is sent');el(a,'small','This is everything that will be sent. Undo does not cover what the tool does.')}
  else if(w.kind==='step'){el(a,'b',w.title);askedFacts(a,w.facts||[]);if(w.picture){let i=el(a,'img','','aimed');i.src=w.picture;i.alt='Part of the window, with a red ring around the place that would be pressed'}if(w.sent)asks(w.sent,'What is sent');if(w.note)el(a,'small',w.note);el(a,'small','If you decline without saying what to change, this is not asked again in this task.')}
  else{el(a,'b',w.new?'Create this file?':'Change this file?');askedFacts(a,[['File',w.path]]);asks(w.diff,'The change',true)}

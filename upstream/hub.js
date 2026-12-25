@@ -41,7 +41,7 @@ function hubReceive(v){hubProgress[v.key]=v;let row=document.querySelector(`[dat
  firstProgress(v)}
 // The model in the owner's oMLX: tested only when somebody presses this.
 let controlTesting=false
-function controlTest(box,key,done){let b=btn(box,'refresh-cw',controlTesting?'Testing…':'Test it now',async()=>{if(controlTesting)return;controlTesting=true;b.disabled=true;b.querySelector('span').textContent='Testing…';message('Testing with four questions. The model is loaded as for an answer.');try{let v=await hubAsk('controls',{key});message(v.notice)}catch(e){message(e.message)}finally{controlTesting=false;done()}});b.disabled=controlTesting;b.title='Four questions about working with controls. The model is loaded as for an answer.';return b}
+function controlTest(box,key,done){let b=btn(box,'refresh-cw',controlTesting?'Testing…':'Test it now',async()=>{if(controlTesting)return;controlTesting=true;b.disabled=true;b.querySelector('span').textContent='Testing…';b.setAttribute('aria-label','Testing…');message('Testing with four questions. The model is loaded as for an answer.');try{let v=await hubAsk('controls',{key});message(v.notice)}catch(e){message(e.message)}finally{controlTesting=false;done()}});b.disabled=controlTesting;b.title='Four questions about working with controls. The model is loaded as for an answer.';return b}
 function progressText(v){let t=STATE_TEXT[v.state]||v.state;if(v.state==='DOWNLOADING'&&v.total)t+=` ${gb(v.done)} of ${gb(v.total)} (${Math.floor(100*v.done/v.total)}%)`+(v.speed?` · ${(v.speed/2**20).toFixed(1)} MB/s`:'')+(v.eta?` · about ${Math.ceil(v.eta/60)} min left`:'');if(v.note)t+=' · '+v.note;if(v.message&&v.state!=='DOWNLOADING')t+=' · '+v.message.replace(/^\w+Error: /,'');if(v.testing)t+=' · testing '+{text:'text',picture:'pictures',structured:'answers as data',tools:'tools',controls:'controls by number'}[v.testing];if(v.check?.ok&&v.state==='READY')t+=` · test answer passed, ${gb1(v.check.peak_gb*1e9)} memory used`;return t}
 // Memory: what each model needs against what is there (models.py, fit). Ranges, because a conversation differs between models. Every part says where its number comes from.
 let fitNow=null,fitSent=0,fitShown=0,fitOlder=()=>{}
@@ -74,7 +74,7 @@ function fitSay(){
 }
 function hubError(box,e){let p=el(box,'p',e.message,'toolerror');p.setAttribute('role','alert');return p}
 PAGES['Model']=async()=>{
- pane.dataset.page='Model';pane.replaceChildren();el(pane,'p','The AI model that answers your messages. Local models run on this Mac and work offline once downloaded. Cloud models send your messages to an online provider and only run when you choose one.','muted')
+ const back=keepFocus(pane);pane.dataset.page='Model';pane.replaceChildren();el(pane,'p','The AI model that answers your messages. Local models run on this Mac and work offline once downloaded. Cloud models send your messages to an online provider and only run when you choose one.','muted')
  if(doctorReport)drawDoctor(pane,doctorReport,(op,args)=>act(op,args))   // at the top, where the page opens after a check
  let v;try{v=await hubRefresh()}catch(e){return hubError(pane,e)}
  if(pane.dataset.page!=='Model')return
@@ -107,7 +107,7 @@ PAGES['Model']=async()=>{
   btn(b,'x','Cancel',()=>act('cancel',{key:d.key}))
  }
  let err=el(pane,'p','','toolerror');err.hidden=true;err.setAttribute('role','alert')
- const act=async(op,args)=>{err.hidden=true;try{let v=await hubAsk(op,args);if(v?.doctor!==undefined)doctorReport=v.doctor||null;await PAGES.Model();if(v?.notice)message(v.notice);if(v?.doctor)doctorShown();hubRefresh()}catch(e){err.textContent=e.message;err.hidden=false}}
+ const act=async(op,args)=>{err.hidden=true;try{let v=await hubAsk(op,args);if(v?.doctor!==undefined)doctorReport=v.doctor||null;await PAGES.Model();if(v?.notice)message(v.notice);if(v?.doctor)doctorShown();hubRefresh()}catch(e){if(!err.isConnected||!modal.open)return message(e.message,'OK',()=>{});err.textContent=e.message;err.hidden=false}}
  if(!hubOpen){el(pane,'h3','Browse Hugging Face');el(pane,'p','Find MLX and GGUF models, and see which are recommended for this Mac. DENBOX AI asks huggingface.co only after you open this. It sends the words you type and nothing about you; like any website, huggingface.co sees your internet address.','muted');btn(el(pane,'div','','row'),'search','Open the catalogue',()=>{hubOpen=true;PAGES.Model().then(()=>pane.querySelector('[aria-label="Search models"]')?.focus())})}
  else browseHub(v,err,act)
  if(v.installed.filter(m=>m.state==='READY'&&['bundled','llama'].includes(m.runtime)).length>1)btn(el(list,'div','','row'),'gauge','Measure two models…',()=>benchOpen())
@@ -128,7 +128,7 @@ PAGES['Model']=async()=>{
  if(v.token&&v.consent){let cr=el(cl,'div','','row'),cq=el(cr,'input');cq.placeholder='Find a hosted model';let cres=el(cl,'div','','checks');const cfind=async()=>{cres.replaceChildren();try{let r=await hubAsk('cloudmodels',{text:cq.value});for(let m of r.rows){let row=el(cres,'div','','check');icon(row,'cloud');let t=el(row,'div');el(t,'b',m.repo);btn(t,'check','Use in the cloud',()=>cact('usecloud',{model:m.repo},()=>'Cloud model chosen: '+m.repo+'. Before each answer you see what would be sent, and decide.',true))}icons()}catch(e){hubError(cres,e)}};cq.onchange=cfind;btn(cr,'search','Find',cfind)}
  icons()}
  drawCloud(v)
- icons();fitWatch(cur)
+ icons();fitWatch(cur);back()
 }
 let hubOpen=false   // set when the owner opens the catalogue; until then nothing is asked
 function browseHub(v,err,act){

@@ -17,6 +17,7 @@ _SHAPES = [
     ('OpenAI or similar key', r'sk-(?:proj-|svcacct-)?[A-Za-z0-9_-]{16,}'),
     ('Stripe key', r'(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{10,}'),
     ('GitHub token', r'gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}'),
+    ('GitLab token', r'glpat-[A-Za-z0-9_-]{20,}'),
     ('Slack token', r'xox[baprs]-[A-Za-z0-9-]{10,}'),
     ('AWS access key', r'(?:AKIA|ASIA)[0-9A-Z]{16}'),
     ('Google key', r'AIza[0-9A-Za-z_-]{30,}'),
@@ -25,9 +26,14 @@ _SHAPES = [
 _TOKENS = re.compile('|'.join(shape for _, shape in _SHAPES))
 _PEM = re.compile(r'-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|\Z)', re.S)
 _BEARER = re.compile(r'(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}')
-_URL_AUTH = re.compile(r'(?i)\b([a-z][a-z0-9+.-]*://)[^/\s:@]+:[^/\s@]+@')
+_URL_AUTH = re.compile(r'(?i)\b([a-z][a-z0-9+.-]{0,40}://)[^/\s:@]*:[^/\s@]+@')   # the name may be empty: redis://:password@host
 _QUERY = re.compile(r'(?i)([?&](?:token|access_token|api_key|apikey|key|sig|signature|password|secret)=)[^&#\s]+')
-_NAMED = re.compile(r'(?i)(?<![A-Za-z0-9_])((?:api[_-]?key|access[_-]?key|secret[_-]?key|private[_-]?key|client[_-]?secret|access[_-]?token|auth[_-]?token|token|secret|password|passwd|pwd|passphrase|seed[_-]?phrase|mnemonic)["\']?\s*[=:]\s*)(["\']?)[^\s"\',;}]{4,}')
+# A name may carry words in front of it (DB_PASSWORD, AWS_SECRET_ACCESS_KEY, clientSecret). "token" alone does so only for the known
+# kinds, so that the settings of a language model (eos_token) are not taken for secrets. A value in quotes goes up to its closing quote.
+# PASS and PW count only in capitals behind another word (DB_PASS, DB_PW), so that first_pass=True in a program does not.
+# A name starts where no earlier word is joined to it: tried at every joint, a long line of joined words would take minutes.
+_NAMED = re.compile(r'(?i)(?<![A-Za-z0-9])(?<![A-Za-z0-9][_-])((?:(?:[A-Za-z0-9]+[_-])*(?:[A-Za-z]*(?:password|passwd|passphrase|passwort|kennwort|secret|api[_-]?key|access[_-]?key|account[_-]?key|secret[_-]?key|private[_-]?key)|[A-Za-z]*pwd|(?-i:(?<=[A-Z0-9][_-])(?:PASS|PW))|(?:access|auth|refresh|api|github|gitlab|session|bot|npm|hf)[_-]?token|seed[_-]?phrase|mnemonic)'
+                    r'|(?<!_)token)["\']?\s*[=:]\s*)(["\']?)(?:(?<=")[^"\n]{4,}(?=")|(?<=\')[^\'\n]{4,}(?=\')|[^\s"\',;}]{4,})')
 _SAID = re.compile(r'(?i)\b(password|passcode|passphrase|pin)\s+(?:is|was)\s+["\'“]?([^\s"\'”,;]{4,})')   # only for secrets(): reports hold no such sentences
 _EMAIL = re.compile(r'(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}')
 _USERS = re.compile(r'/Users/(?!Shared/)[^/\s:"\']+')
