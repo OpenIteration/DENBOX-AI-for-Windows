@@ -44,8 +44,8 @@ systems are in [docs/SUPPORT.md](docs/SUPPORT.md), and how the app is made is in
 ## What leaves your PC
 
 Your chats are kept on your PC, and the answers of the app's own model are made there. The app goes online to get the model, after you press the button or send a message
-while there is none, and when you open the catalogue of models. Both are at huggingface.co, which then sees your internet address. A connected Ollama or LM Studio gets your question and may pass it on. If you choose a cloud model,
-Hugging Face and the company that runs the model get the text that you were shown and agreed to, for each answer anew, and Hugging Face gets your token. The window is drawn by Microsoft Edge
+while there is none, and when you open the catalogue of models. Both are at huggingface.co, which then sees your internet address. A connected Ollama or LM Studio gets your question and may pass it on. Cloud models are not part of this version,
+so no question goes to a provider of one. The window is drawn by Microsoft Edge
 WebView2, a part of Windows that can send diagnostic data to Microsoft. More about this is in [SECURITY.md](SECURITY.md).
 
 ## Help

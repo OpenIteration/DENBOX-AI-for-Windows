@@ -83,7 +83,7 @@
   const style = new CSSStyleSheet()
   // Models for messages with documents and for coding cannot be chosen, because Windows has neither yet.
   // Legal cases do not exist here yet, so none is offered: neither in the list on the left nor among the commands, see below. The service refuses them, too.
-  style.replaceSync('.shortcut:has(> kbd:empty), [onclick="newCase()"], #codebutton, #agentuse, #talkbutton, #support, header [title="Workspace"], [title="Read aloud or stop"], .routes label:has(select:is([aria-label^="Messages with documents"], [aria-label^="Coding and agent tasks"])) { display: none } kbd { font-family: inherit }')
+  style.replaceSync('.shortcut:has(> kbd:empty), [onclick="newCase()"], #codebutton, #agentuse, #talkbutton, #support, header [title="Workspace"], [title="Read aloud or stop"], [title="Open as a new file in Code"], .perms > h3, .perms .perm, .routes label:has(select:is([aria-label^="Messages with documents"], [aria-label^="Coding and agent tasks"])) { display: none } kbd { font-family: inherit }')
   // Nothing in an answer is drawn over what stands beside it, so no formula covers a question of the app. And a message from the person has the direction of its own script.
   style.insertRule('.assistant { clip-path: inset(-4px) }')
   style.insertRule('.bubble, #heading, #rooms button span { unicode-bidi: plaintext }')
@@ -196,6 +196,7 @@
       'Models in MLX format, and model files other than the three that Preferences, Model, names.',
       'Scheduled tasks, skills, plugins and connected tools.',
       'Legal cases.',
+      'Cloud models. Answers come from this PC, or from Ollama or LM Studio on it.',
       'Performance modes, readings of heat and battery, safe mode and repairs.',
       'Showing the assistant in a small window or beside the clock, and leaving a tip.',
       'Buttons for these things are not shown. A page of Preferences that is about one of them says so in its first line.'],
@@ -215,9 +216,12 @@
     marked.use({renderer: {checkbox: ({checked}) => checked ? '☑ ' : '☐ ', html: ({text}) => text.replace(other, '&lt;')}})   // DOMPurify still looks at everything afterwards
     DOMPurify.sanitize = (text, rules) => {
       const all = clean.call(DOMPurify, text, {...rules, ALLOWED_TAGS: TAGS, ALLOWED_ATTR: ['href', 'class', 'start'], RETURN_DOM: true})
-      for (const a of all.querySelectorAll('a[href]')) {   // no link opens here, so its address stands behind its words
-        const at = a.getAttribute('href').replace(/^mailto:/i, '')
-        if (/^(https?:|mailto:)/i.test(a.getAttribute('href')) && !at.startsWith(a.textContent.trim() || ' ')) a.after(` (${at})`)
+      // No link opens here, so its address stands behind its words, once. The page adds it too, so it gets no link to treat; the address stays to be read on hovering.
+      for (const a of all.querySelectorAll('a[href]')) {
+        const href = a.getAttribute('href'), at = href.replace(/^mailto:/i, '')
+        if (href && !href.startsWith('#') && !at.startsWith(a.textContent.trim() || ' ')) a.after(` (${at})`)
+        a.title = href
+        a.removeAttribute('href')
       }
       for (const part of all.querySelectorAll('p, ul, ol, h1, h2, h3, h4, h5, h6, blockquote, table')) part.dir = 'auto'   // Arabic and Hebrew begin on the right
       return all.innerHTML
@@ -258,6 +262,13 @@
       if (v.stay === 'restart' && chatComing) { chatComing.count = 1; chatOpened() }   // the service was started again: the answer to `opened` will not come
       if (v.notice && !v.stay) { clearTimeout(timer); timer = setTimeout(noticeRest, Math.max(2300, Math.min(15000, v.notice.length * 60))) }   // time enough to read it
     }
+    // A file that came with a chat cannot be shown here yet. The page opens the newest one by itself, then with a third argument; that is passed over.
+    window.loadFile = (name, slot, quiet) => { if (quiet === undefined) message('Files cannot be opened on Windows yet. They are kept with the chat.') }
+    // A model that could not be tried, because something of the app or of Windows is in the way, did not fail its test: no smaller one is offered for that.
+    const look = setupLook, short = setupWords
+    window.setupLook = v => v.broken && v.state === 'INSTALLED' ? {id: 'cut', icon: 'triangle-alert', text: 'The AI model is on this PC, but it could not be tried. ' + sentence(v.message || v.error || ''), go: ['check', 'Try again']} : look(v)
+    // The line below the message box says "waiting for the internet" also when Hugging Face was reached and is busy.
+    window.setupWords = () => { const w = short(); return w && typeof firstNow()?.lost === 'string' ? [w[0].replace('waiting for the internet', 'waiting for Hugging Face'), w[1]] : w }
     const keys = commandKeys   // it takes the list of commands over when all are there
     window.commandKeys = filter => { drop('dialog[open] button', GONE); keys(filter) }
     windowsHelp()
@@ -269,19 +280,26 @@
     document.querySelectorAll('#char-talk option').forEach(o => { if (o.value.startsWith('Voice')) o.remove() })
     for (const id of ['char-top', 'char-menubar']) { const s = document.getElementById(id); if (s) { s.previousSibling.remove(); s.remove() } }
     drop('dialog .settings button', ['Small window on top', 'Back to the usual window'])
+    drop('dialog[open] button', ['Set up cloud'])   // build.ps1 leaves the files for cloud models out
+    document.querySelectorAll('dialog h3').forEach(h => {
+      if (h.textContent === 'What DENBOX sees now') h.closest('section')?.remove()   // the look of Help at this PC is not on Windows yet
+      if (h.textContent !== 'Cloud AI (optional)') return
+      h.nextElementSibling?.remove()
+      h.replaceWith(Object.assign(document.createElement('p'), {className: 'muted', textContent: 'Cloud models are not part of this version of DENBOX AI for Windows.'}))
+    })
     document.querySelectorAll('dialog .settings h3').forEach(h => { if (h.textContent === 'Window') h.remove() })
   }).observe(document, {childList: true, subtree: true})
   // The page and Help come from the Mac app, which can do more. What Windows cannot do yet says so where it stands, and its controls are off.
   const LATER = 'DENBOX AI cannot do this on Windows yet. What stands here describes the Mac app.'
   const ONLY_MAC = ['Schedule', 'Voice', 'Tools', 'Skills', 'Plugins', 'Computer use']
   const PARTLY = {
-    Setup: 'The checks of this PC work on Windows. The part about permissions describes the Mac app: DENBOX AI on Windows needs none of them so far.',
+    Setup: 'The checks of this PC work on Windows. DENBOX AI needs no permissions here, so none is listed.',
     Performance: 'Of this page only the advice for PerfLimiter, at its end, works on Windows so far. The other settings are kept, but they change nothing yet, and DENBOX AI does not save power by itself.',
     Diagnostics: 'Of this page Run Full Diagnostics and Export Diagnostic Report work on Windows so far.'
   }
   const ARTICLES = {
-    performance: LATER, voice: LATER, 'computer-use': LATER, tools: LATER, microphone: LATER, 'safe-mode': LATER,
-    offline: 'Of what needs the internet, only finding and downloading a model, and cloud models, exist on Windows so far.',
+    performance: LATER, voice: LATER, 'computer-use': LATER, tools: LATER, microphone: LATER, 'safe-mode': LATER, cloud: LATER,
+    offline: 'Of what needs the internet, only finding and downloading a model exists on Windows so far.',
     'no-model': 'A model folder cannot be chosen on Windows yet.',
     'own-model': 'On Windows only the GGUF files that Preferences, Model, names can be used so far. A folder or an MLX model cannot.',
     slow: 'The page Performance does not show memory pressure, temperature or the speed of the last answers on Windows yet.',

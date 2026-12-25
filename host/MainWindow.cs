@@ -337,10 +337,19 @@ sealed class MainWindow : Form {
     base.WndProc(ref m);
   }
 
-  /// Closing ends a backup that is being written, so the person is asked. Not when Windows itself ends: that may not wait.
+  bool asking;   // the question is on screen; an installer or a second start asks to close again and again meanwhile
+
+  /// Closing ends a backup that is being written, so the person is asked, once. Not when Windows itself ends: that may not wait.
   protected override void OnFormClosing(FormClosingEventArgs e) {
     const string text = "A backup is still being saved. If you close DENBOX AI now, there will be no backup.\n\nClose it anyway?";
-    if (BackupRuns && !Failed && e.CloseReason == CloseReason.UserClosing) e.Cancel = !(MayClose?.Invoke(text) ?? MessageBox.Show(this, text, "DENBOX AI", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes);
+    if (BackupRuns && !Failed && e.CloseReason == CloseReason.UserClosing) {
+      if (asking) e.Cancel = true;
+      else try {
+        asking = true;
+        e.Cancel = !(MayClose?.Invoke(text) ?? MessageBox.Show(this, text, "DENBOX AI", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes);
+      }
+      finally { asking = false; }
+    }
     base.OnFormClosing(e);   // after the question, because OneCopy stops listening here when the window really closes
   }
 

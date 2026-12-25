@@ -98,7 +98,9 @@ class Said(unittest.TestCase):
         host = self.text('host/MainWindow.cs'); menu = host.split('Editing = [')[1].split(']')[0]
         self.assertIn('AreBrowserAcceleratorKeysEnabled = ', host); self.assertIn('if (!Editing.Contains(e.MenuItems[n].Name)) e.MenuItems.RemoveAt(n)', host)
         self.assertEqual(set(menu.replace('"', '').split(', ')) & {'reload', 'back', 'forward', 'saveAs', 'print'}, set()); self.assertIn('"copy"', menu)
-        self.assertRegex(host, r'if \(BackupRuns && !Failed && e\.CloseReason == CloseReason\.UserClosing\) e\.Cancel = ')
+        # Asked about only while a backup runs and only when a person or the installer closes, and never a second question over the first.
+        self.assertRegex(host, r'if \(BackupRuns && !Failed && e\.CloseReason == CloseReason\.UserClosing\) \{\s+if \(asking\) e\.Cancel = true;\s+else try \{')
+        self.assertRegex(host, r'finally \{ asking = false; \}')
 
 
 class Packed(unittest.TestCase):
@@ -189,7 +191,19 @@ class Leave(unittest.TestCase):
         self.assertEqual(self.said(False), '')   # nothing is deleted, so there is nothing to say
         self.assertEqual(self.said(True), os.path.realpath(other) + '\n')
         self.assertFalse(os.path.lexists(self.root)); self.assertEqual((other / 'history.db').read_text(), 'chats')
-        script = (ROOT / 'installer/DENBOX.iss').read_text('utf-8'); self.assertIn('ExecAndCaptureOutput(', script); self.assertIn("are still in ' + Said.StdOut[0]", script)
+        script = (ROOT / 'installer/DENBOX.iss').read_text('utf-8'); self.assertIn('ExecAndCaptureOutput(', script); self.assertIn("for I := 0 to GetArrayLength(Said.StdOut) - 1 do Places := Places + #13#10 + Said.StdOut[I];", script)
+        # Asked a second time whether the app is closed: after the question, and before leave.py deletes.
+        step = script[script.index('procedure CurUninstallStepChanged'):]
+        self.assertEqual(step.count('if not Closed() then'), 2); self.assertLess(step.index('mbConfirmation'), step.rindex('if not Closed() then')); self.assertLess(step.rindex('if not Closed() then'), step.index('leave.py'))
+
+    def test_folders_inside_on_another_disk_are_named(self):
+        """The person has moved only the models, say, and left a link. What it points to stays, so it is named too."""
+        other = self.home / 'große Platte'; (self.root / 'data/models').mkdir(exist_ok=True); (self.root / 'data/models').rename(other); (other / 'model.gguf').write_text('a model')
+        if sys.platform == 'win32': __import__('_winapi').CreateJunction(str(other), str(self.root / 'data/models'))
+        else: (self.root / 'data/models').symlink_to(other, True)
+        self.assertEqual(self.said(False), '')
+        self.assertEqual(self.said(True), os.path.realpath(other) + '\n')
+        self.assertFalse(os.path.lexists(self.root)); self.assertEqual((other / 'model.gguf').read_text(), 'a model')
 
     def test_an_ordinary_folder_needs_no_word(self): self.assertEqual(self.said(True), '')
 

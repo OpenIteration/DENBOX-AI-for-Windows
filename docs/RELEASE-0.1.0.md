@@ -73,7 +73,7 @@ After a long answer, the next question may take longer, because the model reads 
 |---|---|
 | Windows | Windows 11, 64 bit. Not Windows 11 in S mode, which opens only apps from the Microsoft Store. Windows 10 from version 2004 may work, but we do not support it, and Microsoft ended its support in October 2025. Tested on neither, only on GitHub's Windows Server 2025 |
 | Processor | Intel or AMD, 64 bit. Not made for ARM (Snapdragon) |
-| Memory | In our test the models took about 1.2, 2.3 and 3.1 GB and the window about 0.5 GB, so 8 GB should be enough for the first two. A model is taken only if it needs no more than a third of the memory and no more than is free. We have not tried a PC with 8 GB |
+| Memory | In our test the two larger models took about 2.3 and 3.1 GB. In a test of an earlier build the smallest took about 1.2 GB and the window about 0.5 GB. So 8 GB should be enough for the first two. A model is taken only if it needs no more than a third of the memory and no more than is free. We have not tried a PC with 8 GB |
 | Disk | 3 to 6 GB free: about 0.1 GB for the app, 0.6 to 2.5 GB for the model, and 2 GB that stay free. A download starts by itself only if 6 GB stay free after it; the button does it with less |
 | Also | Microsoft Edge WebView2, which most PCs have. If not, DENBOX AI says so and names Microsoft's page |
 | Also | The Microsoft Visual C++ Redistributable (X64), which many PCs have. **DENBOX AI does not come with it.** If it is missing or too old, DENBOX AI says so and names [Microsoft's page](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist) |

@@ -251,7 +251,8 @@ Step 'everything is to go, but the chats are in another place' {
   $far = "$folder\große Platte"; New-Item $far, $data -ItemType Directory -Force | Out-Null; 'made up' | Set-Content "$far\history.db"
   New-Item "$data\data" -ItemType Junction -Value $far | Out-Null
   $null = Start-AsThem $uninstall '/VERYSILENT /NORESTART /data=delete'
-  Get-Window 'Uninstall' "are still in $far" 'uninstall-elsewhere' 60; $null = [Win]::Press($window, 'OK')
+  Get-Window 'Uninstall' 'are still here' 'uninstall-elsewhere' 60
+  Is ([Win]::Says($window).Contains($far)) 'and it names the place' ''; $null = [Win]::Press($window, 'OK')
   Is (Wait-For { !(Test-Path $app) -and !(Test-Path $data) } 30) 'the app and the link are gone' ''
   Is (Test-Path "$far\history.db") 'the chats are where the message says' $far
 }

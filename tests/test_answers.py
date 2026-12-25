@@ -357,6 +357,27 @@ class Answers(unittest.TestCase):
         self.assertEqual(t.until(lambda p: 'rows' in p)['rows'], [])
         self.until(lambda: not StandIn.last.busy); self.assertEqual((StandIn.open, self.saved()), (1, []))
 
+    def test_a_deleted_message_does_not_stay_as_the_name_of_the_chat(self):
+        """The store names a chat after its first question. Deleting that message takes its words out of the name, too."""
+        t = self.talk()
+        def name():
+            with contextlib.closing(sqlite3.connect('history.db')) as db: return db.execute('select title from rooms where id=?', (self.room,)).fetchone()[0]
+        def said(q):
+            turn = self.ask(t, q)[0]; t.done(); return turn
+        long = 'I am leaving because Priya Sharma does not let me   work in peace'
+        first, kept = said(long), said('what now')
+        self.assertIn('Priya', name())
+        rows = t.do(action='deleteMessage', id=first)[0]['rooms']
+        self.assertEqual(name(), 'what now'); self.assertNotIn('Priya', json.dumps(rows))
+        second = said('and then'); t.do(action='deleteMessage', id=second); self.assertEqual(name(), 'what now', 'a later message gives no name')
+        t.do(action='update', id=self.room, key='title', value='My plans'); t.do(action='deleteMessage', id=kept)
+        self.assertEqual(name(), 'My plans', 'a name that a person gave stays')
+        t.do(action='new'); self.room = t.do(action='load')[0]['current']
+        turn = said(long); self.room = t.do(action='duplicate', id=self.room)[0]['current']
+        self.assertTrue(name().startswith('Copy of I am leaving'))
+        with contextlib.closing(sqlite3.connect('history.db')) as db: turn = db.execute('select id from turns where room=?', (self.room,)).fetchone()[0]
+        t.do(action='deleteMessage', id=turn); self.assertEqual(name(), 'New chat')
+
     def test_the_end_of_the_app_and_a_crash(self):
         t = self.talk()
         self.ask(t, 'endless'); t.more(); time.sleep(1.2); t.more()

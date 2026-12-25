@@ -27,6 +27,19 @@ class Unopened(BaseException):
     """The chats were closed and cannot be opened again. Nothing can go on, so nothing below may catch it."""
 
 
+def renamed_for(store, turn):
+    """A chat is named after its first question. When that message is deleted, its words do not stay as the name, which would also go out in an export."""
+    db = store.db
+    row = db.execute('select room,slot from turns where id=?', (turn,)).fetchone()
+    if not row or row[0] != store.current: return   # nothing is deleted then
+    title = db.execute('select title from rooms where id=?', (row[0],)).fetchone()[0]
+    prefix = re.match('(?:Branch · |Copy of )*', title)[0]   # as copies of a chat are named
+    named = lambda q: ' '.join((q or '').split())[:58]
+    if not any(made and title == (prefix + made)[:64] for made in (named(q) for q, in db.execute('select question from turns where room=? and slot=?', row))): return
+    rest = db.execute('select question from turns where room=? and slot<>? and active=1 order by slot limit 1', row).fetchone()
+    db.execute('update rooms set title=? where id=?', ((prefix + named(rest[0]))[:64] if rest and named(rest[0]) else 'New chat', row[0]))
+
+
 class Service:
     def __init__(self, store):
         self.path, self.unpacked, self.gone = pathlib.Path(store).resolve(), None, False   # what is in a checked backup; whether the page still shows the data before a change
@@ -110,6 +123,7 @@ class Service:
             if self.answers.temporary(x['id']): x = x | {field: self.words.hide(str(x[field])[:TYPED if action == 'draft' else 12000])}
         if action == 'more' and x.get('turn'):   # the page wants to show this message: all that is needed for it, at once
             store.limit = max(store.limit, store.db.execute('select count(*) from turns where room=? and active=1 and slot>=(select slot from turns where id=? and room=?)', (store.current, x['turn'], store.current)).fetchone()[0])
+        if action == 'deleteMessage': renamed_for(store, int(x['id']))
         result = store.manage({k: v for k, v in x.items() if v is not None})   # a missing field and null mean the same
         if action == 'draft':
             self.typed.pop(x['id'], None)

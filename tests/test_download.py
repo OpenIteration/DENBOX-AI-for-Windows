@@ -1,10 +1,10 @@
 """service/download.py through the real loop of the service, with a made-up Hugging Face and a stand-in for the model. No test goes online."""
-import collections, contextlib, hashlib, json, os, pathlib, re, shutil, threading, time, unittest, unittest.mock, urllib.error
+import collections, contextlib, errno, hashlib, json, os, pathlib, re, shutil, threading, time, unittest, unittest.mock, urllib.error
 
 import test_answers, test_backends
 from test_answers import StandIn
 from test_servers import Keys
-import backends, backup, download, guard, hardware, hub, online, places, servers
+import backends, backup, download, engine, guard, hardware, hub, online, places, servers
 
 DATA = test_backends.GGUF + bytes(range(256)) * 4000   # about 1 MB
 KEY, FILE, PART = (f(backends.MODELS[0]) for f in (download.key, download.file, download.part))
@@ -79,6 +79,34 @@ class Site(unittest.TestCase):
 
 
 class Download(Site):
+    def test_a_network_that_is_down_is_not_the_disk(self):
+        """Windows says some drops of a connection as a plain OSError, at the start of a request or in its middle. It goes on by itself."""
+        class Cut(Reply):
+            def read1(self, n):
+                if self.at: raise OSError(errno.ENETDOWN, 'the network is down')
+                return super().read1(n)
+        self.answers = [lambda s: OSError(errno.ENETUNREACH, 'unreachable'), lambda s: Cut(DATA, s), lambda s: urllib.error.HTTPError('x', 429, 'x', {}, None)]
+        t = self.talk(); self.press(t); said = []
+        def ready(p):
+            said.extend([p['modelProgress']['lost']] if p.get('modelProgress', {}).get('lost') else [])
+            return p.get('modelProgress', {}).get('state') == 'READY'
+        t.until(ready)
+        self.assertEqual((self.asked, (self.home / FILE).read_bytes()), ([None, None, 100_000, 100_000], DATA))
+        self.assertEqual(sorted({str(s) for s in said}), ['Hugging Face is busy at the moment.', 'True'])   # no connection, then a busy site; never a word about the disk
+
+    def test_what_is_in_the_way_of_the_test_is_not_held_against_the_model(self):
+        """A part of the app or of Windows that is missing says nothing about the model: it is not marked, no smaller one is offered for it, and it can be tried again."""
+        for why in (guard.NOT_MADE, engine.MISSING):
+            with self.subTest(why):
+                def cannot(model): raise engine.EngineError(why)
+                with unittest.mock.patch.object(StandIn, '__enter__', cannot):
+                    t = self.talk()
+                    if (self.home / FILE).exists(): self.models(t, 'check', key=KEY)
+                    else: self.press(t)
+                    said = self.comes(t, 'INSTALLED'); self.assertEqual((said['broken'], said['message']), (True, why))
+                    v = self.models(t, 'list'); self.assertEqual((v['first']['state'], v['first']['broken'], v['first']['error']), ('INSTALLED', True, why)); self.assertNotIn('bad', self.noted()); t.end()
+        t = self.talk(); self.comes(t, 'READY'); self.assertFalse((self.home / 'download.json').exists())   # tried again at the next start
+
     def test_one_press_and_then_it_answers(self):
         t = self.talk(); v = self.models(t, 'list')
         self.assertEqual((v['first'], v['installed'], v['downloads'], v['paused'], self.asked), (None, [], [], [], []))   # nothing before the press

@@ -17,6 +17,11 @@ KEEP = 32   # tokens in a row that are worth moving, see `goes_on`
 BROKEN = 'The model engine stopped in the middle of the answer. This PC may be short of memory: close other programs and try again.'
 
 
+# What is in the way here says nothing about a model.
+NO_ENGINE = 'This copy of DENBOX AI has no model engine.'
+MISSING = 'A file of the model engine, or a part of Windows that it needs, is missing. Install or unpack DENBOX AI again.'
+
+
 class EngineError(ValueError):
     """The text is for the person."""
 
@@ -39,7 +44,7 @@ def why(log, code):
     if re.search(r'failed to allocate|out of memory|insufficient memory|bad allocation', text, re.I): return 'There is not enough free memory for this model. Close other programs, or choose a smaller model.'
     if 'unknown model architecture' in text: return 'The model engine does not support this kind of model.'
     if 'chat template parsing error' in text: return 'The chat template of this model cannot be read, so it was not started.'
-    if code == 0xC0000135: return 'A file of the model engine, or a part of Windows that it needs, is missing. Install or unpack DENBOX AI again.'
+    if code == 0xC0000135: return MISSING
     found = re.search(r'error loading model: (?!llama_model_loader: failed to load)(?:error loading model \w+: )?(.+)|gguf_init_from_\w+: (.+)', text)
     said = re.sub(r"'?(?:[A-Za-z]:|\\)?[\\/](?:[^'\n]*[\\/])?([^'\\/\n]+)'?", r'\1', next(filter(None, found.groups()))) if found else ''
     return f'The model engine could not load this model ({" ".join(said.split())[:110] or f"it ended with code {code}"}).'
@@ -67,7 +72,7 @@ class Model:
 
     def start(self):
         """Returns when the model can answer."""
-        if not (self.folder / PROGRAM).is_file(): raise EngineError('This copy of DENBOX AI has no model engine.')
+        if not (self.folder / PROGRAM).is_file(): raise EngineError(NO_ENGINE)
         if not self.file.is_file(): raise EngineError('The file of this model is not where it was.')
         env = {k: os.environ[k] for k in KEPT if k in os.environ} | dict(LLAMA_API_KEY=self.key)
         with self.lock:

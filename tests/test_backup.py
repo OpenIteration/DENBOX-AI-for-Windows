@@ -282,6 +282,17 @@ class Restore(Data):
             change(about)
             z.writestr('manifest.json', json.dumps(about))
 
+    def test_what_the_mac_left_out_is_said(self):
+        """The list of an incomplete backup of the Mac app says which parts are missing. The person reads it before the restore."""
+        self.start(); self.end(); shutil.copy('history.db', self.root / 'good.db'); shutil.copy('history.db', 'good.db'); self.start()
+        for without, words in ((['history', 'nameless', 'files', 'made up', 7], ('history was damaged', 'stay on this PC', 'could not be read and are not in it')), ('history', ()), (None, ())):
+            with self.subTest(without=without):
+                self.made_up(change=lambda about: about.update(without=without) if without else None)
+                said = self.act('backupRestore', path=self.picked('bad.zip'))[0]['restoreCheck'].get('without')
+                if not words: self.assertIsNone(said)
+                for part in words: self.assertIn(part, said)
+                self.assertNotIn('made up', said or ''); self.act('restoreCancel')
+
     def test_hostile(self):
         """Archives that fit their own list, but would write somewhere else, fill the disk, or are no history."""
         self.start()

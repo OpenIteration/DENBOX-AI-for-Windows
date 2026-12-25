@@ -1,6 +1,6 @@
 """What the uninstaller asks of the app before its files go:   python -I -B leave.py <the folder "DENBOX AI" with the data> [delete]
 It takes back what the app has changed in Windows for this person. With `delete`, the person has also said yes to deleting the whole folder and the saved keys.
-It then prints where chats still are, if they are in another place; installer/DENBOX.iss tells the person."""
+It then prints where chats and other data still are, one place on each line, if they are in another place; installer/DENBOX.iss tells the person."""
 import os, pathlib, shutil, stat, sys, time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -58,19 +58,22 @@ def folder(root, seconds=15):
 
 
 def elsewhere(root):
-    """Where the chats stay: the person has put only their folder in another place and left a link. '' when there is no such link."""
-    return os.path.realpath(root / 'data') if linked(root / 'data') else ''
+    """Where data stays: the person has put the folder with the chats, or one inside it, in another place and left a link."""
+    data = root / 'data'
+    if linked(data): return [os.path.realpath(data)]
+    try: return [os.path.realpath(p) for p in sorted(data.iterdir()) if linked(p)]
+    except OSError: return []
 
 
 def leave(root, delete=False):
     """One step that fails does not stop the others."""
-    bad, still = 0, elsewhere(root) if delete else ''
+    bad, still = 0, elsewhere(root) if delete else []
     for step in (rights, places, *((keys, folder) if delete else ())):
         try: step(root)
         except Exception as e:
             print(f'{step.__name__}: {type(e).__name__}', file=sys.stderr)
             bad += 1
-    if still: print(still)
+    for place in still: print(place)
     return bad
 
 

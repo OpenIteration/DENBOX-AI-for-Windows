@@ -21,6 +21,8 @@ STRAYS = 'Some files of Knowledge were not in the list of your documents. They a
 BUSY = 'Files are still being added. Wait until they are done, or stop them.'
 ALONE = 'The list of your documents was lost or empty, so Knowledge begins anew. The documents are kept, under other names, in the folder knowledge\\%s of the data folder. Add the ones you still need again.'
 FULL = '%s could not be saved. Check that there is free disk space.'
+KEPT_APART = 'The copy of %s in DENBOX AI had been changed. The changed copy is kept in the folder knowledge\\aside of the data folder.'
+OPEN_ELSEWHERE = 'Close the changed copy of %s in the other program, then add the file again.'
 BROKEN = 'Knowledge could not be opened. Its file may be damaged, or in use by another program. Nothing was changed.'
 HELD = 'Close this document in the other program, then remove it. Nothing was removed.'
 OURS = '\n\nNumbered passages from the owner\'s own documents'   # block() begins with it
@@ -182,7 +184,7 @@ class Shelf:
         with self.opened() as db:
             if not busy: self.tidy(db)
             v = mac.listing(db)
-            for d in v['docs']: d['meaning'] = 1 if d['meaning'] else 0
+            for d in v['docs']: d['meaning'], d['note'] = 1 if d['meaning'] else 0, d['note'].replace(' Press Read again in a few minutes.', ' Choose Read the file again in a few minutes.')
             return v | dict(adding=busy)
 
     def act(self, x):
@@ -206,6 +208,13 @@ class Shelf:
                 return [say(self.view()), *self.told()]
             if op == 'open':
                 with self.opened() as db: return [dict(openFile=mac.original(db, x.get('doc') or 0).name), say(True)]
+            if op == 'again':   # what could not be read when it was added, as a backup of the Mac app can bring along, is read once more from our copy
+                with self.opened() as db:
+                    doc = int(x.get('doc') or 0)
+                    kept = mac.original(db, doc)
+                    name = db.execute('select name from docs where id=?', (doc,)).fetchone()[0]
+                self.add([str(kept)], [name])
+                return [say(self.view()), *self.told()]
             if op == 'search':
                 threading.Thread(target=self.tried, args=(x['id'], (x.get('text') or '')[:500]), daemon=True).start()   # it reads every copy that it names
                 return []
@@ -219,21 +228,22 @@ class Shelf:
 
     # ---- adding
 
-    def add(self, paths):
+    def add(self, paths, names=None):
+        """`names`: what the person calls these files, when that is not the name of the file."""
         if self.adding(): raise Refused(BUSY)
         self.halt = False
-        self.thread = threading.Thread(target=self.work, args=(paths,), daemon=True)
+        self.thread = threading.Thread(target=self.work, args=(paths, names), daemon=True)
         self.thread.start()
 
     def say(self, text):
         if self.halt: raise Halt
         self.later(lambda: [dict(knowledge=dict(progress=dict(status=text)))])
 
-    def work(self, paths):
+    def work(self, paths, names=None):
         added, failed = [], []
         try:
             for n, path in enumerate(paths, 1):
-                name = files.clean(path)
+                name = names[n - 1] if names else files.clean(path)
                 step = lambda s: self.say(f'{s} ({n} of {len(paths)})')
                 self.reader = reader = files.Reader()   # one that was stopped reads nothing more
                 try:
@@ -264,12 +274,15 @@ class Shelf:
         if ext not in mac.TYPES: raise Refused(f'{name}: this kind of file cannot be searched yet. Use PDF, Word, text, Markdown, CSV, PowerPoint, Excel or a picture.')
         name, raw = files.taken(path)
         files.kind(raw, ext)
-        copy = files.DRAFTS / (uuid.uuid4().hex + ext)   # attach.py clears the drafts of what a crash has left
+        copy, digest = files.DRAFTS / (uuid.uuid4().hex + ext), ''   # attach.py clears the drafts of what a crash has left
         copy.parent.mkdir(exist_ok=True)
         try:
             copy.write_bytes(raw)
             digest = mac.sha256(copy)
-            for old in (mac.ROOT / 'originals').glob(digest[:24] + '.*'): os.chmod(old, 0o600)   # Windows replaces no file that may only be read
+            for old in (mac.ROOT / 'originals').glob(digest[:24] + '.*'):
+                if old.is_symlink(): continue
+                if mac.sha256(old) == digest: os.chmod(old, 0o600)   # Windows replaces no file that may only be read
+                else: self.keep(old, name)   # what a person has saved into our copy is theirs
             def read(_):
                 try: found = reader.read(raw, ext, PAGES, SCANS, SECONDS)
                 except engine.Stopped: raise Halt from None
@@ -285,7 +298,22 @@ class Shelf:
                     with db:
                         for table, column in (('docs', 'id'), ('chunks', 'doc')): db.execute(f'update {table} set {column}=? where {column}=?', (used + 1, row['id']))
             if foreign(path): self.mark(mac.ROOT / 'originals' / row['stored'])
-        finally: copy.unlink(missing_ok=True)
+        finally:
+            copy.unlink(missing_ok=True)
+            for old in (mac.ROOT / 'originals').glob(digest[:24] + '.*') if digest else ():   # also a copy that was there already may only be read
+                if old.is_file() and not old.is_symlink():
+                    with contextlib.suppress(OSError): os.chmod(old, 0o400)
+
+    def keep(self, file, name):
+        """A copy of ours that was changed goes to where tidy() keeps what is not in the list, before add() would write over it."""
+        aside = mac.ROOT / 'aside'
+        if aside.is_symlink() or aside.exists() and not aside.is_dir(): raise Refused(FULL % name)   # not a folder of this app
+        aside.mkdir(exist_ok=True)
+        n, to = 1, aside / file.name
+        while os.path.lexists(to): n += 1; to = aside / f'{file.stem} ({n}){file.suffix}'
+        try: os.replace(file, to)
+        except PermissionError: raise Refused(OPEN_ELSEWHERE % name) from None
+        self.news.append(dict(notice=KEPT_APART % name))
 
     def named(self):
         """The highest number of a document that an assistant knows. The list of documents can be newer than that."""

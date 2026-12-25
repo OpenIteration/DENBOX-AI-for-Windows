@@ -20,11 +20,8 @@ Nothing is released. Only the newest state of `main` gets corrections. Nothing i
 - **Known models only.** The engine opens only models on the list of the app, compared by size and SHA-256 before every load.
 - **The page stays alone.** The window shows only the app's own page and runs no script from elsewhere. The host refuses other addresses, new windows, downloads and permissions, and checks every message.
   WebRTC, a way for pages to connect directly, does not pass the host. The app takes it out of the page. On GitHub's server nothing came through, neither from the page nor from an empty frame in it.
-- **Keys** for Ollama and LM Studio, and the token for Hugging Face, are kept by the Windows Credential Manager, and are in no backup or report.
-- **Cloud answers only after a yes.** They are off until you agree, save a token and choose a cloud model. Then, before each answer, the app shows the text that would go out, and a yes counts once, for that
-  text, chat and model. The text of attached files stays here unless you ask to see it in that question, and each thing that looks like a password or key needs a tick of its own; the search for those can miss some.
-  Temporary chats, legal cases, and what came from Knowledge, the agent or your voice are refused. You can take the consent back at any time; that also ends an answer on its way, and neither a restored backup nor chats
-  read out of a damaged history bring the consent back. What was already sent cannot be called back. This was tried on a Mac with a made-up provider, not yet on Windows.
+- **Keys** for Ollama and LM Studio are kept by the Windows Credential Manager, and are in no backup or report.
+- **No cloud models in this version.** The app as it is built has no part that sends a question to a provider of cloud models, and it says so where the page offered them.
 - **Model downloads** come from huggingface.co over HTTPS, and their SHA-256 is compared before they are used.
 
 The details, with what was tried and what was not, are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
@@ -44,7 +41,7 @@ The details, with what was tried and what was not, are in [docs/ARCHITECTURE.md]
 - **A company or a protection program** that has put a certificate of its own into Windows can read what the app sends over HTTPS and what it gets, as with a browser. The app follows Windows there.
 - **Another program that you start** has the same rights as DENBOX AI, and can read what you can read.
 - **Ollama and LM Studio** are programs of others. What they do with your question is up to them.
-- **Hugging Face and the companies behind its cloud models** decide what they keep of the text you send them, and may charge your account.
+- **Hugging Face** sees your internet address and what you ask it for: the model you download, and the words you browse its catalogue with.
 - **WebView2 is Microsoft's.** The app switches SmartScreen off, because this window opens no website, and tells WebView2 not to send crash files to Microsoft. It cannot switch off the rest: Microsoft writes that
   WebView2 always collects required diagnostic data, and optional data by the setting *Diagnostic data* of Windows
   ([Data and privacy in WebView2](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/data-privacy), read on 2026-12-23). We have not measured what is sent.

@@ -98,7 +98,7 @@ end;
 
 // Asks after the usual question whether to uninstall. The answer is No unless the person chooses Yes, and without questions the data stays, too.
 procedure CurUninstallStepChanged(Step: TUninstallStep);
-var Data, More, Wish: String; Code: Integer; Said: TExecOutput;
+var Data, More, Wish, Places: String; Code, I: Integer; Said: TExecOutput;
 begin
   if Step <> usUninstall then Exit;
   if not Closed() then begin
@@ -111,6 +111,11 @@ begin
   else if (Wish = 'ask') and not UninstallSilent then   // also when the folder is gone already: keys can still be there
     if MsgBox('Delete your chats, files, downloaded models and saved keys, too?' #13#10#13#10 'Yes deletes them for good. This cannot be undone. The keys are those for Ollama and LM Studio and your token for Hugging Face, if you saved any.' #13#10#13#10 +
       'No keeps them on this PC: the keys in the Credential Manager of Windows, the rest in ' + Data + '. When you install DENBOX AI again, they are there again.', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then More := ' delete';
+  // The question can stand for long, and the app can be opened meanwhile. Nothing is deleted under an open app.
+  if not Closed() then begin
+    SuppressibleMsgBox('DENBOX AI is still open. Close its window, then uninstall it again.', mbError, MB_OK, IDOK);
+    Abort;
+  end;
   Code := 1;
   try
     if not ExecAndCaptureOutput(ExpandConstant('{app}\runtime\python.exe'), '-I -B -X utf8 "' + ExpandConstant('{app}\service\leave.py') + '" "' + Data + '"' + More, '', SW_SHOWNORMAL, ewWaitUntilTerminated, Code, Said) then Code := 1;
@@ -119,6 +124,8 @@ begin
   end;
   if More = '' then Exit;
   if Code <> 0 then SuppressibleMsgBox('Not everything could be deleted. What is left is in ' + Data + '. You can delete this folder yourself.', mbError, MB_OK, IDOK);
-  if GetArrayLength(Said.StdOut) > 0 then
-    SuppressibleMsgBox('Your chats, files and models are still in ' + Said.StdOut[0] + '.' #13#10#13#10 'Their folder in DENBOX AI was only a link to that place. To delete them for good, delete that folder yourself.', mbInformation, MB_OK, IDOK);
+  Places := '';
+  for I := 0 to GetArrayLength(Said.StdOut) - 1 do Places := Places + #13#10 + Said.StdOut[I];
+  if Places <> '' then
+    SuppressibleMsgBox('Some of your chats, files or models are still here:' + #13#10 + Places + #13#10#13#10 'DENBOX AI only had a link to each of these places. To delete what is there for good, delete it yourself.', mbInformation, MB_OK, IDOK);
 end;

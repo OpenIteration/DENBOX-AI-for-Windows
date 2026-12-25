@@ -152,7 +152,8 @@ These are design reasons, not measurements. Start time and memory are measured b
   names the machine or the folder it was built in. The installer (`installer/DENBOX.iss`, made with Inno Setup) works for one person, in `%LOCALAPPDATA%\Programs\DENBOX AI`, and never asks for an administrator.
   It asks an open app to close with `DENBOX AI.exe --close`, so that typed text is saved, and removes the older files before it writes the new ones. Uninstalling runs `service/leave.py`: it takes back what
   the app has changed in Windows for this person. Chats, models and saved keys go only after a Yes. Both forms use the same data folder. Neither is signed, and Windows warns about that. The check that uses both as an ordinary user, `installer/check.ps1`, passed on GitHub's Windows Server 2025; neither has been tried on an ordinary PC.
-- **Nothing is published.** This repository has no release, and no workflow that makes one. `package.ps1 -Publish` refuses as long as `parts.json` does not allow it, see `microsoft` there.
+- **Nothing is published.** This repository has no release, and no workflow that makes one. `package.ps1` refuses an app without the engine or `TERMS.txt`, with runtime files of
+  Microsoft, or with an engine that has that runtime's code inside. Nothing in it publishes.
 - **Data** is in `%LOCALAPPDATA%\DENBOX AI`: `data\` (chats), `webview\`, and `host.log`, which holds no chat text. The app's own
   code sends no crash report and no usage data. WebView2 is a program of Microsoft with rules of its own. The app switches SmartScreen off and has crash files kept on the PC
   (`IsReputationCheckingRequired`, `IsCustomCrashReportingEnabled`). For the rest there is no switch for an app: Microsoft writes that WebView2 always collects required diagnostic data, and optional data by the

@@ -112,7 +112,7 @@ class Page(unittest.TestCase):
             text = file.read_text('utf-8')
             self.assertEqual(text.count("post('knowledge',{op,id,args})"), file.name == 'knowledge.js'); self.assertEqual(text.count("post('knowledge'"), file.name == 'knowledge.js')
             for m in re.finditer(r"\b(?:askKnow|knowDo)\('(\w+)'(?:,\{([^}]*)\})?\)", text): given.add(m[1]); self.assertLessEqual({f.split(':')[0] for f in (m[2] or '').split(',') if f}, known, m[0])
-        self.assertEqual(given, {'view', 'add', 'again', 'stop', 'open', 'remove', 'search'})   # `again` only for a document that says so, and here none does
+        self.assertEqual(given, {'view', 'add', 'again', 'stop', 'open', 'remove', 'search'})   # `again` only for a document that says so, as one of a Mac backup can
         self.assertIn("m.op === 'add' ? {action: 'knowledgeAdd', id: m.id} : {action: m.action, op: m.op, id: m.id, ...m.args}", (ROOT / 'host/adapter.js').read_text('utf-8'))
 
     def test_words_of_windows(self):
@@ -155,7 +155,10 @@ class Page(unittest.TestCase):
         self.assertLessEqual(set(re.findall("'([^']+)'", re.search(r"steps: \[\], see: \[(.*?)\]", adapter)[1])), have)
         gone = json.loads((ROOT / 'contracts/bridge.json').read_text('utf-8'))['unavailable']
         for action in ('voice', 'talk', 'schedule', 'tools', 'hands'): self.assertIn(action, gone, 'Windows can do this now: change the words in host/adapter.js')
-        self.assertNotIn('cloud', said, 'cloud models are there'); self.assertNotIn('cloudYes', gone)
+        # The service knows cloud models. The app offers them only when build.ps1 copies their files, and says that they are missing only while it does not.
+        left_out = 'upstream\\cloud.py' not in (ROOT / 'build.ps1').read_text('utf-8')
+        self.assertEqual(('cloud' in said, 'Cloud models are not part of this version' in adapter, "'Set up cloud'" in adapter), (left_out,) * 3)
+        self.assertNotIn('cloudYes', gone)
 
     def test_help_for_what_goes_wrong_on_windows(self):
         adapter = (ROOT / 'host/adapter.js').read_text('utf-8')

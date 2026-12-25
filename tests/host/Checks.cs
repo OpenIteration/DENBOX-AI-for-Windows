@@ -51,6 +51,7 @@ static partial class Checks {
     OneCopy.Open = false;
     Window("other scalings", new Paths(Path.GetFullPath(a[0]), Path.Combine(folder, "scales")), Scales);
     Window("the keys", new Paths(Path.GetFullPath(a[0]), Path.Combine(folder, "keys")), KeyPresses);
+    Window("what the page shows on Windows", new Paths(Path.GetFullPath(a[0]), Path.Combine(folder, "shown")), AsShown);
     Window("a foreign page in the window", new Paths(Path.GetFullPath(a[0]), Path.Combine(folder, "foreign")), Foreign);
     Window("a service that crashes", new Paths(Path.GetFullPath(a[0]), Path.Combine(folder, "crash")), Crash, fails: true);
     Window("a page that crashes", new Paths(Path.GetFullPath(a[0]), Path.Combine(folder, "page")), PageCrash);
@@ -388,6 +389,33 @@ static partial class Checks {
   }
 
   /// The keys that the page shows, pressed as on a keyboard, so that Windows and the browser part get them before the page does.
+  /// What host/adapter.js and words.json change in the page, looked at in the real window.
+  static async Task AsShown(MainWindow window, List<string> refused) {
+    if (!await Loaded(window)) return;
+    Task<string> Run(string script) => window.View.CoreWebView2.ExecuteScriptAsync(script);
+    async Task Comes(string script, string name) => Is(await Until(async () => await Run(script) == "true"), name, await Run("(modal.open?modal.innerText:notice.textContent).slice(0,600)"));
+    await Run("window.made=document.createElement('div');made.className='assistant';thread.append(made);renderText(made,'[Python site](https://python.org) [mail](mailto:a@b.example) [paper](https://doi.org/10.1/x) [page](www.python.org/downloads) https://example.com/x\\n\\n```\\ncode\\n```')");
+    const string Line = "Python site (https://python.org) mail (a@b.example) paper (https://doi.org/10.1/x) page (www.python.org/downloads) https://example.com/x";
+    var line = await Run("made.querySelector('p').textContent");
+    Is(line == JsonSerializer.Serialize(Line), "every address stands once behind the words of its link, also one without https://", line);
+    await Comes("made.querySelectorAll('a[href]').length===0&&made.querySelector('a').title==='https://python.org'", "no link can be opened, and its address can be read on hovering");
+    await Comes("(b=>!!b&&getComputedStyle(b).display==='none')(made.querySelector('[title=\"Open as a new file in Code\"]'))", "a code block does not offer the workspace for code");
+    await Run("notice.textContent='';loadFile('Harbor-1.pdf',1,false)");
+    await Comes("notice.textContent===''&&right.hidden", "a file of a chat is not opened by itself");
+    await Run("loadFile('Harbor-1.pdf',1)");
+    await Comes("notice.textContent.includes('cannot be opened on Windows yet')&&right.hidden", "and a press on it says that it cannot be opened here");
+    await Comes("setupLook({key:'k',state:'INSTALLED',broken:true,message:'A part is missing.'}).text==='The AI model is on this PC, but it could not be tried. A part is missing.'", "a model that could not be tried has not failed its test");
+    await Comes("(was=>{hubState={first:{key:'k',state:'DOWNLOADING',lost:'Hugging Face is busy at the moment.',total:2,done:1}};const w=setupWords();hubState=was;return !!w&&w[0].endsWith('waiting for Hugging Face')})(hubState)", "a busy site is not called a lost connection");
+    await Run("helpOpen()");
+    await Comes("modal.open&&modal.innerText.includes('What Windows cannot do yet')&&!modal.innerText.includes('What DENBOX sees now')", "Help has no look at this PC");
+    await Run("settings('Setup')");
+    await Comes("(p=>p.length>0&&[...p].every(e=>getComputedStyle(e).display==='none'))(modal.querySelectorAll('.perms .perm, .perms > h3'))", "no permissions of the Mac are shown");
+    await Run("settings('Model')");
+    await Comes("modal.innerText.includes('Cloud models are not part of this version')&&![...modal.querySelectorAll('h3')].some(h=>h.textContent==='Cloud AI (optional)')&&!modal.innerText.includes('Save token')", "the page Model offers no cloud models and asks for no token of them");
+    await Run("modal.close()");
+    Is(refused.Count == 0, "nothing was opened", string.Join(", ", refused));
+  }
+
   static async Task KeyPresses(MainWindow window, List<string> refused) {
     if (!await Loaded(window)) return;
     Task<string> Run(string script) => window.View.CoreWebView2.ExecuteScriptAsync(script);
@@ -675,9 +703,11 @@ static partial class Checks {
       Is(await Run("document.getElementById('working')===null&&!backingUp") == "true", "and the line with its progress is gone");
       string question = "";
       window.BackupRuns = true;   // as while one is written
-      window.MayClose = text => { question = text; return false; };
+      var questions = 0;
+      window.MayClose = text => { question = text; if (++questions == 1) window.Close(); return false; };   // asked to close again while the question stands
       window.Close();
       Is(question.Contains("A backup is still being saved") && !window.IsDisposed && await Run("all.length") == "2", "closing during a backup asks first, and No keeps the window", question);
+      Is(questions == 1, "and it asks once, also when closing is asked for again meanwhile", $"{questions}");
       window.BackupRuns = false; window.MayClose = null;
       await Ask("importChats");
       Is(await Pick("Import chats", file) && await Until(async () => await Run("all.length") == "3"), "a third chat comes after the backup", await Run("all.length"));

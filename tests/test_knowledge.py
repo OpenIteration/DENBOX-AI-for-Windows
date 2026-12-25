@@ -182,6 +182,31 @@ class Documents(base.Answers):
         os.chmod(p, 0o400); done = self.add(t, ('Letter.docx', given()['Letter.docx'])); self.assertEqual((done['added'], done['failed']), (['Letter.docx'], []))
         self.ask(t, 'blue pot'); t.done(); self.assertIn('blue pot', StandIn.asked[-1][-1]['content']); t.end()
 
+    def test_what_was_saved_into_our_copy_is_kept(self):
+        """Adding the same file again leaves our copy read-only, and a copy that a person has changed is put aside before the file is copied again."""
+        t = self.talk(); raw = b'The tide turns at noon.'
+        copy = lambda: next(pathlib.Path('knowledge/originals').iterdir())
+        self.add(t, ('tide.txt', raw)); self.add(t, ('tide.txt', raw))
+        self.assertEqual(os.stat(copy()).st_mode & 0o222, 0)
+        os.chmod(copy(), 0o600); copy().write_bytes(raw + b' My own note.')
+        done = self.add(t, ('tide.txt', raw))
+        self.assertEqual((done['added'], done['failed'], copy().read_bytes(), os.stat(copy()).st_mode & 0o222), (['tide.txt'], [], raw, 0))
+        self.assertEqual([p.read_bytes() for p in pathlib.Path('knowledge/aside').iterdir()], [raw + b' My own note.'])
+        self.assertTrue(self.rpc(t, 'search', text='tide')); t.end()
+
+    def test_read_the_file_again(self):
+        """A backup of the Mac app can bring a document of which a page was not read. It is read once more, from our copy, under its own name."""
+        t = self.talk(); self.add(t, ('mixed.pdf', (made.SAMPLES / 'mixed.pdf').read_bytes()))
+        with contextlib.closing(sqlite3.connect('knowledge/knowledge.db')) as db:
+            db.execute("update docs set note='macOS could not read page 2 just now'"); db.commit(); doc, = db.execute('select id from docs').fetchone()
+        d, = self.rpc(t, 'view')['docs']
+        self.assertEqual((d['again'], d['note'].endswith('Choose Read the file again in a few minutes.')), (True, True), d['note'])
+        first = t.do(action='knowledge', op='again', id=4, doc=doc)[0]['dev']; self.assertIn('ok', first, first)
+        done = t.until(lambda p: 'view' in p.get('knowledge', {}))['knowledge']
+        d, = done['view']['docs']
+        self.assertEqual((done['added'], done['failed'], d['name'], d['again']), (['mixed.pdf'], [], 'mixed.pdf', False)); self.assertIn('OCR', d['note'])
+        copy, = pathlib.Path('knowledge/originals').iterdir(); self.assertEqual(os.stat(copy).st_mode & 0o222, 0); t.end()
+
     def test_documents_without_their_list_are_kept(self):
         """The list is gone or empty, on a damaged disk or in a backup that was made without it. A copy that no list names is otherwise a leftover and is deleted."""
         top = pathlib.Path('knowledge')

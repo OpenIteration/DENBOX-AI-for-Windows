@@ -287,6 +287,7 @@ class Download:
         """What the page shows about one of our models. `r`: the record, when it is about this one."""
         out = dict(key=key(m), repo=m['repo'], commit=m['commit'], variant=m['name'], size=m['size'], license=m['license'], runtime='llama', kind='text', error=r.get('error'))
         if there(m): out |= dict(installed=os.path.getmtime(file(m)), state='LOADING' if self.testing and self.m is m else r['state'] if r else 'FAILED' if m in failed() else 'READY')
+        if r.get('broken'): out['broken'] = True
         return out
 
     def listing(self, v):
@@ -422,13 +423,15 @@ class Download:
                 self.yes.wait(AGAIN)
             if stop.is_set(): return
             self.dear = False
+            lost = True
             try: self.take(url, start, stop, marks)
-            except (Lost, urllib.error.URLError, http.client.HTTPException, TimeoutError, ConnectionError, ssl.SSLError): pass
+            except Lost as e: lost = str(e) or True
+            except (urllib.error.URLError, http.client.HTTPException, TimeoutError, ConnectionError, ssl.SSLError): pass
             if stop.is_set() or size(part(self.m)) >= self.m['size']: return
             tries = 0 if size(part(self.m)) > start else tries + 1   # it came further, so the waiting starts small again
             marks.clear()
             self.now = dict(done=size(part(self.m)), total=self.m['size'])
-            self.tell('DOWNLOADING', stop, lost=True)
+            self.tell('DOWNLOADING', stop, lost=lost)
             stop.wait(min(60, WAIT * (2 ** min(tries, 6) + random.random())))
 
     def take(self, url, start, stop, marks):
@@ -437,8 +440,9 @@ class Download:
         try: r = opener.open(urllib.request.Request(url, headers=headers), timeout=20)
         except online.Refused as e: raise Problem(str(e)) from None   # trying again does not help, and "no connection" would be wrong
         except urllib.error.HTTPError as e:
-            if e.code == 429 or e.code >= 500: raise Lost from None
+            if e.code == 429 or e.code >= 500: raise Lost('Hugging Face is busy at the moment.') from None
             raise Problem(CHANGED if e.code in (404, 416) else f'Hugging Face answered {e.code}. Try again later.') from None
+        except OSError: raise Lost from None   # the network, not the disk: it goes on by itself
         with r:
             if start and r.status == 206:
                 m = re.fullmatch(r'bytes (\d+)-\d+/(\d+)', r.headers.get('Content-Range') or '')
@@ -452,7 +456,10 @@ class Download:
             with open(part(self.m), 'r+b' if start else 'wb') as out:
                 out.seek(start)
                 out.truncate()
-                while not stop.is_set() and (piece := r.read1(1 << 20)):   # what is there now, so that Pause and the numbers do not wait
+                while not stop.is_set():
+                    try: piece = r.read1(1 << 20)   # what is there now, so that Pause and the numbers do not wait
+                    except OSError: raise Lost from None
+                    if not piece: break
                     if out.tell() + len(piece) > self.m['size']: raise Problem(CHANGED)
                     out.write(piece)
                     now = time.monotonic()
@@ -485,12 +492,12 @@ class Download:
     def test(self):
         if self.closed: return
         self.testing, self.resting = True, False
-        self.note(cut=record().get('cut', 0) + 1)   # stays when the load should end the whole app
+        self.note(cut=record().get('cut', 0) + 1, broken=False)   # `cut` stays when the load should end the whole app
         self.tell('LOADING')
         self.loaded.do(self.answer)
 
     def answer(self):
-        why, tight = '', False
+        why, tight, broken = '', False, False
         try:
             path = places.usual(backends.model(os.path.abspath(file(self.m))))
             context, said = self.room()
@@ -503,15 +510,15 @@ class Download:
             if not ''.join(s.text for s in self.model.stream(HELLO, 40) if not s.thought).strip(): why = 'It gave no usable answer.'
         except engine.Stopped: why = 'It was stopped.'
         except Tight as e: why, tight = str(e), True
-        except (engine.EngineError, backends.EngineError, places.Refused) as e: why = str(e)
+        except (engine.EngineError, backends.EngineError, places.Refused) as e: why, broken = str(e), str(e) in (guard.NOT_MADE, guard.NOT_OPENED, engine.NO_ENGINE, engine.MISSING)
         except Exception as e:
             print('download:', type(e).__name__, file=sys.stderr, flush=True)
             why = 'The model engine failed.'
         self.model, ended = None, self.resting
         if why or ended: self.loaded.unload()
-        self.later(lambda: self.tested(why, ended, tight))
+        self.later(lambda: self.tested(why, ended, tight, broken))
 
-    def tested(self, why, ended, tight):
+    def tested(self, why, ended, tight, broken):
         self.testing = False
         if ended:   # the PC goes to sleep, or the app ends: that says nothing about the model
             if not self.closed:
@@ -522,6 +529,9 @@ class Download:
             self.note(state='INSTALLED', error=why, cut=0)
             self.soon(AGAIN)
             return [dict(modelProgress=dict(key=key(self.m), state='INSTALLED', message=why, tight=True))]
+        if broken:   # something of the app or of Windows is in the way: that says nothing about the model, so it is not marked and no smaller one is offered for it
+            self.note(state='INSTALLED', error=why, cut=0, broken=True)
+            return [dict(modelProgress=dict(key=key(self.m), state='INSTALLED', message=why, broken=True))]
         if why:
             self.note(state='FAILED', error=why, failed=True)
             return [dict(modelProgress=dict(key=key(self.m), state='FAILED', message=why))]

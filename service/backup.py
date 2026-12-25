@@ -212,6 +212,14 @@ def make(ready, path, step=lambda *a, **more: None):
             (f' {gone} file(s) were removed while the backup was made and are not in it.' if gone else '') + ' Whoever has this file can read them: it is not encrypted. Keys and passwords are not in it; they stay in Windows.')
 
 
+# What the list of a backup of the Mac app can say is not in it, in the Mac app's words (LOST in its backup.py).
+LOST = dict(history='The chat history was damaged. All that could still be read is in the backup, but some messages can be missing.',
+            nameless=f'Some chats have lost their name. They are in it as “{spare.NAMELESS}” and stay on this PC. A temporary chat may be among them.',
+            cases='The legal cases are not in it, because their database could not be read. Their documents are in it, in the folder “cases\\aside” after a restore.',
+            knowledge='The list of your documents in Knowledge is not in it, because its database could not be read. The documents themselves are in it. After a restore they are in the folder “knowledge\\aside”. Add them again from there.',
+            files='Some files could not be read and are not in it.')
+
+
 def listed(z):
     """The list of a backup, compared with what the archive says of itself. Nothing is unpacked here."""
     try: info = z.getinfo(LIST)
@@ -235,7 +243,9 @@ def listed(z):
     total = sum(size for size, _ in want.values())
     need, free = total + want[HISTORY][0] + SPACE, shutil.disk_usage('.').free
     if need > free: raise Refused(f'There is not enough free space for this backup: it needs {need / 1e9:,.1f} GB, and {free / 1e9:,.1f} GB are free.' + UNCHANGED)
-    return want, dict(created=str(about.get('created', ''))[:40], version=str(about.get('version', ''))[:40], files=len(want), bytes=total)
+    said, parts_left = dict(created=str(about.get('created', ''))[:40], version=str(about.get('version', ''))[:40], files=len(want), bytes=total), about.get('without')
+    if isinstance(parts_left, list) and (without := ' '.join(v for k, v in LOST.items() if k in parts_left)): said['without'] = without
+    return want, said
 
 
 def opens(store, step):
@@ -388,7 +398,7 @@ def exchange():
 def groups():
     """{group: (what the person reads, the names that belong to it and are there)}. The spare copy belongs to the chats: alone, it would bring them back."""
     there = sorted(os.listdir())
-    return {'chats': ('Chats with their spare copy, the files made in them, notes, prompts, assistants and settings', [n for n in there if n in FOLDERS or HISTORIES.fullmatch(n) or n in ('active-model.json', 'servers.json', guard.OPENED, SESSION)]),
+    return {'chats': ('Chats with their spare copy, the files made in them, Knowledge documents, notes, prompts, assistants, settings, and legal cases and skills from a Mac backup', [n for n in there if n in FOLDERS or HISTORIES.fullmatch(n) or n in ('active-model.json', 'servers.json', guard.OPENED, SESSION)]),
             'backups': ('Chats and files that earlier restores have set aside', [n for n in there if n == KEPT]),
             'models': ('The downloaded AI model, or the part of it that is here', (files := [n for m in backends.MODELS for n in (download.file(m), download.part(m)) if os.path.lexists(n)]) + [download.RECORD] * bool(os.path.lexists(download.RECORD) and (files or download.begun()))),
             'logs': ('The log of the app, which holds no chat text', [LOG] if os.path.lexists(LOG) else [])}
