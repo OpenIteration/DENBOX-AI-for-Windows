@@ -1,7 +1,7 @@
 # DENBOX AI for Windows v0.1.0: a first preview, not signed
 
 > **Draft. Not published.** No release of DENBOX AI for Windows exists yet. This text is kept for it.
-> **Not yet checked on Windows:** the app now has the shared files of the Mac app 0.18.0. With them, only the tests have run, on a Mac. The numbers and the Windows results below are from builds with the files of 0.17.1.
+> **What was checked:** the app has the shared files of the Mac app 0.18.0. With them the checks passed on GitHub's Windows Server 2025. The speed and memory figures below are from earlier builds with the files of 0.17.1.
 
 Chat with a small AI model that runs on your own PC. Your chats stay there, and you need no account.
 

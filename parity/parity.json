@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "about": "One row per Mac feature. F rows are the Mac feature inventory; X rows were added while reading the source, X11 to X13 for 0.17, X14 for 0.18. The shared files in upstream/ are those of 0.18.0; no run on Windows has used them yet. Files named for Windows are plans until the result says otherwise. A row names the run that its evidence comes from. Rows that name an older run were not read again for this table; the newest runs under windows_runs passed with every test file. The Mac column was read at mac_commit, except for the rows added for 0.17.",
+ "about": "One row per Mac feature. F rows are the Mac feature inventory; X rows were added while reading the source, X11 to X13 for 0.17, X14 for 0.18. The shared files in upstream/ are those of 0.18.0; run 51728228662 and run 51724996821 used them on Windows. Files named for Windows are plans until the result says otherwise. A row names the run that its evidence comes from. Rows that name an older run were not read again for this table; the newest runs under windows_runs passed with every test file. The Mac column was read at mac_commit, except for the rows added for 0.17.",
  "results": {
   "unbuilt": "not built for Windows",
   "untested": "built, and never checked on Windows: unproven there",
@@ -20,7 +20,9 @@
     "51712760332": "package, windows-2025, commit 58f28e5: installer and portable ZIP, installed, updated and removed by an ordinary user; passed",
     "51712757087": "window, windows-2025, commit 58f28e5: the smallest model is downloaded over a real connection, with Cancel and a cut connection, and answers in the real window, also about an attached file; passed",
     "51709853733": "engine-answer, windows-2025, commit 2b34f1d: the engine built with llvm-mingw answers with the two larger models; passed",
-    "51709856848": "engine-fence, windows-2025, commit 2b34f1d: that engine in its container; passed"
+    "51709856848": "engine-fence, windows-2025, commit 2b34f1d: that engine in its container; passed",
+    "51728228662": "check, windows-2025, commit cbfc01a, with the shared files of 0.18.0: every test file, the fence, and the real window without a model; passed",
+    "51724996821": "window, windows-2025, commit 7b579ac, with the shared files of 0.18.0: the smallest model is downloaded and answers in the real window; passed"
  },
  "rows": [
   {"id": "F01", "feature": "Chats, drafts, versions, trash, temporary chats", "covers": ["chats"], "mac": {"files": ["studio.html", "store.py"], "result": "verified", "evidence": "tests/test_chats.py, tests/test_store.py"}, "windows": {"files": ["service/denbox_service.py", "upstream/store.py"], "result": "partial", "evidence": "check run 51555873133, windows-2025, commit 22fd845: in the real window the chats are there again after a new start and after a crash of a part of the app, and text typed with real keys waits in its chat; tests/test_shared.py (the data of 0.16.0, a damaged history) passed"}, "fixture": null, "cards": ["W06", "W12", "W36"], "gaps": "Windows: sending, and a temporary chat whose words were in no file that could be read, were seen in window run 51474917467 (commit fe8053e). Versions and trash were tried by tests only, not in the window."},
