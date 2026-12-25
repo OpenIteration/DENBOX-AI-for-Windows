@@ -80,7 +80,7 @@ These are design reasons, not measurements. Start time and memory are measured b
 - **Going online.** `service/online.py` is the one way to a site, for the download, the catalogue and cloud answers. Windows itself checks the certificate, before a word is sent: it fetches a root that is still missing on a
   new PC (from Microsoft, as for other programs) and follows what a company or a protection program has set up. Python alone knows only the roots that are there already. A certificate that is not accepted has a sentence and
   a line in the log of its own, and is never called a lost connection. The proxy of Windows is read anew for every request; a setup script for a proxy is not supported. Tried with a stand-in for Windows; `engines/window.ps1`
-  removes the roots before the real download, and has not run in this form yet.
+  removes the roots before the real download, and passed in window run 51712757087 (commit 58f28e5).
 - **Finding models.** `service/hub.py` goes online only after the person has opened the catalogue: to huggingface.co over HTTPS, without an account, and it follows no
   redirect. It shows each GGUF variant of a repository as a choice of its own, with its exact revision, size and licence as the publisher states them. What comes back is checked like the words of a
   stranger. No test goes online.

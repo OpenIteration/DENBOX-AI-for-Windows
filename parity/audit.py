@@ -21,10 +21,9 @@ def render(data):
            '## What this rests on', '']
     out += [f'- Run {n}: {what}.' for n, what in data['windows_runs'].items()]
     out += ['',
-            '**Nothing newer than these commits has run on Windows.** The shared files of the Mac app 0.17.1, Denbo, and every change made with them were tried on a Mac only, and',
-            'the C# host cannot be built there. A pass above is a pass of the older code. All runs were on rented Windows Server 2025 machines without a graphics card. Never done:',
-            'a PC that people use, Windows 11 or 10 itself, a screen reader, a real cloud account, the real Ollama, LM Studio or PerfLimiter, a download of a model over a real',
-            'connection, a signed build, a published release.', '',
+            'A pass is a pass of the commit that its run names; a row that names an older run was not read again. All runs were on rented Windows Server 2025 machines without',
+            'a graphics card. Never done: a PC that people use, Windows 11 or 10 itself, a screen reader, a real cloud account, the real Ollama, LM Studio or PerfLimiter, a',
+            'download of a model over a home or a metered connection, a signed build, a published release.', '',
             '## Counts', '', f'{len(rows)} rows.', '', '| Result for Windows | Rows |', '|---|---|']
     out += [f'| {k} | {len(of[k])} |' for k in data['results']]
     for kind, (title, about) in PARTS.items():

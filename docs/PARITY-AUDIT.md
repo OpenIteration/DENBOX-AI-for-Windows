@@ -7,11 +7,15 @@ Made from [parity.json](../parity/parity.json) by `parity/audit.py`, table of 20
 - Run 51555873133: check, windows-2025, commit 22fd845: every test file, the fence, and the real window without a model; passed.
 - Run 51555920059: package, windows-2025, commit 22fd845: installer and portable ZIP; passed.
 - Run 51474917467: window, windows-2025, commit fe8053e: a real small model, chosen as a file, answers in the real window; passed.
+- Run 51712757484: check, windows-2025, commit 58f28e5: every test file, the fence, and the real window without a model; passed.
+- Run 51712760332: package, windows-2025, commit 58f28e5: installer and portable ZIP, installed, updated and removed by an ordinary user; passed.
+- Run 51712757087: window, windows-2025, commit 58f28e5: the smallest model is downloaded over a real connection, with Cancel and a cut connection, and answers in the real window, also about an attached file; passed.
+- Run 51709853733: engine-answer, windows-2025, commit 2b34f1d: the engine built with llvm-mingw answers with the two larger models; passed.
+- Run 51709856848: engine-fence, windows-2025, commit 2b34f1d: that engine in its container; passed.
 
-**Nothing newer than these commits has run on Windows.** The shared files of the Mac app 0.17.1, Denbo, and every change made with them were tried on a Mac only, and
-the C# host cannot be built there. A pass above is a pass of the older code. All runs were on rented Windows Server 2025 machines without a graphics card. Never done:
-a PC that people use, Windows 11 or 10 itself, a screen reader, a real cloud account, the real Ollama, LM Studio or PerfLimiter, a download of a model over a real
-connection, a signed build, a published release.
+A pass is a pass of the commit that its run names; a row that names an older run was not read again. All runs were on rented Windows Server 2025 machines without
+a graphics card. Never done: a PC that people use, Windows 11 or 10 itself, a screen reader, a real cloud account, the real Ollama, LM Studio or PerfLimiter, a
+download of a model over a home or a metered connection, a signed build, a published release.
 
 ## Counts
 
@@ -34,7 +38,7 @@ A run on Windows saw part of the feature. What is under "Open" was not seen ther
 - **F01 Chats, drafts, versions, trash, temporary chats** (run 51555873133)
   Open: Sending, and a temporary chat whose words were in no file that could be read, were seen in window run 51474917467 (commit fe8053e). Versions and trash were tried by tests only, not in the window.
 - **F02 Answer again, edit, branches** (run 51555873133)
-  Open: Not tried by hand in the window. No real model answered.
+  Open: Not tried by hand in the window. A real small model answered in the window run 51712757087; a history with its answers was not compared with the Mac.
 - **F03 Chat and settings search** (run 51555873133)
   Open: Not tried by hand in the window. The search in Preferences was not tried.
 - **F04 Projects, instructions, notes** (run 51555873133)
@@ -45,14 +49,14 @@ A run on Windows saw part of the feature. What is under "Open" was not seen ther
   Open: Not tried by hand in the window.
 - **F07 Assistants with documents** (run 51555873133)
   Open: Not tried by hand in the window. No real model answered.
-- **F09 Attachments: PDF, Office, pictures, text** (run 51555873133)
-  Open: No real model has answered about a file there. No sound, video or preview.
+- **F09 Attachments: PDF, Office, pictures, text** (run 51555873133, 51712757087)
+  Open: A real model has answered about a file there with the smallest model and two made-up files only. No sound, video or preview.
 - **F10 Text in pictures (Apple Vision)** (run 51555873133)
   Open: Tried only with the languages of GitHub's machine, and with made-up pictures; it knows only the languages of the person's Windows.
 - **F12 Knowledge library with citations** (run 51555873133)
   Open: No real model has answered from a document there yet. It searches by words only; docs/proposals/meaning-search.md says what the search by meaning needs. Folder grants of W14: the first feature that asks for a folder, this one or F25, brings the window for it, keeps the real path that was allowed, can take it back, and reads and writes only through service/places.py.
 - **F17 Model hub: search, download, check** (run 51555873133)
-  Open: Only the three checked models of service/backends.py can be downloaded or opened. Search and details of GGUF models (service/hub.py) ran with made-up answers only, never against huggingface.co, and a variant that was found there cannot be downloaded. No download of a model over a real connection has run on Windows. GGUF instead of MLX.
+  Open: Only the three checked models of service/backends.py can be downloaded or opened. Search and details of GGUF models (service/hub.py) ran with made-up answers only, never against huggingface.co, and a variant that was found there cannot be downloaded. A download over a real connection ran for the smallest listed model only (window run 51712757087). GGUF instead of MLX.
 - **F18 Model doctor for own folders** (run 51555873133)
   Open: One GGUF file with its numbered parts, read by the shared upstream/doctor.py; tried with made-up files only. Other formats are only named.
 - **F19 Running GGUF models** (run 51474917467, 51555873133)
@@ -71,8 +75,8 @@ A run on Windows saw part of the feature. What is under "Open" was not seen ther
   Open: A large backup and one from a real Mac were not tried in the window. The app goes on meanwhile, shows how far it is, and can cancel it; other clicks wait only while the chats are copied. Projects, notes, prompts and settings are part of the history. Models and plugins are not in a backup.
 - **F34 Removing data** (run 51555873133)
   Open: Nothing was removed in the window yet. Chats with their spare copy, data set aside by restores, and the log go to the Recycle Bin. The files of WebView2 and the passwords in Windows stay, and the page says so.
-- **F35 First start without a model** (run 51555873133)
-  Open: A message without a model starts the download of the one that suits the PC (service/download.py, service/pick.py), and the message waits and is answered by itself; Cancel, Pause, a deleted model and a metered connection hold. No download over a real connection has run on Windows: the window check that does it has never run. The Mac page speaks about macOS permissions.
+- **F35 First start without a model** (run 51555873133, 51712757087)
+  Open: A message without a model starts the download of the one that suits the PC (service/download.py, service/pick.py), and the message waits and is answered by itself; Cancel, Pause, a deleted model and a metered connection hold. Downloads over a real connection ran on GitHub's server only, never on a home connection or a metered one. The permissions of the Mac are not shown.
 - **F36 Looks and contrast** (run 51555873133)
   Open: The looks by day and night come from the shared page and were not looked at there. High contrast is not built.
 - **F37 VoiceOver names and keyboard** (run 51555873133)

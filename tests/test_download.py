@@ -100,9 +100,9 @@ class Download(Site):
             with self.subTest(why):
                 def cannot(model): raise engine.EngineError(why)
                 with unittest.mock.patch.object(StandIn, '__enter__', cannot):
+                    again = (self.home / FILE).exists()
                     t = self.talk()
-                    if (self.home / FILE).exists(): self.models(t, 'check', key=KEY)
-                    else: self.press(t)
+                    if not again: self.press(t)   # the model that is here is tried again by the start itself
                     said = self.comes(t, 'INSTALLED'); self.assertEqual((said['broken'], said['message']), (True, why))
                     v = self.models(t, 'list'); self.assertEqual((v['first']['state'], v['first']['broken'], v['first']['error']), ('INSTALLED', True, why)); self.assertNotIn('bad', self.noted()); t.end()
         t = self.talk(); self.comes(t, 'READY'); self.assertFalse((self.home / 'download.json').exists())   # tried again at the next start
