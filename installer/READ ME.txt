@@ -5,10 +5,11 @@ START
 Installed: open DENBOX AI from the Start menu.
 From the ZIP: unpack the whole ZIP first (right click, "Extract All"), then open "DENBOX AI.exe" in the new folder. Nothing gets installed.
 The folder has to be on the PC's own disk, not on a USB stick or memory card.
-Neither way needs an administrator. A model for the answers is not included. The app gets one from huggingface.co, 0.6 to 2.5 GB, depending on your PC.
+DENBOX AI itself needs no administrator. A model for the answers is not included. The app gets one from huggingface.co, 0.6 to 2.5 GB, depending on your PC.
 
 WINDOWS WILL WARN YOU
-This version is not signed. Windows cannot tell who made it, so it may show "Windows protected your PC" or "Unknown publisher", and it may not open it.
+This version is not signed. Windows cannot tell who made it, so it warns you before running it: "Windows protected your PC", with "Unknown publisher".
+Smart App Control blocks it. With Smart App Control on, DENBOX AI cannot run on your PC; please leave it on.
 Only use a file from the page of DENBOX AI, and compare it with the list of SHA-256 numbers there. Open the app Terminal and enter the line for your file, if it is in your Downloads folder:
     Get-FileHash "$HOME\Downloads\DENBOX-AI-0.1.0-Windows-x64-Setup.exe"
     Get-FileHash "$HOME\Downloads\DENBOX-AI-0.1.0-Windows-x64.zip"
@@ -22,12 +23,15 @@ A new version keeps them. Uninstalling asks whether to delete them and keeps the
 Deleting the folder from the ZIP also keeps them. In the app, "Remove data from this PC…" on the Privacy page removes what you choose.
 
 WHAT IT NEEDS
-Windows 11, with a 64-bit processor from Intel or AMD. Tried so far only on Windows Server 2025.
+Windows 11, with a 64-bit processor from Intel or AMD. Tested only on GitHub's Windows Server 2025, and on no real PC.
 Not Windows 11 in S mode, which opens only apps from the Microsoft Store. Please do not leave S mode only for this preview; that cannot be undone.
 Windows 10 from version 2004 may work; nobody has tried it, and Microsoft ended its support in October 2025. The installer refuses older ones.
 Microsoft Edge WebView2, which most PCs have. If it is missing, the app says so and names Microsoft's page.
+The Microsoft Visual C++ Redistributable (X64), which many PCs have. DENBOX AI does not come with it. If it is missing or too old, the app says so and
+names Microsoft's page: learn.microsoft.com/cpp/windows/latest-supported-vc-redist. Installing it may need an administrator.
 
-LICENCES
+TERMS AND LICENCES
+Python's programs, which come with DENBOX AI, have code of Microsoft inside. TERMS.txt has the terms for it. The installer shows them first.
+By installing or using DENBOX AI you accept them, also from the ZIP, and whoever passes DENBOX AI on has to require the same.
 LICENSE is ours, NOTICES.txt lists all the parts by others. SHA256SUMS.txt lists every file of the app.
-Python and the model engine have parts of Microsoft's C++ runtime in them. These belong to Microsoft and are not under our licence:
-use them only as a part of DENBOX AI, and do not take them out or pass them on by themselves.
+The model engine is built with llvm-mingw and has no code of Microsoft's C++ runtime in it.

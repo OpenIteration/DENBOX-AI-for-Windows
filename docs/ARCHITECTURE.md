@@ -45,9 +45,10 @@ These are design reasons, not measurements. Start time and memory are measured b
   of the PC. `out\files.txt` has the SHA-256 of each file; the same sources must give the same list.
 - **No network needed.** All files of the page are in the app. If the WebView2 Runtime is missing or older than the app needs,
   `host/WebView.cs` says so, names Microsoft's offline installer, and tries again. The app does not download or install WebView2 itself. The one thing the app downloads is an AI model, see below.
-- **Microsoft's C++ runtime.** Python cannot start without it. The app looks for it beside Python and then in Windows (`host/VisualC.cs`),
-  and explains it in the same way when it is missing. The model engine has it inside. Two of its files are a part of Python,
-  whose licence for Windows lets everybody pass them on together with it. Any other file of that runtime, and an engine with its code inside, is refused in what we give out, see `microsoft` in `parts.json`.
+- **Microsoft's C++ runtime.** Python cannot start without it. The app does not come with it: it looks for it beside Python and then in Windows
+  (`host/VisualC.cs`), and when it is missing or too old it says so in the same way and names Microsoft's page. No file of that runtime is given out, and the
+  model engine has no code of it, because it is built with llvm-mingw. `tools/parts.py` refuses an app that breaks either rule. The programs of Python itself
+  have code of Microsoft inside, which may be passed on under terms only: `installer/TERMS.txt`, which the installer shows first and which lies beside the app.
 - **Files a person picks.** For the actions under `picked` in the contract the host opens a file window of Windows and adds the
   chosen path; the page cannot name one. `service/places.py` checks every path: it follows links and junctions to where they really
   lead, refuses devices, pipes and hidden streams, and takes a file on another computer only when the person picked exactly that

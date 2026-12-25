@@ -8,7 +8,7 @@ Say which version or commit you used, what you did, and what happened. Leave out
 
 ## Supported versions
 
-Nothing is released. Only the newest state of `main` gets corrections. Nothing is signed. This source has not been tested on Windows; where this page says that something was seen on GitHub's server, it was an earlier version.
+Nothing is released. Only the newest state of `main` gets corrections. Nothing is signed. This source has been tested only on GitHub's Windows Server 2025 and on no PC that people use; where this page says that something was seen on GitHub's server, it may have been with an earlier version.
 
 ## What the app is designed to do
 

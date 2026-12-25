@@ -37,7 +37,7 @@ There the window opens, takes keys, keeps chats and ends cleanly. A very small m
 | WebView2 Runtime | Evergreen, updated by Microsoft | Part of Windows 11. An app must still check that it is there [7] | Microsoft software terms | Follows Edge | Proposed. A fixed copy adds over 250 MB and stops automatic fixes |
 | Python for Windows | 3.12.16, build 20261211, x64 | python-build-standalone, `SHA256SUMS` of the release [8] | PSF-2.0, with others in its licence files | Security fixes until 2028-10 [9] | Tested on the build machine: same version and publisher as the Mac app |
 | Python 3.14 | 3.14.11 | [8] | same | 2030-10 | Not chosen now: would differ from the Mac app |
-| llama.cpp, CPU x64 | 1.2.0, build `b13368`, the one of the Mac app | Built by us from its source, `engines/build.json`; every file by its hash, `engines/built.json` | MIT, with others in `licences/texts/llama` | None stated. Several builds a day | Tested on the build machine ([ENGINES.md](ENGINES.md)) |
+| llama.cpp, CPU x64 | 1.2.0, build `b13368`, the one of the Mac app | Built by us from its source with llvm-mingw 20260616 (LLVM 22.1.8), `engines/build.json`; every file by its hash, `engines/built.json` | MIT, with others in `licences/texts/llama` | None stated. Several builds a day | Tested on the build machine ([ENGINES.md](ENGINES.md)) |
 | llama.cpp, Vulkan x64 | build `b13642` as reference, no choice made | GitHub release, SHA-256 per file [10] | MIT | same | Proposed. Needs a real GPU test (W19) |
 | llama.cpp, CUDA 12.4 and 13.5 x64 | same, plus a `cudart` file | same | MIT. NVIDIA's terms for `cudart` must be read before shipping it | same | Proposed. Needs a real GPU test (W19) |
 | llama.cpp for ARM64, ROCm, SYCL, OpenVINO, OpenCL | exist upstream | same | MIT, plus vendor parts | same | Not planned |
@@ -46,8 +46,10 @@ There the window opens, takes keys, keeps chats and ends cleanly. A very small m
 Windows 10 1903 to 22H2 and with Windows Server 2022. Microsoft's list does not name Windows 11 26H1 and 26H2 yet; it says that there is no plan to take it out of Windows.
 Windows 10 1809 and Windows Server 2019 have 4.7.2. There Windows itself says which version is missing when the app is started.
 
-python-build-standalone, where our Python comes from, says that its Windows builds need Microsoft's C++ runtime, and nothing about passing on the two files of it that lie beside
-`python.exe` (read on 2026-12-23). The licence text of Python in the same folder does: `runtime\LICENSE.txt`, "Additional Conditions for this Windows binary build".
+python-build-standalone, where our Python comes from, says that its Windows builds need Microsoft's C++ runtime (read on 2026-12-23). DENBOX AI takes the two
+files of it that lie beside `python.exe` out again and uses the runtime of Windows, so a PC without Microsoft's Visual C++ Redistributable has to get it from Microsoft first.
+The programs of Python have code of Microsoft inside, too; the licence text of Python says under which terms they may be passed on (`runtime\LICENSE.txt`,
+"Additional Conditions for this Windows binary build"), and `installer/TERMS.txt` passes these terms on.
 
 SHA-256 of the Python file, and of llama.cpp's own finished package, which the app does not use:
 

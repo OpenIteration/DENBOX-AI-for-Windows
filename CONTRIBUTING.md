@@ -12,10 +12,10 @@ You need 64-bit Windows 11 and PowerShell 7. Nothing is installed: the scripts d
 .\out\app\runtime\python.exe -X utf8 -B tools\tests.py     runs the tests of the Python part
 ```
 
-This source has not been run on Windows; earlier versions ran only on GitHub's Windows Server 2025. A copy built this way has **no model engine**, and says so: the engine is a build of our own, which `engines\build.ps1` makes on GitHub's machine.
+This source has run only on GitHub's Windows Server 2025, never on a PC that people use. Your PC needs Microsoft's Visual C++ Redistributable (X64) to run it. A copy built this way has **no model engine**, and says so: the engine is a build of our own, which `engines\build.ps1` makes on GitHub's machine.
 `check.ps1` goes further. It uses the real window, changes the firewall and makes a Windows user for a moment, so it is meant for GitHub's throwaway machine and **not for your own PC**.
 
-`package.ps1` makes the installer and the portable ZIP into `out\dist`. Without the model engine in `out\engine`, the app in them answers no question. It signs nothing and publishes nothing. `installer\check.ps1` tries both files and makes a Windows user for that, so it, too, is
+`package.ps1` makes the installer and the portable ZIP into `out\dist`. It needs the model engine in `out\engine` and stops without it. It signs nothing and publishes nothing. `installer\check.ps1` tries both files and makes a Windows user for that, so it, too, is
 only for GitHub's machine.
 
 ## Rules
@@ -34,15 +34,17 @@ says which texts, scripts and rows of `parity/parity.json` belong together. In t
 
 ## Checks on GitHub, for whoever may set labels
 
-The check `check` builds and tests every pull request and every push to `main`. The others are long or download models, so they start only when a label is set on a pull request. No check publishes anything: none makes a release or a tag, and none keeps the built app.
+The check `check` builds and tests every pull request and every push to `main`. The others are long or download models, so they start only when a label is set on a pull request, or by hand. No workflow publishes anything: none makes a release or a tag. Only `package` keeps a built app, for 7 days.
 
 | Label | What it does |
 |---|---|
 | `engine-build` | Builds the model engine from its source, about 497 MB of downloads. It can also be started by hand; started on `main`, its result can be used by the checks of all pull requests |
 | `window` | Uses the whole app with the real model, 639 MB. It can also be started by hand |
-| `engine-fence` | Tries to get out of the container of the engine |
-| `engine-answer` | Asks two larger models, 1.8 and 2.5 GB |
+| `engine-fence` | Tries to get out of the container of the engine. It can also be started by hand |
+| `engine-answer` | Asks two larger models, 1.8 and 2.5 GB, and measures how fast they are. It can also be started by hand |
 | `engines` | Compares model engines |
+
+`package` has no label: it is started by hand on `main`. It makes the installer, the portable ZIP and `SHA256SUMS.txt`, tries them as an ordinary user, and keeps them as files of its run for 7 days. Whoever is signed in to GitHub can download them; they are no release.
 
 **Read a stranger's change completely before you set a label or allow its checks to run, and look again after every new commit.** All of these run the code of the pull request, also its changed scripts and workflows. They get no
 secrets and may only read the repository. The machine they run on has a network, though, and what they print is public.

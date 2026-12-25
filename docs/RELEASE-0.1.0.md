@@ -1,11 +1,20 @@
 # DENBOX AI for Windows v0.1.0: a first preview, not signed
 
-> **Draft. Not published.** No release of DENBOX AI for Windows exists, and there is nothing to download. This text is kept for a later release.
+> **Draft. Not published.** No release of DENBOX AI for Windows exists yet. This text is kept for it.
 
 Chat with a small AI model that runs on your own PC. Your chats stay there, and you need no account.
 
-This is an early preview for people who like to try things and to tell us what breaks. **It was tested only on a server of GitHub, Windows Server 2025. Nobody has tried it on an ordinary PC yet.**
+This is an early preview for people who like to try things and to tell us what breaks. Before you download it:
+
+- **It is not signed. Windows warns before running it.**
+- **Smart App Control blocks it.** With Smart App Control on, it cannot run on your PC.
+- **It was tested only on GitHub's Windows Server 2025, and on no real PC.**
+
 Please do not use it for anything that matters, and keep your own copy of what you need.
+
+**Terms:** the programs of Python, which come with DENBOX AI, have code of Microsoft inside. To install, use or pass on DENBOX AI you have to accept
+[the terms for that code](https://github.com/OpenIteration/DENBOX-AI-for-Windows/blob/v0.1.0/installer/TERMS.txt), and who passes it on has to require the same.
+The installer shows them first; the ZIP has them as `TERMS.txt`.
 
 ## What it can do
 
@@ -16,13 +25,13 @@ Please do not use it for anything that matters, and keep your own copy of what y
 - **Knowledge:** answers from your own documents, with file and page below them. It finds documents by their words, not by meaning.
 - **Backup and restore**, removing your data, and a report about faults without chats or names in it.
 - **Ollama and LM Studio** on the same PC, if you use one and connect it.
-- **Cloud models** through Hugging Face, with your own account and token, only if you switch them on. You see the text before each answer, and nothing goes out without your yes.
 
-Not seen working on Windows yet: a real model answering about a file or from Knowledge, and the download of the model over a real connection.
+Not seen working on Windows yet: a real model answering from Knowledge. Answers from Ollama and LM Studio were tried with made-up servers only.
 
 ## What it cannot do yet
 
 - **Legal cases.**
+- **Cloud models.** Answers come from this PC only; the parts for cloud models are not in this preview yet, and the app says so.
 - **Voice**, recordings and videos.
 - **Pictures:** neither understand nor make them. It only reads text in them.
 - **Code:** no workspace, no terminal, no coding agent.
@@ -60,17 +69,18 @@ After a long answer, the next question takes longer, because the model reads its
 
 | | |
 |---|---|
-| Windows | Windows 11, 64 bit. Not Windows 11 in S mode, which opens only apps from the Microsoft Store. Windows 10 from version 2004 may work, but we do not support it, and Microsoft ended its support in October 2025. Tested on neither, only on Windows Server 2025 |
+| Windows | Windows 11, 64 bit. Not Windows 11 in S mode, which opens only apps from the Microsoft Store. Windows 10 from version 2004 may work, but we do not support it, and Microsoft ended its support in October 2025. Tested on neither, only on GitHub's Windows Server 2025 |
 | Processor | Intel or AMD, 64 bit. Not made for ARM (Snapdragon) |
 | Memory | In our test the models took about 1.2, 2.3 and 3.1 GB and the window about 0.5 GB, so 8 GB should be enough for the first two. A model is taken only if it needs no more than a third of the memory and no more than is free. We have not tried a PC with 8 GB |
 | Disk | 3 to 6 GB free: about 0.1 GB for the app, 0.6 to 2.5 GB for the model, and 2 GB that stay free. A download starts by itself only if 6 GB stay free after it; the button does it with less |
 | Also | Microsoft Edge WebView2, which most PCs have. If not, DENBOX AI says so and names Microsoft's page |
+| Also | The Microsoft Visual C++ Redistributable (X64), which many PCs have. **DENBOX AI does not come with it.** If it is missing or too old, DENBOX AI says so and names [Microsoft's page](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist) |
 
-You need no administrator.
+DENBOX AI itself needs no administrator. Installing Microsoft's Redistributable, if your PC does not have it, may ask for one.
 
 ## Install
 
-**This version is not signed: Windows cannot check who made it.** So expect a warning, and do not switch any protection of Windows off for it.
+**This version is not signed: Windows cannot check who made it, and warns before running it.** Do not switch any protection of Windows off for it.
 
 1. Take the files only from this page. `Setup.exe` installs the app for you. The ZIP does the same without installing: unpack all of it, then open `DENBOX AI.exe`. The folder has to be on the PC's own disk, not on a USB stick or memory card.
 2. Compare the file with `SHA256SUMS.txt` from this page. Open the app **Terminal** and enter the line for your file, if it is in your Downloads folder:
@@ -78,12 +88,12 @@ You need no administrator.
    - ZIP: `Get-FileHash "$HOME\Downloads\DENBOX-AI-0.1.0-Windows-x64.zip"`
 
    Large and small letters make no difference. If the numbers differ, delete the file.
-3. Open it. Windows will probably show **Windows protected your PC**, with "Unknown publisher" under **More info**. That is expected for a program without a signature. It does not mean that Windows found something
+3. Open it. Windows shows **Windows protected your PC**, with "Unknown publisher" under **More info**. That is expected for a program without a signature. It does not mean that Windows found something
    harmful, and also not that Windows found it safe. Only if you trust this page and the numbers are the same: **More info**, then **Run anyway**. Otherwise **Don't run**.
-4. If Smart App Control blocks it, there is no such button, and DENBOX AI cannot run on this PC yet. Please leave Smart App Control on.
+4. **Smart App Control blocks it.** With Smart App Control on there is no such button, and DENBOX AI cannot run on this PC yet. Please leave Smart App Control on.
    Windows in S mode does not open it either. Please do not leave S mode only for this preview; that cannot be undone.
 5. If Windows or your virus scanner names a **virus or a threat**, do not open the file, and tell us.
-6. Press **Install**, then **Finish**. You find DENBOX AI in the Start menu.
+6. Read the terms, choose **I accept the agreement** and **Next**, press **Install**, then **Finish**. You find DENBOX AI in the Start menu. Without a yes to the terms, nothing is installed.
 
 ## Update and remove
 
@@ -96,16 +106,16 @@ You need no administrator.
 - Not signed. Not tried on an ordinary PC, with a screen reader, with several screens, or beside other virus scanners than Microsoft's.
 - Files that came with chats from the Mac app are listed, but cannot be opened.
 - Some texts still speak of things that only the Mac has.
-- Ollama, LM Studio and cloud models were tried with made-up servers only.
+- Ollama and LM Studio were tried with made-up servers only.
 - Restore only backups that you made yourself.
 - The window is drawn by Microsoft Edge WebView2, a part of Windows, which can send diagnostic data to Microsoft. DENBOX AI cannot switch that off. How much is set in Windows under Privacy & security, Diagnostics & feedback.
 - Your chats are not encrypted. Whoever can use your Windows account can read them.
-- What works and what does not, point by point: https://github.com/OpenIteration/DENBOX-AI-Windows/blob/v0.1.0/parity/parity.json
+- What works and what does not, point by point: https://github.com/OpenIteration/DENBOX-AI-for-Windows/blob/v0.1.0/parity/parity.json
 
 ## Tell us
 
-https://github.com/OpenIteration/DENBOX-AI-Windows/issues. Say which Windows you have, what you did and what happened. Everybody can read it, so leave out chats, documents, names and passwords.
+https://github.com/OpenIteration/DENBOX-AI-for-Windows/issues. Say which Windows you have, what you did and what happened. Everybody can read it, so leave out chats, documents, names and passwords.
 **Preferences, Diagnostics, Export Diagnostic Report** saves a text without chats and names. Read it before you attach it.
-A security problem: https://github.com/OpenIteration/DENBOX-AI-Windows/blob/v0.1.0/SECURITY.md
+A security problem: https://github.com/OpenIteration/DENBOX-AI-for-Windows/blob/v0.1.0/SECURITY.md
 
-Free and open source, MIT licence. Parts by others: https://github.com/OpenIteration/DENBOX-AI-Windows/blob/v0.1.0/THIRD_PARTY_NOTICES.md
+Free and open source, MIT licence. Parts by others: https://github.com/OpenIteration/DENBOX-AI-for-Windows/blob/v0.1.0/THIRD_PARTY_NOTICES.md

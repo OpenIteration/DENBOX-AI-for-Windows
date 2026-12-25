@@ -10,8 +10,8 @@ The code of DENBOX AI for Windows is under the [MIT License](LICENSE). It uses p
 | [`upstream/THIRD_PARTY_NOTICES.md`](upstream/THIRD_PARTY_NOTICES.md) | The libraries inside the page, under "The page". The rest of that file is about the Mac app |
 | [`upstream/docs/ARTWORK-LICENSE.md`](upstream/docs/ARTWORK-LICENSE.md) | The artwork of Denbo, which is not under the MIT License |
 
-The parts are, in short: Python with OpenSSL, SQLite and others inside; pypdf; the WebView2 SDK and JSON packages of Microsoft; llama.cpp with LLVM OpenMP and others inside; the libraries of the page; and Inno Setup in the installer.
-The app that is built from this also holds two files of Microsoft's C++ runtime, because they are a part of Python, and code of that runtime is linked into the model engine; what applies to both is under `microsoft` in `parts.json`. None of it is in this repository.
+The parts are, in short: Python with OpenSSL, SQLite and others inside; pypdf; the WebView2 SDK and JSON packages of Microsoft; llama.cpp with others inside, built with llvm-mingw, with LLVM OpenMP, libc++, libunwind, compiler-rt and the MinGW-w64 runtime; the libraries of the page; and Inno Setup in the installer.
+The app that is built from this holds no file of Microsoft's C++ runtime, and the model engine has no code of it. The programs of Python have code of Microsoft inside; the terms for it are in [`installer/TERMS.txt`](installer/TERMS.txt), which the installer shows first and which lies beside the app. See `microsoft` in `parts.json`.
 What is given out brings a list of all parts with it, `NOTICES.txt`, made from the same `parts.json`.
 
 **Not part of the app:** the .NET Framework and the WebView2 Runtime belong to Windows, and AI models come from their publishers. Each has terms of its own.

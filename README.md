@@ -1,31 +1,33 @@
 # DENBOX AI for Windows
 
-> **This is untested source code, not a release. There is nothing to download yet.**
-> The source as it stands here has never run on Windows. It is published so that it can be tested.
+> **There is no release yet, and no download on the Releases page.**
+> It is being made ready as a first, unsigned preview. It was tested only on GitHub's Windows Server 2025, and on no real PC.
 
 A private AI workspace that runs language models on your own PC. This is the Windows version of
 [DENBOX AI](https://github.com/OpenIteration/DENBOX-AI), built as its own product.
 
 **Status: still being built, not released.** Before you use any of it, please know:
 
-- **Not tested as it is here.** Its Python tests pass on a Mac, where those that need Windows are skipped. The C# window program, the PowerShell scripts and the installer of this source have not been compiled or run.
-- **Earlier versions** passed checks on a server of GitHub, Windows Server 2025 on x64, while the app was built in a private repository. Those results do not carry over to this source. Run numbers and commit names in the documents belong to that private repository and cannot be opened from here.
-- **Nobody has tried it on an ordinary Windows 11 PC.**
-- **Nothing is signed, and nothing is published:** no installer, no ZIP, no release. Please do not pass on a build as if it were one.
+- **Tested only on GitHub's Windows Server 2025 on x64.** There the checks of this repository build the app, test it, use the real window and ask a real model.
+- **Nobody has tried it on a real PC.** Not on Windows 11, and not on Windows 10.
+- **Nothing is signed.** Windows warns before running it, and **Smart App Control blocks it**: with Smart App Control on, it cannot run.
+- **It needs Microsoft's Visual C++ Redistributable**, which many PCs have. DENBOX AI does not come with it; if it is missing, the app says so and names Microsoft's page.
+- **Parts of it have code of Microsoft inside:** the programs of Python. Whoever installs, uses or passes on DENBOX AI has to accept [the terms for that code](installer/TERMS.txt).
+- **There is no release.** A workflow of this repository can build the installer and the ZIP and keep them for 7 days, for testing. Please do not pass on such a build as if it were a release.
 - **Three small AI models**, Qwen3 0.6B, 1.7B and 4B, which can be wrong. The app takes the one that suits the PC, and opens no other model in its own engine yet.
 
 ## What is built
 
-"Tried" and "Tested" below speak of the earlier versions named above, not of this source.
+"Tried" and "Tested" below mean GitHub's server, Windows Server 2025. "Earlier" marks what was seen only with an earlier version, built in a private repository.
 
 | | How far it was |
 |---|---|
 | Chats that stay on the PC, export and import, backup and restore | Tried in the real window on GitHub's server |
 | Answers from the smallest model, Stop, temporary chats | Tried there, too. The model runs in a closed container of Windows ([how](docs/proposals/engine-fence.md)) |
-| Getting the model: the first message starts the download from huggingface.co, 0.6 to 2.5 GB depending on the PC, with progress and Cancel | Tested there with a made-up site. Not yet tried on Windows with a real download |
+| Getting the model: the first message starts the download from huggingface.co, 0.6 to 2.5 GB depending on the PC, with progress and Cancel | Tried there with the smallest model and a real download, also with Cancel and a connection that was cut |
 | Projects, notes, prompts, assistants, new versions of an answer, search | Compared on Windows with chats of the Mac app, by a test with a stand-in for the model. Not yet tried by hand in the window |
-| Files in a message: PDF, Word, Excel, PowerPoint, text, and the text in pictures | Read on GitHub's server, by tests and in the window. No real model has answered about a file there yet |
-| Knowledge: answers from your own documents, with file and page below them. It finds documents by their words, not yet by meaning | A document was added and found in the window there. No real model has answered from one there yet |
+| Files in a message: PDF, Word, Excel, PowerPoint, text, and the text in pictures | Read there by tests. In the window, the smallest model was asked about a PDF and a picture |
+| Knowledge: answers from your own documents, with file and page below them. It finds documents by their words, not yet by meaning | Tested there with a stand-in for the model. In the window only earlier. No real model has answered from a document there yet |
 | Answers from Ollama or LM Studio, if you run one on the same PC and connect it | Built. Tried with made-up servers only |
 | Answers from a cloud model through Hugging Face, with your own account, after your yes to the exact text each time | Written, but not yet part of the app as it is built, which says so. Tried on a Mac and in a check on Windows with a made-up provider only, never with a real account |
 
@@ -48,9 +50,10 @@ WebView2, a part of Windows that can send diagnostic data to Microsoft. More abo
 
 ## Help
 
-In the app, Help (F1) works without a model and without internet. If a copy that you built yourself does not install or open:
+In the app, Help (F1) works without a model and without internet. If a copy of DENBOX AI does not install or open:
 
-- **Windows protected your PC:** the app is not signed yet. Go on (**More info**, **Run anyway**) only with a file from a place you trust, whose number is in `SHA256SUMS.txt`.
+- **Windows protected your PC:** the app is not signed. Go on (**More info**, **Run anyway**) only with a file from a place you trust, whose number is in `SHA256SUMS.txt`.
+- **Smart App Control blocks it:** then it cannot run on this PC. Please leave Smart App Control on.
 - **It cannot be installed:** it needs Windows 11 (Windows 10 from version 2004 may work) and a 64-bit Intel or AMD processor, not ARM.
 - **Some files are missing:** if you opened it inside the ZIP, choose **Extract All** first.
 - **A part from Microsoft is missing:** the message says which one and opens Microsoft's page.
@@ -62,6 +65,7 @@ happened. Everybody can read issues, so leave out chats, documents, passwords an
 
 The code of DENBOX AI for Windows is under the [MIT License](LICENSE). The artwork of Denbo, the robot in the app and in its icon, is not: all rights reserved, see
 [ARTWORK-LICENSE.md](upstream/docs/ARTWORK-LICENSE.md). Parts made by others keep their own licences: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+The programs of Python that come with the app have code of Microsoft inside, under [terms of their own](installer/TERMS.txt).
 AI models are not part of it. They come from their publishers, under the publishers' licences.
 
 The files in `upstream/` come from the Mac app, at the version named in [UPSTREAM.json](UPSTREAM.json). They are unchanged, except for one line named there under `changed`.
