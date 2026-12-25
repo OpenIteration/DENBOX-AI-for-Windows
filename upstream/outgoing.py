@@ -212,13 +212,21 @@ def held(db, cards):
         for c in cards:
             if c.get('sha256') in known: return 'case' if table == 'documents' else 'knowledge', '“%s” %s, so it stays on this Mac.' % (c.get('name'), says)
     want = {(c.get('size'), c.get('sha256')): c.get('name') for c in cards}; sizes = {s for s, _ in want}; waits = ''
-    for files, why in db.execute("select t.files,r.local from turns t join rooms r on r.id=t.room where r.local<>'' and t.files not in ('[]','')"):
-        try: names = [pathlib.Path(n).name for n in json.loads(files)]
-        except (ValueError, TypeError): continue
+    def used(files, attached, kind, stats):
+        """(size, checksum) of each file of a message: as it was given (a picture is kept in another form), and as it is kept."""
+        try: given = json.loads(attached or '[]')
+        except ValueError: given = []
+        try: read = json.loads(stats or '{}') if kind == 'import' else {}
+        except ValueError: read = {}
+        for c in [*(given if isinstance(given, list) else []), read.get('source') if isinstance(read, dict) else None]:
+            if isinstance(c, dict) and isinstance(c.get('sha256'), str): yield c.get('size'), c['sha256']
+        try: names = [pathlib.Path(n).name for n in json.loads(files or '[]')]
+        except (ValueError, TypeError): return
         for f in (pathlib.Path('artifacts') / n for n in names):
-            if f.is_file() and f.stat().st_size in sizes:
-                name = want.get((f.stat().st_size, hashlib.sha256(f.read_bytes()).hexdigest()))
-                if not name: continue
+            if f.is_file() and f.stat().st_size in sizes: yield f.stat().st_size, hashlib.sha256(f.read_bytes()).hexdigest()
+    for *turn, why in db.execute("select t.files,t.attached,t.kind,t.stats,r.local from turns t join rooms r on r.id=t.room where r.local<>'' and (t.files not in ('[]','') or t.attached not in ('[]','') or t.kind='import')"):
+        for size, digest in used(*turn):
+            if isinstance(size, int) and (name := want.get((size, digest))):
                 mark = why.split(' ')[-1]; says = '“%s” comes from a chat that stays on this Mac. %s' % (name, LOCAL.get(mark, LOCAL['case']))
                 if mark != 'mended': return mark if mark in LOCAL else 'case', says
                 waits = says   # another chat may hold the same file for a reason that lasts

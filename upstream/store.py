@@ -500,6 +500,10 @@ class Store:
         self.db.execute("update rooms set local=ltrim(local||' '||?) where id=? and local in ('','mended')", (why, self.current))
         self.db.commit()
 
+    def keep_all_files_local(self):
+        """Before a document is taken out of Knowledge or a legal case: every chat that a file of them was used in is marked while they can still be compared."""
+        self.keep_files_local([i for i, in self.db.execute("select id from turns where attached not in ('[]','') or kind='import'").fetchall()]); self.db.commit()
+
     def keep_files_local(self, turns):
         """A file that is in Knowledge or in a legal case stays on this Mac (outgoing.py), and later answers of its chat can repeat it. So the chat is marked for good, also
         when the message with the file is deleted, or left out of an export, which carries no files. turns: the messages to look at."""

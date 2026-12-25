@@ -8,7 +8,7 @@ import pathlib, sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import upstream
 
-COMMIT = '69ea96d43f86e9fe2cb09ad87b6f55801a3d03d4'   # 0.18.0, a candidate: not yet public
+COMMIT = 'dccc86edfe53c08badcf2d7995894e0f9a9dadd6'   # 0.18.0, a candidate: not yet public
 NEW = ['work.js']   # parts the page needs since then
 
 if __name__ == '__main__':

@@ -13,17 +13,19 @@ Made from [parity.json](../parity/parity.json) by `parity/audit.py`, table of 20
 - Run 51709853733: engine-answer, windows-2025, commit 2b34f1d: the engine built with llvm-mingw answers with the two larger models; passed.
 - Run 51709856848: engine-fence, windows-2025, commit 2b34f1d: that engine in its container; passed.
 
+**The shared files of the Mac app 0.18.0 have not run on Windows.** With them, only the tests of this repository have run, on a Mac.
+
 A pass is a pass of the commit that its run names; a row that names an older run was not read again. All runs were on rented Windows Server 2025 machines without
 a graphics card. Never done: a PC that people use, Windows 11 or 10 itself, a screen reader, a real cloud account, the real Ollama, LM Studio or PerfLimiter, a
 download of a model over a home or a metered connection, a signed build, a published release.
 
 ## Counts
 
-52 rows.
+53 rows.
 
 | Result for Windows | Rows |
 |---|---|
-| unbuilt | 17 |
+| unbuilt | 18 |
 | untested | 4 |
 | partial | 31 |
 | implemented | 0 |
@@ -107,7 +109,7 @@ The code is in the app. No run on Windows has used it.
 - **X12 A chat from a damaged history stays on the computer until it is allowed (0.17)**. tests/test_chats.py, tests/test_servers.py and tests/test_spare.py pass on a Mac. The button was never pressed in a window. A damaged history is read with the spare copy, not with the page by page reader of the Mac (rescue.py uses calls that Windows does not have), and damage to an index alone is not looked for.
 - **X13 The licences of everything in the app, from the app (0.17)**. The button only says where the folder with the licences is; it does not open it.
 
-## Not built for Windows (17)
+## Not built for Windows (18)
 
 There is nothing to try.
 
@@ -128,3 +130,4 @@ There is nothing to try.
 - **X02 File library, versions, edit and compare files**. Pages made in a chat need their own address in WebView2.
 - **X09 Repairs that show first what they change**. Not built.
 - **X10 Measure two models**. Not built.
+- **X14 Tasks that DENBOX works through alone (0.18)**. Its ways in, and the setting for a search service, are hidden (host/adapter.js); no run on Windows has seen that yet.

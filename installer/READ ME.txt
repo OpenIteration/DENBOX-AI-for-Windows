@@ -30,6 +30,10 @@ Microsoft Edge WebView2, which most PCs have. If it is missing, the app says so 
 The Microsoft Visual C++ Redistributable (X64), which many PCs have. DENBOX AI does not come with it. If it is missing or too old, the app says so and
 names Microsoft's page: learn.microsoft.com/cpp/windows/latest-supported-vc-redist. Installing it may need an administrator.
 
+WHAT IS NOT IN IT
+The page and Help come from the Mac app 0.18.0. Much of what that app does is not on Windows yet, among it the tasks that DENBOX does alone.
+In the app, Help lists it under "What Windows cannot do yet".
+
 TERMS AND LICENCES
 Python's programs, which come with DENBOX AI, have code of Microsoft inside. TERMS.txt has the terms for it. The installer shows them first.
 By installing or using DENBOX AI you accept them, also from the ZIP, and whoever passes DENBOX AI on has to require the same.

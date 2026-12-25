@@ -21,6 +21,7 @@ def render(data):
            '## What this rests on', '']
     out += [f'- Run {n}: {what}.' for n, what in data['windows_runs'].items()]
     out += ['',
+            '**The shared files of the Mac app 0.18.0 have not run on Windows.** With them, only the tests of this repository have run, on a Mac.', '',
             'A pass is a pass of the commit that its run names; a row that names an older run was not read again. All runs were on rented Windows Server 2025 machines without',
             'a graphics card. Never done: a PC that people use, Windows 11 or 10 itself, a screen reader, a real cloud account, the real Ollama, LM Studio or PerfLimiter, a',
             'download of a model over a home or a metered connection, a signed build, a published release.', '',

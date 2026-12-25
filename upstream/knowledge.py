@@ -9,7 +9,7 @@ Run as a program it adds files: `knowledge.py add` reads a JSON list of [path, n
 line per step, so the app can show progress and stop it. A file is either added completely, in one transaction,
 or not at all.
 """
-import hashlib, json, os, re, runpy, shutil, sqlite3, sys, time, types
+import hashlib, json, os, re, runpy, shutil, sqlite3, sys, time, types, unicodedata
 from pathlib import Path
 NAMED, highest, number = (runpy.run_path(str(Path(__file__).with_name('own.py')))[k] for k in ('name', 'highest', 'number'))   # which file names are the app's own; numbers that are given out once
 
@@ -49,19 +49,19 @@ def connect():
     except UnicodeDecodeError: raise sqlite3.DatabaseError('malformed database schema (a name in it is not text)') from None   # damage like any other
     os.chmod(ROOT / 'knowledge.db', 0o600)
     try: index_pairs(db)
-    except sqlite3.OperationalError: pass   # a full disk, or another program is writing: Knowledge opens as it is, and the next time tries again
+    except sqlite3.Error: pass   # a full disk, another program is writing, or a damaged index: Knowledge opens as it is, and the next time tries again
     return db
 
 
 def index_pairs(db):
-    """Documents added before the pairs were indexed get them once."""
-    if db.execute("select 1 from settings where k='pairs'").fetchone(): return
+    """Documents added before the pairs were indexed as they are now get them once."""
+    if db.execute("select 1 from settings where k='pairs' and v=2").fetchone(): return
     with db:
         for cid, text in db.execute('select id,text from chunks').fetchall():
-            if pairs(text):
+            if (whole := indexed(text)) != text:
                 db.execute('delete from chunk_index where rowid=?', (cid,))
-                db.execute('insert into chunk_index(rowid,text) values(?,?)', (cid, indexed(text)))
-        db.execute("insert or replace into settings(k,v) values('pairs',1)")
+                db.execute('insert into chunk_index(rowid,text) values(?,?)', (cid, whole))
+        db.execute("insert or replace into settings(k,v) values('pairs',2)")
 
 
 # ------------------------------------------------------------------ meaning
@@ -172,7 +172,7 @@ def centre(db):
 
 
 # ------------------------------------------------------------------ writing without spaces
-CJK = r'[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]+'
+CJK = r'[\u3005-\u3007\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]+'
 
 
 def pairs(text):
@@ -181,8 +181,9 @@ def pairs(text):
 
 
 def indexed(text):
-    """The words the index gets for a passage."""
-    found = pairs(text)
+    """The words the index gets for a passage: also pairs that the end of a line parts, and a Latin name or a number that stands directly against such writing or against Korean."""
+    found = pairs(re.sub('(?<=%s) (?=%s)' % (CJK[:-1], CJK[:-1]), '', text))
+    found += [w for run in re.findall(r'\w+', text) if re.search(CJK + '|' + HANGUL, run) for w in re.findall(r'\w+', re.sub(CJK + '|' + HANGUL, ' ', run))]
     return text + '\n' + ' '.join(found) if found else text
 
 
@@ -412,17 +413,22 @@ def listing(db):
 
 # ------------------------------------------------------------------ searching
 HANGUL = r'[\uac00-\ud7a3]'
+PARTICLE = re.compile(r'(?<=[\uac00-\ud7a3]{2})(?:에서는|에게는|으로는|에서|에게|에는|으로|까지|부터|하고|이나|은|는|이|가|을|를|에|의|도|로|와|과|만)$')   # what Korean joins to the end of a word
+UNSPACED = r'[\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff]'   # Thai, Lao, Burmese and Khmer: the index holds the pieces between the vowel signs
 
 
 def words(query):
-    """The words to search for. Of those with two characters: names such as Q3, HR or EU, and Korean words."""
+    """The words to search for. Of those with two characters: names such as Q3, HR or EU, and Korean words. A vowel sign, as in Hindi, belongs to its word."""
     spaced, mixed = [], query != query.upper()   # in a question typed in capitals, "IT" and "US" are not marked out by them
-    for said in re.findall(r'\w+', re.sub(CJK, ' ', query)):
+    text = re.sub(CJK, ' ', query)
+    whole = ''.join(c if c.isalnum() or c == '_' or unicodedata.category(c) in ('Mn', 'Mc') else ' ' for c in text).split()
+    for said in [w for run in whole for w in dict.fromkeys([run, *(re.findall(r'\w+', run) if re.search(UNSPACED, run) else []), *(re.findall(r'\w+', re.sub(HANGUL, ' ', run)) if re.search(HANGUL, run) else [])])]:
         w = said.lower()
         acronym = len(said) == 2 and said.isupper() and (mixed or w not in STOP)
         if acronym or w not in STOP and (len(w) > 2 or w.isdigit() or len(w) == 2 and bool(re.search(r'\d|' + HANGUL, w))):
             spaced.append(w)
-    return list(dict.fromkeys(spaced + pairs(query)))[:32]
+            if (stem := PARTICLE.sub('', w)) != w: spaced.append(stem)
+    return list(dict.fromkeys(spaced))[:32] + list(dict.fromkeys(pairs(query)))[:200]
 
 
 def asked(term):

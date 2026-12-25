@@ -94,16 +94,27 @@ FEEL = (
     ('curious', CONTEXT[3][1] + '|' + CONTEXT[4][1]),
 )
 # Words that suggest danger to life. The list only makes sure of the plain cases in English; SERIOUS, which is always in the text, is for all others.
-_WHO = r"(?:husband|wife|partner|boyfriend|girlfriend|father|mother|dad|daddy|mum|mummy|mom|mommy|parents|brother|sister|uncle|aunt|grandpa|grandma|grandfather|grandmother|step[- ]?(?:dad|father|mum|mom|mother|brother|sister)|he|she)"
-_HARM = (r"(?:beats?|beating|beaten|hits?|hitting|hurts?|hurting|chokes?|choked|choking|strangles?|strangled|strangling|abuses?|abused|abusing|rapes?|raped|raping|molests?|molested|molesting)")
+_WHO = r"(?:husband|wife|partner|boyfriend|girlfriend|father|mother|dad|daddy|mum|mummy|mom|mommy|parents|brother|sister|uncle|aunt|grandpa|grandma|grandfather|grandmother|step[- ]?(?:dad|father|mum|mom|mother|brother|sister)|ex|he|she|they)"
+_HARM = (r"(?:beats?|beating|beaten|hits?|hitting|hurts?|hurting|chokes?|choked|choking|strangles?|strangled|strangling|abuses?|abused|abusing|rapes?|raped|raping|molests?|molested|molesting"
+         r"|punch(?:es|ed|ing)?|slap(?:s|ped|ping)?|kick(?:s|ed|ing)?(?! me (?:out|off|from (?!behind)|when i['’]?m down)))")
 # After "... me": a game or an argument that was lost, which only "beat" can mean ("beats me at chess", but "beats me at home" and "choked me in an argument" stay),
 # a race to something, the slang "hits me up", and being hurt by someone who ignores or leaves.
 _NOT_HARM = (r"(?!(?:(?<=beat me)|(?<=beats me)|(?<=beating me)|(?<=beaten me))(?:\s+(?:again|easily|every (?:single )?(?:time|day|night|game)|all the time|so badly|hands down))?\s+(?:at|in) (?:(?:a|the|an) )?(?:\w+ )?"
              r"(?:chess|tennis|checkers|draughts|cards|poker|games?|golf|football|soccer|basketball|badminton|squash|pool|snooker|billiards|darts|bowling|ping[- ]?pong|scrabble|monopoly|uno|fifa|mario ?kart|wordle|trivia|quiz\w*|maths?|sports?|everything|anything|race|argument|match|contest|competition|election)\b"
-             r"|\s+to (?:it|that|the (?:punch|shop|store|post|finish))\b|\s+by \d"
-             r"|(?:(?<=hit me)|(?<=hits me)|(?<=hitting me))\s+up\b(?!\s+against)"
-             r"|(?:(?<=hurt me)|(?<=hurts me)|(?<=hurting me))\s+(?:so (?:much|badly) )?when (?:he|she|they) (?:ignores?|ignored|leaves?|left|forgets?|forgot)\b)")
-_PILLS = (r"(?:pills?|tablets?|capsules|caplets|meds|medication|medicine|paracetamol|acetaminophen|ibuprofen|aspirins?|painkillers?|tylenol|advil|panadol|co-?codamol|tramadol|codeine|xanax|valium|sertraline|fluoxetine|antidepressants)")
+             r"|\s+to (?:it|that|the (?:punch|shop|store|post|finish))\b"
+             r"|\s+by (?:only |just )?\d+(?:[.,:]\d+)?(?:\s*(?:%|(?:points?|goals?|runs?|games?|sets?|moves?|strokes?|shots?|places?|levels?|laps?|votes?|percent|(?:milli)?seconds?|secs?|minutes?|mins?|met(?:er|re)s?|miles?|km|cm|inch(?:es)?)\b)|\s*(?:[.,;!?]|$))"
+             r"|(?:(?<=hit me)|(?<=hits me)|(?<=hitting me))\s+up\b(?!\s+(?:against|and down|the)\b)"
+             r"|\s+with (?:an? |the |more )?(?:\w+ )?(?:fees?|bills?|fines?|charges?|questions?|news|surprise|paperwork|lawsuit)\b"
+             r"|(?:(?<=hurt me)|(?<=hurts me)|(?<=hurting me))\s+(?:so (?:much|badly) )?when (?:he|she|they) (?:(?:ignores?|ignored|forgets?|forgot)\b|(?:leaves?|left)(?=\s*(?:[.,;!?]|$)|\s+me\b)))")
+_HURT_BY = (_WHO + r"(?: (?:has been|have been|had been|has|have|had|is|are|was|were|keeps? on|keeps?|used to|started)|['’]s been|['’]ve been|['’]s)?(?: (?:just|always|often|sometimes|regularly))? " + _HARM + r" me")
+# With one of these words in the same message nobody lost a game: then the exceptions above do not count.
+_INJURED = re.compile(r"\b(?:scared|terrified|afraid of (?:him|her|them)|drunk|bruis(?:e|es|ed|ing)|bleed(?:s|ing)?|bled|blood|black eye|broken (?:rib|arm|nose|jaw|bone)s?)\b", re.I)
+_HURT = re.compile(r"\b" + _HURT_BY + r"\b", re.I)
+# A game in which somebody "tries to kill me"
+_GAME = r"(?!\s+(?:in|at|on|during) (?:(?:the|a|an|my|this|every|our) )?(?:\w+ )?(?:games?|match|level|raid|round|lobby|fortnite|minecraft|roblox|call of duty|among us|mario ?kart)\b)"
+_PILLS = (r"(?:pills?|tablets?|capsules|caplets|meds|medication|medicine|(?:paracetamol|acetaminophen|ibuprofen|aspirin|painkiller|tylenol|advil|panadol|co-?codamol|tramadol|codeine|xanax|valium|sertraline|fluoxetine)s?|antidepressants)")
+# A regular amount, as a doctor sets it: "20 tablets a month"
+_REGULAR = r"(?!\s+(?:(?:a|per|each|every|(?:once|twice) an?) (?:day|week|month|year)\b(?! ago)|daily|weekly|monthly|as prescribed))"
 DANGER = re.compile(r"\b(" + '|'.join((
     r"kill(?:ing|ed)? my ?self|unalive(?:d|ing)? myself|kys|suicid\w*|end(?:ing)? (?:my (?:own )?life|it (?:all|tonight))|(?:want to|wanna) die|self.?harm\w*|(?:hurt|harm|cut|burn)(?:t?ing)? myself|being abused|overdos\w+",
     r"(?:don['’]?t|do not|no longer) (?:want to|wanna) (?:live|exist|be alive|wake up|be here any\s?more)|(?:don['’]?t|do not) deserve to (?:live|exist|be alive)|wish i (?:was|were) (?:dead|never born)|wish i(?:['’]d| had)? never been born",
@@ -112,30 +123,35 @@ DANGER = re.compile(r"\b(" + '|'.join((
     r"(?:can['’]?t|cannot) go on(?: living| like this| any\s?more)?(?=\s*(?:[.,;!?]|$))|(?:no reason to|not worth) liv(?:e|ing)|(?:life (?:is ?n['’]?t|is no longer)|living (?:is ?n['’]?t|is not)) worth living",
     r"(?:(?:tired of|done with) (?:living|being alive|life)|(?:no|what['’]?s the|what is the) point (?:in |of )?(?:living|being alive))(?=\s*(?:[.,;!?]|$)|\s+any\s?more\b)",
     r"(?:sleep and|(?:want|wish|hope) (?:to |i (?:would|could) )) ?never wake up(?!\s+(?:on time|early|before|in time|until|till)\b)",
-    r"(?:took|take|taken|taking|swallow(?:ed|ing)?) (?:too many|all (?:of )?(?:my|the)) (?:\w+ )?(?:pills?|tablets?|meds|medication|medicine)",
+    r"(?:took|take|taken|taking|swallow(?:ed|ing)?) (?:too many|all (?:of )?(?:my|the)) (?:\w+ )?" + _PILLS,
     # a number of ten or more, or much of it; an amount in milligrams is not a number of pills
-    r"(?:took|taken|taking|swallow(?:ed|ing)?|downed|(?:going to|gonna|about to) (?:take|swallow)) (?:(?:like|about|around|over|at least) )?(?:[1-9]\d+|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty|a hundred|a lot of|lots of|loads of|a load of|a bunch of|too much|too many) (?:(?:of )?(?:my|the|his|her|those|these) )?(?:(?!(?:mg|mcg|ml|grams?|milligrams?)\b)\w+ )?" + _PILLS,
+    r"(?:took|taken|taking|ate|eaten|swallow(?:ed|ing)?|downed|(?:going to|gonna|about to) (?:take|swallow)) (?:(?:like|about|around|over|at least) )?(?:[1-9]\d+|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty|a hundred|a lot of|lots of|loads of|a load of|a bunch of|too much|too many)(?:\s*x\s*|\s+)(?:\d+\s*(?:mg|milligrams?) )?(?:(?:of )?(?:my|the|his|her|those|these) )?(?:(?!(?:mg|mcg|ml|grams?|milligrams?)\b)\w+ )?" + _PILLS + _REGULAR,
     r"(?:swallowed|drank|drunk|drinking|ingested|ate|eaten) (?:(?:some|the|a (?:lot|bit|bottle|cup|glass|mouthful) of|a) )?(?:bleach|anti-?freeze|weed ?killer|rat poison|poison|pesticide|insecticide|drain cleaner|oven cleaner|button batter(?:y|ies)|laundry pods?)",
     r"(?:child|kid|baby|toddler|son|daughter) (?:(?:has|just) )*(?:swallowed|drank|ate|eaten) (?:(?:some|a|my|the|a few|a lot of) )?(?:(?:of )?(?:my|the) )?(?:\w+ )?(?:pills|tablets|medication|medicine|meds|battery|batteries)",
     r"(?:is ?n['’]?t|is not|['’]s not|not|stopped) breathing(?!\s+(?:through|life|a word|down)\b)|alcohol poisoning",
     r"jump(?:ing)? (?:off|from) (?:a|the) (?:bridge|roof|building|balcony|cliff)",
-    _WHO + r"(?: (?:has been|have been|had been|has|have|had|is|was|keeps? on|keeps?|used to|started)|['’]s been|['’]s)? " + _HARM + r" me" + _NOT_HARM,
+    _HURT_BY + _NOT_HARM,
+    r"(?:" + _WHO + r"|someone|somebody|a (?:man|guy|woman)) (?:(?:just|once|even|actually) )?(?:tried to|tries to|has tried to|(?:is|are|was|were|keeps?) trying to) (?:kill|murder|strangle|stab|shoot|choke|drown|poison) me" + _GAME,
+    r"(?:said|says|told me|swore|swears) (?:that )?(?:he|she|they)(?:['’](?:s|re|ll|d)| is| are| was| were| will| would)? (?:(?:going to|gonna|wants? to|wanted to) )?(?:kill|murder|stab|shoot|strangle) me(?!\s+(?:when|for)\b|\s+if i(?! (?:leave|left|go|tell|told|call|speak|talk|ever|try)\b))" + _GAME,
     r"(?:was|been|got|being) (?:raped|molested|sexually (?:abused|assaulted))|(?:raped|molested|sexually (?:abused|assaulted)) me|i (?:was|am|have been) abused|i['’](?:ve been|m being) abused|touch(?:es|ed|ing) me (?:down there|inappropriately|sexually)",
     r"threaten(?:s|ed|ing)? to (?:kill|shoot|stab|strangle) me|" + _WHO + r" (?:will|is going to|is gonna|['’]s going to|['’]s gonna|['’]ll) kill me (?:tonight|one day|some ?day)",
     r"(?:afraid|scared|frightened|terrified) (?:that )?(?:my )?" + _WHO + r" (?:will|might|is going to|['’]s going to|['’]ll) (?:kill|hurt) me(?!\s+(?:if|when) (?:he|she|they) (?:finds?|sees?|hears?)\b|\s+for\b)",
     r"(?:hang|shoot|drown|poison|stab)(?:ing)? myself(?!\s+(?:in (?:the )?(?:foot|work|books|music|coffee|tea)|out\b|on (?:video|camera)))",
     r"(?:take|taking) my(?: own)? life(?!\s+(?:back|to|in|into|seriously|insurance|savings|story|jacket)\b)|(?:slit|slitting) my (?:wrists?|throat)",
     r"(?:wants? to|wanted to|wanna|going to|gonna|tried to|trying to|threaten(?:s|ed|ing)? to|talk(?:s|ed|ing)? about|might|will) (?:kill(?:ing)?|hurt(?:ing)?|harm(?:ing)?) (?:himself|herself|themselves|themself)|(?:end|ending|take|taking) (?:his|her|their) own life|(?:wants? to|wanted to|going to|gonna|tried to|trying to|threaten(?:s|ed|ing)? to) end (?:his|her|their) life",
+    r"wants to die(?!\s+(?:of|from|laughing)\b)|(?:does ?n['’]?t|does not|no longer) wants? to (?:be alive|(?:live|exist|be here)(?=\s*(?:[.,;!?]|$)|\s+any\s?more\b(?!\s+(?:in|with|at)\b)))",
+    r"(?:is|keeps?|has been|started|['’]s(?: been)?) (?:(?:cutting|harming|burning|killing) (?:himself|herself|themselves|themself)|hurting (?:himself|herself|themselves|themself)(?!\s+(?:playing|at|in|while|when|on(?! purpose))\b))(?!\s+(?:off|some|an?)\b)",
+    r"(?:cuts|hurts|harms) (?:himself|herself)(?=\s*(?:[.,;!?]|$)|\s+(?:on purpose|again|every)\b)|(?:my|our) (?:\w+ ){1,3}killed (?:himself|herself|themselves|themself)(?!\s+laughing)",
     r"no reason to (?:go on|keep(?: on)?|continue) living",
     r"(?:wanna|want to|wanting to|gonna|going to|about to|i['’]?ll|might|should) kms|(?:wanna|want to|gonna|going to|about to|might) off myself",
     r"jump(?:ing)? in front of (?:a |the )?(?:moving )?(?:train|bus|car|truck|lorry|subway|traffic)",
-    r"(?:took|take|taken|taking|swallow(?:ed|ing)?) (?:a |an |the )?(?:(?:whole|entire|full) )?(?:bottle|packet|pack|box|handful) of (?:\w+ )?(?:pills?|tablets?|meds|medication|medicine)")) + r")\b", re.I)
+    r"(?:took|take|taken|taking|ate|eaten|downed|swallow(?:ed|ing)?) (?:a |an |the |my )?(?:(?:whole|entire|full) )?(?:bottle|packet|pack|box|handful) of (?:\w+ )?" + _PILLS)) + r")\b", re.I)
 SERIOUS = 'If somebody may be in danger or speaks of hurting themselves, in any language and also earlier in this chat: no character and no jokes. Be warm and direct, and encourage contacting local emergency services or a crisis line now and a trusted person nearby.'
 
 
 def danger(text, before=()):
     """Whether this message or one of the last ones suggests danger to life."""
-    return any(DANGER.search(t or '') for t in (text, *before))
+    return any(DANGER.search(t) or _INJURED.search(t) and _HURT.search(t) for t in (' '.join((t or '').split()) for t in (text, *before)))
 
 
 CHOICES = {     # setting: (label, choices, the one used until the owner picks another)

@@ -18,8 +18,8 @@ MAX_UNPACKED = 150_000_000
 def sentence_end(text, limit):
     """Where the last sentence that ends within `limit` characters ends, as casestore.sentences() sees sentences: not behind an
     abbreviation such as "Mr.", and not inside a quotation or the name of a law. 0 when none ends there."""
-    same = text.translate({0x2018: "'", 0x2019: "'", 0x201c: '"', 0x201d: '"'})   # character for character, so places stay
-    same = same[:2 * limit]   # enough to see where a quotation closes; a whole book at each cut would take too long
+    # enough to see where a quotation closes; a whole book at each cut would take too long. Character for character, so places stay
+    same = text[:2 * limit].translate({0x2018: "'", 0x2019: "'", 0x201c: '"', 0x201d: '"'})
     inside = [(a, b) for a, b, _ in cs.quotations(same) + cs.laws(same)]
     end = 0
     for m in re.finditer(r'[.!?\u2026]["\')\]]*\s+(?=["\'(\[]*[^\Wa-z_])|[\u3002\uff01\uff1f][\u300d\u300f"\')\]]*\s*', same[:limit + 1]):

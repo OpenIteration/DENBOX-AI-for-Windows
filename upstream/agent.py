@@ -762,6 +762,7 @@ class Agent:
                         continue
                     with tempfile.NamedTemporaryFile(dir=p.parent, prefix='.denbox-', delete=False) as f:
                         f.write(raw)
+                    self.dev.keep_marks(p, f.name)
                     shutil.copystat(p, f.name)
                     os.utime(f.name)
                     os.replace(f.name, p)
