@@ -433,7 +433,7 @@ static partial class Checks {
     await Run("window.heard=[];chrome.webview.addEventListener('message',e=>heard.push(Date.now()%100000+' '+(e.data.rows?'chat '+e.data.current:Object.keys(e.data).join('+'))))");
     async Task Shown(bool ok, string name, string got) {
       Is(ok, name, got);
-      if (!ok) Console.WriteLine($"        calls: {string.Join(", ", calls.Skip(calls.Count - 10))}; answers: {await Run("heard.slice(-10).join(', ')")}; without an answer: {window.Unanswered}; the page: {await Run("'chat '+current+', held back '+held+', at '+Date.now()%100000")}");
+      if (!ok) Console.WriteLine($"        calls: {string.Join(", ", calls.Skip(calls.Count - 10))}; answers: {await Run("heard.slice(-10).join(', ')")}; without an answer: {window.Unanswered}; the page: {await Run("'chat '+current+', held back '+heldBack+', at '+Date.now()%100000")}");
     }
     async Task Press(string keys, string name, string done) {
       await Task.Run(() => SendKeys.SendWait(keys));
