@@ -69,10 +69,13 @@ a PC without Microsoft's C++ runtime, models larger than 2.5 GB, the first start
 
 Our own build of the source the Mac takes (b13368), without web page and TLS. The finished package cannot be cut down to that, because BoringSSL is
 built into the server's own files. `engines/build.json` says what is built and from what, `engines/build.ps1` builds it on GitHub's Windows machine.
-An ordinary user without a network built it there in 734 seconds (run 51480644840): 24 files, 42 MB, for x64. LLVM's file was signed by LLVM's own release build.
-The engine starts and says its version. Since this build Microsoft's C++ runtime is inside its files, which made them 1.1 MB larger than those of the build before
-(run 51449981418), and Microsoft's `dumpbin` finds no file among those they need that is not a part of Windows. **Not shown for this build:** that a second one gives the same files. There was no
-time for it in that run. The build before was made twice, and both gave the same files.
+It is built with llvm-mingw 20260616 (Clang and LLVM 22.1.8), so that no code of Microsoft's C++ runtime is in it. llvm-mingw publishes no signed record of
+its builds, so its file is checked by size and SHA-256 only. An ordinary user without a network built it there in 316 seconds (run 51707907713): 31 files,
+41 MB, for x64, and a second build in the same run gave the same files. The engine starts and says its version. Its files need parts of Windows, among them
+the C runtime of Windows, and three files of llvm-mingw beside them: libc++, libunwind and libomp. The check reads the imports of every file, and Microsoft's
+`dumpbin` reads them a second time.
+
+**The runs and numbers below, up to "Memory before loading", are of the earlier build, made with Microsoft's compiler**, unless llvm-mingw is named.
 
 `engines/answer.ps1` asked it with the small model on 23 December 2026 (runs 51457460510 and 51459485107), as an ordinary user without a network, on 2 threads of a server
 processor: 22 tokens per second, the first step after 0.5 s, 1138 MB of memory at most. It listens on this PC only, refuses a request without the key, and ends
@@ -130,7 +133,7 @@ A model whose table of words is also its last matrix, in one of the types that `
 cards and models with another kind of memory than keys and values are not covered; what the file does not say is left to the engine, which explains itself when it gets too little.
 With little free memory the context gets smaller, in steps of 512 from 4,096 down to 2,048 tokens, and the person is told. Below that nothing is loaded, and the message stays in the box.
 
-Microsoft's C++ runtime is inside its files, so nobody has to install it. Whether an engine built like this may be passed on is not settled: until then `tools/parts.py` refuses to make files to give out with it. The C runtime, `ucrtbase.dll`, is the one of Windows.
+No code of Microsoft's C++ runtime is inside its files, and `tools/parts.py` refuses to make files to give out with an engine that has some. The C runtime, `ucrtbase.dll`, is the one of Windows.
 
 `build.ps1` puts this engine into the app when it finds it in `out/engine`, and only if every file has the size and hash of `engines/built.json`, and takes out what `left_out` names there. An
 app built without it is complete otherwise and says that it has no engine. The licence texts of what is inside llama.cpp are in `licences/texts/llama`.
