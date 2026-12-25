@@ -1,6 +1,6 @@
 # DENBOX AI for Windows v0.1.0: a first preview, not signed
 
-> **What was checked:** the app has the shared files of the Mac app 0.18.0. With them the checks passed on GitHub's Windows Server 2025. The speed and memory figures below are from earlier builds with the files of 0.17.1.
+> **What was checked:** the app has the shared files of the Mac app 0.18.0, a version whose code is public but which was not released as an app. With them the checks passed on GitHub's Windows Server 2025. The main check needed a second run: in the first, the page did not load within 15 seconds in two of the window checks. We do not know the cause for certain. The speed and memory figures below are from earlier builds with the files of 0.17.1.
 
 Chat with a small AI model that runs on your own PC. Your chats stay there, and you need no account.
 
@@ -25,7 +25,7 @@ The installer shows them first; the ZIP has them as `TERMS.txt`.
 - **Knowledge:** answers from your own documents, with file and page below them. It finds documents by their words, not by meaning.
 - **Backup and restore**, removing your data, and a report about faults without chats or names in it.
 - **Ollama and LM Studio** on the same PC, if you use one and connect it.
-- **Where help is:** words about danger to life bring up a card that says to call for help. New with 0.18.0, and not yet seen in the Windows window.
+- **Where help is:** words about danger to life bring up a card that says to call for help. New, and not yet seen in the Windows window.
 
 Not seen working on Windows yet: a real model answering from Knowledge. Answers from Ollama and LM Studio were tried with made-up servers only.
 
@@ -37,7 +37,7 @@ Not seen working on Windows yet: a real model answering from Knowledge. Answers 
 - **Pictures:** neither understand nor make them. It only reads text in them.
 - **Code:** no workspace, no terminal, no coding agent.
 - **Plugins** and other connections, browsing, scheduled tasks.
-- **Tasks that DENBOX does alone**, new in the Mac app 0.18.0.
+- **Tasks that DENBOX does alone**, which are being built for the Mac app.
 - **Computer use:** it does nothing in other programs.
 
 Buttons for these are not shown. Some pages of Preferences and some articles in Help come from the Mac app and say in their first line what is not on Windows yet.
@@ -107,6 +107,7 @@ DENBOX AI itself needs no administrator. Installing Microsoft's Redistributable,
 
 ## Known faults
 
+- The window may take long to show its page on a slow PC (see "What was checked" at the top).
 - Not signed. Not tried on an ordinary PC, with a screen reader, with several screens, or beside other virus scanners than Microsoft's.
 - Files that came with chats from the Mac app are listed, but cannot be opened.
 - Some texts still speak of things that only the Mac has.
