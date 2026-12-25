@@ -9,6 +9,7 @@ foreach ($folder in $source, $place) { if (Test-Path $folder) { throw "$folder i
 if (!(Test-Path "$root\out\app\engine")) { throw 'The app was built without the engine' }
 & $py -I -X utf8 "$root\service\hardware.py"   # on which PC all this was tried
 New-Item $source, $place, $kept -ItemType Directory -Force | Out-Null
+$authRoot = 'HKLM:\SOFTWARE\Policies\Microsoft\SystemCertificates\AuthRoot'; $noRoots = $null
 try {
   New-Them
   Grant-Them $place M
@@ -37,12 +38,15 @@ try {
   }
   # GitHub's machine has every certificate root already. A new PC does not: there Windows fetches one when a program asks it to check a certificate. So the roots behind huggingface.co
   # go first, and Python alone must refuse the site then. Otherwise this check could not see whether the app gets through on a new PC.
+  # GitHub's machine also has a policy that keeps Windows from fetching any root. A new PC has no such policy, so it is away while this check runs.
+  $noRoots = (Get-ItemProperty $authRoot -ErrorAction SilentlyContinue).DisableRootAutoUpdate
+  if ($null -ne $noRoots) { Remove-ItemProperty $authRoot DisableRootAutoUpdate }
   function Get-Roots { 'LocalMachine\Root', 'LocalMachine\AuthRoot', 'LocalMachine\CA', 'CurrentUser\Root', 'CurrentUser\CA' | ForEach-Object { Get-ChildItem "Cert:\$_" -ErrorAction SilentlyContinue } | Where-Object Subject -match 'O=Amazon\b|O="?Starfield' }
   wevtutil.exe set-log Microsoft-Windows-CAPI2/Operational /enabled:true /maxsize:33554432
   $had = @(Get-Roots | Select-Object -ExpandProperty Subject -Unique)
   Get-Roots | ForEach-Object { Remove-Item $_.PSPath -ErrorAction SilentlyContinue }
-  $policy = Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\SystemCertificates\AuthRoot' -ErrorAction SilentlyContinue
-  Write-Host "  removed: $($had -join '; '); left: $(@(Get-Roots).Count); a policy against fetching roots: $([bool]$policy.DisableRootAutoUpdate)"
+  $policy = Get-ItemProperty $authRoot -ErrorAction SilentlyContinue
+  Write-Host "  removed: $($had -join '; '); left: $(@(Get-Roots).Count); a policy against fetching roots: $([bool]$policy.DisableRootAutoUpdate) (before: $([bool]$noRoots))"
   $alone = Invoke-AsThem $py "-I `"$PSScriptRoot\roots.py`"" 2
   if ($alone -like 'refused*issuer*') { Write-Host "  ok    without its root, Python alone does not accept huggingface.co: $alone" }
   else { Write-Host "  FAIL  this check cannot see a missing root, Python alone says: $alone"; $bad = $true }
@@ -85,6 +89,9 @@ try {
   if ($theirs.ExitCode) { Write-Host "  FAIL  the check ended with $($theirs.ExitCode)"; $bad = $true }
   Copy-Item "$place\pictures\*.png" $kept -ErrorAction SilentlyContinue
 }
-finally { Remove-Them }
+finally {
+  if ($null -ne $noRoots) { Set-ItemProperty $authRoot DisableRootAutoUpdate $noRoots -Type DWord }
+  Remove-Them
+}
 if ($bad) { exit 1 }
 exit 0
