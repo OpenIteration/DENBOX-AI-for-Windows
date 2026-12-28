@@ -1,6 +1,6 @@
 # DENBOX AI for Windows v0.2.0: a second preview, not signed
 
-> **What was checked:** the app has the shared files of the Mac app 0.19.0. The checks have not yet run with them on GitHub's Windows Server 2025. With those of 0.18.0, in v0.1.0, they passed there. **Linked documents and the 3D workspace are new, and nobody has seen them in a Windows window yet:** they were tested on a Mac, with stand-ins for the model and for what only Windows has. The speed and memory figures below are from earlier builds with the files of 0.17.1.
+> **What was checked:** the app has the shared files of the Mac app 0.19.0, and the main checks passed with them on GitHub's Windows Server 2025. In the real window there, documents were made from two files and a budget was saved as an Excel file, and a 3D scene was opened, saved and opened again. No model took part in that, and that machine has no graphics card: **how fast 3D is on a PC is not known.** The speed and memory figures below are from earlier builds with the files of 0.17.1.
 
 Chat with a small AI model that runs on your own PC. Your chats stay there, and you need no account.
 

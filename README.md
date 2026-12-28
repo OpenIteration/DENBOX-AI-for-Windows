@@ -9,7 +9,7 @@ A private AI workspace that runs language models on your own PC. This is the Win
 **Status: an early preview, still being built.** Before you use any of it, please know:
 
 - **Tested only on GitHub's Windows Server 2025 on x64.** There the checks of this repository build the app, test it, use the real window and ask a real model.
-- **The shared files are those of the Mac app 0.19.0.** The checks of this repository have not yet run with them on that server. With those of 0.18.0 they passed there: run 51728228662 (the main checks) and run 51724996821 (the window). The speed and memory figures, and the answers of the three models, are from earlier builds with the files of 0.17.1.
+- **The shared files are those of the Mac app 0.19.0.** With them the main checks passed on that server: run 52343088196, with documents and a 3D scene in the real window. The speed and memory figures, and the answers of the three models, are from earlier builds with the files of 0.17.1.
 - **Nobody has tried it on a real PC.** Not on Windows 11, and not on Windows 10.
 - **Nothing is signed.** Windows warns before running it, and **Smart App Control blocks it**: with Smart App Control on, it cannot run.
 - **It needs Microsoft's Visual C++ Redistributable**, which many PCs have. DENBOX AI does not come with it; if it is missing, the app says so and names Microsoft's page.

@@ -22,6 +22,7 @@ sealed class MainWindow : Form {
   readonly Label opening = new() { Dock = DockStyle.Fill, Text = "Opening DENBOX AI…", TextAlign = ContentAlignment.MiddleCenter, Font = new Font("Segoe UI", 12) };
   internal readonly Button Fresh = new() { Dock = DockStyle.Bottom, Text = "Open a new chat", Visible = false };
   internal bool Failed;
+  internal string LogFile => paths.LogFile;
   string? picking;   // the action whose file window is open
   internal bool BackupRuns;   // a backup is being written
   internal bool Unsaved;   // the page has changes that are not saved, in a 3D scene
@@ -126,7 +127,10 @@ sealed class MainWindow : Form {
     try {
       service.Start();
       var options = new CoreWebView2EnvironmentOptions { IsCustomCrashReportingEnabled = true };   // crash files stay on this PC
-      await View.EnsureCoreWebView2Async(await CoreWebView2Environment.CreateAsync(null, paths.WebView, options));
+      var drawn = await CoreWebView2Environment.CreateAsync(null, paths.WebView, options);
+      log.Write("web view found");
+      await View.EnsureCoreWebView2Async(drawn);
+      log.Write("web view started");   // the first start on a PC can take long, and the log says which part did
       await Prepare(View.CoreWebView2);
       View.CoreWebView2.Navigate(Policy.Page);
     }

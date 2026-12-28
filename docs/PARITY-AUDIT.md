@@ -14,8 +14,9 @@ Made from [parity.json](../parity/parity.json) by `parity/audit.py`, table of 20
 - Run 51709856848: engine-fence, windows-2025, commit 2b34f1d: that engine in its container; passed.
 - Run 51728228662: check, windows-2025, commit cbfc01a, with the shared files of 0.18.0: every test file, the fence, and the real window without a model; passed.
 - Run 51724996821: window, windows-2025, commit 7b579ac, with the shared files of 0.18.0: the smallest model is downloaded and answers in the real window; passed.
+- Run 52343088196: check, windows-2025, commit d67bcfd, with the shared files of 0.19.0: every test file, the fence, and the real window without a model, with documents made from two files and a 3D scene saved and opened again; passed.
 
-**No run has used the shared files of the Mac app 0.19.0 yet**, which are the ones here now. With those of 0.18.0, run 51728228662 (the main checks) and run 51724996821 (the window) passed. A row that names an older run was not tried again by hand with them.
+Run 52343088196 (the main checks) used the shared files of the Mac app 0.19.0, which are the ones here now. A row that names an older run was not tried again by hand with them.
 
 A pass is a pass of the commit that its run names; a row that names an older run was not read again. All runs were on rented Windows Server 2025 machines without
 a graphics card. Never done: a PC that people use, Windows 11 or 10 itself, a screen reader, a real cloud account, the real Ollama, LM Studio or PerfLimiter, a

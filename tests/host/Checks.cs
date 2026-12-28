@@ -381,7 +381,20 @@ static partial class Checks {
   static async Task<bool> Until(Func<Task<bool>> ready) { for (var i = 0; i < 150; i++) { if (await ready()) return true; await Task.Delay(100); } return false; }
 
   static async Task<bool> Loaded(MainWindow window) {
-    var ok = await Until(async () => window.View.CoreWebView2 is { } core && Policy.IsPage(core.Source) && await core.ExecuteScriptAsync("typeof all!='undefined'&&all.length>0") == "true");
+    // The app itself sets no time for this and says "Opening DENBOX AI…" meanwhile. On the rented machine WebView2 alone has needed more than 15 seconds, so a slow start is told, and one that hangs fails.
+    var clock = Stopwatch.StartNew();
+    var ok = false;
+    while (!ok && clock.ElapsedMilliseconds < 90_000 && !window.Failed) {
+      ok = window.View.CoreWebView2 is { } core && Policy.IsPage(core.Source) && await core.ExecuteScriptAsync("typeof all!='undefined'&&all.length>0") == "true";
+      if (!ok) await Task.Delay(100);
+    }
+    if (!ok || clock.ElapsedMilliseconds > 10_000) {
+      Console.WriteLine($"  info  the page needed {clock.ElapsedMilliseconds} ms; the log of this start:");
+      using var file = new FileStream(window.LogFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+      using var reader = new StreamReader(file);
+      var lines = (await reader.ReadToEndAsync()).TrimEnd().Split('\n');
+      foreach (var line in lines.Skip(Math.Max(0, lines.Length - 8))) Console.WriteLine("        " + line.TrimEnd());
+    }
     if (!ok) Is(false, "the page loads", $"at {window.View.CoreWebView2?.Source ?? "no page yet"}, gave up: {window.Failed}, without an answer: {window.Unanswered}, chats: {(window.View.CoreWebView2 is { } it ? await it.ExecuteScriptAsync("typeof all=='undefined'?'no script':all.length+' '+document.readyState") : "none")}");
     return ok;
   }
