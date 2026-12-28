@@ -119,6 +119,12 @@ def loose(path):
     return open(msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY), 'rb')
 
 
+def mark(file):
+    """The mark that Windows gives to what comes from the internet, so that Word and others open it with care."""
+    if sys.platform != 'win32': return   # elsewhere it would be a file of its own
+    with open(f'{file}:Zone.Identifier', 'w', encoding='ascii') as f: f.write('[ZoneTransfer]\nZoneId=3\n')
+
+
 def patient(act, *names):
     """A virus scanner may hold a new file for a moment, and Windows then neither renames nor removes it."""
     for n in range(21):

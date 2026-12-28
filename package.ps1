@@ -10,6 +10,7 @@ New-Item out\dist -ItemType Directory | Out-Null
 $version = [regex]::Match((Get-Content Common.props -Raw), '<Version>([\d.]+)</Version>').Groups[1].Value
 $name = "DENBOX-AI-$version-Windows-x64"
 $py = Resolve-Path out\app\runtime\python.exe
+& $py -X utf8 -B tools\upstream.py published; if ($LASTEXITCODE) { throw 'The pinned Mac commit is not published' }
 & $py -X utf8 -B tools\package.py zip out\app "out\dist\$name.zip" $PSScriptRoot $env:USERPROFILE $env:COMPUTERNAME; if ($LASTEXITCODE) { throw 'The app names this machine' }
 & out\inno\ISCC.exe /Qp "/DVersion=$version" "/DApp=$PSScriptRoot\out\app" "/DOut=$PSScriptRoot\out\dist" installer\DENBOX.iss; if ($LASTEXITCODE) { throw 'The installer could not be made' }
 # Files that are not made for publishing say so in their names. Nothing inside them differs, so their hashes can be compared with those of the published ones.

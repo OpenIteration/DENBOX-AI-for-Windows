@@ -1,5 +1,5 @@
 """The check of upstream/ finds every kind of difference, and an import that fails changes nothing."""
-import json, os, pathlib, re, runpy, shutil, tempfile, unittest
+import json, os, pathlib, re, runpy, shutil, subprocess, tempfile, unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 U = runpy.run_path(str(ROOT / 'tools/upstream.py'))
@@ -33,6 +33,7 @@ class Upstream(unittest.TestCase):
         line, = [l for l in (ROOT / 'build.ps1').read_text('utf-8').splitlines() if l.startswith('Copy-Item upstream\\store.py')]
         shipped = set(re.findall(r'upstream\\(\w+\.py)', line))
         mac_only = {'agentworker.py', 'gate.py', 'llamacpp.py', 'health.py', 'models.py', 'ocr.py'}   # loaded only for what Windows does not do
+        self.assertLessEqual({p.name for p in (ROOT / 'upstream').glob('linked*.py')}, shipped)   # linked.py puts these names together, so the search below does not see them
         for name in shipped:
             for loaded in re.findall(r"'(\w+\.py)'", (ROOT / 'upstream' / name).read_text('utf-8')):
                 with self.subTest(file=name, loads=loaded): self.assertIn(loaded, shipped | mac_only)
@@ -43,6 +44,50 @@ class Upstream(unittest.TestCase):
             store, _ = runpy.run_path(str(app / 'store.py'))['opened'](); store.db.close()
             self.assertEqual(runpy.run_path(str(app / 'servers.py'))['window']([dict(role='user', content='1;2;3')], 100, None), 8192)
         finally: os.chdir(here)
+
+    def test_every_shared_file_of_the_app_was_looked_at(self):
+        """tools/parts.py refuses an app with a file that is not in licences/files.txt. Here that is seen before a build."""
+        line, = [l for l in (ROOT / 'build.ps1').read_text('utf-8').splitlines() if l.startswith('Copy-Item upstream\\store.py')]
+        self.assertLessEqual({n.replace('\\', '/') for n in re.findall(r'upstream\\[\w.]+', line)}, set((ROOT / 'licences/files.txt').read_text('utf-8').splitlines()))
+
+    def test_version_is_that_of_the_pinned_files(self):
+        record = json.loads((ROOT / 'UPSTREAM.json').read_text('utf-8'))
+        self.assertEqual(record['version'], json.loads((ROOT / 'upstream/help.json').read_text('utf-8'))['version'])
+
+    def test_import_records_the_version_of_the_commit(self):
+        mac = self.root / 'mac'
+        git = lambda *a: subprocess.run(['git', '-C', str(mac), '-c', 'user.name=t', '-c', 'user.email=t@invalid', '-c', 'core.autocrlf=false', '-c', 'commit.gpgsign=false', *a],
+                                        check=True, capture_output=True, text=True).stdout.strip()
+        shutil.copytree(self.root / 'upstream', mac)
+        (mac / 'help.json').write_text(json.dumps(dict(version='9.8.7')), 'utf-8')
+        (mac / 'built.html').write_bytes(b'page')
+        git('init', '-q'); git('add', '-A', '-f'); git('commit', '-q', '-m', 'made up')
+        commit = git('rev-parse', 'HEAD')
+        self.assertIn('help.json', U['take'](str(mac), commit, root=self.root))
+        record = json.loads((self.root / 'UPSTREAM.json').read_text('utf-8'))
+        self.assertEqual((record['commit'], record['version'], record['published']), (commit, '9.8.7', False))   # it is only on this computer
+
+    def test_only_a_commit_of_a_branch_on_github_counts_as_published(self):
+        mac = self.root / 'mac'; mac.mkdir()
+        git = lambda *a: subprocess.run(['git', '-C', str(mac), '-c', 'user.name=t', '-c', 'user.email=t@invalid', '-c', 'commit.gpgsign=false', *a], check=True, capture_output=True, text=True).stdout.strip()
+        git('init', '-q'); git('commit', '-q', '--allow-empty', '-m', 'one'); commit = git('rev-parse', 'HEAD')
+        known = lambda: U['published'](mac, commit, 'OpenIteration/DENBOX-AI')
+        self.assertFalse(known())
+        git('remote', 'add', 'copy', str(self.root / 'elsewhere')); git('update-ref', 'refs/remotes/copy/main', commit)
+        self.assertFalse(known())   # another folder is not GitHub
+        for url in (str(self.root / 'OpenIteration' / 'DENBOX-AI'), str(self.root / 'github.com' / 'OpenIteration' / 'DENBOX-AI'), 'https://example.com/OpenIteration/DENBOX-AI.git',
+                    'https://notgithub.com/OpenIteration/DENBOX-AI'):   # not even when its path ends like the one there
+            git('config', 'remote.copy.url', url)
+            self.assertFalse(known(), url)
+        for url in ('git@github.com:OpenIteration/DENBOX-AI.git', 'ssh://git@github.com/OpenIteration/DENBOX-AI', 'https://someone@github.com/OpenIteration/DENBOX-AI/'):
+            git('config', 'remote.copy.url', url)
+            self.assertTrue(known(), url)
+        git('config', 'remote.copy.url', str(self.root / 'elsewhere'))
+        git('remote', 'add', 'origin', 'https://github.com/OpenIteration/DENBOX-AI.git')
+        self.assertFalse(known())
+        git('update-ref', 'refs/remotes/origin/main', commit)
+        self.assertTrue(known())
+        self.assertIn('tools\\upstream.py published', (ROOT / 'package.ps1').read_text('utf-8'))
 
     def test_record(self):
         record = json.loads((ROOT / 'UPSTREAM.json').read_text('utf-8'))

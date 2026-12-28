@@ -1,5 +1,5 @@
 {
- "version": "0.18.0",
+ "version": "0.19.0",
  "topics": ["Start", "Models", "This Mac", "Your data", "Working with DENBOX", "Fix a problem"],
  "articles": [
   {"id": "which-model", "topic": "Models", "title": "Which model should I choose for this Mac?", "words": "memory ram out of memory size fit fits big small large recommend choose best gigabytes gb tokens",
@@ -121,11 +121,11 @@
    "facts": [{"says": "Services that need you to sign in through a browser are not supported.", "file": "docs/KNOWN_ISSUES.md", "quote": "Signing in through a browser is not supported, so many public services cannot be used."}],
    "see": ["privacy"]},
   {"id": "backup", "topic": "Your data", "title": "Back up and restore", "words": "backup back up restore export save copy move new mac recover lost zip",
-   "text": ["A backup is one file with your chats, notes, settings, files, legal cases and Knowledge. It does not hold AI models, passwords or plugins.", "Before a restore DENBOX checks every file in the backup and asks you. What you have now is moved aside, not deleted."],
+   "text": ["A backup is one file with your chats, notes, settings, files, legal cases and Knowledge. It does not hold AI models, passwords or plugins. The files of a task that DENBOX did alone are not in it either: show them in the Finder from its result and copy them elsewhere first.", "Before a restore DENBOX checks every file in the backup and asks you. What you have now is moved aside, not deleted."],
    "steps": [
     {"text": "Choose [[Back up chats, files and cases…]] and keep the file on another disk.", "page": "General", "label": "Back up chats, files and cases…"},
     {"text": "To go back to a backup, choose [[Restore from a backup…]], read what it holds, and choose [[Restore and reopen]].", "page": "General", "label": "Restore from a backup…"}],
-   "facts": [{"says": "It does not hold AI models, passwords or plugins.", "file": "docs/KNOWN_ISSUES.md", "quote": "A backup does not hold plugins, the private folders of connections (`tooldata`), agent undo copies, downloaded models or passwords."}],
+   "facts": [{"says": "It does not hold AI models, passwords or plugins.", "file": "docs/KNOWN_ISSUES.md", "quote": "A backup does not hold plugins, the private folders of connections (`tooldata`), agent undo copies, files made by “DENBOX does it alone”, downloaded models or passwords."}],
    "see": ["restore-waiting", "remove-data"]},
   {"id": "remove-data", "topic": "Your data", "title": "Free space, or remove my data", "words": "delete remove rid old models chats uninstall clean space storage erase trash disk clear",
    "text": ["Models take the most space. Deleting one does not touch your chats. Dragging the app to the Trash leaves your data on this Mac."],
@@ -254,6 +254,25 @@
    "steps": [{"text": "See what DENBOX found on this Mac.", "page": "Setup", "label": "Permissions"}],
    "facts": [{"says": "DENBOX AI needs a Mac with Apple silicon (M1 or later) and macOS 14 or later.", "file": "docs/INSTALL.md", "quote": "An Apple silicon Mac (M1 or later) with macOS 14 or later"},
     {"says": "It has been tested only on one Mac: an M4 Max with 48 GB of memory.", "file": "docs/INSTALL.md", "quote": "Only an M4 Max with 48 GB on macOS 27 has been tested."}],
-   "see": ["which-model", "no-model"]}
+   "see": ["which-model", "no-model"]},
+  {"id": "make-something", "topic": "Working with DENBOX", "title": "Make an invitation, a budget and slides that stay linked", "words": "make something project invitation budget slides break-even ticket price costs brief cost sheet linked documents what if branch checkpoint where does this number come from invitation title time place nepali language add a cost add a line paid once per person rename branch",
+   "text": ["For a gathering with a price per person, DENBOX AI makes an invitation, a break-even budget and three slides from a brief and a cost sheet. A changed value is shown in all of them before you accept it.", "Only this kind of gathering can be made. A brief that does not fit opens a short form for what is missing. A text cost sheet in CSV or TSV form is read as a table."],
+   "steps": [
+    {"text": "[[Attach]] the brief and the cost sheet, write what you want, and choose [[Make something]]."},
+    {"text": "Type in any line of a document. Press a marked value to see where it comes from, and [[Change]] there to give another one."},
+    {"text": "Open [[Values]], change what you like, choose [[Review changes]], untick what should stay as it is, and choose [[Apply]]. A document left out is marked until you choose [[Refresh]]."},
+    {"text": "Something is missing: [[Add a line]] is under the invitation, [[Add a cost]] under the budget. When a cost sheet changes, choose [[Replace…]] under [[Sources]]; each changed amount is offered to you."},
+    {"text": "To try other values without losing these, choose [[What if]]. Under [[History]] you can keep a checkpoint and go back to it, and take over, rename or delete a branch."},
+    {"text": "Save each document from its own tab. The saved file does not hold your source files. Under [[Language]] the documents can be in English or Nepali."}],
+   "see": ["documents", "which-model", "scene-workspace"]},
+  {"id": "scene-workspace", "topic": "Working with DENBOX", "title": "Look at and change a 3D scene", "words": "3d scene workspace model lamp orbit rotate material finish copper light animation glb ply xyz png export ray tracing webgl graphics",
+   "text": ["A chat can hold scenes: things with finishes, light and movement that you turn, change and export. The first one is a folding desk lamp, and more examples are in the list for a new scene.", "The invitation and the budget of a project in the same chat lie on the desk as its papers. Words you change there are shown for review in the project first. The budget of the project can also open here as a chart of its costs, from the button under it.", "A whole scene that you exported can be imported again. It opens as a new scene; the one that was open stays as it was saved.", "A scene stays on this Mac. A legal case and a temporary chat cannot hold one."],
+   "steps": [
+    {"text": "Choose [[Open 3D workspace]] on the page of a new chat, beside [[Project]], or in the options of the chat."},
+    {"text": "Drag to look around. Select a thing in the picture or the list, and change its finish, place or size at the right."},
+    {"text": "To describe a change in words, use the tab for AI at the right. You see each suggestion first and decide which to keep. A model that DENBOX runs on this Mac does this; everything can also be done by hand."},
+    {"text": "Save the scene. Under [[History]] you can keep a checkpoint and go back to an earlier state."}],
+   "facts": [{"says": "Choose Open 3D workspace on the page of a new chat, beside Project, or in the options of the chat.", "file": "docs/DATA_PATHS.md", "quote": "a request in the 3D workspace"}],
+   "see": ["make-something", "which-model"]}
  ]
 }

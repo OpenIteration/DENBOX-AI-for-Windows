@@ -34,13 +34,13 @@
    3,
    2,
    2649,
-   "each sheet is a page"
+   "each sheet is a page; some formulas were saved without a result and are shown as formulas"
   ],
   "Letter.docx": [
    1,
    1,
    1418,
-   "Word files have no fixed pages; all text is page 1"
+   "Word files have no fixed pages; all text is page 1; the text of comments was not read"
   ],
   "Lease.pdf": [
    2,
@@ -54,7 +54,7 @@
    [
     1,
     1,
-    "Name | Length\nHeron | 12 | 1250.5\n2027-06-30 | 2027-06-30 18:00:00 | 07:30:00 | 1 day, 12:00:00 | 3 | 0.25\nTrue | made up | #DIV/0! | two lines"
+    "Name | Length\nHeron | 12 | 1250.5\n2027-06-30 | 2027-06-30 18:00:00 | 07:30:00 | 1 day, 12:00:00 | 3 | 25%\nTrue | made up | #DIV/0! | [formula =1+1, result not saved] | two lines"
    ],
    [
     3,
@@ -220,7 +220,7 @@
     1,
     2,
     1,
-    "Minutes.md"
+    "Minutes.md, line 7"
    ]
   ],
   "when does the lease end": [
@@ -245,7 +245,7 @@
     1,
     1,
     2,
-    "Letter.docx"
+    "Letter.docx, paragraph 1"
    ]
   ],
   "Where is the key to the boathouse?": [
@@ -254,7 +254,7 @@
     1,
     1,
     2,
-    "Letter.docx"
+    "Letter.docx, paragraph 1"
    ],
    [
     "Lease.pdf",
@@ -270,42 +270,42 @@
     1,
     5,
     1,
-    "log.txt"
+    "log.txt, line 120"
    ],
    [
     "log.txt",
     1,
     8,
     1,
-    "log.txt"
+    "log.txt, line 204"
    ],
    [
     "log.txt",
     1,
     11,
     1,
-    "log.txt"
+    "log.txt, line 288"
    ],
    [
     "log.txt",
     1,
     14,
     1,
-    "log.txt"
+    "log.txt, line 372"
    ],
    [
     "log.txt",
     1,
     1,
     1,
-    "log.txt"
+    "log.txt, line 1"
    ],
    [
     "log.txt",
     1,
     2,
     1,
-    "log.txt"
+    "log.txt, line 31"
    ]
   ],
   "boats": [
@@ -314,42 +314,42 @@
     1,
     1,
     1,
-    "log.txt"
+    "log.txt, line 1"
    ],
    [
     "log.txt",
     1,
     2,
     1,
-    "log.txt"
+    "log.txt, line 31"
    ],
    [
     "log.txt",
     1,
     3,
     1,
-    "log.txt"
+    "log.txt, line 61"
    ],
    [
     "log.txt",
     1,
     4,
     1,
-    "log.txt"
+    "log.txt, line 91"
    ],
    [
     "log.txt",
     1,
     5,
     1,
-    "log.txt"
+    "log.txt, line 120"
    ],
    [
     "log.txt",
     1,
     6,
     1,
-    "log.txt"
+    "log.txt, line 148"
    ]
   ],
   "Who repairs the engine of the Heron?": [
@@ -358,42 +358,42 @@
     1,
     3,
     3,
-    "Minutes.md"
+    "Minutes.md, line 9"
    ],
    [
     "log.txt",
     1,
     5,
     1,
-    "log.txt"
+    "log.txt, line 120"
    ],
    [
     "log.txt",
     1,
     8,
     1,
-    "log.txt"
+    "log.txt, line 204"
    ],
    [
     "log.txt",
     1,
     11,
     1,
-    "log.txt"
+    "log.txt, line 288"
    ],
    [
     "log.txt",
     1,
     14,
     1,
-    "log.txt"
+    "log.txt, line 372"
    ],
    [
     "log.txt",
     1,
     1,
     1,
-    "log.txt"
+    "log.txt, line 1"
    ]
   ],
   "KOMPOST": [
@@ -402,7 +402,7 @@
     1,
     1,
     1,
-    "Garten.txt"
+    "Garten.txt, line 1"
    ]
   ],
   "Straße": [
@@ -411,7 +411,7 @@
     1,
     1,
     1,
-    "Garten.txt"
+    "Garten.txt, line 1"
    ]
   ],
   "strasse": [],
@@ -421,14 +421,14 @@
     1,
     1,
     2,
-    "Garten.txt"
+    "Garten.txt, line 1"
    ],
    [
     "Minutes.md",
     1,
     3,
     2,
-    "Minutes.md"
+    "Minutes.md, line 9"
    ]
   ],
   "cafe zurich": [
@@ -437,14 +437,14 @@
     1,
     1,
     2,
-    "Garten.txt"
+    "Garten.txt, line 1"
    ],
    [
     "Minutes.md",
     1,
     3,
     2,
-    "Minutes.md"
+    "Minutes.md, line 9"
    ]
   ],
   "invoice 4711": [
@@ -453,7 +453,7 @@
     1,
     3,
     2,
-    "Minutes.md"
+    "Minutes.md, line 9"
    ]
   ],
   "1,250": [
@@ -469,14 +469,7 @@
     1,
     9,
     1,
-    "log.txt"
-   ],
-   [
-    "Boats.xlsx",
-    3,
-    1,
-    1,
-    "Boats.xlsx, sheet 3"
+    "log.txt, line 232"
    ],
    [
     "Boats.xlsx",
@@ -486,18 +479,25 @@
     "Boats.xlsx, sheet 1"
    ],
    [
+    "Boats.xlsx",
+    3,
+    1,
+    1,
+    "Boats.xlsx, sheet 3"
+   ],
+   [
     "Minutes.md",
     1,
     1,
     1,
-    "Minutes.md"
+    "Minutes.md, line 1"
    ],
    [
     "log.txt",
     1,
     1,
     1,
-    "log.txt"
+    "log.txt, line 1"
    ]
   ],
   "86": [
@@ -513,7 +513,7 @@
     1,
     3,
     1,
-    "log.txt"
+    "log.txt, line 61"
    ]
   ],
   "lantern": [
@@ -522,7 +522,7 @@
     1,
     1,
     1,
-    "stock.csv"
+    "stock.csv, line 1"
    ]
   ],
   "lanterns and oars": [
@@ -531,14 +531,14 @@
     1,
     1,
     2,
-    "stock.csv"
+    "stock.csv, line 1"
    ],
    [
     "Letter.docx",
     1,
     1,
     1,
-    "Letter.docx"
+    "Letter.docx, paragraph 1"
    ]
   ],
   "What did Mara promise about the painting?": [
@@ -547,7 +547,7 @@
     1,
     1,
     3,
-    "Minutes.md"
+    "Minutes.md, line 1"
    ]
   ],
   "insurance claim deadline": [
@@ -556,7 +556,7 @@
     1,
     1,
     3,
-    "Minutes.md"
+    "Minutes.md, line 1"
    ]
   ],
   "is it the of": [],
@@ -577,7 +577,7 @@
     1,
     1,
     2,
-    "Minutes.md"
+    "Minutes.md, line 1"
    ]
   ],
   "winter storage costs": [
@@ -586,7 +586,7 @@
     1,
     2,
     3,
-    "Minutes.md"
+    "Minutes.md, line 7"
    ]
   ],
   "Slide about safety": [
@@ -604,14 +604,14 @@
     1,
     1,
     3,
-    "stock.csv"
+    "stock.csv, line 1"
    ],
    [
     "Minutes.md",
     1,
     3,
     3,
-    "Minutes.md"
+    "Minutes.md, line 9"
    ],
    [
     "Safety.pptx",
@@ -627,14 +627,14 @@
     1,
     1,
     4,
-    "Minutes.md"
+    "Minutes.md, line 1"
    ],
    [
     "log.txt",
     1,
     1,
     1,
-    "log.txt"
+    "log.txt, line 1"
    ]
   ]
  },
@@ -646,7 +646,7 @@
     1,
     2,
     1,
-    "Minutes.md"
+    "Minutes.md, line 7"
    ]
   ],
   "when does the lease end": [],
@@ -656,7 +656,7 @@
     1,
     1,
     2,
-    "Letter.docx"
+    "Letter.docx, paragraph 1"
    ]
   ],
   "Where is the key to the boathouse?": [
@@ -665,7 +665,7 @@
     1,
     1,
     2,
-    "Letter.docx"
+    "Letter.docx, paragraph 1"
    ]
   ],
   "Heron": [
@@ -674,14 +674,14 @@
     1,
     3,
     1,
-    "Minutes.md"
+    "Minutes.md, line 9"
    ],
    [
     "Minutes.md",
     1,
     1,
     1,
-    "Minutes.md"
+    "Minutes.md, line 1"
    ]
   ],
   "boats": [
@@ -690,14 +690,14 @@
     1,
     1,
     1,
-    "Minutes.md"
+    "Minutes.md, line 1"
    ],
    [
     "Minutes.md",
     1,
     2,
     1,
-    "Minutes.md"
+    "Minutes.md, line 7"
    ]
   ],
   "Who repairs the engine of the Heron?": [
@@ -706,14 +706,14 @@
     1,
     3,
     3,
-    "Minutes.md"
+    "Minutes.md, line 9"
    ],
    [
     "Minutes.md",
     1,
     1,
     1,
-    "Minutes.md"
+    "Minutes.md, line 1"
    ]
   ],
   "KOMPOST": [],
@@ -725,7 +725,7 @@
     1,
     3,
     2,
-    "Minutes.md"
+    "Minutes.md, line 9"
    ]
   ],
   "cafe zurich": [
@@ -734,7 +734,7 @@
     1,
     3,
     2,
-    "Minutes.md"
+    "Minutes.md, line 9"
    ]
   ],
   "invoice 4711": [
@@ -743,7 +743,7 @@
     1,
     3,
     2,
-    "Minutes.md"
+    "Minutes.md, line 9"
    ]
   ],
   "1,250": [
@@ -752,7 +752,7 @@
     1,
     1,
     1,
-    "Minutes.md"
+    "Minutes.md, line 1"
    ]
   ],
   "86": [],
@@ -763,7 +763,7 @@
     1,
     1,
     1,
-    "Letter.docx"
+    "Letter.docx, paragraph 1"
    ]
   ],
   "What did Mara promise about the painting?": [
@@ -772,7 +772,7 @@
     1,
     1,
     3,
-    "Minutes.md"
+    "Minutes.md, line 1"
    ]
   ],
   "insurance claim deadline": [
@@ -781,7 +781,7 @@
     1,
     1,
     3,
-    "Minutes.md"
+    "Minutes.md, line 1"
    ]
   ],
   "is it the of": [],
@@ -795,7 +795,7 @@
     1,
     1,
     2,
-    "Minutes.md"
+    "Minutes.md, line 1"
    ]
   ],
   "winter storage costs": [
@@ -804,7 +804,7 @@
     1,
     2,
     3,
-    "Minutes.md"
+    "Minutes.md, line 7"
    ]
   ],
   "Slide about safety": [],
@@ -814,7 +814,7 @@
     1,
     3,
     3,
-    "Minutes.md"
+    "Minutes.md, line 9"
    ]
   ],
   "paint colour number 17": [
@@ -823,7 +823,7 @@
     1,
     1,
     4,
-    "Minutes.md"
+    "Minutes.md, line 1"
    ]
   ]
  }

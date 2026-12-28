@@ -37,7 +37,39 @@ async function caseDocs(op='case',args={}){
   }
   btn(r,'trash-2','Remove',()=>confirmBox('Remove “'+d.label+' · '+d.name+'” from this case?','Its text, the message that added it, and all results worked out for this case are deleted. The copy in the DENBOX data folder goes to the Trash; your own file is not touched. Answers and files made earlier stay and can still quote it.','Remove',()=>caseDocs('caseremove',{doc:d.id})),'Remove '+d.label+' from this case')
  }
+ if(v.docs.length){let name=caseOf(room);command('trash-2','Delete this case…',()=>setTimeout(()=>confirmBox('Delete the case “'+name+'”?','All its documents, their text, the messages that added them, and all results worked out for it are deleted. The copies in the DENBOX data folder go to the Trash; your own files are not touched. The chats of this case, and answers and files made earlier, stay and can still quote it.','Delete this case',async()=>{try{await askKnow('casedelete',{name});message('The case “'+name+'” was deleted. Its chats are still there.')}catch(x){message(x.message)}}))).classList.add('danger')}
  command('x','Close',()=>{});icons()
+}
+// A new case with the name of one that is stored would open that one, with its documents. So it is said first.
+async function caseNew(name){
+ name=name.slice(0,40).trim();let has;if(!name)return
+ try{has=await askKnow('casehas',{name})}catch(x){return message(x.message)}
+ if(!has)return newChat('Case: '+name)
+ modalStart('There is already a case “'+clearText(has.name)+'”')
+ el(modal,'p','It holds '+has.docs+(has.docs===1?' document':' documents')+', the first added on '+new Date(has.added*1000).toLocaleDateString()+'. A chat with this name works with them. To delete the case, open it and press Documents below the message box.','muted')
+ command('scale','Open this case',()=>newChat('Case: '+has.name)).className='primary';command('pencil','Use another name',()=>setTimeout(newCase));command('x','Cancel',()=>{});icons()
+}
+// The numbers of an answer from Knowledge open the passages they stand for. These were kept with the answer, so they are the words it was written from.
+function knowCites(node,sources){
+ let by=new Map(sources.map(s=>[s.n,s])),texts=[]
+ const open=(s,words,where)=>{let b=el(where,'button',words,'cite');b.type='button';b.title='Show the passage in '+s.place;b.setAttribute('aria-label','Passage '+s.n+', '+s.place);b.onclick=()=>knowPassage(s);return b}
+ for(let li of node.querySelectorAll('li')){let m=/^\[(\d{1,2})\] /.exec(li.textContent),s=m&&by.get(+m[1]);if(s&&li.parentElement.previousElementSibling?.textContent==='Sources'){let words=li.textContent;li.replaceChildren();open(s,words,li)}}
+ for(let w=document.createTreeWalker(node,4),t;t=w.nextNode();)if(/\[\d{1,2}\]/.test(t.data)&&!t.parentElement.closest('pre,code,button,.katex'))texts.push(t)
+ for(let t of texts){let box=document.createDocumentFragment();for(let part of t.data.split(/(\[\d{1,2}\])/)){let s=/^\[\d+\]$/.test(part)&&by.get(+part.slice(1,-1));if(s)open(s,part,box);else if(part)box.append(part)}t.replaceWith(box)}
+}
+async function knowPassage(s){
+ modalStart('Passage ['+s.n+']');el(modal,'p',s.place)
+ let text=el(modal,'blockquote',s.text,'passage');text.dir='auto';text.tabIndex=0
+ let told=el(modal,'p','Looking for the document…','muted'),page=el(modal,'div','','passagepage'),row=el(modal,'div','','row');told.setAttribute('role','status');command('x','Close',()=>{});icons()
+ let v;try{v=await askKnow('cited',{sha256:s.sha256})}catch(x){if(told.isConnected)told.textContent=x.message;return}
+ if(!told.isConnected)return
+ told.textContent={removed:'This document is no longer in Knowledge. These are the words the answer was written from.',missing:'The copy of this document in DENBOX is missing. These are the words the answer was written from. Add the file again to open it.',changed:'The copy of this document in DENBOX was changed after it was added, so it is not opened. These are the words the answer was written from. Add the file again to open it.'}[v.state]||'The document is unchanged since it was added.'
+ if(v.newer.length)el(modal,'p','Added later under the same name: '+v.newer.map(([n,d])=>n+' ('+d+')').join(', ')+'. It may say something else.','note').after(row)
+ if(v.state)return
+ btn(row,'external-link','Open the file',()=>askKnow('open',{doc:v.doc}).catch(x=>{told.textContent=x.message}),'Open your copy of '+s.name);icons()
+ if(s.ext!=='.pdf')return
+ try{let src=await askKnow('page',{doc:v.doc,page:s.page});if(!page.isConnected)return;let i=el(page,'img');i.alt='Page '+s.page+' of '+s.name;i.src=src;el(page,'small','Page '+s.page+'. “Open the file” starts at the first page.','muted')}
+ catch(x){if(page.isConnected)el(page,'small','Page '+s.page+' could not be shown. '+x.message,'muted')}
 }
 function knowReceive(v){
  if(v.progress){
@@ -74,7 +106,7 @@ function knowDraw(){
   if(!d.meaning)el(t,'small','Found by its words only: the macOS language model was not available when it was added.')
   let r=el(a,'div','','row');btn(r,'external-link','Open',()=>knowDo('open',{doc:d.id}),'Open your copy of '+d.name)
   if(d.again&&!knowState.adding)btn(r,'refresh-cw','Read again',()=>knowDo('again',{doc:d.id,name:d.name}),'Read '+d.name+' again')
-  btn(r,'trash-2','Remove',()=>confirmBox('Remove “'+d.name+'” from Knowledge?','Its copy in the DENBOX data folder goes to the Trash. Your original file is not touched.','Remove',async()=>{await knowDo('remove',{doc:d.id});settings('Knowledge')}),'Remove '+d.name)
+  btn(r,'trash-2','Remove',()=>confirmBox('Remove “'+d.name+'” from Knowledge?','Its copy in the DENBOX data folder goes to the Trash. Your original file is not touched. Answers that cite it keep the passages they were written from.','Remove',async()=>{await knowDo('remove',{doc:d.id});settings('Knowledge')}),'Remove '+d.name)
  }
  if(!knowState.docs.length)return icons()
  el(box,'h3','Try a search');el(box,'small','Shows the passages a question would be answered from.','muted')

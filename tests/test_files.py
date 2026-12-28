@@ -73,7 +73,7 @@ BOOK = xlsx(('Boats', '<row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v
                       '<row r="5"><c r="A5" t="b"><v>1</v></c><c r="B5" t="str"><f>A1&amp;"x"</f><v>made up</v></c><c r="C5" t="e"><v>#DIV/0!</v></c><c r="D5"><f>1+1</f></c><c r="E5" t="s"><v>2</v></c></row>'),
             ('Empty', ''), ('Old days', '<row><c s="1"><v>59</v></c><c s="1"><v>61</v></c><c><v>0.1</v></c><c><v>1E3</v></c></row>'),
             shared=['<t>Name</t>', '<r><t>Len</t></r><r><rPr><b/></rPr><t>gth</t></r>', '<t> two\nlines </t><rPh sb="0" eb="1"><t>said</t></rPh>'], styles=STYLES)
-BOOK_PAGES = [('Boats', 'Name | Length\nHeron | 12 | 1250.5\n2027-06-30 | 2027-06-30 18:00:00 | 07:30:00 | 1 day, 12:00:00 | 3 | 0.25\nTrue | made up | #DIV/0! | – | two lines'),
+BOOK_PAGES = [('Boats', 'Name | Length\nHeron | 12 | 1250.5\n2027-06-30 | 2027-06-30 18:00:00 | 07:30:00 | 1 day, 12:00:00 | 3 | 25%\nTrue | made up | #DIV/0! | [formula =1+1, result not saved] | two lines'),
               ('Empty', ''), ('Old days', '1900-02-28 | 1900-03-01 | 0.1 | 1000.0')]
 
 CHILD = """import os, sys, time
@@ -161,7 +161,7 @@ class Kinds(Reading):
         got = self.read(BOOK, '.xlsx')
         self.assertEqual([(p.name, p.text) for p in got.pages], BOOK_PAGES)
         self.assertTrue(got.text().startswith('Sheet 1 (Boats): Name | Length\n'))
-        self.assertEqual(got.gaps(), ['Some formulas have no saved result; their cells look empty.'])
+        self.assertEqual(got.gaps(), ['Some formulas were saved without a result and are shown as formulas.'])
 
     def test_every_value_stays_in_its_column(self):
         """A file names no cell that is empty. Without a mark for it, what somebody paid in March would stand below January."""

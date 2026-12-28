@@ -38,6 +38,11 @@ class Contract(unittest.TestCase):
         self.assertLessEqual({k.rstrip('?') for f in (*r['service'].values(), *r['picked'].values(), *r['host'].values()) for k in f.values()}, set(contract.TYPES))
 
 
+    def test_unsaved_changes_are_told_to_the_window(self):
+        """The page says so by itself with every change, so the service must not answer it with a notice."""
+        self.assertEqual(contract.RULES['host']['edited'], dict(n='int'))
+        self.assertNotIn('edited', contract.RULES['unavailable'])
+
     def test_every_action_of_the_page_is_known(self):
         """An action that the page of the Mac app sends and that stands nowhere here would be refused in the window."""
         said = ''.join(f.read_text('utf-8') for f in [*(ROOT / 'upstream').glob('*.js'), ROOT / 'upstream' / 'studio.html'])
@@ -130,6 +135,21 @@ def opened():
         self.assertEqual((got[0]['pages'], got[1]['type']), ([{'notice': 'That did not work (ValueError).'}], 'reply'))
         self.assertIn('find: ValueError at broken.py:4', self.errors)
         self.assertNotIn('secret', self.errors)
+
+    def test_an_answer_that_is_no_line(self):
+        """The host ends a service that sends what it does not take. What can be mended is, and otherwise only this request fails."""
+        odd = pathlib.Path(self.folder.name) / 'odd.py'
+        odd.write_text(f"""import runpy
+def opened():
+    store, name = runpy.run_path({STORE!r})['opened']()
+    real = store.manage
+    odd = dict(number=float('nan'), half='a\\ud83d', pair='\\ud83d\\ude42', bytes=b'x', none=object())
+    store.manage = lambda x: dict(library=odd[x['term']]) if x['action'] == 'find' else real(x)
+    return store, name
+""", encoding='utf-8')
+        words = 'number', 'half', 'pair', 'bytes', 'none'
+        got = self.talk(*(ask(n, action='find', term=w) for n, w in enumerate(words, 1)), ask(6, action='load'), store=str(odd))
+        self.assertEqual([g['pages'][0]['library'] if g['type'] == 'reply' else g['code'] for g in got[:5]], [None, 'a\ufffd', '\U0001f642', 'x', 'failed']); self.assertIn('rooms', got[5]['pages'][0])
 
     def test_host_gone_in_the_middle_of_a_line(self):
         self.assertEqual(len(self.talk(ask(1, action='load'), b'{"v":2,"type":"requ', end=b'')), 1)

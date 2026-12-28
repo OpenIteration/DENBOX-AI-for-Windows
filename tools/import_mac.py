@@ -3,14 +3,23 @@
     python tools/import_mac.py <Mac repository>
 
 When the Mac commit changes before its release, change COMMIT and run this again; look at the difference before you commit it."""
-import pathlib, sys
+import pathlib, subprocess, sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import upstream
 
-COMMIT = 'dccc86edfe53c08badcf2d7995894e0f9a9dadd6'   # 0.18.0, a candidate: not yet public
-NEW = ['work.js']   # parts the page needs since then
+COMMIT = '2b999ee63e19914ddba2e30a601d60e2d72a6eac'   # package.ps1 stops until this is a commit that GitHub has (docs/UPSTREAM.md)
+NEW = ['work.js', 'linked.js', *('linked%s.py' % n for n in ('', '_core', '_export', '_extract', '_formula', '_store')),
+       *(f'tests/linked/{a}/{n}' for a in 'ab' for n in ('brief.txt', 'costs.csv')),
+       'flow.js', 'flow.css', 'scene.js', 'scene_store.py']   # parts the page and the app need since then
+
+
+def scene(source, commit):
+    """Every file of scene/ in that commit. bundle.py packs those that its ui.mjs and story.mjs reach."""
+    names = subprocess.run(['git', '-C', source, 'ls-tree', '--name-only', commit, 'scene/'], check=True, capture_output=True, text=True).stdout.split('\n')
+    return [n for n in names if n]
+
 
 if __name__ == '__main__':
     if len(sys.argv) != 2: raise SystemExit(__doc__)
-    print('\n'.join(upstream.take(sys.argv[1], COMMIT, NEW)) or 'nothing changed')
+    print('\n'.join(upstream.take(sys.argv[1], COMMIT, NEW + scene(sys.argv[1], COMMIT))) or 'nothing changed')

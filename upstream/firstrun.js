@@ -19,7 +19,9 @@ function setupLook(v){
  if(v.state==='INSTALLED')return{id:'cut',icon:'pause',text:'The AI model is on this Mac. Its test answer was interrupted.',go:['check','Go on']}
  if(v.state==='PAUSED')return{id:'pause',icon:'pause',text:'The download is paused'+(far?' at '+far:'')+'. What was received is kept.',go:['resume','Go on']}
  if(v.state==='FAILED'&&here){let o=hubState.easy;return{id:'bad',icon:'triangle-alert',text:'This AI model did not pass its test on this Mac. '+why+(o&&!o.short?' A smaller one may work here.':' Close other apps and try again.'),go:['check','Try again'],easy:o&&!o.short?o:null}}
- if(v.state==='FAILED')return{id:'fail',icon:'triangle-alert',text:'The AI model is not here yet. '+why,go:['resume','Go on']}
+ // models.py names the buttons of Preferences, Models. Here others stand below the text.
+ if(v.state==='FAILED'&&/ Discard it and download the model again\.$/.test(why))return{id:'fail',icon:'triangle-alert',text:'The AI model is not here yet. '+why.replace(/ Discard it and .*$/,' What was received is of no use any more.'),go:['anew','Discard and begin again']}
+ if(v.state==='FAILED')return{id:'fail',icon:'triangle-alert',text:'The AI model is not here yet. '+why.replace(/, then resume\.$/,', then press Go on.'),go:['resume','Go on']}
  return null
 }
 // The same in a few words, for the line below the message box and for the chip in it. Null when nothing is on its way.
@@ -36,10 +38,21 @@ function easyShow(){
  b.scrollIntoView({block:'nearest'});b.focus()
 }
 // What a message does while no model can answer, said before it is sent (refrain() in studio.py gives the word). It always names model, size and place.
+// A temporary chat keeps no question (studio.py), and a task in Mac apps or on the web starts no download (agent.js). A task that DENBOX does alone does (work.js).
+const tempChat=()=>!!all.find(r=>r[0]===current)?.[7],noStart=()=>waits?'':['Browse','Computer'].includes(agentFor)?'A task like this does not start a download: only the button does.':tempChat()&&!agentFor?'A message in a temporary chat does not wait for an AI model and does not start a download: only the button does.':''
+// The same while the storage is short. The question waits, and the download begins by itself once there is room (autostart() in studio.py), so that is said before.
+function roomSay(o,a){
+ if(!o.soon||a.why!=='room'||a.error||!waits&&(agentFor||tempChat()))return''
+ let what=o.say+', '+gb(o.about)+(o.larger?', or '+o.larger.say+', '+gb(o.larger.about)+', if there is room for it':'')
+ if(!waits&&innerHeight<=420)return'A message waits here. With enough free space, '+what+', is downloaded from Hugging Face by itself.'
+ return(waits?'':'A message you send now waits here. ')+'As soon as there is enough free space'+(hubState.dear?' and another network':'')+', DENBOX downloads '+what+', from Hugging Face by itself. Then your question is answered.'
+}
 function autoSay(){
  let o=hubState.easy,a=hubState.auto||{},what=o&&o.say+', '+gb(o.about);if(!o)return'';if(firstStop==='…')return'Canceling. Then you can begin again here.'
  if(a.lost&&waits)return(a.lost===true?'No internet at the moment.':a.lost)+' '+what+', is downloaded from Hugging Face by itself as soon as '+(a.lost===true?'there is a connection':'that works')+'. Then your question is answered.'
  if(a.busy)return'Asking huggingface.co for '+what+'.'   // after the line above: without a connection it is tried again and again, and the line stays
+ if(o.short)return roomSay(o,a)
+ if(noStart()&&['','dear'].includes(a.why||''))return(a.why?hubState.dear+' ':'')+noStart()
  return{'':!waits&&innerHeight<=420?'Sending a message downloads '+what+', from Hugging Face.':(waits?'Your question starts':'Sending a message starts')+' the download of '+what+', from Hugging Face. It is free. Then DENBOX answers.',
   off:'You canceled the download. Nothing is downloaded by itself any more, also not for your next questions: only the button starts it.',
   dear:hubState.dear+' So a message does not start the download of '+what+', by itself: press the button, or wait for another network.',
@@ -57,7 +70,7 @@ function easyNow(){
  if(hubState.downloads.length)return{id:'coming',text:'An AI model is being downloaded. Choose it in Preferences, Models when it is ready.'}
  let ask='To chat, DENBOX needs an AI model on this Mac. It is free, and works without internet afterwards.'
  if(!o)return{id:'none',text:[why,easySaid||hubState.auto?.error||'None of the suggested models works on this Mac.'].filter(Boolean).join(' ')}
- if(o.short)return{id:'full',text:[why,ask,o.doubt].filter(Boolean).join(' ')}
+ if(o.short)return{id:'full',text:[why,ask,o.doubt].filter(Boolean).join(' '),line:[why,o.doubt].filter(Boolean).join(' '),auto:autoSay()}
  return{id:'need',text:[why,easySaid,ask].filter(Boolean).join(' '),get:o,auto:autoSay(),lost:!!hubState.auto?.lost&&!!waits}
 }
 async function easyGo(o,about=o.about,more={}){   // more: {task:true} when nobody pressed the button but sent a task (work.js): it then waits for another network over a phone
@@ -69,6 +82,11 @@ async function easyGo(o,about=o.about,more={}){   // more: {task:true} when nobo
  }catch(e){easySaid=sentence(e.message)+' Nothing was downloaded.'}
  easyAsks=false;setupBar();q.focus()
 }
+// The files changed on the site: what was received is thrown away, and the same model is asked for again as it is now. One press for both.
+async function easyAnew(v){
+ try{await hubAsk('discard',{key:v.key});delete hubProgress[v.key];await hubRefresh()}catch(e){return message(e.message)}
+ await easyGo({repo:v.repo,say:hubState.short?.[(v.repo||'').split('/').pop()]||modelName(v),about:v.size})
+}
 // The button with its size, and the quiet way to everything else. The same on the start page and above the message box.
 function easyButtons(r,o,first=true){
  let size=easyBig?.repo===o.repo?easyBig.size:o.about,b=btn(r,easyAsks?'loader':'download',easyAsks?'Asking huggingface.co…':(first?'Download and start chatting':'Download the smaller one')+', '+gb(size),()=>easyGo(o,size));b.className='primary easyget';b.disabled=easyAsks;return b
@@ -78,9 +96,9 @@ function easyPage(){
  let s=easyNow(),old=$('easypage'),show=s&&s.id!=='coming'&&!rows.length&&!waits&&!caseOf(current)
  if(!show){if(old){old.removeAttribute('id');if(!rows.length&&!waits)draw()}return false}
  let page=old||thread.querySelector('.empty');if(!page)return false
- let look=JSON.stringify([s.id,s.text,s.get,s.use,s.test,easyAsks]);page.id='easypage';if(page.dataset.look===look)return true
+ let temp=tempChat(),look=JSON.stringify([s.id,s.text,s.get,s.use,s.test,easyAsks,temp]);page.id='easypage';if(page.dataset.look===look)return true
  let had=page.contains(document.activeElement);page.dataset.look=look;page.replaceChildren();if(!charStart(page)){page.append(logo.cloneNode());page.firstChild.removeAttribute('id')}
- el(page,'h1',hubState.bare&&all.length<2?'Welcome to DENBOX AI':'An AI model is needed');el(page,'p',s.text);easyActs(el(page,'div','','easyacts'),s)
+ if(temp){el(page,'h1',TEMP_CHAT[0]);el(page,'p',TEMP_CHAT[1])}else el(page,'h1',hubState.bare&&all.length<2?'Welcome to DENBOX AI':'An AI model is needed');el(page,'p',s.text);easyActs(el(page,'div','','easyacts'),s)
  if(s.get)el(page,'small',easySource(s.get),'muted');icons();chat.scrollTop=0;if(had)(page.querySelector('.primary:enabled')||q).focus();return true
 }
 function easyActs(r,s){
@@ -105,7 +123,7 @@ function setupBar(){
  if(firstStop!=='…'&&!(v&&['DOWNLOADING','VERIFYING','CANCELED'].includes(v.state)))firstStop=null
  if(v)firstKey=v.key
  else if(firstKey){if(hubProgress[firstKey]?.state==='CANCELED')delete hubProgress[firstKey];if(hubState?.active?.key===firstKey&&!waits&&!busy)firstReady=modelName(hubState.active);firstKey=null}
- let need=easyNow(),s=v?setupLook(v):firstReady?{id:'ready',icon:'circle-check',text:'Ready. The AI model passed its test answer on this Mac and works without internet. '+(here&&here.source!=='app'?'In this chat '+here.name+' answers, '+here.about+'.':q.value.trim()?'Your question is in the message box: press Send.':'Write your first question.')}:need&&!page?{...need,text:need.auto?[need.text.split(/ ?To chat, /)[0],need.auto].filter(Boolean).join(' '):need.text,icon:need.lost?'wifi-off':'cpu'}:need?.auto&&!easyAsks?{id:'before',icon:'info',text:need.auto}:null
+ let need=easyNow(),s=v?setupLook(v):firstReady?{id:'ready',icon:'circle-check',text:'Ready. The AI model passed its test answer on this Mac and works without internet. '+(here&&here.source!=='app'?'In this chat '+here.name+' answers, '+here.about+'.':q.value.trim()?'Your question is in the message box: press Send.':'Write your first question.')}:need&&!page?{...need,text:need.auto?[need.line||need.text.split(/ ?To chat, /)[0],need.auto].filter(Boolean).join(' '):need.text,icon:need.lost?'wifi-off':'cpu'}:need?.auto&&!easyAsks?{id:'before',icon:'info',text:need.auto}:null
  setupDoes(s)
  modelLine();b.hidden=!s;if(!s){b.replaceChildren();firstLook='';return}
  let asks=!!need&&!need.lost&&!!hubState?.auto?.busy   // huggingface.co is being asked: nothing to press but Cancel
@@ -116,7 +134,7 @@ function setupBar(){
   if(need&&s.id!=='before')asks?0:easyActs(r,s)
   if((s.lost||asks&&waits)&&!firstStop)btn(r,'x','Cancel',()=>{firstStop='…';setupBar();hubAsk('autooff').then(()=>hubRefresh()).catch(e=>message(e.message)).then(()=>{firstStop=null;setupBar()})})
   if(s.easy)easyButtons(r,s.easy,false)
-  if(s.go)btn(r,'refresh-cw',s.go[1],()=>run(s.go[0],s.go[0]==='check'?'LOADING':'DOWNLOADING')).className=s.easy?'':'primary'
+  if(s.go)btn(r,'refresh-cw',s.go[1],()=>s.go[0]==='anew'?easyAnew(v):run(s.go[0],s.go[0]==='check'?'LOADING':'DOWNLOADING')).className=s.easy?'':'primary'
   if(s.pause){btn(r,'pause','Pause',()=>hubAsk('pause',{key:v.key}));btn(r,'x','Cancel',()=>{firstStop=v.key;setupBar();hubAsk('cancel',{key:v.key}).then(l=>l.first||hubRefresh()).catch(e=>{firstStop=null;setupBar();message(e.message)})})}
   if(['pause','dear','tight','bad','fail','cut'].includes(s.id))btn(r,'','More choices',()=>getStarted()).className='quiet'
   if(s.id==='ready')btn(r,'x','',()=>{firstReady=null;setupBar();q.focus()},'Close')
@@ -175,19 +193,19 @@ function getStarted(){
    el(card,'small','Do you use Ollama or LM Studio? Connect it in Preferences, Models, and one of its models can answer.');btn(el(card,'div','','row'),'plug','Open Preferences, Models',()=>{setPref('setup.done','1');settings('Model')})
   }else{
    own.hidden=false;let o=picked||p.options[0],here=v.installed.find(m=>m.repo===o.repo&&!m.variant&&m.state!=='FAILED')
-   el(card,'small',(o===p.options[0]?'Suggested for: ':'Your choice for: ')+p.label);el(card,'b',o.name);el(card,'span',o.why);el(card,'small',o.memory+(here?' It is on this Mac already.':' Download about '+gb(o.about)+'; '+gb(v.available)+' are free.'));el(card,'small',o.tested+' Licence: '+o.licence+'.')
+   el(card,'small',(o===p.options[0]?'Suggested for: ':'Your choice for: ')+p.label);el(card,'b',o.name);el(card,'span',o.why);el(card,'small',o.memory+(here?' It is on this Mac already.':' Download about '+gb(o.about)+(o.short?'.':'; '+gb(v.available)+' are free.')));el(card,'small',o.tested+' Licence: '+o.licence+'.')
    if(o.doubt)problem(card,o.doubt)
    let line=el(card,'div','','row')
    if(here)btn(line,'check',here.state==='READY'?'Use this model':'Test and use it',()=>use(here)).className='primary'
    else if(o.short)btn(line,'refresh-cw','Check the disk again',()=>load(true));else btn(line,'download','Download and set up',()=>start(o,o.about,line)).className='primary'
-   el(card,'small',here?'Nothing is downloaded for this.':(tried?'':'Nothing has been asked or downloaded yet. ')+'This button asks huggingface.co for this model, downloads it and tries a test answer on this Mac. After that it works without internet.')
+   el(card,'small',here?'Nothing is downloaded for this.':o.short?'Free some space, then press this button. It only looks at this Mac again: nothing is asked or downloaded.':(tried?'':'Nothing has been asked or downloaded yet. ')+'This button asks huggingface.co for this model, downloads it and tries a test answer on this Mac. After that it works without internet.')
    el(card,'b','Or');for(let x of p.options)if(x!==o){let r=el(card,'div','','firstother'),t=el(r,'div');el(t,'span',x.name+' · about '+gb(x.about));el(t,'small',x.why+(x.doubt?' '+x.doubt:''));btn(r,'','Choose this one',()=>{picked=x;draw();card.querySelector('button').focus()},'Choose '+x.name)}
    el(own,'b','No internet, or a model on a disk');el(own,'small','Copy a model folder from another Mac, for example on a USB disk, and choose it here. Nothing is downloaded.');folder(own)
   }
   icons()}
  const load=async again=>{
   try{let r=await hubAsk('firstrun');if(!open())return;v=r;hubState=r}catch(e){if(open())problem(card,e.message);return}
-  about.textContent=[v.chip||'This Mac',v.memory+' GB memory',gb(v.available)+' free storage'].join(' · ')
+  about.textContent=[v.chip||'This Mac',v.memory+' GB memory',gb(Math.floor(v.available/1e8)*1e8)+' free storage'].join(' · ')
   if(!tabs.children.length)for(let p of v.purposes){let b=btn(tabs,'',p.label,()=>{purpose=p.id;picked=null;draw()});b.dataset.purpose=p.id}
   let old=picked&&v.purposes.find(p=>p.id===purpose).options.find(o=>o.repo===picked.repo);picked=old||null;draw();if(again)card.querySelector('button').focus();else if(!modal.contains(document.activeElement)||document.activeElement===modal||document.activeElement.dataset.first)tabs.querySelector('[aria-pressed=true]').focus()}
  let end=el(mine,'div','','row firstend')

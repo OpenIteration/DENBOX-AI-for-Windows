@@ -72,12 +72,12 @@ class Documents(base.Answers):
         t = self.talk(); done = self.add(t, *given().items()); t.end()
         self.assertEqual((done['added'], done['failed'], done['stopped']), (list(given()), [], False))
         got = self.told()
-        # An empty cell has a mark here. The Mac app leaves it out for now (docs/UPSTREAM.md).
-        mac = json.loads(json.dumps(MAC, ensure_ascii=False).replace('#DIV/0! | two lines', '#DIV/0! | – | two lines'))
+        own = {'the text of comments was not read': 'Comments were not read'}   # the same, in the words of the reader here
         for part in MAC:
-            with self.subTest(part): self.assertEqual({k: v for k, v in got[part].items() if part != 'docs'}, {k: v for k, v in mac[part].items() if part != 'docs'})
+            with self.subTest(part): self.assertEqual({k: v for k, v in got[part].items() if part != 'docs'}, {k: v for k, v in MAC[part].items() if part != 'docs'})
         for name, (*numbers, note) in MAC['docs'].items():
-            *mine, said = got['docs'][name]; self.assertEqual(mine, numbers, name); self.assertTrue(said.startswith(note), (name, said))
+            *mine, said = got['docs'][name]; self.assertEqual(mine, numbers, name)
+            for part in filter(None, note.split('; ')): self.assertIn(own.get(part, part).lower(), said.lower(), name)
         self.assertIn('Footnotes were not read', got['docs']['Letter.docx'][3], 'what only the reader here says')
         self.assertGreater(sum(map(bool, MAC['hits'].values())), 20)
 
@@ -154,6 +154,11 @@ class Documents(base.Answers):
         doc = next(d['id'] for d in self.rpc(t, 'view')['docs'] if d['name'] == 'Lease.pdf')
         opened, said = t.do(action='knowledge', op='open', id=3, doc=doc)
         self.assertEqual((pathlib.Path('knowledge/originals', opened['openFile']).read_bytes(), said['dev']['ok']), (given()['Lease.pdf'], True))
+        stats = json.loads(row[8]); source, = stats['sources']   # the page makes a button of every [1] with it
+        self.assertEqual((source['n'], source['doc'], source['name'], source['page'], source['place'], stats['cited'][1:]), (1, doc, 'Lease.pdf', 1, 'Lease.pdf, page 1', [1, 1])); self.assertIn(source['text'], asked['content'])
+        self.assertEqual(self.rpc(t, 'cited', sha256=source['sha256']), dict(state='', doc=doc, newer=[]))
+        self.assertIn('does not draw pages', self.rpc(t, 'page', doc=doc, page=1))
+        self.rpc(t, 'remove', doc=doc); self.assertEqual(self.rpc(t, 'cited', sha256=source['sha256']), dict(state='removed', doc=None, newer=[]))
         t.end()
 
     def test_the_next_question_gets_passages_of_its_own(self):
@@ -335,21 +340,21 @@ class Documents(base.Answers):
         self.assertIn(knowledge.ONLY_FILES, about)
 
     def test_a_right_answer_from_a_file_gets_no_remark(self):
-        found, file = [dict(name='tax.txt', ext='.txt', page=1, text='The tax is 412.30 euros.', gaps=(), pictured=())], '[Attachment 1: invoice.txt] The total is 1,284.50 euros, "payable by the ninth of January".'
-        for answer in ('The invoice says 1,284.50 euros.', 'It is "payable by the ninth of January".'): self.assertEqual(knowledge.finished(answer, found, {}, file), answer)
-        got = knowledge.finished('The total is 99,000 euros and the tax 412.30 euros [1].', found, {}, file)
+        found, file = [dict(doc=1, sha256='a', n=1, name='tax.txt', ext='.txt', page=1, text='The tax is 412.30 euros.', gaps=(), pictured=())], '[Attachment 1: invoice.txt] The total is 1,284.50 euros, "payable by the ninth of January".'
+        for answer in ('The invoice says 1,284.50 euros.', 'It is "payable by the ninth of January".'): self.assertEqual(knowledge.finished(answer, found, {}, file)[0], answer)
+        got = knowledge.finished('The total is 99,000 euros and the tax 412.30 euros [1].', found, {}, file)[0]
         self.assertIn('Not found in the cited passages: 99,000.', got); self.assertIn('- [1] tax.txt', got)
-        self.assertIn('This answer cites no passage.', knowledge.finished('It is 1,284.50 euros.', found, {}))
+        self.assertIn('This answer cites no passage.', knowledge.finished('It is 1,284.50 euros.', found, {})[0])
 
     def test_other_ways_to_name_two_sources(self):
-        found = [dict(name=f'{n}.txt', ext='.txt', page=1, text=f'{t} lamps', gaps=(), pictured=()) for n, t in zip('abc', (40, 50, 60))]
+        found = [dict(doc=1, sha256='a', n=1, name=f'{n}.txt', ext='.txt', page=1, text=f'{t} lamps', gaps=(), pictured=()) for n, t in zip('abc', (40, 50, 60))]
         for said in ('[1, 3]', '[1,3]', '[1; 3]', '[1][3]', r'\[1\] \[3\]', '[1 and 3]'):
-            got = knowledge.finished(f'There are 40 or 60 lamps {said}.', found, {})
-            self.assertTrue(got.endswith('**Sources**\n\n- [1] a.txt\n- [3] c.txt'), got); self.assertNotIn(', 3]', got)
-        self.assertIn('- [2] b.txt', knowledge.finished('Lamps [1-3].', found, {}))
-        self.assertNotIn('Not found', knowledge.finished('1. 40 lamps [1]\n2. 60 lamps [3]\n- 3) 50 lamps [2]', found, {}))
-        self.assertIn('Not found in the cited passages: 70.', knowledge.finished('1. 70 lamps [1, 3]', found, {}))
-        self.assertIn('between [0, 1]', knowledge.finished('between [0, 1] [1]', found, {}))
+            got = knowledge.finished(f'There are 40 or 60 lamps {said}.', found, {})[0]
+            self.assertTrue(got.endswith('**Sources**\n\n- [1] a.txt, passage 1\n- [3] c.txt, passage 1'), got); self.assertNotIn(', 3]', got)
+        self.assertIn('- [2] b.txt', knowledge.finished('Lamps [1-3].', found, {})[0])
+        self.assertNotIn('Not found', knowledge.finished('1. 40 lamps [1]\n2. 60 lamps [3]\n- 3) 50 lamps [2]', found, {})[0])
+        self.assertIn('Not found in the cited passages: 70.', knowledge.finished('1. 70 lamps [1, 3]', found, {})[0])
+        self.assertIn('between [0, 1]', knowledge.finished('between [0, 1] [1]', found, {})[0])
 
     def test_every_passage_of_a_table_has_its_first_row(self):
         t = self.talk(); self.on(t)
@@ -418,7 +423,9 @@ class Documents(base.Answers):
     def test_a_temporary_chat_leaves_no_question(self):
         t = self.by_mac(); self.on(t); t.do(action='new', temp=True); self.room = t.do(action='load')[0]['current']
         self.says('Under the blue pot [1].'); self.ask(t, 'Where is the key to the boathouse?'); page = t.done(); self.assertIn('- [1] Letter.docx', page[2])
-        self.assertEqual([r for r in self.saved('question,extract') if 'boathouse' in str(r)], []); t.end()
+        self.assertIn('blue pot', json.loads(page[8])['sources'][0]['text'])
+        for held in self.saved('question,extract,response,partial,stats'): self.assertNotIn('boathouse', str(held)); self.assertNotIn('blue pot', str(held)); self.assertNotIn('Letter.docx', str(held))
+        t.end()
 
 
 class Elsewhere(Documents):
@@ -450,6 +457,24 @@ class Elsewhere(Documents):
             rows = (t.do(action='select', id=self.room) or t.do(action='load'))[0]['rows']   # the open chat is not opened again
             for more in ({}, *(m for r in rows[-1:] for m in (dict(q='x', replace=r[0]), dict(q='x', replace=r[0], edit=1)))): self.refused(t, **more)
         t.end()
+
+    def test_a_document_added_and_removed_again(self):
+        """A file is attached, added to Knowledge, removed there, and its message is deleted."""
+        t = self.talk(); note = ('note.txt', b'The spare key hangs in the kitchen.')
+        token = t.do(action='stage', tokens=[], paths=self.put(note))[0]['preparing'][0][0]; card = t.until(lambda p: p.get('prepared') == token)['id']
+        t.do(action='ask', q='Where is the key?', room=self.room, files=[card]); first = t.done()[0]
+        self.ask(t, 'Say it again.'); t.done()
+        self.add(t, note); doc, = self.rpc(t, 'view')['docs']; self.assertEqual(self.rpc(t, 'remove', doc=doc['id'])['docs'], [])
+        t.do(action='deleteMessage', id=first); t.end()
+        self.assertEqual(len(self.saved()), 1, 'only the later message is left')
+        chats.Documents.elsewhere(self); t = self.talk(); t.do(action='select', id=self.room)
+        self.assertIn('Knowledge', self.refused(t)); t.end()
+
+    def test_the_requests_about_whole_legal_cases_are_refused(self):
+        """The page of the Mac app 0.18.1 has them. Here there is no legal case to open or delete, and nothing is changed."""
+        t = self.talk(); os.makedirs('cases', exist_ok=True); kept = pathlib.Path('cases/cases.db'); kept.write_bytes(b'a case that a restore brought')
+        for op in ('casehas', 'casedelete'): self.assertEqual(self.rpc(t, op, name='Muster'), 'Unknown request')
+        t.end(); self.assertEqual(kept.read_bytes(), b'a case that a restore brought')
 
     def test_a_legal_case_finds_nothing_in_knowledge(self):
         """And Knowledge nothing in it: a case is not answered at all, also while Knowledge is on."""

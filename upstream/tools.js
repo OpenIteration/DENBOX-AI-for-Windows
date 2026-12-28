@@ -17,7 +17,7 @@ PAGES.Tools=()=>{
   btn(box,'plus','Add a connection',()=>linkForm()).className='primary'
   if(!ext.links.length)el(box,'p','No connections yet.','muted')
   for(let r of ext.links)linkCard(box,r)
-  if(ext.log.length){let d=el(box,'details','','toollog');el(d,'summary','Recent calls');for(let [at,link,tool,args,outcome,ms,size] of ext.log){let a=el(d,'div','','note'),b=el(a,'div');el(b,'b',shown(link+' · '+tool)+' · '+({done:'done',declined:'you declined',failed:'failed',error:'the tool reported an error'}[outcome]||outcome));el(b,'small',new Date(at*1000).toLocaleString()+(outcome==='declined'?'':' · '+(ms/1000).toFixed(1)+' s · '+size+' characters back'));el(b,'small','Sent: '+shown(args))}btn(d,'trash-2','Clear this list',()=>toolsDo('clearlog',{},toolsAgain('Tools')))}
+  if(ext.log.length){let d=el(box,'details','','toollog');el(d,'summary','Recent calls');for(let [at,link,tool,args,outcome,ms,size] of ext.log){let a=el(d,'div','','note'),b=el(a,'div');el(b,'b',shown(link+' · '+tool)+' · '+({done:'done',declined:'you declined',failed:'failed',unknown:'sent, no answer came back',error:'the tool reported an error'}[outcome]||outcome));el(b,'small',new Date(at*1000).toLocaleString()+(outcome==='declined'?'':' · '+(ms/1000).toFixed(1)+' s · '+size+' characters back'));el(b,'small','Sent: '+shown(args))}btn(d,'trash-2','Clear this list',()=>toolsDo('clearlog',{},toolsAgain('Tools')))}
  })
 }
 // Names and descriptions on these screens come from the program, service or plugin: invisible characters are written out, as in every question of the app.

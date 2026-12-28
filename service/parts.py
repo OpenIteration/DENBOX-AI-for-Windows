@@ -30,6 +30,13 @@ CREATE TABLE agent_runs(id integer primary key autoincrement,folder text,task te
 + chat integer default 0, noted integer default 0
 CREATE TABLE agent_kept(id integer primary key autoincrement,name text,mode text,made real,steps text)
 CREATE TABLE routes(scope text,task text,key text,name text,primary key(scope,task))
+CREATE TABLE linked(id integer primary key autoincrement, room integer, schema integer, title text, branch integer, updated real)
+CREATE TABLE linked_branches(id integer primary key autoincrement, project integer, name text, head integer, redo text default '[]', forked integer)
+CREATE TABLE linked_revisions(id integer primary key autoincrement, project integer, parent integer, at real, kind text, label text default '', named integer default 0, state text)
+CREATE TABLE linked_sources(id integer primary key autoincrement, project integer, key text, name text, ext text, sha256 text, body text, added real)
+CREATE TABLE scenes(id integer primary key autoincrement, room integer, project integer, schema integer, title text, head integer, updated real)
+CREATE TABLE scene_revisions(id integer primary key autoincrement, scene integer, parent integer, at real, kind text, label text default '', named integer default 0, state text)
+CREATE TABLE scene_assets(id integer primary key autoincrement, scene integer, sha256 text, size integer, bytes text, added real)
 CREATE TABLE sqlite_sequence(name,seq)
 CREATE INDEX prompt_revisions on prompt_history(prompt,id)
 CREATE INDEX by_room on turns(room,id)
@@ -38,6 +45,7 @@ CREATE TRIGGER erase_prompt_revisions after delete on prompts begin delete from 
 CREATE TRIGGER local_new after insert on rooms when new.project like 'Case: %' begin update rooms set local='case' where id=new.id; end
 CREATE TRIGGER local_case after update of project on rooms when new.project like 'Case: %' begin update rooms set local='case' where id=new.id; end
 CREATE TRIGGER local_agent after insert on turns when new.kind='agent' begin update rooms set local='agent' where id=new.room and local=''; end
+CREATE TRIGGER local_agent_mended after insert on turns when new.kind='agent' begin update rooms set local='mended agent' where id=new.room and local='mended'; end
 CREATE TRIGGER local_branch after insert on rooms when new.parent is not null and new.local='' begin update rooms set local=coalesce((select local from rooms where id=new.parent),'') where id=new.id; end
 
 CREATE TABLE cases(id integer primary key, name text unique not null, created real)
@@ -55,7 +63,9 @@ CREATE TABLE 'passage_index_docsize'(id INTEGER PRIMARY KEY, sz BLOB)
 CREATE TABLE 'passage_index_config'(k PRIMARY KEY, v) WITHOUT ROWID
 
 CREATE TABLE docs(id integer primary key, name text, sha256 text unique, bytes integer, ext text, pages integer, passages integer, added real, stored text, note text default '', meaning integer default 1)
++ same integer
 CREATE TABLE chunks(id integer primary key, doc integer, page integer, n integer, text text)
+CREATE TABLE places(chunk integer primary key, line integer)
 CREATE TABLE sentences(chunk integer, vec blob)
 CREATE TABLE settings(k text primary key, v blob)
 CREATE INDEX sentences_by_chunk on sentences(chunk)

@@ -293,6 +293,74 @@ class Restore(Data):
                 for part in words: self.assertIn(part, said)
                 self.assertNotIn('made up', said or ''); self.act('restoreCancel')
 
+    def ready(self):
+        """An empty history for made_up(), and the service that runs."""
+        self.start(); self.end(); shutil.copy('history.db', 'good.db'); self.start()
+
+    def test_a_file_that_ends_like_one_beside_a_database(self):
+        """Only what stands beside one of our databases is left out. An earlier version refuses such a name, and the number of the form makes it say that a newer one made the backup."""
+        self.start(); [pathlib.Path(n).write_text('mine') for n in ('artifacts/report.db-wal', 'artifacts/plan-JOURNAL')]
+        with zipfile.ZipFile(self.backed_up()) as z: about = json.loads(z.read('manifest.json')); names = z.namelist()
+        self.assertEqual((about['format'], {'artifacts/report.db-wal', 'artifacts/plan-JOURNAL'} <= set(names)), (3, True))
+        self.end(); shutil.copy('history.db', 'good.db'); self.start()
+        self.made_up(('artifacts/x.db-shm', b'a'), change=lambda about: about.update(format=3))
+        self.assertEqual(self.act('backupRestore', path=self.picked('bad.zip'))[0]['restoreCheck']['files'], 2); self.act('restoreCancel')
+
+    def test_a_name_that_windows_does_not_have_costs_only_its_file(self):
+        """The Mac takes more names and longer paths. Such a file is left out and named, and all else comes back."""
+        self.ready()
+        for name in ('skills/brief/Why now?.md', 'skills/a "b" <c>|*.md', 'skills/' + 'a folder with a name/' * 9 + 'x.md'):
+            with self.subTest(name):
+                self.made_up((name, b'a'), ('skills/brief/good.md', b'b'))
+                check = self.act('backupRestore', path=self.picked('bad.zip'))[0]['restoreCheck']
+                self.assertEqual(check['files'], 2)
+                self.assertIn('1 file(s)', check['without']); self.assertIn(name[:30], check['without'])
+                self.assertEqual(sorted(files(backup.NEW)), ['history.db', 'skills/brief/good.md'])
+                self.act('restoreCancel')
+        self.made_up(('skills/con?.md', b'a'), ('skills/COM1.md', b'b'))   # what Windows reads as something else is refused as before, and the person learns which file it is
+        self.refused('bad.zip', '“skills/COM1.md”')
+        self.made_up(('skills/\u202etxt\n.', b'a'))
+        self.refused('bad.zip', '“skills/?txt?.”')
+
+    def test_documents_without_their_list_are_where_it_says(self):
+        """As stage() of the Mac app does it."""
+        self.ready(); paper, note = 'cases/1/originals/D1-0123456789ab.pdf', 'knowledge/originals/' + 'a' * 24 + '.pdf'
+        self.made_up((paper, b'p'), (note, b'n'), change=lambda about: about.update(without=['cases', 'knowledge']))
+        said = self.act('backupRestore', path=self.picked('bad.zip'))[0]['restoreCheck']['without']
+        for part in ('cases', 'knowledge'): self.assertIn(f'“{part}\\aside”', said)
+        self.act('restoreConfirm'); self.end()
+        self.assertEqual({n for n in files() if n.startswith(('cases', 'knowledge'))}, {'cases/aside/1/originals/D1-0123456789ab.pdf', 'knowledge/aside/' + 'a' * 24 + '.pdf'})
+
+    def test_restored_originals_are_guarded_as_before(self):
+        """Read only, and with the mark of the internet, for nobody knows any more where a document came from. An unpacked backup can be removed all the same."""
+        self.ready(); paper, note, other = 'cases/1/originals/D1-0123456789ab.pdf', 'knowledge/originals/' + 'a' * 24 + '.pdf', 'artifacts/a.txt'
+        db = sqlite3.connect('cases.db'); db.execute('create table cases(id integer primary key, name text unique not null, created real)'); db.commit(); db.close()
+        self.made_up((paper, b'p'), (note, b'n'), (other, b'o'), ('cases/cases.db', pathlib.Path('cases.db').read_bytes()))
+        with mock.patch.object(places, 'mark', side_effect=lambda file: self.assertTrue(os.access(file, os.W_OK))) as mark:
+            for _ in range(2): self.assertIn('restoreCheck', self.act('backupRestore', path=self.picked('bad.zip'))[0])   # the second one removes what the first one has unpacked
+        self.assertEqual([pathlib.Path(c.args[0]).name for c in mark.call_args_list], ['a' * 24 + '.pdf'] * 2)
+        self.act('restoreConfirm'); self.end()
+        self.assertEqual({n: os.stat(n).st_mode & 0o200 for n in (paper, 'knowledge/aside/' + 'a' * 24 + '.pdf', other)}, {paper: 0, 'knowledge/aside/' + 'a' * 24 + '.pdf': 0, other: 0o200})
+
+    def test_too_little_space_to_try_the_chats(self):
+        """The trial needs no more than was asked for, for it makes no spare copy, and a full disk is not called a bad backup."""
+        self.ready(); self.made_up(); history = os.path.getsize('good.db')
+        for free, words in ((2 * history + backup.SPACE - 1, 'not enough free space'), (2 * history + backup.SPACE, '')):
+            with self.subTest(free=free), mock.patch.object(shutil, 'disk_usage', return_value=mock.Mock(free=free)):
+                pages = self.act('backupRestore', path=self.picked('bad.zip'))
+                self.assertIn(words, self.told(pages)); self.assertEqual('restoreCheck' in pages[0], not words)
+        self.act('restoreCancel')
+        for more, words in (('import spare, sqlite3\ndef full(db):\n    e = sqlite3.OperationalError("full"); e.sqlite_errorcode = sqlite3.SQLITE_FULL; raise e\nspare.clean = lambda: full(0)\n', 'free space'),
+                            ('import spare\nspare.clean = lambda: 1 / 0\n', backup.CLOSED)):
+            at = 'sys.path.insert(0, sys.argv[1])\n'; self.assertIn(at, backup.TRY)
+            with self.subTest(words), mock.patch.object(backup, 'TRY', backup.TRY.replace(at, at + more)): self.refused('bad.zip', words)
+        real, seen = shutil.rmtree, []
+        def rmtree(path, *a, **more):
+            if path == backup.TRIAL: seen.extend(os.listdir(path))
+            real(path, *a, **more)
+        with mock.patch.object(shutil, 'rmtree', rmtree): self.act('backupRestore', path=self.picked('bad.zip'))
+        self.assertIn('history.db', seen); self.assertNotIn(spare.SPARE, seen)
+
     def test_hostile(self):
         """Archives that fit their own list, but would write somewhere else, fill the disk, or are no history."""
         self.start()
@@ -304,7 +372,7 @@ class Restore(Data):
         self.assertEqual(self.act('backupRestore', path=self.picked('bad.zip'))[0]['restoreCheck']['files'], 2, 'the made-up backup itself is good')
         self.assertEqual((self.act('restoreCancel'), os.path.exists(backup.WAITING)), ([], False))
         for name in ('../a.txt', 'artifacts/../../a.txt', '/a.txt', 'C:/a.txt', 'C:a.txt', 'artifacts/C:a.txt', 'artifacts\\..\\..\\a.txt', '//server/share/a.txt', 'artifacts/a.txt:hidden', 'artifacts/NUL', 'artifacts/con.txt',
-                     'artifacts/COM1.log', 'artifacts/a.', 'artifacts/a ', 'artifacts//a', 'artifacts/./a', 'artifacts/a\n', 'artifacts/' + 'a' * 200, 'a.txt', 'artifacts', 'models/a', 'Artifacts/a', 'history.spare.db', 'artifacts/x.db-wal',
+                     'artifacts/COM1.log', 'artifacts/a.', 'artifacts/a ', 'artifacts//a', 'artifacts/./a', 'artifacts/a\n', 'artifacts/' + 'a' * 200, 'a.txt', 'artifacts', 'models/a', 'Artifacts/a', 'history.spare.db', 'cases/cases.db-wal', 'knowledge/knowledge.db-SHM', 'knowledge/knowledge.db-journal',
                      'restore-pending/plan.json', 'remove-pending.json', 'host.log'):
             with self.subTest(name):
                 self.made_up((name, b'a'))
@@ -322,7 +390,7 @@ class Restore(Data):
                 'a wrong size': lambda: self.made_up(('artifacts/a', b'1'), change=size(2)), 'a size below nothing': lambda: self.made_up(('artifacts/a', b'1'), change=size(-1)),
                 'a size that is no number': lambda: self.made_up(('artifacts/a', b'1'), change=size(True)),
                 'no history': lambda: self.made_up(('artifacts/a', b'1'), change=lambda about: about['files'].pop(0)),
-                'another program': lambda: self.made_up(change=lambda about: about.update(app='x')), 'a newer version': lambda: self.made_up(change=lambda about: about.update(format=3)),
+                'another program': lambda: self.made_up(change=lambda about: about.update(app='x')), 'a newer version': lambda: self.made_up(change=lambda about: about.update(format=4)),
                 'a list that is a number': lambda: self.made_up(change=lambda about: about.update(files=5)), 'an entry that is a number': lambda: self.made_up(change=lambda about: about.update(files=[5])),
                 'a name that is a number': lambda: self.made_up(change=lambda about: about['files'][0].update(name=5)),
                 'a history that is none': lambda: self.made_up(history=b'This is not a database. ' * 400), 'a history without chats': lambda: self.made_up(history=self.other_database()),

@@ -95,7 +95,7 @@ class Servers(unittest.TestCase):
         stats = json.loads(row[8])
         self.assertEqual((row[2], stats['model'], stats['cut']), ('Made-up test answer.', 'llama3.2:latest', True)); self.assertNotIn('load', stats)
         sent = [b for _, p, b, _ in f.seen if p == '/api/chat']
-        self.assertEqual([m['content'] for m in sent[1]['messages'][1:]], ['one', 'Made-up test answer.', 'two cut']); self.assertIn('I like short words', sent[1]['messages'][0]['content'])
+        self.assertEqual([m['content'] for m in sent[1]['messages'][1:]], ['one', 'Made-up test answer.', 'two cut']); first = sent[1]['messages'][0]['content']; self.assertIn('I like short words', first); self.assertIn(answers.THEIRS, first); self.assertNotIn(answers.OURS, first)   # it is not told that it runs in DENBOX AI
         self.assertEqual(test_answers.StandIn.loads, 0)
         v = self.page(t, 'serverforget', kind='ollama')
         self.assertIsNone(v['active']); self.assertIn('No model is chosen', v['notice']); self.assertIsNone(v['servers'][0]['address'])
@@ -246,6 +246,26 @@ class Servers(unittest.TestCase):
         self.assertEqual(t.do(action='models', op='serverconnect', id=77, kind='ollama', address=f.at), [])
         t.do(action='load'); self.assertLess(time.monotonic() - clock, 2)
         self.assertIn('ok', t.until(lambda p: p.get('dev', {}).get('id') == 77)['dev'])
+
+    def test_an_emoji_in_two_steps(self):
+        """Its halves come one after the other, or one never comes. The answer is shown and saved, and so are the next one and what is typed at the end."""
+        for kind, model in (('ollama', 'llama3.2:latest'), ('lmstudio', 'qwen/qwen3-8b')):
+            with self.subTest(kind):
+                f, t = self.connected(kind, model)
+                said = dict(two=('Hi ', '\ud83d', '\ude42 there'), one=('\ud83d there', '\ude42'), last=('Hi \ud83d',))
+                def talk(h, ask, step):
+                    for w in said.get(ask, ()): step(w)
+                    return False
+                f.talk = talk
+                def shown(q):
+                    t.do(action='ask', q=q, room=self.room, files=[]); p = t.until(lambda p: 'notice' in p or p.get('rows') and p['rows'][-1][2] is not None)
+                    return p['rows'][-1][2] if 'rows' in p else p
+                self.assertEqual([shown(q) for q in ('two', 'one', 'last', 'plain')], ['Hi \U0001f642 thereMade-up test answer.', '\ufffd there\ufffdMade-up test answer.', 'Hi \ufffdMade-up test answer.', 'Made-up test answer.'])
+                self.assertFalse([p for p in t.steps if 'notice' in p])
+                t.do(action='typing', id=self.room, text='just typed'); t.end()
+                db = sqlite3.connect('history.db')
+                try: self.assertEqual((db.execute('select count(*) from turns where response is null or partial is not null').fetchone()[0], db.execute('select draft from rooms where id=?', (self.room,)).fetchone()[0]), (0, 'just typed'))
+                finally: db.close()
 
     def test_odd_answers_end_with_a_sentence(self):
         f, t = self.connected()

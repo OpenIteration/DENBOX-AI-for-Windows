@@ -27,7 +27,8 @@ class Elsewhere(ServerError):
 
 
 def address(text, port):
-    """(address as DENBOX writes it, whether it is on this Mac). Only http or https, a host and a port."""
+    """(address as DENBOX writes it, whether it is on this Mac). Only http or https, a host and a port.
+    port: that of the program, for an address without one. With https:// it is 443, as everywhere: something else then stands before the program."""
     text = str(text or '').strip()[:300]; bad = ServerError('That is not an address DENBOX AI can use. Write it like 127.0.0.1:%d.' % port)
     try:
         u = urllib.parse.urlsplit(text if '://' in text else 'http://' + text); host, given = u.hostname or '', u.port
@@ -42,7 +43,7 @@ def address(text, port):
     except ValueError:
         if not re.fullmatch(r'(?=.*[a-z])[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*', host) or len(host) > 253 or re.fullmatch(r'(0x[0-9a-f]*|\d+)', host.split('.')[-1]): raise bad   # numbers written in other ways are not names
         local = False    # also a name that leads to this Mac today: it can lead elsewhere tomorrow
-    return '%s://%s:%d' % (u.scheme, host, given or port), local
+    return '%s://%s:%d' % (u.scheme, host, given or (443 if u.scheme == 'https' else port)), local
 
 
 def plain(text, most=140):
@@ -71,13 +72,17 @@ class Link:
         """One request to this address and no other: http.client follows no redirect and reads no proxy setting."""
         u = urllib.parse.urlsplit(self.where)
         c = http.client.HTTPSConnection(u.hostname, u.port, timeout=5, context=ssl.create_default_context()) if u.scheme == 'https' else http.client.HTTPConnection(u.hostname, u.port, timeout=5)
+        there = False   # whether something took the connection
         try:
-            c.connect(); c.sock.settimeout(wait)
+            c.connect(); there = True; c.sock.settimeout(wait)
             c.request(method, path, None if body is None else json.dumps(body).encode(),
                       {'Accept': 'application/json', **({'Content-Type': 'application/json'} if body is not None else {}), **({'Authorization': 'Bearer ' + self.token} if self.token else {})})
             r = c.getresponse()
         except (OSError, http.client.HTTPException) as e:
-            c.close(); raise self.fail('The certificate of WHERE is not valid, so nothing was sent.' if isinstance(e, ssl.SSLError) else 'NAME does not answer at WHERE. Start NAME, or check its address in Preferences, Models.', Gone)
+            c.close(); raise self.fail('The certificate of WHERE is not valid, so nothing was sent.' if isinstance(e, ssl.SSLCertVerificationError) else
+                                       'No encrypted connection answers at WHERE, so nothing was sent. If NAME does not use https there, write the address with http:// in Preferences, Models.' if isinstance(e, ssl.SSLError) and not there else
+                                       SLOW if there and isinstance(e, TimeoutError) and wait > 60 else 'NAME at WHERE answers too slowly. Try again in a moment.' if there and isinstance(e, TimeoutError) else
+                                       'NAME does not answer at WHERE. Start NAME, or check its address in Preferences, Models.', Gone)
         if 300 <= r.status < 400:
             c.close(); raise self.fail('What answers at WHERE points to another address. DENBOX AI does not follow it, so nothing more was sent.', Gone)
         return c, r
@@ -101,14 +106,14 @@ class Link:
 
     def refused(self, status, v):
         e = v.get('error') if isinstance(v, dict) else None; e = e.get('message') if isinstance(e, dict) else e
-        if status in (401, 403) and KINDS[self.kind].get('key'): return self.fail('NAME did not accept the key.' if self.token else 'NAME asks for a key (API token). Make one in NAME, Developer, Server Settings, and enter it here.')
+        if status in (401, 403) and KINDS[self.kind].get('key'): return self.fail('NAME did not accept the key. Enter the right one in Preferences, Models.' if self.token else 'NAME asks for a key (API token). Make one in NAME, Developer, Server Settings, and enter it in Preferences, Models.')
         if status == 404 and not e: return self.fail('Something answers at WHERE, but it is not NAME, or an old version of it.')
         long = ' That is too long for this model to read at once. Send a shorter message or fewer files, or ask about one part at a time.' if re.search(r'\bcontext (length|size|window)\b', str(e or '')) else ''
         return self.fail('NAME refused: ' + (plain(e) if e else 'it answered with code %d' % status) + '.' * (not str(e or '').endswith('.')) + long)
 
     def lines(self, path, body):
         """The steps of an answer as they come in. Closing this closes the connection, which is how both programs are told to stop."""
-        c, r = self._open('POST', path, body, wait=460)   # the first step can take minutes: the program may load the model first
+        c, r = self._open('POST', path, body, wait=460); begun = False   # the first step can take minutes: the program may load the model first
         try:
             if r.status != 200:
                 try: v = json.loads(r.read(LINE))
@@ -116,8 +121,8 @@ class Link:
                 raise self.refused(r.status, v)
             while raw := r.readline(LINE + 1):
                 if len(raw) > LINE: raise self.fail('NAME sent something that is not an answer, so it was ended.')
-                if raw.strip(): yield raw
-        except (OSError, http.client.HTTPException): raise self.fail(LOST)
+                if raw.strip(): begun = True; yield raw
+        except (OSError, http.client.HTTPException) as e: raise self.fail(SLOW if isinstance(e, TimeoutError) and not begun else LOST)
         finally: c.close()
 
     def step(self, raw):
@@ -128,6 +133,7 @@ class Link:
         return v
 
 
+SLOW = 'NAME at WHERE took too long to begin its answer. It may still be loading the model. Try again in a few minutes, or choose a smaller model in Preferences, Models.'
 LOST = 'The connection to NAME was lost in the middle of the answer. Nothing was sent anywhere else. Check that NAME is running, then try again.'
 count = lambda v: v if type(v) is int and 0 <= v < 2**53 else 0
 words = lambda v: v if isinstance(v, str) else ''
@@ -310,11 +316,12 @@ class Told:
     def extra(self, think): return EXTRA if self.reasons and not think else 0
 
     def told(self, steps, limit, think, fail, lost):
-        n, spoken, size, said, open_, end, last = 0, 0, 0, False, think, None, {}; first = None; split = Inline(); most = limit + self.extra(think)
+        n, spoken, size, said, mused, open_, end, last = 0, 0, 0, False, False, think, None, {}; first = None; split = Inline(); most = limit + self.extra(think)
         speed = lambda: last.get('speed') or (n / max(.01, time.monotonic() - first) if n > 1 else 0.0)
         try:
             for thought, text, why, last in steps:
                 more, text = split(text, why is not None); thought += more; end = why
+                mused = mused or bool(thought.strip())
                 if thought.strip() and not think: self.reasons = True
                 if thought or text: n += 1; first = first or time.monotonic()
                 spoken += bool(text); size += len(thought) + len(text); out = thought if think else ''
@@ -325,7 +332,7 @@ class Told:
                 if n > most + 64 or spoken > limit + 64 or size > most * 40 + 10000: end = 'length'; break   # it does not keep to the length it was given
         finally: steps.close()
         if end is None: raise fail(lost)
-        if not said and not think and limit >= 1000: raise fail('The model used the whole answer for its reasoning. Ask a narrower question, or choose another model.' if n else 'NAME sent an empty answer. Try again, or choose another model.')
+        if not said and not (think and mused) and limit >= 1000: raise fail('The model used the whole answer for its reasoning. Ask a narrower question, or choose another model.' if mused else 'NAME sent an empty answer. Try again, or choose another model.')
         done = Step('', last.get('tokens') or n, speed(), last.get('read') or 0); done.cut = end == 'length'
         yield done
 

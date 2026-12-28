@@ -21,6 +21,68 @@
     if (v.nextPart === undefined || !preparing.some(p => p.token === v.nextPart)) sending.shift()   // refused, or cancelled on the page
     sendPart()
   }
+  // 3D scenes. What the page sends about one can be larger than a message, with its pictures or as a film in frames. Then `data` goes ahead in parts, and the answer to each asks for the
+  // next one; the message follows with the number of its parts. What the page sends meanwhile waits behind it, so everything keeps its order. A large scene, or a project with much text, comes back in parts, too.
+  const SMALL = 300000, SLICE = 675000   // characters that surely fit into one message, whatever they are; bytes of a part, which are 900000 characters of Base64
+  // What was sent and not yet answered is noted, so that the page hears of it when the service ends in the middle. As on the page (scene.js), an answer belongs to the first one of its kind.
+  const ANSWER = {list: 'list', rename: 'list', delete: 'list', create: 'view', open: 'view', restore: 'view', save: 'saved', revisions: 'revisions', checkpoint: 'revisions', ask: 'reply', sceneImport: 'imported', sceneSave: 'file'}
+  const scenes = []
+  let going = null, parts = 0, coming = [], posted = [], shownRoom = null
+  const scenePost = m => {
+    const op = m.op || m.action
+    if (op === 'stop') posted = posted.filter(p => p !== 'ask')   // the page does not wait for it any more
+    else posted.push(op)
+    host.postMessage(JSON.stringify(m))
+  }
+  const sceneAnswered = v => {
+    if (v.rows && v.current !== shownRoom) { shownRoom = v.current; posted = [] }   // in another chat the page lets go of all it waited for
+    const x = v.scene
+    if (!x) return v
+    const kind = x.saved?.format ? 'file' : ['list', 'view', 'saved', 'revisions', 'reply', 'imported'].find(k => k in x)
+    const n = posted.findIndex(op => x.error ? op === x.error.op : kind && ANSWER[op] === kind)
+    if (n >= 0) posted.splice(n, 1)
+    return v
+  }
+  const base64 = bytes => { let s = ''; for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode(...bytes.subarray(i, i + 32768)); return btoa(s) }
+  const scenePart = () => {
+    const at = going.at, data = going.slice(at)
+    going.at += SLICE
+    going.last = going.at >= going.size
+    host.postMessage(JSON.stringify({action: 'scenePart', part: going.message.part, at, data, last: going.last}))
+  }
+  const sceneSend = text => {
+    if (going) { scenes.push(text); return }
+    const all = JSON.parse(text), {data, ...message} = all
+    if (text.length <= SMALL || typeof data !== 'string') { scenePost(all); return }
+    message.part = ++parts
+    if (message.action === 'sceneSave') going = {message, at: 0, size: data.length / 4 * 3, slice: at => data.slice(at / 3 * 4, (at + SLICE) / 3 * 4)}   // it is Base64 already
+    else { const bytes = new TextEncoder().encode(data); going = {message, at: 0, size: bytes.length, slice: at => base64(bytes.subarray(at, at + SLICE))} }
+    scenePart()
+  }
+  const sceneHeard = v => {   // what the page is to receive, or nothing
+    const p = v.scenePart
+    if (!p) return sceneAnswered(v)
+    if (!('part' in p)) {
+      if (!p.at) coming = []
+      coming.push(p.data)
+      if (!p.last) return
+      const whole = coming.join('')
+      coming = []
+      return sceneAnswered(JSON.parse(whole))
+    }
+    if (going?.message.part !== p.part) return
+    if (p.whole && !going.last) { scenePart(); return }
+    scenePost(going.message)   // also when a part was refused: the answer to the message says why
+    going = null
+    while (!going && scenes.length) sceneSend(scenes.shift())
+  }
+  const sceneLost = open => {   // the service was started again. What was on its way is gone, and the page still waits for an answer
+    const at = posted.lastIndexOf(open), kept = at < 0 ? [] : posted.splice(at, 1)   // `open`: its file window is still there, so the answer comes when that is closed
+    const lost = [...posted, ...[going?.message, ...scenes.map(t => JSON.parse(t))].filter(Boolean).map(m => m.op || m.action)]
+    going = null; scenes.length = 0; coming = []; posted = kept
+    return lost.map(op => ({scene: {error: {kind: 'refused', op, message: 'A part of DENBOX AI stopped before this was done. Try it again.'}}}))
+  }
+  // end of the 3D scenes
   // A setting works on the page at once. An answer that was made before the last press comes later and would undo it for a moment: the list on the left closes again
   // under the hands, and the focus is lost. So for ten seconds what was chosen here counts more than what an answer says.
   const chosen = new Map()
@@ -54,6 +116,7 @@
     if (text.startsWith('{"action":"pref"')) { const m = JSON.parse(text); chosen.set(m.key, [String(m.value).slice(0, 120), Date.now() + 10000]) }
     if (text.startsWith('{"action":"characterReset"')) { const own = JSON.parse(text).character + '.'; for (const key of chosen.keys()) if (key.startsWith(own)) chosen.delete(key) }
     if (text.startsWith('{"action":"stageData"')) { sending.push({...JSON.parse(text), at: 0}); if (sending.length === 1) sendPart(); return }
+    if (/^{"action":"scene(Save|Import)?"/.test(text)) { sceneSend(text); return }
     // Other files are not taken yet. Their contents are left out here, so a large one still gets its answer.
     if (text.length > 100000) { const m = JSON.parse(text); if ('data' in m) { m.data = ''; text = JSON.stringify(m) } }
     // A model file is picked in a window of Windows, which the host opens. `again` means the file that was checked last; the service knows it.
@@ -74,7 +137,9 @@
     const size = e.ctrlKey && !e.altKey && !e.metaKey && {'+': 1, '=': 1, '-': -1, 0: 0}[e.key]
     if (typeof size === 'number') { e.preventDefault(); if (!e.repeat) zoomStep(size); return }
     const key = e.key.toLowerCase(), send = key === 'enter' && ['q', 'agenttask'].includes(e.target.id)
-    if (!e.ctrlKey || e.altKey || e.metaKey || !KEYS.includes(key) && !send) return   // AltGr counts as Ctrl and Alt
+    // In the workspace of a project and of a 3D scene also Ctrl+S, and Ctrl+Z and Ctrl+Y where no text is typed: there they take back the typing, as everywhere.
+    const project = (document.getElementById('linked')?.hidden === false || document.querySelector('.sc-root')?.checkVisibility()) && (key === 's' || ['z', 'y'].includes(key) && !e.target.matches?.('input,textarea,[contenteditable]'))
+    if (!e.ctrlKey || e.altKey || e.metaKey || !KEYS.includes(key) && !send && !project) return   // AltGr counts as Ctrl and Alt
     e.preventDefault()
     e.stopImmediatePropagation()
     if (!e.repeat) e.target.dispatchEvent(new KeyboardEvent('keydown', {key: send ? 'Enter' : key, metaKey: true, shiftKey: e.shiftKey, isComposing: e.isComposing, bubbles: true, cancelable: true}))
@@ -83,10 +148,20 @@
   const style = new CSSStyleSheet()
   // Models for messages with documents and for coding cannot be chosen, because Windows has neither yet.
   // Legal cases do not exist here yet, so none is offered: neither in the list on the left nor among the commands, see below. The service refuses them, too.
-  style.replaceSync('.shortcut:has(> kbd:empty), [onclick="newCase()"], #codebutton, #agentuse, #talkbutton, #support, header [title="Workspace"], [title="Read aloud or stop"], [title="Open as a new file in Code"], .perms > h3, .perms .perm, .websearch, .routes label:has(select:is([aria-label^="Messages with documents"], [aria-label^="Coding and agent tasks"])) { display: none } kbd { font-family: inherit }')
+  style.replaceSync('.shortcut:has(> kbd:empty), [onclick="newCase()"], #codebutton, #agentuse, #talkbutton, #support, header [title="Workspace"], [title="Read aloud or stop"], [title="Open as a new file in Code"], #library [title="Save a copy"], #library [title="Move to Trash"], .perms > h3, .perms .perm, .websearch, .routes label:has(select:is([aria-label^="Messages with documents"], [aria-label^="Coding and agent tasks"])) { display: none } kbd { font-family: inherit }')
   // Nothing in an answer is drawn over what stands beside it, so no formula covers a question of the app. And a message from the person has the direction of its own script.
   style.insertRule('.assistant { clip-path: inset(-4px) }')
   style.insertRule('.bubble, #heading, #rooms button span { unicode-bidi: plaintext }')
+  // In a contrast theme Windows takes the page's own colours away, and with them what shows that something is on or chosen. These are the colours that the person has set for it.
+  const ON = ':is([aria-pressed=true], [aria-selected=true], [aria-checked=true], [aria-current]:not([aria-current=false]), .selected, .room.active)'
+  style.insertRule(`@media (forced-colors: active) {
+    button { border: 1px solid ButtonText !important }
+    button:disabled { border-color: GrayText !important }
+    ${ON} { forced-color-adjust: none; background: Highlight !important; color: HighlightText !important }
+    ${ON} :not(input) { background: none !important; color: inherit !important }
+    ${ON}:focus-visible, ${ON} :focus-visible { outline: 2px solid HighlightText !important; outline-offset: -5px !important }
+    button[aria-label^="Accent "] { forced-color-adjust: none }
+  }`)
   document.adoptedStyleSheets = [style]
   // The setting keeps the name it has on the Mac, because it comes along in a backup. Only what is shown is different.
   new MutationObserver(() => document.querySelectorAll('option').forEach(o => { if (o.textContent === 'Command Enter') { o.value = 'Command Enter'; o.textContent = 'Ctrl Enter' } })).observe(document, {childList: true, subtree: true})
@@ -189,7 +264,8 @@
     id: 'windows-not-yet', topic: 'Start', title: 'What Windows cannot do yet', words: 'missing not available yet mac difference feature voice code agent picture video web legal case schedule skill plugin tool tip donate support',
     text: ['The Mac app of DENBOX AI can do more than this first version for Windows. Missing here so far:',
       'Voice chat, reading answers aloud, and writing down sound or video.',
-      'Making pictures, videos, PDF files and other files. Files in chats that came from the Mac app are kept and listed, but they cannot be opened here.',
+      'Making pictures, videos and PDF files, and other files from an answer. Linked documents can be saved as Word, Excel, PowerPoint or a web page, and a 3D scene as a file of its own.',
+      'Showing the page of a cited PDF. The file opens in your own program. Files in chats that came from the Mac app are kept and listed, but they cannot be opened, saved elsewhere or deleted one by one here.',
       'Looking at pictures. Only text in them is read.',
       'The workspace for code, the coding agent, tasks for an agent in apps or on the web, and tasks that DENBOX does alone.',
       'Searching the web, reading web pages, and opening links in answers. The address of a link stands behind its words.',
@@ -356,6 +432,10 @@
   host.addEventListener('message', e => {
     sent(e.data)
     if ('nextPart' in e.data) return
+    const page = sceneHeard(e.data)
+    if (!page) return
+    if (page !== e.data) { receive(page); return }
+    if (e.data.stay === 'restart') sceneLost(e.data.picking).forEach(v => receive(v))
     if (e.data.stay === 'restart' && preparing.length) {   // the service that was reading them is gone
       sending.length = 0
       receive({prepareFailed: preparing.map(p => p.token), error: 'This file was not ready when a part of DENBOX AI stopped. Attach it again.'})

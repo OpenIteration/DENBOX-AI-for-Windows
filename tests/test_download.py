@@ -1,5 +1,5 @@
 """service/download.py through the real loop of the service, with a made-up Hugging Face and a stand-in for the model. No test goes online."""
-import collections, contextlib, errno, hashlib, json, os, pathlib, re, shutil, threading, time, unittest, unittest.mock, urllib.error
+import collections, contextlib, errno, hashlib, io, json, os, pathlib, re, shutil, sqlite3, threading, time, unittest, unittest.mock, urllib.error
 
 import test_answers, test_backends
 from test_answers import StandIn
@@ -94,6 +94,17 @@ class Download(Site):
         self.assertEqual((self.asked, (self.home / FILE).read_bytes()), ([None, None, 100_000, 100_000], DATA))
         self.assertEqual(sorted({str(s) for s in said}), ['Hugging Face is busy at the moment.', 'True'])   # no connection, then a busy site; never a word about the disk
 
+    def test_the_site_says_how_long_to_wait(self):
+        busy = lambda after: urllib.error.HTTPError('x', 429, 'x', {'Retry-After': after}, None)
+        for after, wait, said in (('30', 30, False), ('600', 600, True), ('99999999', 3600, True), ('Wed, 21 Oct 2026 07:28:00 GMT', 0, False), ('-5', 0, False), ('', 0, False)):
+            with self.subTest(after), unittest.mock.patch.object(download.opener, 'open', side_effect=busy(after)), self.assertRaises(download.Lost) as e: download.Download(None, None).take('https://huggingface.co/x', 0, threading.Event(), [])
+            self.assertEqual((e.exception.wait, 'left alone' in str(e.exception)), (wait, said))
+        self.answers = [lambda s: busy('2')]; waits = []
+        class Stop(threading.Event):
+            def wait(self, seconds=None): waits.append(seconds); return super().wait(0)
+        with unittest.mock.patch.object(download.threading, 'Event', Stop): t = self.talk(); self.press(t); self.comes(t, 'READY')
+        self.assertGreaterEqual(max(w or 0 for w in waits), 2)
+
     def test_what_is_in_the_way_of_the_test_is_not_held_against_the_model(self):
         """A part of the app or of Windows that is missing says nothing about the model: it is not marked, no smaller one is offered for it, and it can be tried again."""
         for why in (guard.NOT_MADE, engine.MISSING):
@@ -138,7 +149,7 @@ class Download(Site):
         gate2 = threading.Event(); self.addCleanup(gate2.set); self.answers = [lambda s: Reply(DATA, s, gate=gate2)]
         self.models(t, 'resume', key=KEY); self.comes(t, 'DOWNLOADING'); self.assertEqual(self.asked[-1], had)
         said = []; new = lambda p: 'modelProgress' in p and (said.append(p['modelProgress']['state']) or said.count('CANCELED') == 2)
-        self.models(t, 'cancel', key=KEY); self.comes(t, 'CANCELED'); said.append('CANCELED'); gate2.set(); t.until(new); self.assertEqual(said, ['CANCELED'] * 2)   # at once, also while the site says nothing, and then nothing else
+        self.models(t, 'cancel', key=KEY); self.comes(t, 'CANCELED'); said.append('CANCELED'); self.models(t, 'pause', key=KEY); self.assertEqual(self.noted()['state'], 'CANCELED', 'Cancel is final'); gate2.set(); t.until(new); self.assertEqual(said, ['CANCELED'] * 2)   # at once, also while the site says nothing, and then nothing else
         v = self.models(t, 'list'); self.assertEqual((v['first'], v['paused'], self.part().exists(), self.noted()['state']), (None, [], False, 'CANCELED'))
         self.assertIn('nothing to go on', self.models(t, 'resume', key=KEY))
 
@@ -171,7 +182,12 @@ class Download(Site):
         t = self.talk(); v = self.models(t, 'list'); o = v['easy']
         self.assertEqual((v['bare'], o['repo'], o['about'], o['short'], o['doubt'], self.asked), (True, backends.MODELS[0]['repo'], len(DATA), 0, '', []))
         v = self.models(t, 'firstrun'); self.assertEqual([(p['id'], len(p['options'])) for p in v['purposes']], [('everyday', 1), ('documents', 1), ('coding', 1), ('own', 0)]); self.assertIn('16 GB of memory', v['purposes'][0]['options'][0]['memory'])
-        self.free = 1 << 30; self.assertIn('does not fit on the disk', self.models(t, 'list')['easy']['doubt']); self.free = 100 << 30
+        self.free = 1 << 30; self.assertIn('does not fit on the disk', self.models(t, 'list')['easy']['doubt'])
+        large = backends.MODELS[0] | dict(name='Large', repo='Qwen/Large', say='Large one', size=len(DATA) * 2)
+        with unittest.mock.patch.object(backends, 'MODELS', [backends.MODELS[0], large]):
+            o = self.models(t, 'list')['easy']; self.assertEqual((o['repo'], o['soon'], o['larger']), (backends.MODELS[0]['repo'], True, dict(say='Large one', about=large['size'])))   # this one, or the larger one when there is room for it by then
+            with unittest.mock.patch.object(hardware, 'memory', lambda: dict(total=8 << 30, free=1 << 20, commit_free=1 << 20)): o = self.models(t, 'list')['easy']; self.assertEqual((o['soon'], o['larger']), (False, None))   # nor is there enough memory
+        self.free = 100 << 30
         with unittest.mock.patch.object(hardware, 'memory', lambda: dict(total=8 << 30, free=1 << 20, commit_free=1 << 20)): self.assertIn('close other programs', self.models(t, 'list')['easy']['doubt'])
         with unittest.mock.patch.object(download, 'HELLO', [dict(role='user', content='silent')]):
             self.press(t); self.comes(t, 'FAILED'); v = self.models(t, 'list'); self.assertEqual((v['easy'], v['auto']['why']), (None, 'have')); self.assertIn('did not pass', self.models(t, 'firstrun')['purposes'][0]['options'][0]['doubt'])
@@ -278,7 +294,7 @@ class Download(Site):
 
     def test_a_question_and_a_full_disk(self):
         self.free = 5 << 30; t = self.talk(); v = t.waits('hello', self.room); self.assertEqual((v['auto']['why'], v['easy']['short'], v['easy']['careful'], self.asked), ('room', 0, download.CAREFUL, []))   # a press may do more
-        self.free = 1 << 30; v = self.models(t, 'list'); self.assertEqual(v['auto']['why'], 'room'); self.assertIn('does not fit', v['easy']['doubt'])
+        self.free = 1 << 30; v = self.models(t, 'list'); self.assertEqual((v['auto']['why'], v['easy']['soon'], v['easy']['larger']), ('room', True, None)); self.assertIn('does not fit', v['easy']['doubt'])   # the page says that it comes by itself
         self.free = 100 << 30; self.assertEqual(t.done()[2], 'You said hello. And more.')   # somebody made room
 
     def test_no_memory_for_the_test_answer(self):
@@ -317,6 +333,50 @@ class Download(Site):
             t = self.talk(); self.press(t)
             end = t.until(lambda p: p.get('modelProgress', {}).get('state') in ('READY', 'FAILED'))['modelProgress']
         self.assertEqual((end['state'], bool(met)), ('READY', True), end.get('message'))
+
+    def here(self, **more):
+        """The model is on this PC, and its test answer is still to come."""
+        (self.home / 'models').mkdir(); (self.home / FILE).write_bytes(DATA)
+        (self.home / 'download.json').write_text(json.dumps(dict(key=KEY, state='INSTALLED', cut=0, **more)))
+
+    def test_the_chats_open_while_the_model_cannot_be_read(self):
+        """Another program holds its file, say. The model is looked at again after a while."""
+        self.here(error='There was no memory for it.'); usual, bad = places.usual, [1]
+        def held(path):
+            if bad: raise backends.EngineError('This file could not be opened.')
+            return usual(path)
+        with contextlib.redirect_stderr(io.StringIO()), unittest.mock.patch.object(places, 'usual', held):
+            t = test_answers.Talk(); self.addCleanup(lambda: t.out.closed or t.end())
+            for _ in range(2): self.assertIn('rooms', t.do(action='load')[0])
+            bad.clear(); self.comes(t, 'READY')
+
+    def test_a_full_disk_at_the_test_answer(self):
+        """The chats open, and the test answer is not taken for one that is still being made: it is tried again, and the buttons work."""
+        self.here(); real, bad = os.replace, [1]
+        def full(new, there):
+            if bad and str(there) == str(download.RECORD): raise OSError(errno.ENOSPC, 'No space left on device')
+            real(new, there)
+        with contextlib.redirect_stderr(io.StringIO()), unittest.mock.patch.object(os, 'replace', full), unittest.mock.patch.object(download, 'AGAIN', 60):
+            t = test_answers.Talk(); self.addCleanup(lambda: t.out.closed or t.end())
+            first = t.do(action='load'); bad.clear()
+            self.assertIsInstance(self.models(t, 'check', key=KEY), dict); self.comes(t, 'READY')
+            self.assertIn('rooms', first[0])
+
+    def test_a_full_disk_is_told_and_the_test_answer_comes_later(self):
+        self.here(); real, bad = os.replace, [1]
+        def full(new, there):
+            if bad and str(there) == str(download.RECORD): raise OSError(errno.ENOSPC, 'No space left on device')
+            real(new, there)
+        with contextlib.redirect_stderr(io.StringIO()), unittest.mock.patch.object(os, 'replace', full):
+            t = self.talk(); self.assertEqual(self.comes(t, 'INSTALLED')['message'], download.UNNOTED); bad.clear(); self.comes(t, 'READY')
+
+    def test_the_chats_open_when_what_was_typed_cannot_be_saved(self):
+        t = self.talk(); db = sqlite3.connect('history.db'); self.addCleanup(db.close)
+        db.execute("create trigger no before update of draft on rooms begin select raise(abort,'database or disk is full'); end"); db.commit()
+        with contextlib.redirect_stderr(io.StringIO()):
+            t.do(action='typing', id=self.room, text='just typed'); said = t.do(action='load')
+        self.assertEqual([r[10] for r in said[0].get('rooms', [])], ['just typed']); self.assertTrue(any('notice' in p for p in said[1:]))
+        db.execute('drop trigger no'); db.commit(); db.close(); t.end()
 
     def test_sleep_and_a_start_that_ended_twice(self):
         self.patch(download, HELLO=[dict(role='user', content='endless')]); t = self.talk(); self.press(t); self.comes(t, 'LOADING')

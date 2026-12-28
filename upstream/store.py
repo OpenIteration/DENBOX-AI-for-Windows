@@ -12,7 +12,7 @@ ROOM_COLUMNS = 'id,title,project,pin,archive,instructions,fav,temp,trashed,updat
 characters = types.SimpleNamespace(**runpy.run_path(str(pathlib.Path(__file__).with_name('characters.py'))))
 agents = runpy.run_path(str(pathlib.Path(__file__).with_name('agent.py'))); under, NOTED, CLAIM, MISSING = (agents[k] for k in ('plain', 'NOTED', 'CLAIM', 'MISSING'))
 IMPORTED = 'The imported file says that DENBOX AI recorded this:'
-PREFS = ('theme', 'size', 'zoom', 'accent', 'density', 'left', 'width', 'motion', 'depth', 'sort', 'filter', 'send', 'voice', 'pace', 'talksend', 'power', 'video', 'memory.tokens', 'hub.context', 'setup.done', 'knowledge') + characters.keys()
+PREFS = ('theme', 'size', 'zoom', 'accent', 'density', 'left', 'width', 'motion', 'depth', 'sort', 'filter', 'send', 'voice', 'pace', 'talksend', 'power', 'video', 'memory.tokens', 'scene.quality', 'hub.context', 'setup.done', 'knowledge') + characters.keys()
 NAMELESS = 'Chat without its name'   # its row was lost, its messages are there
 FILES = 'artifacts', r'Harbor-%s\..+'   # the files of a message carry its number
 QUOTES = str.maketrans('“”„‟«»″‘’‚‛‹›′', '"' * 7 + "'" * 7)   # one character for one, so places in the text stay the same
@@ -193,13 +193,31 @@ class Store:
         create table if not exists staged(id text primary key,room integer,card text,created real);
         create table if not exists feedback(turn integer primary key,vote integer,at real);
         create table if not exists assistants(id integer primary key,name text,instructions text default '',docs text default '[]',updated real);
+        create table if not exists linked(id integer primary key autoincrement, room integer, schema integer, title text, branch integer, updated real);
+        create table if not exists linked_branches(id integer primary key autoincrement, project integer, name text, head integer, redo text default '[]', forked integer);
+        create table if not exists linked_revisions(id integer primary key autoincrement, project integer, parent integer, at real, kind text, label text default '', named integer default 0, state text);
+        create table if not exists linked_sources(id integer primary key autoincrement, project integer, key text, name text, ext text, sha256 text, body text, added real);
+        create table if not exists scenes(id integer primary key autoincrement, room integer, project integer, schema integer, title text, head integer, updated real);
+        create table if not exists scene_revisions(id integer primary key autoincrement, scene integer, parent integer, at real, kind text, label text default '', named integer default 0, state text);
+        create table if not exists scene_assets(id integer primary key autoincrement, scene integer, sha256 text, size integer, bytes text, added real);
         delete from feedback where turn not in (select id from turns);
+        -- a version from before Linked Artifacts erases a chat without its projects; what they held of its files goes now
+        delete from linked where room not in (select id from rooms);
+        delete from linked_branches where project not in (select id from linked);
+        delete from linked_revisions where project not in (select id from linked);
+        delete from linked_sources where project not in (select id from linked);
+        -- the same for 3D scenes
+        delete from scenes where room not in (select id from rooms);
+        delete from scene_revisions where scene not in (select id from scenes);
+        delete from scene_assets where scene not in (select id from scenes);
         create trigger if not exists local_new after insert on rooms when new.project like 'Case: %'
         begin update rooms set local='case' where id=new.id; end;
         create trigger if not exists local_case after update of project on rooms when new.project like 'Case: %'
         begin update rooms set local='case' where id=new.id; end;
         create trigger if not exists local_agent after insert on turns when new.kind='agent'
         begin update rooms set local='agent' where id=new.room and local=''; end;
+        create trigger if not exists local_agent_mended after insert on turns when new.kind='agent'
+        begin update rooms set local='mended agent' where id=new.room and local='mended'; end;
         create trigger if not exists local_branch after insert on rooms when new.parent is not null and new.local=''
         begin update rooms set local=coalesce((select local from rooms where id=new.parent),'') where id=new.id; end;
         create index if not exists by_room on turns(room,id);
@@ -217,7 +235,7 @@ class Store:
         for table in ('rooms', 'assistants', 'schedules'): OWN['highest'](db, table)   # also what only a task or a chat still names: 0.16 gave such numbers out again
         # Messages since the last start are looked at again: 0.16.0 can have written them, and it knows no marks.
         seen = 0 if unmarked else whole(self.prefs.get('local.seen'), 0)
-        rooms = [r for r, in db.execute('select distinct room from turns where id>?', (seen,))]; self.mark_local(None if not seen else rooms)
+        rooms = [r for r, in db.execute('select distinct room from turns where id>?', (seen,))]; self.mark_local(None if not seen else rooms + self.held())
         self.distrust(None if not seen else rooms)
         self.setting('local.seen', db.execute('select coalesce(max(id),0) from turns where id<?', (OWN['LIMIT'],)).fetchone()[0])
         self.current = whole(self.prefs.get('current'), 1)   # a damaged setting must not stop the app from opening
@@ -283,6 +301,12 @@ class Store:
         rows = [i for i, in self.db.execute('select id from turns where room=? and active=1 and slot<?', (room, before if before is not None else 1 << 62))]
         fine = [i for i in rows if self.outside(i)]
         return self.past(before, limit, room, fine), len(rows) - len(fine)
+
+    def beyond(self, before=None, limit=8, away=False):
+        """How many of the earlier messages that may be given past() leaves out because there are more than `limit`. away: for a cloud model or another program."""
+        rows = [i for i, in self.db.execute('select id from turns where room=? and active=1 and slot<?', (self.current, before if before is not None else 1 << 62))]
+        if away and any(self.older(i) for i, in self.db.execute('select id from turns where room=?', (self.current,)).fetchall()): rows = [i for i in rows if self.outside(i)]
+        return max(0, len(rows) - limit)
 
     def past(self, before=None, limit=8, room=None, only=None):
         """Question, answer, files of the active messages before a slot (or all), oldest first. only: the numbers of those that count."""
@@ -531,12 +555,12 @@ class Store:
         self.db.execute("update rooms set local=ltrim(substr(local,7)) where id=? and local like 'mended%'", (room,)); self.mark_local([room]); self.db.commit()
 
     def mark_local(self, rooms=None):
-        """Marks chats that carry no mark yet by what is in them: all, or the given ones (imported, or written to since the last start)."""
+        """Marks chats that carry no mark yet by what is in them: all, or the given ones (imported, written to since the last start, or read out of a damaged history)."""
         turn = 'exists(select 1 from turns t where t.room=rooms.id and (%s))'
         for why, test in (('case', "project like 'Case: %' or " + turn % "t.response like 'Added to case “%' or t.response like 'Already in case “%'"),
                           ('knowledge', turn % "t.extract like '%Numbered passages from the owner''s own documents%' or t.response like '%**Sources**%- [%' or t.response like '%*This answer cites no passage.%'"),
                           ('agent', turn % "t.kind='agent'")):
-            self.db.execute("update rooms set local=? where local='' and (%s)%s" % (test, '' if rooms is None else ' and id in (%s)' % ','.join(map(str, rooms))), (why,))
+            self.db.execute("update rooms set local=ltrim(local||' '||?) where local in ('','mended') and (%s)%s" % (test, '' if rooms is None else ' and id in (%s)' % ','.join(map(str, rooms))), (why,))
 
     def distrust(self, rooms=None):
         """What a version before 0.17.0 worked out in a legal case called dates, quotations and decisions checked that it had not compared. Its results say so, once,
@@ -712,6 +736,10 @@ class Store:
             self.remove_turns([r[0] for r in self.db.execute('select id from turns where room=?', (room,)).fetchall()])
             self.db.execute('update rooms set parent=null where parent=?', (room,))
             if self.db.execute('pragma table_info(schedules)').fetchone(): self.db.execute('update schedules set room=0 where room=?', (room,))   # its next run makes a new chat
+            if self.db.execute('select 1 from linked where room=?', (room,)).fetchone():   # loaded only then: much is done with a store that has no project
+                runpy.run_path(str(pathlib.Path(__file__).with_name('linked_store.py')))['delete_rooms'](self.db, [room])   # in the same commit as the chat
+            if self.db.execute('select 1 from scenes where room=?', (room,)).fetchone():
+                runpy.run_path(str(pathlib.Path(__file__).with_name('scene_store.py')))['delete_rooms'](self.db, [room])
             self.db.execute('delete from rooms where id=?', (room,))
             for (sid,) in self.db.execute('select id from staged where room=?', (room,)).fetchall():
                 card = self.unstage(sid)

@@ -21,6 +21,7 @@ LEAVING = 'The file of the model is still being deleted. Try again in a moment.'
 OTHER = 'Another AI model was begun already. Go on with that one, or cancel it first.'
 CHANGED = 'The file on Hugging Face is not the one this version of DENBOX AI knows, so it was stopped and nothing was installed.'
 FULL = 'The disk is almost full. What was received is kept: free some space, then go on.'
+UNNOTED = 'Nothing can be written to the disk. Free some space; then it goes on by itself.'
 DAMAGED = 'The file did not arrive as its publisher made it, so it was removed. Try again.'
 DEAR = 'Windows says that this connection costs by use or is limited (a metered connection).'
 COSTS = DEAR + ' Press the button again to download %s over it, or change to another network first.'
@@ -37,7 +38,8 @@ class Tight(Exception):
 
 
 class Lost(Exception):
-    """No connection, or a busy server. It is tried again."""
+    """No connection, or a busy server. It is tried again. `wait`: the seconds that the server asked for."""
+    def __init__(self, why='', wait=0): super().__init__(why); self.wait = wait
 
 
 class Follow(urllib.request.HTTPRedirectHandler):
@@ -95,12 +97,17 @@ def sweep():
         with contextlib.suppress(OSError): os.remove(part(m))
 
 
+def names():
+    """Whether the record of the chosen model names one that was downloaded here. It goes with that model, and not with the chats."""
+    try:
+        with open(backends.ACTIVE, encoding='utf-8') as f: return same(json.load(f)['path']) in {same(file(m)) for m in backends.MODELS}
+    except (OSError, ValueError, KeyError, TypeError, RecursionError): return False
+
+
 def deleted():
     """After the person has removed all models with "Remove data". It counts like Cancel: no question brings them back by itself."""
     with open(RECORD, 'w', encoding='utf-8') as f: json.dump(dict(key=key(backends.MODELS[0]), state='CANCELED', deleted=True), f)
-    chosen = ''
-    with contextlib.suppress(OSError, ValueError, KeyError, TypeError), open(backends.ACTIVE, encoding='utf-8') as f: chosen = same(json.load(f)['path'])
-    if chosen in {same(file(m)) for m in backends.MODELS}: backends.forget()   # the file is closed by now: Windows does not replace an open one
+    if names(): backends.forget()   # the file is closed by now: Windows does not replace an open one
 
 
 class Download:
@@ -182,6 +189,7 @@ class Download:
             return dict(key=key(self.m), size=self.m['size'])
         if op == 'pause':
             self.halt()
+            if self.running() and self.stop.dropped: return {}   # Cancel is final, also while its download is still ending
             if self.running() or r.get('state') in ('DOWNLOADING', 'FAILED'): self.note(state='PAUSED', held=True, error=None)
             if self.running(): self.tell('PAUSED')   # at once, because the same model can go on at once; the site may be silent for 20 seconds more
         elif op in ('cancel', 'discard'):
@@ -246,7 +254,9 @@ class Download:
         self.about()
         if r['state'] == 'DOWNLOADING': self.begin()
         elif self.goes(r):
-            if r.get('error') and there(self.m) and not self.room()[0]: self.soon(AGAIN)
+            try: tight = r.get('error') and there(self.m) and not self.room()[0]
+            except (backends.EngineError, places.Refused): tight = True   # another program holds the file, say: not now
+            if tight: self.soon(AGAIN)
             else: self.test()
 
     def goes(self, r): return r.get('state') == 'DOWNLOADING' or r.get('state') == 'INSTALLED' and r.get('cut', 0) < 2
@@ -314,14 +324,22 @@ class Download:
 
     def offer(self, skip=()):
         """The model behind the one button for somebody who has none, or None. Known here; nobody is asked. After one has failed its test on this PC, or while
-        there is no memory for it, a smaller one is offered. `doubt`: what speaks against it; `careful`: only against a start by itself."""
+        there is no memory for it, a smaller one is offered. `doubt`: what speaks against it; `careful`: only against a start by itself. `soon`: only the storage is short, so with a question that
+        waits it begins by itself once there is enough; `larger`: the one that comes instead when there is room for it by then."""
         free = shutil.disk_usage('.').free
         pc = pick.readings(disk=free)
         m = self.fitting(skip, pc)
         if not m: return None
         had = size(part(m))
         less = m['size'] - had
-        return dict(repo=m['repo'], say=m['say'], licence=m['licence'], about=m['size'], doubt=pick.best([m], pc | (dict(disk=None) if there(m) else {}), had)[1], short=0 if there(m) else max(0, less + hub.SPARE - free), careful='' if there(m) or less + pick.KEEP <= free else CAREFUL,
+        def later(disk):
+            """The model that would begin by itself with this much storage, or None."""
+            at = pc | dict(disk=disk)
+            o = self.fitting(skip, at)
+            return o if o and not pick.best([o], at, size(part(o)))[1] else None
+        short = 0 if there(m) else max(0, less + hub.SPARE - free)
+        soon, large = bool(short) and later(m['size'] + pick.KEEP) is m, later(1 << 60) if short else None
+        return dict(repo=m['repo'], say=m['say'], licence=m['licence'], about=m['size'], doubt=pick.best([m], pc | (dict(disk=None) if there(m) else {}), had)[1], short=short, soon=soon, larger=dict(say=large['say'], about=large['size']) if large and large is not m else None, careful='' if there(m) or less + pick.KEEP <= free else CAREFUL,
                     because=pick.because(pc), smaller=bool(failed() or skip), need=round(pick.need(m) / pick.GB, 1))
 
     def choices(self):
@@ -423,16 +441,16 @@ class Download:
                 self.yes.wait(AGAIN)
             if stop.is_set(): return
             self.dear = False
-            lost = True
+            lost, asked = True, 0
             try: self.take(url, start, stop, marks)
-            except Lost as e: lost = str(e) or True
+            except Lost as e: lost, asked = str(e) or True, e.wait
             except (urllib.error.URLError, http.client.HTTPException, TimeoutError, ConnectionError, ssl.SSLError): pass
             if stop.is_set() or size(part(self.m)) >= self.m['size']: return
             tries = 0 if size(part(self.m)) > start else tries + 1   # it came further, so the waiting starts small again
             marks.clear()
             self.now = dict(done=size(part(self.m)), total=self.m['size'])
             self.tell('DOWNLOADING', stop, lost=lost)
-            stop.wait(min(60, WAIT * (2 ** min(tries, 6) + random.random())))
+            stop.wait(max(asked, min(60, WAIT * (2 ** min(tries, 6) + random.random()))))
 
     def take(self, url, start, stop, marks):
         if hub.barred(): raise Problem(hub.SWITCHED_OFF)   # also what an earlier start of the app has begun
@@ -440,7 +458,10 @@ class Download:
         try: r = opener.open(urllib.request.Request(url, headers=headers), timeout=20)
         except online.Refused as e: raise Problem(str(e)) from None   # trying again does not help, and "no connection" would be wrong
         except urllib.error.HTTPError as e:
-            if e.code == 429 or e.code >= 500: raise Lost('Hugging Face is busy at the moment.') from None
+            if e.code == 429 or e.code >= 500:
+                said = (e.headers.get('Retry-After') if e.headers else None) or ''
+                wait = min(int(said), 3600) if said.isascii() and said.isdigit() else 0
+                raise Lost('Hugging Face is busy at the moment.' + (f' It asks to be left alone for {-(-wait // 60)} minutes, so it goes on after that.' if wait > 60 else ''), wait) from None
             raise Problem(CHANGED if e.code in (404, 416) else f'Hugging Face answered {e.code}. Try again later.') from None
         except OSError: raise Lost from None   # the network, not the disk: it goes on by itself
         with r:
@@ -492,7 +513,13 @@ class Download:
     def test(self):
         if self.closed: return
         self.testing, self.resting = True, False
-        self.note(cut=record().get('cut', 0) + 1, broken=False)   # `cut` stays when the load should end the whole app
+        try: self.note(cut=record().get('cut', 0) + 1, broken=False)   # `cut` stays when the load should end the whole app
+        except OSError as e:   # without the note, a load that ends the app would do so at every start
+            print('download:', type(e).__name__, file=sys.stderr, flush=True)
+            self.testing = False
+            self.tell('INSTALLED', message=UNNOTED)
+            self.soon(AGAIN)
+            return
         self.tell('LOADING')
         self.loaded.do(self.answer)
 

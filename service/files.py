@@ -32,7 +32,7 @@ MISSING = dict(   # why a page, or a part of it, is not in the text
 NOTES = dict(   # what a file holds besides the text that was read
     encoding='The file is not Unicode; it was read in the old Windows encoding, so some signs may be wrong.', first='Only the first picture in the file was read.', notes='Footnotes were not read.', comments='Comments were not read.',
     margins='Headers and footers were not read.', speaker='Speaker notes were not read.', pictures='Pictures in the file were not read.', charts='Charts and diagrams were not read.', embedded='Files inside this file were not read.',
-    boxes='Text boxes and drawings on the sheets were not read.', formulas='Some formulas have no saved result; their cells look empty.', rows=f'Only the first {office.ROWS:,} rows were read.')
+    boxes='Text boxes and drawings on the sheets were not read.', formulas='Some formulas were saved without a result and are shown as formulas.', rows=f'Only the first {office.ROWS:,} rows were read.')
 
 
 class Refused(ValueError):

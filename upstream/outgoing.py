@@ -41,6 +41,16 @@ def program(entry):
     return SERVERS['KINDS'].get(entry.get('runtime'), {}).get('name', '')
 
 
+RULES = 'fastest', 'cheapest', 'preferred', 'auto'   # words of the router that leave the choice to it
+
+
+def unnamed(entry):
+    """Why nothing goes to this cloud model, or '': the company that runs it has to be named, or it could change after the owner said yes."""
+    if entry.get('runtime') != 'cloud': return ''
+    company = (entry.get('model') or '').partition(':')[2]
+    return '' if company and company not in RULES else 'It is not settled which company would get the text for this cloud model. Open Preferences, Models, choose the model again under “Cloud AI” and pick the company that runs it.'
+
+
 def here(q):
     """Whether the app answers this itself, with its calculator or its web search (coordinator.py, research.py). Then no model is asked, so no yes is asked for."""
     q = (q or '').strip()
@@ -139,7 +149,7 @@ CUT = re.compile(r'\n\[[\d,]+ characters in the middle of this message are left 
 def agree(room, entry, turn, q, past, block='', **own):
     where, texts, turns = agreed.get(room) or (None, [], set())
     if where != target(entry): texts, turns = [], set()
-    texts += [t for t in (q, block, *(m['content'] for m in history(past)), own.get('instructions'), noted(own), own.get('skill'), own.get('style')) if t]; turns.add(turn); agreed[room] = target(entry), texts, turns
+    texts += [t for t in (q, block, *(m['content'] for m in history(past)), *settings(own)) if t]; turns.add(turn); agreed[room] = target(entry), texts, turns
 
 
 def seen(store, room, entry):
@@ -149,11 +159,25 @@ def seen(store, room, entry):
 
 
 def known(text, before):
-    """Whether every word of it, apart from the app's own remark about a part that is left out, stood in one of the texts from before."""
-    return bool(text) and all(any(part.strip() in b for b in before) for part in CUT.split(text))
+    """Whether it is one of the texts from before. One with the app's own remark that a part is left out has to begin and end like that text, and to hold its other pieces in order."""
+    first, *more = CUT.split((text or '').strip())
+    if not more: return bool(first) and any(first == b.strip() for b in before)
+    def fits(b):
+        if not b.startswith(first) or not b.endswith(more[-1]): return False
+        at, end = len(first), len(b) - len(more[-1])
+        for piece in more[:-1]:
+            if (n := b.find(piece, at, max(at, end))) < 0: return False
+            at = n + len(piece)
+        return at <= end
+    return any(fits(b.strip()) for b in before)
 
 
 def noted(own): return '\n'.join('- ' + n for n in own.get('notes') or ())
+
+
+def settings(own):
+    """The owner's instructions, notes, skill and way of answering, as they are sent and shown."""
+    return (own.get('instructions') or '')[:6000], noted(own), (own.get('skill') or '')[:12000], (own.get('style') or '')[:200]
 
 
 def preview(entry, q, past, block='', files=(), before=(), **own):
@@ -162,10 +186,11 @@ def preview(entry, q, past, block='', files=(), before=(), **own):
     for where, text in (('your message', q), ('your files', whole), ('your instructions, notes or skill', more), *(('an earlier message', m['content']) for m in told)):
         for s in secrets(text): found.setdefault(s['id'], dict(s, where=where))
     told_ = lambda t: [('You: ' if m['role'] == 'user' else 'Answer: ') + m['content'] for m in told if known(m['content'], before) == t]; new, old = told_(False), told_(True)
+    instructions, notes, skill, style = settings(own)
     parts = [('Your message', q), ('Text read from your files: ' + ', '.join(f['name'] for f in files), block),
              ('Earlier messages in this chat (%d)' % len(new), '\n\n'.join(new)), ('Earlier messages you agreed to before (%d)' % len(old), '\n\n'.join(old)),
-             ('Instructions for the assistant, character or chat', (own.get('instructions') or '')[:6000]), ('Your notes from Memory', noted(own)),
-             ('The skill you chose', (own.get('skill') or '')[:12000]), ('How to answer', (own.get('style') or '')[:200])]
+             ('Instructions for the assistant, character or chat', instructions), ('Your notes from Memory', notes),
+             ('The skill you chose', skill), ('How to answer', style)]
     other = program(entry); name, _, chosen = (entry['model'], '', '') if other else entry['model'].partition(':')
     left = ['DENBOX AI’s own instructions for the model go with it. They hold nothing of yours.']
     if any(f.get('kind') in ('image', 'sound') for f in files): left.append('Pictures, sound and video themselves are not sent, only the text read from them on this Mac.')
@@ -239,12 +264,14 @@ def gate(entry, grant, turn, mark):
     believed. Raises Refused. `grant` came through the pipe: where to, the key, and for what the owner said yes."""
     if own(entry.get('runtime')): return
     if not isinstance(grant, dict) or target(grant) != target(entry): raise Refused('Nothing was sent. The model that answers changed, or this was not asked from a chat. Send the message again.')
+    if why := unnamed(entry): raise Refused('Nothing was sent. ' + why)
     try:
-        with sqlite3.connect(pathlib.Path('history.db').resolve().as_uri() + '?mode=ro', uri=True) as db: room = db.execute('select room from turns where id=?', (turn,)).fetchone(); why = blocked(db, room[0], other=program(entry)) if room else ''
+        with sqlite3.connect(pathlib.Path('history.db').resolve().as_uri() + '?mode=ro', uri=True) as db: room = db.execute('select room from turns where id=?', (turn,)).fetchone(); why = blocked(db, room[0], other=program(entry)) if room else ''; off = entry.get('runtime') == 'cloud' and db.execute("select v from settings where k='cloud.consent'").fetchone() != ('1',)
         db.close()
     except (sqlite3.Error, UnicodeDecodeError): raise Refused('Nothing was sent. The chat could not be checked for what has to stay on this Mac.')
     if not room: raise Refused('Nothing was sent. This message is in no chat, so it could not be checked for what has to stay on this Mac.')
     if why: raise Refused('Nothing was sent. ' + why)
+    if off: raise Refused('Nothing more was sent. Cloud answers were switched off.')
     if asks(entry) and grant.get('mark') != mark: raise Refused('Nothing was sent. What would be sent is not what you were shown. Send the message again to see it.' if grant.get('mark') else 'Nothing was sent. This model is not on this Mac, and each of its answers needs your yes in the chat.')
 
 

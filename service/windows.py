@@ -5,7 +5,7 @@ import ctypes, errno, gc, os, pathlib, runpy, sqlite3, sys, tempfile, traceback
 
 import door, spare
 
-VERSION = '0.1.0'   # as in Common.props
+VERSION = '0.2.0'   # as in Common.props
 NOT_YET = 'This is not available on Windows yet.'
 FULL = 'The disk is full, so that was not saved. Free some space and try again.'
 BACK = 'Your chats could not be read, so they were taken from the copy of %s. Anything newer is missing.'
@@ -15,6 +15,7 @@ REST = ('A part of your chats could not be read, and there was no good spare cop
 KEPT = ' The unreadable file is kept in the data folder as %s.'
 HURT = 'A part of your chat history cannot be read any more.'
 AGAIN = ' Close DENBOX AI and open it again: your chats then come back from their spare copy, without anything newer.'
+DISK = 'The disk is full. Free some space and try again.'   # in place of the store's own sentence, for what is said after another one
 IN_USE = 'Windows did not allow that. A file may be open in another program. Close it there and try again.'
 
 
@@ -32,7 +33,7 @@ def store(path):
     getattr(real, '__globals__', {})['sound'] = lambda path: True
     # The warning above old results of legal cases is put there by door.py, which still knows what a newer version vouched for. Windows forgets that note (anybody can write it into a
     # file), so the store's own distrust() would call every restored or imported result an old one.
-    if 'Store' in shared: shared['Store'].distrust = lambda self, rooms=None: None
+    if 'Store' in shared: shared['Store'].distrust, shared['Store'].FULL = lambda self, rooms=None: None, DISK
     def opened():   # also what comes back from the spare copy
         door.mended()
         try: return quick(*real())
@@ -87,6 +88,12 @@ def no_room():
         with tempfile.TemporaryFile(dir='.') as f: f.write(bytes(1 << 16))
     except OSError as e: return e.errno == errno.ENOSPC
     return False
+
+
+def full(e):
+    """Whether this error is that of a full disk. Without room for its journal, SQLite only says that it cannot open or read a file."""
+    code = getattr(e, 'sqlite_errorcode', 0) & 0xff
+    return code == sqlite3.SQLITE_FULL or getattr(e, 'errno', None) == errno.ENOSPC or code in (sqlite3.SQLITE_CANTOPEN, sqlite3.SQLITE_IOERR) and no_room()
 
 
 def explain(e, full):

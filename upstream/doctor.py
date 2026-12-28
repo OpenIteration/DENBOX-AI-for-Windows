@@ -6,7 +6,7 @@ card's commands, not a chat template. Every read is bounded (header sizes, count
 damaged or hostile file gives a finding instead of a crash or a huge allocation. The report names files only relative to the
 folder and the folder only by its name, so it can be saved and shared without private paths or config values.
 """
-import datetime, json, os, pathlib, re, stat, struct
+import datetime, itertools, json, os, pathlib, re, stat, struct
 
 SCHEMA = 1
 MAX_FILES = 20000                 # files looked at in one folder
@@ -496,12 +496,23 @@ def _parts(name):
     return [name] if not m else sorted({name, *(m[1] + '-%05d-of-%s%s' % (i, m[3], name[-5:]) for i in range(1, int(m[3]) + 1))})
 
 
+def _said(head, key):
+    """The values of one key in the header of a model card, written on its line or as a list."""
+    lines = head.splitlines(); at = next((i for i, l in enumerate(lines) if re.match(key + r':(?:[ \t]|$)', l)), None)
+    if at is None: return []
+    text = lines[at].partition(':')[2].strip(); found = text[1:-1].split(',') if text[:1] == '[' and text[-1:] == ']' else [text]
+    if not text or text[0] == '#': found = [m[1] for m in itertools.takewhile(bool, (re.match(r'[ \t]*-[ \t]+(.*)', l) for l in lines[at + 1:]))]
+    found = [v[1:].partition(v[0])[0].strip() if v[:1] in ('"', "'") else re.sub(r'(?:^|\s)#.*', '', v).strip() for v in map(str.strip, found)]
+    return [v for v in found if v and v not in ('~', 'null')]
+
+
 def _license(card):
+    """The licence a model card states, as models.details() words it, or None."""
     m = re.match(r'---\s*\n(.*?)\n---', card, re.S)
-    if m:
-        k = re.search(r'(?m)^license:\s*["\']?([A-Za-z0-9._+-]{1,60})', m.group(1))
-        if k: return k.group(1)
-    return None
+    if not m: return None
+    found = _said(m[1], 'license')
+    if found == ['other']: found = _said(m[1], 'license_name') or found
+    return ', '.join(found[:3]) or None
 
 
 def _eos_ids(cfg, gen):
@@ -513,10 +524,11 @@ def _eos_ids(cfg, gen):
     return ids
 
 
-def inspect(folder, supported=None, memory_gb=None, free=None):
+def inspect(folder, supported=None, memory_gb=None, free=None, room=None):
     """The report for one folder, or for one .gguf file (with its numbered parts beside it). supported: {'lm': [...], 'vlm': [...]}
     model types the built-in runtime loads, or None if that is not known; 'gguf': False if the llama.cpp engine is not in this
-    copy. memory_gb: this Mac's memory. free: bytes free where DENBOX AI keeps its data. Returns a plain dict that can be saved as JSON."""
+    copy. memory_gb: this Mac's memory. room: GB a model may use with the limit that applies now, if that is known; less than 80% of
+    the memory refuses nothing, because it can be raised again. free: bytes free where DENBOX AI keeps its data. Returns a plain dict that can be saved as JSON."""
     folder = pathlib.Path(folder); one = None
     if folder.suffix.lower() == '.gguf' and folder.is_file(): one, folder = folder.name, folder.parent
     before = mark(folder / one if one else folder); findings, facts = [], dict(format=None, architecture=None, kind=None, weights_bytes=0, files=0, quantization=None, license=None)
@@ -538,8 +550,9 @@ def inspect(folder, supported=None, memory_gb=None, free=None):
         if memory_gb and facts['weights_bytes']:
             need = facts['weights_bytes'] * 1.15 / 2**30 + 1.5
             facts['memory_estimate_gb'] = round(need, 1)
-            if need > memory_gb * 0.8:
-                findings.append(_f('MEMORY_ADMISSION_DENIED', 'blocker', 'Needs about %.0f GB of memory while answering (estimate: weights plus 15%% and 1.5 GB); this Mac has %.0f GB.' % (need, memory_gb)))
+            most = max(memory_gb * 0.8, room or 0)
+            if need > most:
+                findings.append(_f('MEMORY_ADMISSION_DENIED', 'blocker', 'Needs about %.1f GB of memory while answering (estimate: weights plus 15%% and 1.5 GB); DENBOX AI plans with %.1f GB for a model on this Mac.' % (need, most)))
 
     try:
         if not folder.is_dir(): raise OSError
@@ -636,7 +649,7 @@ def inspect(folder, supported=None, memory_gb=None, free=None):
         findings.append(_f('CODE_IGNORED', 'note', 'Python files are present (%s). Nothing asks for them and they will not be run.' % ', '.join(py[:3])))
 
     # ---- weights: where the runtime reads them (the top of the folder: model*.safetensors, or any for picture models) ----
-    usable = [n for n in st if '/' not in n and (vision or n.startswith('model'))]
+    usable = [n for n in st if '/' not in n and (not n.endswith('consolidated.safetensors') if vision else n.startswith('model'))]
     if not usable:
         findings.append(_f('WEIGHTS_MISPLACED', 'blocker', 'Its safetensors files are not where the built-in runtime looks for model weights (found: %s).'
                            % ', '.join(_safe(n, 60) for n in st[:3])))
@@ -645,7 +658,7 @@ def inspect(folder, supported=None, memory_gb=None, free=None):
     for n in st:
         t, data, bad = safetensors_header(folder / n)
         if bad: findings.append(_f('INTEGRITY_FAILED', 'blocker', '%s %s.' % (n, _stub(folder / n) or bad), file=n)); continue
-        headers[n] = t; facts['weights_bytes'] += data; odd = sorted({x[0] for x in t.values()} & MLX_UNREAD)
+        headers[n] = t; facts['weights_bytes'] += data if n in usable or not usable else 0; odd = sorted({x[0] for x in t.values()} & MLX_UNREAD)
         if odd: findings.append(_f('NUMBERS_UNREAD', 'blocker', '%s stores numbers as %s, which the built-in MLX engine does not read.' % (n, ' and '.join(odd)), file=n))
     sets = {}
     for n in st:

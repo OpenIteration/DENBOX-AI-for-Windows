@@ -7,15 +7,16 @@ request, and then only the model engine (guard.py) and, for a restore, a short t
 import os, pathlib, platform, queue, re, shutil, sqlite3, sys, threading, traceback
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # -I leaves this folder out
-import answers, attach, backends, backup, chatfiles, cloud, contract, danger, doctor, door, download, guard, hardware, health, hub, knowledge, memory, places, private, routes, servers, spare, windows as system
+import answers, attach, backends, backup, chatfiles, cloud, contract, danger, doctor, door, download, guard, hardware, health, hub, knowledge, linkedwin, memory, places, private, routes, scenewin, servers, spare, windows as system
 
 DATA = ('backupMake', 'backupStop', 'backupRestore', 'restoreConfirm', 'restoreCancel', 'removeInfo', 'removeConfirm')
 CATALOGUE = ('recommend', 'search', 'details', 'source')   # what the page asks about models on Hugging Face
 FETCH = ('download', 'pause', 'resume', 'cancel', 'discard', 'check', 'use', 'firstrun', 'autooff')   # download.py
 PROGRAMS = ('serverconnect', 'servermodels', 'useserver', 'serverforget')   # and about Ollama and LM Studio
-CLOUD = ('token', 'cloudmodels', 'usecloud', 'consent')   # and about cloud models (cloud.py)
+CLOUD = ('token', 'cloudmodels', 'cloudproviders', 'usecloud', 'consent')   # and about cloud models (cloud.py)
 MODEL = {'modelPick': 'import', 'modelCheck': 'doctor', 'modelReport': 'doctorSave'}   # the page's name for what a picked file is for
 RPC = ('dev', 'agent', 'models', 'health', 'tools', 'hands')   # the page waits for an answer with the same id
+UNSAYABLE = ValueError, TypeError, RecursionError   # what a page can raise that cannot be written as a line. An error of the pipe is none of them: then the host is gone
 TYPED = 60_000   # characters of a text in the message box that are kept. It cannot be sent before it is shorter, and the page shows how long it is
 LICENCES = 'The licences of everything in DENBOX AI are in the folder “licences”, in the folder where DENBOX AI is installed.'
 CLEANED = ('Your chat history had parts that DENBOX AI does not write. They were taken out or written anew, and what you had switched on is off. Chats, files and notes stay. '
@@ -46,6 +47,7 @@ class Service:
         self.asking = threading.BoundedSemaphore(4)   # questions to Hugging Face at the same time
         self.calling = threading.BoundedSemaphore(4)  # and to other programs on this PC, or about the account for cloud models
         self.look = None      # the timer of a question that waits for a model
+        self.asleep = None    # the timer that runs from the moment before the PC sleeps until it is awake again
         self.work = None      # the backup that is being made or checked
         self.checked = self.report = None   # the path of the last checked model, for `again`, and what was found
         self.later = None   # serve() sets it: takes a function that the first thread is to do, and sends the page what that returns
@@ -66,6 +68,8 @@ class Service:
         self.desk = attach.Desk(self.store, lambda do: self.later(do))
         self.answers = answers.Answers(self.store, self.words, lambda do: self.later(do), self.desk, self.shelf, lambda: self.fetch.listing(backends.listing()), self.record)
         self.fetch = download.Download(lambda do: self.later(do), self.answers.loaded)
+        self.linked = linkedwin.Linked(self.store, lambda do: self.later(do), self.desk, self.answers, self.path.with_name('linked.py'))
+        self.scenes = scenewin.Scenes(self.store, lambda do: self.later(do), self.answers, self.linked, self.path.with_name('scene_store.py'))
         self.typed, self.fresh = {}, False   # text in the message box that has not been saved yet, per chat; whether it came after the last try
 
     def act(self, x):
@@ -75,6 +79,13 @@ class Service:
         if action == 'models' and x.get('op') in ('list', 'routes', 'route', 'remove', 'fit', 'import', 'doctor', *CATALOGUE, *FETCH, *PROGRAMS, *CLOUD) or action in MODEL: return self.models(x)
         if action in contract.RULES['unavailable']: return self.refuse(x)
         if action == 'sleep':
+            if self.asleep: self.asleep.cancel()
+            def awake():
+                self.asleep = None
+                return []   # and after this, as after everything, waiting() looks again
+            self.asleep = threading.Timer(download.AWAKE, lambda: self.later(awake))
+            self.asleep.daemon = True
+            self.asleep.start()
             self.fetch.rest()
             return self.answers.rest()
         if action in ('health', 'healthReport'): return health.act(store.db, x, busy=bool(self.answers.job)) or self.refuse(x)
@@ -85,6 +96,9 @@ class Service:
             try: return self.data(x)
             except places.Refused as e: return [dict(notice=str(e))]
         if action == 'stop': return self.answers.stop() or []
+        if action in ('linked', 'scene') and x['op'] == 'delete': spare.drop()   # for good, as what spare.FOR_GOOD names
+        if action in ('linked', 'linkedSource', 'linkedSave'): return [self.votes(p) for p in self.linked.act(x)]
+        if action in ('scene', 'scenePart', 'sceneImport', 'sceneSave'): return self.scenes.act(x)
         if action == 'allowChat':
             chatfiles.allow(store, x['id'])
             return [dict(notice='Allowed. Send or export it once more.')]
@@ -95,7 +109,7 @@ class Service:
             try: return [self.votes(p) for p in self.question(x, yes)]
             except Exception as e: return self.failed(x | dict(action='cloudYes') if x.get('waited') else x, e)   # what was typed goes back into the message box, and what waits goes on waiting
         if action == 'ask': return [self.votes(p) for p in self.question(x | dict(q=self.whole(x.get('q'), 1, x.get('replace'))))]
-        if action in ('knowledge', 'knowledgeAdd'): return self.shelf.act(x)
+        if action in ('knowledge', 'knowledgeAdd'): return self.shelf.act(x, store)
         if action == 'stage': return self.desk.picked(x['paths'])
         if action == 'stageData': return self.desk.part(x)
         if action == 'unstage': return self.desk.remove(x['id'], x['room'])
@@ -110,12 +124,15 @@ class Service:
             if x['id'] == store.current: self.typed[x['id']], self.fresh = x['text'][:TYPED], True
             return []
         if action == 'load':
-            self.fetch.go_on()   # what was begun before the app was closed
-            self.keep(True)   # the page is new, also after Reload or a crash of its own: what was typed last comes back with it
-            damaged, since, said, self.set_aside, self.since, self.told, self.gone = self.set_aside, self.since, self.told, None, None, None, False
+            said = self.beside(self.fetch.go_on)   # what was begun before the app was closed
+            self.scenes.parts.clear()   # the page that was sending them is gone
+            said += self.beside(lambda: self.keep(True))   # the page is new, also after Reload or a crash of its own: what was typed last comes back with it
+            damaged, since, done, self.set_aside, self.since, self.told, self.gone = self.set_aside, self.since, self.told, None, None, None, False
             told = {'stay': 'back', 'notice': system.came_back(since, damaged)} if since else {'setAside': damaged}   # `stay`: until the person has read it
             off, store.cleaned = store.cleaned, False
-            return [self.votes(store.packet())] + ([told] if since or damaged else []) + ([dict(stay='switchedoff', notice=CLEANED)] if off else []) + ([dict(stay='data', notice=said)] if said else []) + ([dict(backupBusy=True), *self.work.page()] if self.work else []) + self.need()
+            page = store.packet()
+            page['rooms'] = [(*r[:10], self.typed[r[0]], *r[11:]) if r[0] in self.typed else r for r in page['rooms']]   # what could not be saved just now
+            return [self.votes(page)] + ([told] if since or damaged else []) + ([dict(stay='switchedoff', notice=CLEANED)] if off else []) + ([dict(stay='data', notice=done)] if done else []) + ([dict(backupBusy=True), *self.work.page()] if self.work else []) + said + self.beside(self.need)
         if action == 'promptSave' and x.get('id') and not store.db.execute('select 1 from prompts where id=?', (x['id'],)).fetchone():
             return [dict(promptResult=x.get('request'), promptError='This prompt was removed. Save again to make a new copy.', missingPrompt=True)]
         if str(x.get('project') if action in ('new', 'branch') else x['value'] if action == 'update' and x['key'] == 'project' else '').startswith('Case: '): return [self.votes(store.packet()), dict(notice=answers.CASES + ' Nothing was changed.')]
@@ -134,6 +151,11 @@ class Service:
         if action == 'feedback': result['feedbackRoom'] = store.current
         if action == 'promptSave' and x.get('request') is not None: result['promptResult'] = x['request']
         return [self.votes(result)] if result else []
+
+    def beside(self, do):
+        """What `load` does besides the page. The chats are shown also when it fails, and the reason with them."""
+        try: return do() or []
+        except (OSError, sqlite3.Error, ValueError) as e: return self.failed(dict(action='load'), e)
 
     def question(self, x, yes=None):
         had = self.store.waits()
@@ -163,8 +185,8 @@ class Service:
         return [dict(autoChanged=1)]
 
     def waiting(self):
-        """After everything that happens: a question that waits is asked as soon as a model can answer it."""
-        return [] if self.gone or self.fetch.testing else self.answers.waiting()
+        """After everything that happens: a question that waits is asked as soon as a model can answer it, but not while the PC goes to sleep."""
+        return [] if self.gone or self.asleep or self.fetch.testing else self.answers.waiting()
 
     def data(self, x):
         """Backup, restore and removal (backup.py). Nothing changes before the person has said yes to what was shown."""
@@ -339,16 +361,20 @@ class Service:
         def account(found):
             text, name = found
             cloud.keep(text)
-            if not text: self.answers.withdrawn()
+            if not text:   # the yes went with it: a token that is added later is asked about again
+                self.store.setting(cloud.CONSENT, '0')
+                self.answers.withdrawn()
             return self.listed() | dict(user=name or None)
         def far():
             if not cloud.token(): raise cloud.Trouble('Add your Hugging Face token first.')
             if self.store.prefs.get(cloud.CONSENT) != '1': raise cloud.Trouble('Confirm how cloud answers work first.')
-            return use(cloud.record(x.get('model')))
+            entry = cloud.record(x.get('model'))
+            if cloud.unnamed(entry): raise cloud.Trouble('Choose which company runs this model. The text would go there.')
+            return use(entry)
         now = dict(serverforget=forget, consent=consent, usecloud=far)
         if op == 'token' and not str(x.get('token') or '').strip(): now['token'] = lambda: account(('', ''))
         if op in now: return answer(now[op])
-        ask, then = {'token': (lambda: cloud.tried(x.get('token')), account), 'cloudmodels': (lambda: cloud.hosted(x.get('text')), lambda v: v),
+        ask, then = {'token': (lambda: cloud.tried(x.get('token')), account), 'cloudmodels': (lambda: cloud.hosted(x.get('text')), lambda v: v), 'cloudproviders': (lambda: cloud.providers(x.get('model')), lambda v: v),
                      'serverconnect': (lambda: servers.connect(kind, x.get('address'), x.get('token')), servers.keep), 'servermodels': (lambda: servers.models(kind), lambda v: v),
                      'useserver': (lambda: servers.choose(kind, x.get('model')), use)}[op]
         def run():
@@ -401,9 +427,12 @@ class Service:
         db = self.store.db
         try:
             if self.look: self.look.cancel()
-            self.look = None
+            if self.asleep: self.asleep.cancel()
+            self.look = self.asleep = None
             if self.work: backup.leave(self.work)
             self.fetch.close()
+            self.linked.close()
+            self.scenes.close()
             self.desk.close()
             self.answers.close()
             self.shelf.close()   # after the answers, which may be looking something up
@@ -447,13 +476,25 @@ def serve(service, source, out):
     def say(raw):
         out.write(raw + b'\n')
         out.flush()
+    def told(pages):
+        """Sends on what is too large for one line, a scene with its pictures or a project with its files, and returns the rest."""
+        parts, rest = scenewin.split(service.words.show(service.urgent(pages)))
+        for p in parts: say(contract.line(type='step', pages=[p]))
+        return rest
     def step(do):
         """An error here must not end the service either."""
         try: pages = [service.votes(p) for p in [*do(), *service.waiting()]]
         except Exception as e: pages = service.failed(dict(action='step'), e)
+        try: send(told(pages))
+        except UNSAYABLE as e: send(service.failed(dict(action='step'), e))
+    def send(pages):
+        """Pages without a request. When they are too much for one line, each goes by itself, so that only the one that is too large is missing."""
         if not pages: return
-        raw = contract.line(type='step', pages=service.words.show(service.urgent(pages)))
-        say(raw if len(raw) <= contract.LIMITS['answer_bytes'] else contract.line(type='step', pages=[dict(notice='That is too large to show at once.')]))
+        raw = contract.told(type='step', pages=pages)
+        if len(raw) <= contract.LIMITS['answer_bytes']: say(raw)
+        elif len(pages) > 1:
+            for p in pages: send([p])
+        else: say(contract.line(type='step', pages=[dict(notice='That is too large to show at once.')]))
     service.later = lambda do: todo.put((None, do))
     say(contract.line(type='ready', python=platform.python_version()))
     threading.Thread(target=read, daemon=True).start()
@@ -490,7 +531,10 @@ def serve(service, source, out):
             say(contract.line(type='fault', id=id, code='cancelled'))
             continue
         if error: pages = service.failed(x, error)
-        raw = contract.line(type='reply', id=id, pages=service.words.show(service.urgent(pages)))
+        try: raw = contract.told(type='reply', id=id, pages=told(pages))
+        except UNSAYABLE as e:
+            service.failed(x, e)   # for the log
+            raw = contract.line(type='fault', id=id, code='failed')
         say(raw if len(raw) <= contract.LIMITS['answer_bytes'] else contract.line(type='fault', id=id, code='too_large'))
 
 

@@ -2,7 +2,7 @@
 
 SQLite stops at the first page that it cannot read, and everything behind that page is out of reach with it, often the whole list of chats. This reads the file page by page
 (sqlite.org/fileformat2.html), so a damaged place costs what stood in it and nothing else. The app loads this module only when the file is damaged."""
-import bisect, collections, json, os, pathlib, runpy, shutil, sqlite3, struct, time
+import bisect, collections, json, os, pathlib, re, runpy, shutil, sqlite3, struct, time
 
 OWN = runpy.run_path(str(pathlib.Path(__file__).with_name('own.py')))
 NAMELESS = 'Chat without its name'
@@ -218,7 +218,9 @@ WHY = 'this part of the chat history was damaged'
 QUESTION, ANSWER = '[This message cannot be read: %s.]' % WHY, '*The answer that stood here cannot be read: %s.*' % WHY
 # How a person knows these lists. The others hold nothing that somebody would miss.
 LISTS = dict(settings='Preferences', prompts='saved prompts', memory='Memory', assistants='Assistants', schedules='scheduled tasks', links='connections', plugins='plugins', skill_use='skills',
-             folders='the projects on the Code page', agent_runs='the records of agent tasks', agent_kept='the kept steps of agent tasks')
+             folders='the projects on the Code page', agent_runs='the records of agent tasks', agent_kept='the kept steps of agent tasks',
+             **dict.fromkeys(('linked', 'linked_branches', 'linked_revisions', 'linked_sources'), 'linked documents'), **dict.fromkeys(('scenes', 'scene_revisions', 'scene_assets'), '3D scenes'))
+ALIKE = ('linked_revisions', 'scene_revisions'), ('linked_branches', 'scene_assets')   # the columns of these two are the same, so only what a row says tells them apart
 
 
 def told(v, kept):
@@ -239,6 +241,17 @@ def text(parts, answer=False):
     """A text with lost parts, which says how much is missing and where."""
     said = lambda n: ('\n\n*%s*\n\n' if answer else ' [%s] ') % ('%s characters are missing here: %s.' % ('About {:,}'.format(n) if n > 99 else 'A few', WHY))
     return ''.join(p if isinstance(p, str) else said(p) for p in parts).strip()
+
+
+def says(row):
+    """The table in ALIKE of a row with these columns, or None if that cannot be told."""
+    if len(row) == 6:                                                 # what can be done again is a list in brackets; an asset is named by its SHA-256
+        return ALIKE[1][0] if isinstance(row[4], str) and row[4][:1] == '[' else ALIKE[1][1] if isinstance(row[2], str) and re.fullmatch('[0-9a-f]{64}', row[2]) else None
+    try: v = json.loads(row[-1])
+    except (TypeError, ValueError, RecursionError): return
+    if not isinstance(v, dict) or 'schema' not in v: return
+    have = len(v.keys() & {'objects', 'materials', 'lights', 'camera', 'anim'})
+    return ALIKE[0][1] if have == 5 else None if have else ALIKE[0][0]
 
 
 def mend(old, new, artifacts='artifacts'):
@@ -276,7 +289,7 @@ def _mend(f, all_, new, artifacts):
     # A page at the top that is older than those below it looks sound and leads to only some of them. The two lists then name messages that no page led to,
     # and those are looked for on the pages to which nothing leads.
     if places.keys() - {r.id for n in leaves if where.get(n) == 'turns' for r, _ in leaves[n]}: open_.add('turns')
-    rows, seen = {t: [] for t in all_}, set()                         # {table: its rows}, those first to which the file itself leads
+    rows, seen, alike = {t: [] for t in all_}, set(), {}              # {table: its rows}, those first to which the file itself leads; {page: (two tables, its rows)} that can be of either
     for n in sorted(leaves, key=lambda n: n not in where):
         name = where.get(n)
         if name and name not in all_: continue                        # a table that is not the app's
@@ -285,8 +298,17 @@ def _mend(f, all_, new, artifacts):
         if leaves[n] and not mine:                                    # nothing leads to this page, or it stands in the place of another
             if not name and n in f.free: continue
             name = belongs(n, open_); mine = [r for r, _ in leaves[n]] if name else []
+            if two := next((t for t in ALIKE if name in t), None): alike[n] = two, mine; continue
         for r in mine:
             if (name, r.id) not in seen: seen.add((name, r.id)); rows[name].append(r)
+    if alike:                                                         # one page holds rows of one table, so one row that can be told decides for all of them
+        chains = f.chains([r for _, v in alike.values() for r in v], trees)
+        for two, v in alike.values():
+            found = {says(f.values(r, chains.get(r, ()))) for r in v} - {None}
+            if len(found) != 1: lost.update(two); continue            # in neither: a wrong one would take the place of a right one
+            name = found.pop()
+            for r in v if name in open_ else ():
+                if (name, r.id) not in seen: seen.add((name, r.id)); rows[name].append(r)
     lost -= {name for name in lost if known.get(name) not in trees and rows[name]}   # only the page that leads to the others was lost
     if not any(rows[t] for t in all_ if t != 'sqlite_master'): return None
     owner = {r: t for t in rows for r in rows[t]}
@@ -340,6 +362,7 @@ def _mend(f, all_, new, artifacts):
         for name, seq in (f.values(r, chains.get(r, ())) for r in rows['sqlite_sequence']):
             if name in has and type(seq) is int: db.execute('delete from sqlite_sequence where name=?', (name,)); db.execute('insert into sqlite_sequence values(?,?)', (name, seq))
         nameless = db.execute("insert into rooms(id,title,local,updated) select distinct room,?,'lost',? from turns where typeof(room)='integer' and room not in (select id from rooms)", (NAMELESS, time.time())).rowcount
+        nameless += projects(db, {t for t in ('rooms', 'linked', 'scenes') if t in lost or t in open_})
         # A page can be an older one, and nothing shows it: then a text stands in the wrong message, or one that was deleted is back. So nothing of a chat leaves this Mac before the person allowed it (Store.allow).
         db.execute("update rooms set local=trim('mended '||coalesce(local,'')) where coalesce(local,'') not like 'mended%'")
         for t in ('settings', 'folders', 'plugins', 'skill_use', 'links'):   # the list beside it says how many rows it had
@@ -347,7 +370,7 @@ def _mend(f, all_, new, artifacts):
             if t in has and not gap and sum(map(f.many, pages)) == db.execute('select count(*) from ' + t).fetchone()[0]: lost.discard(t)
         db.commit(); OWN['quiet'](db, mended=True)                    # an older page can switch on again what was off, and a part that is not the app's own can no longer be seen here: so everything is off, always
         if (bad := db.execute('pragma integrity_check').fetchone()[0]) != 'ok': raise sqlite3.DatabaseError(bad[:80])
-        return dict(messages=len(there) - cut, cut=cut, gone=len(gone), nameless=nameless, unsure=unsure, lists=[LISTS[t] for t in LISTS if t in lost])
+        return dict(messages=len(there) - cut, cut=cut, gone=len(gone), nameless=nameless, unsure=unsure, lists=list(dict.fromkeys(LISTS[t] for t in LISTS if t in lost)))
     finally: db.close()
 
 
@@ -374,6 +397,52 @@ def _settle(db, has):
     if 'agent_runs' in has:                                           # a task whose message is lost is no longer erased with it
         named = [OWN['read'](s, dict).get('run') for s, in db.execute("select stats from turns where kind='agent'")]
         db.execute('create temp table named(run)'); db.executemany('insert into named values(?)', [(n,) for n in named if type(n) is int]); db.execute('update agent_runs set chat=0 where chat=1 and id not in (select run from named)')
+
+
+def projects(db, lost=('rooms', 'linked', 'scenes')):
+    """Linked projects and 3D scenes fit together again after a part of the history was lost: one that has a revision left can be opened, at its newest one. What has lost its
+    project, its scene or its chat gets a new one; without that, the next start would erase it as the rest of a deleted chat. lost: those of these lists that miss rows. Where
+    none is missing, it is such a rest. Returns how many chats were made."""
+    ask = lambda q, *v: db.execute(q, v).fetchall(); has = {t for t, in ask("select name from sqlite_master where type='table'")}
+    if not has & {'linked', 'scenes', *ALIKE[0]} or 'rooms' not in has: return 0
+    for t in ('linked', 'linked_branches', 'linked_revisions', 'scenes', 'scene_revisions'):
+        if t not in has: db.execute(OWN['PARTS'][0]['table', t][0])
+    now, made, new = time.time(), 0, []; columns = {r[1] for r in ask('pragma table_info(rooms)')}
+    def room(i):
+        v = dict(id=i, title=NAMELESS, local='lost', updated=now); v = {k: x for k, x in v.items() if k in columns}
+        return db.execute('insert into rooms(%s) values(%s)' % (','.join(v), ','.join('?' * len(v))), list(v.values())).lastrowid
+    for t, own, title in (('linked', 'project', 'Project without its name'), ('scenes', 'scene', 'Scene without its name')):
+        revisions = 'linked_revisions' if t == 'linked' else 'scene_revisions'
+        if t in lost:
+            for i, at in ask('select {0},max(at) from {1} where typeof({0})=\'integer\' and {0}>0 and {0} not in (select id from {2}) group by {0}'.format(own, revisions, t)):
+                db.execute('insert into %s(id,schema,title,updated) values(?,1,?,?)' % t, (i, title, at)); new.append((t, i))
+        # A lost revision has nothing that leads to it any more. The step before it is the one that was saved before, where there are no branches between which it could be.
+        db.execute('create temp table there(id integer primary key,own integer)'); db.execute('insert into there select id,%s from %s' % (own, revisions))
+        for i, whose, parent in ask('select id,{0},parent from {1} r where parent is not null and not exists(select 1 from there where id=r.parent and own=r.{0})'.format(own, revisions)):
+            alone = t == 'scenes' or ask('select count(*) from linked_branches where project=?', whose)[0][0] < 2
+            db.execute('update %s set parent=? where id=?' % revisions, (ask('select max(id) from there where own=? and id<?', whose, i)[0][0] if alone else None, i))
+        db.execute('drop table there')
+    for i, branch in ask('select id,branch from linked'):
+        line = dict(ask('select id,parent from linked_revisions where project=?', i))
+        if not line: continue
+        branches = {b: [head, [n for n in OWN['read'](redo, list) if type(n) is int and n in line]] for b, head, redo in ask('select id,head,redo from linked_branches where project=?', i)}
+        for b, (head, redo) in branches.items():
+            if head not in line:                                      # the newest one that is on no other branch and was not undone
+                others, away = [h for x, (h, _) in branches.items() if x != b and h in line], set(redo)
+                for n in others:
+                    while n in line and n not in away: away.add(n); n = line[n]
+                head = branches[b][0] = max(line.keys() - away or line)
+            db.execute('update linked_branches set head=?,redo=? where id=?', (head, json.dumps([n for n in redo if n != head]), b))
+        if not branches: branches[db.execute("insert into linked_branches(project,name,head) values(?,'Main',?)", (i, max(line))).lastrowid] = [max(line), []]
+        if branch not in branches: db.execute('update linked set branch=? where id=?', (max(branches, key=lambda b: branches[b][0]), i))
+    db.execute('update scenes set head=(select max(id) from scene_revisions where scene=scenes.id) where not exists(select 1 from scene_revisions where id=scenes.head and scene=scenes.id) and exists(select 1 from scene_revisions where scene=scenes.id)')
+    if 'rooms' in lost:
+        for i, in ask("select room from linked where typeof(room)='integer' and room>0 union select room from scenes where typeof(room)='integer' and room>0"):
+            if not ask('select 1 from rooms where id=?', i): room(i); made += 1
+    if new:                                                           # nobody knows any more in which chat they were
+        home = room(OWN['number'](db, 'rooms') if 'settings' in has else None); made += 1
+        for t, i in new: db.execute('update %s set room=? where id=?' % t, (home, i))
+    return made
 
 
 def replace(path='history.db'):

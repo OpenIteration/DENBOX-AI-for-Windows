@@ -2,7 +2,7 @@
 
 What a person deletes for good must not live on in the copy, so the copy goes first and a new one is made at the next clean end.
 Temporary chats never get into it."""
-import contextlib, glob, json, os, sqlite3, sys, time, weakref
+import contextlib, glob, json, os, runpy, shutil, sqlite3, sys, time, weakref
 
 import parts, places
 
@@ -10,6 +10,7 @@ FILE, SPARE = 'history.db', 'history.spare.db'
 PART, BACK = 'history.spare.new', 'history.back.new'   # not finished, or only for a moment
 RESCUED = 'history.rescued.new'   # what could be read of a damaged history, whole, before it takes its place
 NAMELESS = 'Chat without its name'
+ROOM = 50_000_000   # bytes that stay free beside a new copy: without any, the history itself could not be opened
 FOR_GOOD = {'deleteMessage', 'purge', 'emptyTrash', 'memoryDelete', 'memoryClear', 'promptDelete', 'assistantDelete', 'characterReset'}
 
 
@@ -108,13 +109,18 @@ def copy(db, name):
 
 def save(db):
     """Written under another name, without the temporary chats, and then renamed in one step. When this is interrupted, the copy
-    before stays as it was. Without a copy the app still works."""
+    before stays as it was. Without a copy the app still works, but not on a full disk, so none is made there."""
     try:
         clean()
+        if shutil.disk_usage('.').free < os.path.getsize(FILE) + ROOM:
+            print('spare copy: too little free space', file=sys.stderr, flush=True)
+            return
         if not ok(db): return
         copy(db, PART)
         os.replace(PART, SPARE)
-    except (OSError, sqlite3.Error) as e: print('spare copy:', type(e).__name__, file=sys.stderr, flush=True)
+    except (OSError, sqlite3.Error) as e:
+        print('spare copy:', type(e).__name__, file=sys.stderr, flush=True)
+        with contextlib.suppress(OSError): clean()   # a part of a copy would keep the last free space
 
 
 def drop():
@@ -166,6 +172,7 @@ def gathered():
             if both: new.executemany(f'insert or ignore into {table}({",".join(both)}) values({",".join("?" * len(both))})', readable(old, table, both))
         if 'room' in columns(new, 'turns') and columns(new, 'rooms'):
             new.execute("insert into rooms(id,title,local) select distinct room,?,'lost' from turns where room>0 and room not in (select id from rooms)", (NAMELESS,))
+            runpy.run_path(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'upstream', 'rescue.py'))['projects'](new)   # what has lost its chat, or the chat its projects, would be erased as the rest of a deleted one
         if 'chat' in columns(new, 'agent_runs'): new.execute('update agent_runs set chat=0')   # with its message lost, a task would be taken for one of a chat that is gone
         agreed_anew(new)   # a damaged file can give back an older page
         # Then a text can stand in the wrong message, too, and deleted text can be back. Nothing of a chat leaves this PC before the person has allowed it (servers.MENDED).

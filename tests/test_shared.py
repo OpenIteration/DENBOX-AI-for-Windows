@@ -10,7 +10,7 @@ import contract, windows
 WORLD = runpy.run_path(str(UP / 'shared/fixtures/make.py'))['world']()
 MADE = json.loads((UP / 'tests/made_by_0.16.0.json').read_text('utf-8'))
 AFTER = '6f7ec97a6becdd8c2445ba98f9b0958797b72d87d4d66bfd8f67b6fc9124c7c4'   # of everything in the database of 0.16.0 after one start. The same number on the Mac (0.17.1) and on Windows
-SHIPPED = [*sorted((ROOT / 'service').glob('*.py')), *(UP / n for n in ('store.py', 'own.py', 'rescue.py', 'backends.py', 'characters.py', 'agent.py'))]
+SHIPPED = [*sorted((ROOT / 'service').glob('*.py')), *(UP / n for n in ('store.py', 'own.py', 'rescue.py', 'backends.py', 'characters.py', 'agent.py', 'linked.py', 'linked_core.py', 'linked_export.py', 'linked_extract.py', 'linked_formula.py', 'linked_store.py', 'scene_store.py'))]
 
 
 def content():
@@ -80,6 +80,8 @@ class Shared(unittest.TestCase):
         was, had = content(), files()
         self.talk(dict(action='load'))
         now, have = content(), files()
+        added = {t: now.pop(t)[1] for t in ('linked', 'linked_branches', 'linked_revisions', 'linked_sources', 'scenes', 'scene_revisions', 'scene_assets')}
+        self.assertEqual(added, dict.fromkeys(added, []))   # the tables of the projects and the scenes are new, and empty. AFTER is of everything else
         temporary = json.loads(next(r[was['turns'][0].index('files')] for r in was['turns'][1] if r[was['turns'][0].index('room')] == MADE['ids']['temp']))
         self.assertEqual(have, {k: v for k, v in had.items() if k not in {'artifacts/' + n for n in temporary}})   # only the temporary chat's file is gone
         for table, (columns, _) in was.items(): self.assertEqual(now[table][0][:len(columns)], columns)              # columns are only added
@@ -87,6 +89,7 @@ class Shared(unittest.TestCase):
         self.talk(dict(action='load'))
         # A second start changes nothing but the highest message number it has seen: that one was in the temporary chat.
         again = content()
+        for t in added: self.assertEqual(again.pop(t)[1], [])
         for c in (now, again): c['settings'][1] = [r for r in c['settings'][1] if r[0] != 'local.seen']
         self.assertEqual((again, files()), (now, have))
 
@@ -137,11 +140,16 @@ class Shared(unittest.TestCase):
 
 
 class Imports(unittest.TestCase):
-    """Nothing that ships needs a module of the Mac, or one that only Unix has. The one part from elsewhere is pypdf, and only the reader in its container may load it."""
+    """Nothing that ships needs a module of the Mac, or one that only Unix has. The one part from elsewhere is pypdf, and only the reader in its container may load it.
+    What the shared files load of the Mac stands in MAC: in one function each, which does without it or which nothing here calls."""
+    MAC = {'linked_export.py': ('_pdf', {'Foundation', 'Quartz', 'WebKit'}), 'agent.py': ('ondisk', {'fcntl'})}
     def test_every_import_is_in_python_itself(self):
         own = {p.stem for p in (ROOT / 'service').glob('*.py')}
         for path in SHIPPED:
-            for node in ast.walk(ast.parse(path.read_text('utf-8'))):
+            tree, (where, macs) = ast.parse(path.read_text('utf-8')), self.MAC.get(path.name, ('', set())) if path.parent == UP else ('', set())
+            allowed = {id(n) for f in tree.body if isinstance(f, ast.FunctionDef) and f.name == where for n in ast.walk(f) if isinstance(n, ast.Import) and {a.name for a in n.names} <= macs}
+            for node in ast.walk(tree):
+                if id(node) in allowed: continue
                 names = [a.name for a in node.names] if isinstance(node, ast.Import) else [node.module or ''] if isinstance(node, ast.ImportFrom) else []
                 for name in names:
                     with self.subTest(file=path.name, module=name):

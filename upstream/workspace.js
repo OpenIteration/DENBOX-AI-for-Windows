@@ -12,9 +12,9 @@ function choice(title,text,options){title=clearText(title);text=text&&clearText(
 async function codeMode(on=!dev.on){
  dev.on=on;codepane.hidden=!on;document.body.classList.toggle('code',on);$('codebutton').classList.toggle('selected',on)
  if(on){if(!right.hidden)workspace(false);dev.chat=dev.chat&&innerWidth>=1100;layout();if(!dev.ready){dev.ready=true;let v=await attempt('start');if(v)await entered(v)}else recheck();dev.active?.area?.focus();if(dev.on&&!modal.open&&(document.activeElement===document.body||!document.activeElement.getClientRects().length))[...codepane.querySelectorAll('button')].find(b=>b.getClientRects().length)?.focus()}   // without an open file the keyboard would stay in the hidden chat
- else{document.body.classList.remove('nochat');$('agentpane').hidden=true;lastAuto='';if(rows.length)draw();q.focus()}
+ else{document.body.classList.remove('nochat');flow.panel($('agentpane'),false);lastAuto='';if(rows.length)draw();q.focus()}
 }
-function layout(){document.body.classList.toggle('nochat',dev.on&&(!dev.chat||agentUI.on));$('agentpane').hidden=!dev.on||!agentUI.on;$('devterm').hidden=!dev.showTerm;for(let [id,on] of [['agentbutton',agentUI.on],['chatbutton',dev.chat&&!agentUI.on],['termbutton',dev.showTerm]]){$(id).classList.toggle('on',on);$(id).setAttribute('aria-pressed',!!on)}applyPrefs();$('devreveal').hidden=!side.hidden;fitTerminals()}
+function layout(){document.body.classList.toggle('nochat',dev.on&&(!dev.chat||agentUI.on));flow.panel($('agentpane'),dev.on&&agentUI.on);$('devterm').hidden=!dev.showTerm;for(let [id,on] of [['agentbutton',agentUI.on],['chatbutton',dev.chat&&!agentUI.on],['termbutton',dev.showTerm]]){$(id).classList.toggle('on',on);$(id).setAttribute('aria-pressed',!!on)}applyPrefs();$('devreveal').hidden=!side.hidden;fitTerminals()}
 function remember(){clearTimeout(remember.t);let f=dev.folder?.path;remember.t=setTimeout(()=>{if(f&&f===dev.folder?.path)tell('remember',{state:{open:dev.tabs.filter(t=>t.path&&t.kind==='file').map(t=>t.path),active:dev.active?.path||'',folders:[...dev.open].slice(0,300),list:dev.list,height:document.body.style.getPropertyValue('--term')}})},400)}
 
 // ---- folder

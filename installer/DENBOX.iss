@@ -96,6 +96,18 @@ begin
   if not Closed() then Result := 'DENBOX AI is still open. Close its window, then try again.';
 end;
 
+// What to tell when not everything went. The code is that of service/leave.py: 9 says that the keys are gone. With any other one they can be left, also when Python did not start.
+function Rest(Code: Integer; Data: String): String;
+begin
+  Result := '';
+  if Code <> 9 then
+    Result := #13#10#13#10 'Saved keys can still be in Windows. Open the Credential Manager, choose Windows Credentials, and remove the entries whose names begin with "DENBOX AI connection/".';
+  if DirExists(Data) then
+    Result := Result + #13#10#13#10 'Chats, files or models are left in ' + Data + '. You can delete this folder yourself.';
+  if Result = '' then Result := #13#10#13#10 'Only a setting that DENBOX AI had made in Windows for itself is left.';
+  Result := 'Not everything could be deleted.' + Result;
+end;
+
 // Asks after the usual question whether to uninstall. The answer is No unless the person chooses Yes, and without questions the data stays, too.
 procedure CurUninstallStepChanged(Step: TUninstallStep);
 var Data, More, Wish, Places: String; Code, I: Integer; Said: TExecOutput;
@@ -123,7 +135,7 @@ begin
     Log(GetExceptionMessage);
   end;
   if More = '' then Exit;
-  if Code <> 0 then SuppressibleMsgBox('Not everything could be deleted. What is left is in ' + Data + '. You can delete this folder yourself.', mbError, MB_OK, IDOK);
+  if Code <> 0 then SuppressibleMsgBox(Rest(Code, Data), mbError, MB_OK, IDOK);
   Places := '';
   for I := 0 to GetArrayLength(Said.StdOut) - 1 do Places := Places + #13#10 + Said.StdOut[I];
   if Places <> '' then

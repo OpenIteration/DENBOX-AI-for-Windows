@@ -13,16 +13,29 @@ static class Program {
       if (asked is ["--close"]) return OneCopy.Close(paths.Root, AppContext.BaseDirectory) ? 0 : 1;   // see installer/DENBOX.iss
       return Unfit(paths, AppContext.BaseDirectory) is { } why ? Say(why) : Run(paths);
     }
+    catch (Exception e) when (e is FileNotFoundException or FileLoadException) { return Say(Missing); }   // a DLL of the app; to .NET these are also an IOException
     catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
       return Say("DENBOX AI could not open its data folder. Check that the disk has free space and that you may write to it.");
     }
   }
 
+  const string Missing = "Some files of DENBOX AI are missing here.\n\nIf you opened it inside the ZIP: right-click the ZIP, choose “Extract All”, then open DENBOX AI in the new folder. " +
+    "Otherwise run the installer of DENBOX AI again.\n\nYour chats are kept.";
+
+  /// The names in the list of the packed app (tools/package.py) that the start needs. Names only, which is fast. Without the engine or a text the chats still open. An app that was just built has no list.
+  static readonly string[] Kinds = [".exe", ".dll", ".pyd", ".py", ".json", ".html", ".config"];
+  static IEnumerable<string> Listed(string app) {
+    var list = Path.Combine(app, "SHA256SUMS.txt");
+    if (!File.Exists(list)) return [];
+    return File.ReadAllLines(list).Where(line => line.Length > 66).Select(line => line.Substring(66))   // the hash and two spaces
+      .Where(name => !name.StartsWith("engine/", StringComparison.Ordinal) && Kinds.Any(kind => name.EndsWith(kind, StringComparison.Ordinal)));
+  }
+
   /// Why the app cannot work from the folder it is in, or null. Windows opens a program inside a ZIP without the files beside it.
   internal static string? Unfit(Paths paths, string app) {
-    if (!new[] { paths.Python, paths.ServiceScript, Path.Combine(paths.Web, "index.html"), Path.Combine(app, "Microsoft.Web.WebView2.Core.dll"), Path.Combine(app, "Microsoft.Web.WebView2.WinForms.dll") }.All(File.Exists))
-      return "Some files of DENBOX AI are missing here.\n\nIf you opened it inside the ZIP: right-click the ZIP, choose “Extract All”, then open DENBOX AI in the new folder. " +
-        "Otherwise run the installer of DENBOX AI again.\n\nYour chats are kept.";
+    if (!new[] { paths.Python, paths.ServiceScript, Path.Combine(paths.Web, "index.html"), Path.Combine(app, "Microsoft.Web.WebView2.Core.dll"), Path.Combine(app, "Microsoft.Web.WebView2.WinForms.dll") }.All(File.Exists)
+      || !Listed(app).All(name => File.Exists(app + "/" + name)))
+      return Missing;
     // Models run and files are read in a protected place, and that needs a disk with rights. A folder on another computer is not asked: Windows may take long to answer.
     var disk = Path.GetPathRoot(app)!;
     if (!disk.StartsWith("\\\\") && new DriveInfo(disk).DriveType != DriveType.Network && !OneCopy.Keeps(app))

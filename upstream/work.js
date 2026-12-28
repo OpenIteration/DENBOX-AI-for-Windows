@@ -1,8 +1,8 @@
 // Tasks that DENBOX works through alone (workroom.py). They run in the place of the agent and are drawn by agent.js. This file adds their own card, their own line
 // of control and their result, by going around some functions of the page. Those are named here with what they take: tests/test_workpage.py turns red when one of
 // them, or one that is only used, is no longer there like this.
-const WORK_AROUND={agentMenu:'e',extraCommands:'',pickAgent:'mode',agentSend:'',guardInto:'box,v',agentApproval:'box,w',agentTurn:'section,answer,stats',agentStep:'box,s,over',chatLive:''}
-const WORK_USES={menu:'e,items',agentStart:'op,args',liveInto:'box,log',agentReport:'box,reply,facts,own,imported',agentSteps:'box,steps,over',composer:'',fill:'v,all',routeShow:'',easyNow:'',easyGo:'o,about=o.about,more={}',hubRefresh:'',modelLabel:'',easyShow:'',settings:'page=settingsPage'}
+const WORK_AROUND={agentMenu:'e',extraCommands:'',pickAgent:'mode',agentSend:'',guardInto:'box,v',agentApproval:'box,w',agentTurn:'section,answer,stats',agentStart:'op,args',agentStep:'box,s,over',chatLive:''}
+const WORK_USES={menu:'e,items',liveInto:'box,log',agentReport:'box,reply,facts,own,imported',agentSteps:'box,steps,over',composer:'',fill:'v,all',routeShow:'',easyNow:'',easyGo:'o,about=o.about,more={}',hubRefresh:'',modelLabel:'',easyShow:'',settings:'page=settingsPage'}
 const workUI={goOn:null,results:new Map()},WORK_STATE={asks:'has a question for you',partly:'not everything is settled',stopped:'stopped',failed:'could not finish',interrupted:'interrupted'}
 AGENT_FOR.Work=['sparkles','DENBOX does it alone','What should DENBOX do?','It looks things up, reads files you attach, calculates and writes new files. It asks you before it goes on the web, writes a file or runs a program.'];AWAY.push('Work')
 Object.assign(STEP,{work_search:['search','Searched the web for','Searching the web for'],work_page:['globe','Read the page','Reading the page'],work_files:['folder-open','Looked which files there are','Looking which files there are'],work_file:['file-text','Read the file','Reading the file'],work_find:['text-search','Searched your files for','Searching your files for'],work_write:['file-plus','Wrote the file','Writing the file'],work_sum:['calculator','Calculated','Calculating'],work_program:['square-terminal','Ran a small program','Running a small program'],work_check:['clipboard-check','Compared the answer with what was found','Comparing the answer with what was found']})
@@ -11,6 +11,8 @@ const workAround=(name,make)=>{let was=globalThis[name];if(typeof was!=='functio
 const workStep=(name,what)=>(STEP[name]?.[2]||'Working on')+' '+what   // the words of a step while it runs
 const workPick=(run=null)=>{pickAgent('Work');if(agentFor!=='Work')return;workUI.goOn=run;if(run!==null){$('q').placeholder='Your answer, or what else DENBOX should do';let t=$('agentfor').querySelector('span');t.replaceChildren();el(t,'b','DENBOX goes on with this task. ');t.append('It keeps what it has found and asks you again before it goes on the web, writes a file or runs a program.')}}
 // ---- starting
+// A task that goes on takes its files and notes with it, whichever button it was: the message before shows them no longer.
+workAround('agentStart',was=>async(op,args)=>{let ok=await was(op,args);if(ok&&args.resume!=null){workUI.results.clear();document.querySelector('.workresult[data-run="'+args.resume+'"]')?.remove()}return ok})
 workAround('agentMenu',was=>e=>{let plain=menu;menu=(e,items)=>plain(e,[items[0],['sparkles','DENBOX does it alone',()=>workPick()],...items.slice(1)]);try{was(e)}finally{menu=plain}})
 workAround('extraCommands',was=>()=>{command('sparkles','Task that DENBOX does alone',()=>setTimeout(()=>workPick()));was()})
 workAround('pickAgent',was=>mode=>{workUI.goOn=null;was(mode);if(agentFor!=='Work')return;let a=$('agentfor'),r=route?.coding;for(let n of a.querySelectorAll('.farnote'))n.remove();if(r?.why)el(a.querySelector('span'),'span',' '+r.name+' cannot do this now: '+r.why,'farnote')})
@@ -22,10 +24,11 @@ workAround('agentSend',was=>async()=>{
 })
 // No model yet: the line above the message box says that sending starts the download, so it does for a task too. The task stays in the box; nothing of it is sent anywhere.
 // The connection may have changed since the line was drawn: what speaks against a download is read again first, and the app looks once more itself.
-async function workModel(){
+// starts: false for a task in Mac apps or on the web. The line says that only the button starts a download for it, because the models that come by themselves did not pass our test for such tasks.
+async function workModel(starts=true){
  if(hubState&&!hubState.active)try{await hubRefresh()}catch{}
  let s=easyNow();if(!s&&!(hubState&&!hubState.active&&firstNow()))return false
- if(s?.get&&!s.lost&&hubState.auto&&!hubState.auto.why&&!hubState.auto.busy&&!easyAsks)await easyGo(s.get,s.get.about,{task:true})
+ if(starts&&s?.get&&!s.lost&&hubState.auto&&!hubState.auto.why&&!hubState.auto.busy&&!easyAsks)await easyGo(s.get,s.get.about,{task:true})
  if(firstNow())message('Your task stays here. Send it when the AI model is ready.');else{message('DENBOX needs an AI model for this. The line above the message box shows the way to one.');easyShow()}
  return true
 }
@@ -72,7 +75,7 @@ workAround('agentTurn',was=>(section,answer,stats)=>{
 // The result is read once for each task: the page is drawn anew after every message.
 function workResult(run){if(!workUI.results.has(run)){let r=askAgent('result',{run}).catch(()=>{workUI.results.delete(run);return null});workUI.results.set(run,r)}return workUI.results.get(run)}
 function workShow(section,info,r){
- let box=document.createElement('div');box.className='workresult'
+ let box=document.createElement('div');box.className='workresult';box.dataset.run=info.run
  for(let f of r.files){let d=el(box,'details'),h=el(d,'summary');el(h,'b',f.name);el(h,'span',' · '+(f.size<1024?f.size+' bytes':Math.round(f.size/1024)+' KB'));el(d,'pre',f.text);btn(d,'folder-open','Show in Finder',()=>agentTry('show',{run:info.run,name:f.name}))}
  if(r.sources.length){el(box,'b',r.sources.length===1?'Source':'Sources');r.sources.forEach((s,n)=>{let a=el(box,'div','','row'),t=el(a,'span','','grow');el(t,'span',s.title||s.url);el(t,'small',' '+s.url+' · read on '+s.at+(s.when?' · page from '+s.when:''));if(s.quote)el(t,'small','It says: “'+s.quote+'”','quote');if(s.opens)btn(a,'external-link','Open',()=>agentTry('source',{run:info.run,n}),'Open this page in your browser: '+s.url)})}
  if(r.kept&&['asks','partly','done'].includes(info.state))btn(box,info.state==='asks'?'message-circle-reply':'step-forward',info.state==='asks'?'Answer':'Go on with this task',()=>{if(busy)return message('Finish or stop the current task first');workPick(info.run)})
@@ -84,7 +87,7 @@ const workPrivacy=PAGES.Privacy;PAGES.Privacy=()=>{workPrivacy();let box=el(pane
 SETTINGS_INDEX.Privacy+=' web search service key internet tavily brave searxng'
 async function workSearch(box,v){
  if(!v){try{v=await askAgent('searching')}catch(e){return void el(box,'p',e.message,'toolerror')}if(!box.isConnected)return}
- box.replaceChildren();el(box,'h3','Web search')
+ const had=box.contains(document.activeElement),back=keepFocus(box);box.replaceChildren();const head=el(box,'h3','Web search')
  let few=v.standard.join(' and ');el(box,'p',v.kind?'Tasks that DENBOX does alone search with '+v.name+', then with '+few+'.':'Tasks that DENBOX does alone search '+few+'. These need no key, but do not know shops, prices, opening hours and news. For those, add one search service of your own.')
  const say=el(box,'p','','toolerror');say.hidden=true;say.setAttribute('role','alert')
  const go=async(op,args={},done)=>{say.hidden=true;try{let r=await askAgent(op,args);if(done){await workSearch(box,r);message(done)}}catch(e){say.textContent=e.message;say.hidden=false}}
@@ -97,5 +100,5 @@ async function workSearch(box,v){
   let use=()=>{if(i.value.trim())go('searchuse',{kind:s.kind,given:i.value},s.name+' is used from the next task on.')};btn(row,'check','Use',use);i.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();use()}}
   if(s.terms){let l=el(d,'div','','row');btn(l,'external-link','Terms',()=>go('searchpage',{kind:s.kind,page:'terms'}),'Opens the terms of '+s.name+' in your browser');btn(l,'external-link','Privacy',()=>go('searchpage',{kind:s.kind,page:'privacy'}),'Opens the privacy page of '+s.name+' in your browser');el(l,'small','The contract and any cost are between you and '+s.name+'.')}
  }
- el(box,'small','A key is kept in your Keychain and goes only to that company. Each search counts toward your plan there; a task makes at most '+v.most+' before it has to ask again. The card before a task that searches names who gets the words.');icons()
+ el(box,'small','A key is kept in your Keychain and goes only to that company. Each search counts toward your plan there; a task makes at most '+v.most+' before it has to ask again. The card before a task that searches names who gets the words.');icons();back();if(had&&document.activeElement===document.body){head.tabIndex=-1;head.focus({preventScroll:true})}
 }

@@ -1,9 +1,9 @@
 """Knowledge: the person's own documents, and answers from them with file and page. Finding, citing and checking is done by the Mac app's own files in upstream/
 (knowledge.py, casestore.py, caseingest.py), so that both apps find the same passages. Here is what is different on Windows: files are read in the closed reader
 (files.py), by a thread of the service, and there is no model for the meaning of sentences, so that the search goes by words alone."""
-import contextlib, gc, os, pathlib, re, runpy, sqlite3, sys, threading, time, traceback, types, uuid
+import bisect, contextlib, gc, os, pathlib, re, runpy, sqlite3, sys, threading, time, traceback, types, uuid
 
-import backup, door, engine, files, spare
+import backup, door, engine, files, places, spare
 
 UP = pathlib.Path(__file__).resolve().parent.parent / 'upstream'
 sys.modules.setdefault('numpy', types.ModuleType('numpy'))   # the Mac's file names it before it finds that there is no model of macOS. It is not used then, and not here
@@ -14,8 +14,9 @@ mac._model[:] = [None]   # the model of macOS is not here
 PAGES, SCANS, SECONDS = 600, 60, 600   # as on the Mac; seconds for one file
 STORED = re.compile(r'[0-9a-f]{24}\.(pdf|docx|txt|md|csv|pptx|xlsx|png|jpe?g)', re.A)   # our own copies. The host opens no other name (MainWindow.cs)
 EMPTY = dict(docs=[], adding=False, passages=0, bytes=0)
-NUMBER, SOURCE = r'\d+(?:[.,]\d+)*', r'\[\d{1,2}\]'
-SEVERAL = re.compile(r'\\?\[(\d{1,2}(?:\s*(?:[,;–-]|and)\s*\d{1,2})*)\\?\]')   # [1, 3], [1-3] and \[1\]: models write these, too
+NUMBER, SOURCE = mac.NUMBER, r'\[\d{1,2}\]'
+PAGE = 'DENBOX AI for Windows does not draw pages. “Open the file” shows it in your own program.'
+ESCAPED = re.compile(r'\\\[(\d{1,2}(?:\s*(?:[,;&–—-]|and)\s*\d{1,2})*)\\\]')   # \[1\]: some models write a citation like that
 LISTED = re.compile(r'^(\s*(?:[-*]\s+)?)\d{1,3}[.)](?=\s)', re.M)   # the number of a line in a list
 STRAYS = 'Some files of Knowledge were not in the list of your documents. They are kept in the folder knowledge\\aside of the data folder. Add the ones you still need again.'
 BUSY = 'Files are still being added. Wait until they are done, or stop them.'
@@ -115,6 +116,16 @@ def passages(pages, whole=mac.passages):
 mac.add.__globals__['passages'] = passages
 
 
+def starts(page, texts):
+    """The line of a text, Markdown or CSV file, or the paragraph or table row of a Word file, in which each of these passages begins, counted from 1, as starts() in
+    upstream/caseingest.py. It goes by the text that the closed reader gave, so the file is not opened here. None when the passages are not the whole text."""
+    solid, ends, at, out = lambda s: len(''.join(s.split())), [], 0, []
+    for unit in page.split('\n'): at += solid(unit); ends.append(at)
+    whole, at = at, 0
+    for t in texts: out.append(bisect.bisect_right(ends, at) + 1); at += solid(t)
+    return out if at == whole else None
+
+
 class Shelf:
     """The documents. Requests come on the first thread; files are added and searched on others."""
     def __init__(self, later): self.later, self.thread, self.reader, self.halt, self.closed, self.gate, self.news = later, None, None, False, False, threading.Lock(), []
@@ -187,13 +198,13 @@ class Shelf:
             for d in v['docs']: d['meaning'], d['note'] = 1 if d['meaning'] else 0, d['note'].replace(' Press Read again in a few minutes.', ' Choose Read the file again in a few minutes.')
             return v | dict(adding=busy)
 
-    def act(self, x):
+    def act(self, x, store):
         """The requests of the page Knowledge. An answer has the number of its question, and comes last."""
-        page = self._handle(x)
+        page = self._handle(x, store)
         said, self.strays = [dict(notice=STRAYS)] * self.strays, False
         return said + page
 
-    def _handle(self, x):
+    def _handle(self, x, store):
         say, op = lambda ok: dict(dev=dict(id=x['id'], ok=ok)), x.get('op')
         try:
             if x['action'] == 'knowledgeAdd': self.add(x['paths']); return [say(self.view()), *self.told()]
@@ -202,6 +213,7 @@ class Shelf:
             if op == 'remove':
                 if not self.adding(): self.apart()
                 with self.opened() as db:
+                    store.keep_all_files_local()   # as on the Mac: chats that used this file are marked while its record is still there to compare with
                     discard(db, x.get('doc') or 0)
                     mac.remove(db, x.get('doc') or 0, backup.recycle)
                     if not self.adding(): self.tidy(db)   # the list is whole here, also when this was the last one in it
@@ -215,6 +227,9 @@ class Shelf:
                     name = db.execute('select name from docs where id=?', (doc,)).fetchone()[0]
                 self.add([str(kept)], [name])
                 return [say(self.view()), *self.told()]
+            if op == 'cited':   # what became of a document since an answer cited it
+                with self.opened() as db: return [say(mac.still(db, x.get('sha256') or ''))]
+            if op == 'page': raise Refused(PAGE)
             if op == 'search':
                 threading.Thread(target=self.tried, args=(x['id'], (x.get('text') or '')[:500]), daemon=True).start()   # it reads every copy that it names
                 return []
@@ -283,17 +298,24 @@ class Shelf:
                 if old.is_symlink(): continue
                 if mac.sha256(old) == digest: os.chmod(old, 0o600)   # Windows replaces no file that may only be read
                 else: self.keep(old, name)   # what a person has saved into our copy is theirs
+            got = []
             def read(_):
                 try: found = reader.read(raw, ext, PAGES, SCANS, SECONDS)
                 except engine.Stopped: raise Halt from None
                 except files.Refused as e: raise Refused(f'{name}: ' + str(e).replace('attach that', 'add that')) from None
                 if not any(p.text.strip() for p in found.pages): raise Refused(f'{name}: ' + ' '.join(found.gaps() or ['No readable text was found.']))
-                return parts(found, ext), note(found, ext)
+                got[:] = parts(found, ext), found.pages[0].text
+                return got[0], note(found, ext)
+            def lines(_, texts):
+                """Above every passage of a table stands its first row, which counts only once."""
+                if ext not in mac.COUNTED: return None
+                head = ' '.join(got[0][0][0].split())[:240] + '\n' if isinstance(got[0][0], Table) and len(got[0][0]) > 1 else ''
+                return starts(got[1], texts[:1] + [t.removeprefix(head) for t in texts[1:]])
             self.apart()
             with self.opened() as db:
                 with db: db.execute('update chunks set doc=-doc where doc>0 and doc not in (select id from docs)')   # passages of a document that is not in the list are not those of the next one
                 used = max(last(db), self.named())
-                row, new = mac.add(db, copy, name, types.SimpleNamespace(read_pages=read), step)
+                row, new = mac.add(db, copy, name, types.SimpleNamespace(read_pages=read, starts=lines), step)
                 if new and row['id'] <= used:   # SQLite gives the number of a removed document again, and an assistant that knew that one would take this for it
                     with db:
                         for table, column in (('docs', 'id'), ('chunks', 'doc')): db.execute(f'update {table} set {column}=? where {column}=?', (used + 1, row['id']))
@@ -324,7 +346,7 @@ class Shelf:
     def mark(self, file):
         try:
             os.chmod(file, 0o600)
-            with open(f'{file}:Zone.Identifier', 'w', encoding='ascii') as f: f.write('[ZoneTransfer]\nZoneId=3\n')
+            places.mark(file)
         except OSError as e: print('knowledge:', type(e).__name__, file=sys.stderr, flush=True)   # such as a disk that knows no marks
         finally: os.chmod(file, 0o400)
 
@@ -358,18 +380,10 @@ class Shelf:
 def rule(more): return mac.RULE + (WITH_FILES if more else '')
 
 
-def cited(m):
-    """[1, 3] as [1][3], the only form that is checked and listed."""
-    out = []
-    for a, b in re.findall(r'(\d{1,2})(?:\s*[–-]\s*(\d{1,2}))?', m[1]):
-        a, b = int(a), int(b or a)
-        out += range(a, b + 1) if a <= b < a + 10 else (a, b)
-    return m[0] if 0 in out else ''.join(f'[{n}]' for n in out)
-
-
 def finished(answer, found, lost, given=''):
-    """The answer with its sources and what the passages do not back. `given`: the text of attached files, which counts as well."""
-    answer = SEVERAL.sub(cited, mac.OWN.sub('', answer).rstrip())
+    """(the answer with its sources and what the passages do not back, what is kept with it so that its citations can be opened later). `given`: the text of attached files,
+    which counts as well."""
+    answer = mac.bare(ESCAPED.sub(r'[\1]', answer), found)
     said = LISTED.sub(r'\1', answer)
     if given:
         there, words = set(re.findall(NUMBER, given)), mac.plain(given)
@@ -377,7 +391,7 @@ def finished(answer, found, lost, given=''):
         said = re.sub(f'{SOURCE}|{NUMBER}', lambda m: ' ' if m[0] in there else m[0], said)
     lines = mac.checked(said, found)
     if given: lines = re.sub(r'\*This answer cites no passage\.[^\n]*\*\n?', '', lines)
-    return answer + (f'\n\n{lines.strip()}' if lines.strip() else '') + mac.absent(lost)
+    return answer + (f'\n\n{lines.strip()}' if lines.strip() else '') + mac.absent(lost), mac.sources(said, found)
 
 
 def past(question, answer):

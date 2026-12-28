@@ -3,7 +3,7 @@ the limits in service/files.py. The path that the person picks has a stand-in, a
 import contextlib, io, json, os, pathlib, runpy, sqlite3, sys, unittest, unittest.mock, zipfile
 
 import test_backup
-import attach, backup, door, files, knowledge, parts, routes, windows
+import attach, backup, contract, door, files, knowledge, parts, routes, windows
 
 HEX = '0' * 31 + 'a'
 NOTICE = '\n\n[DENBOX AI shows only the first %s characters of this text here, because it is too long to show whole. Save the conversation as a file to read all of it.]'
@@ -138,6 +138,40 @@ class Histories(Made):
                 self.assertIn('rooms', self.start()[0])
                 attach.Desk(self.service.store, None)   # also when nobody has put it right before
                 self.end(); self.refused(('insert into staged values(?,1,?,1)', ('a', text)), words='the name of an attached file')
+
+    def test_what_the_host_or_the_page_would_not_read(self):
+        """Python takes NaN and half of a character in a record; the host ends the service for it, and the page stops drawing the chat there. Such a history opens, and shows the rest."""
+        good = record(HEX + '.pdf')
+        for text in (good.replace('"size": 1', '"size": NaN'), good.replace('"size": 1', '"size": 1e999'), good.replace('notes.pdf', '\\ud800.pdf'), good.replace('"size": 1', '"more": ' + '[' * 40 + ']' * 40), record(HEX + '.pdf', label=5)):
+            step = 'insert into staged values(?,1,?,1)', ('a', text)
+            with self.subTest(text[-60:]):
+                self.changed('delete from staged', step); page = self.start()[0]; card, = page['staged']
+                contract.answer(contract.line(type='reply', id=1, pages=[page])); self.assertEqual((card['id'], card['file']), ('a', HEX + '.pdf')); self.end()
+                self.refused(step, words='the name of an attached file')
+
+    def test_passages_beside_an_answer_that_the_page_could_not_draw(self):
+        good = dict(n=1, doc=2, sha256='a' * 64, name='a.pdf', ext='.pdf', page=3, passage=1, line=None, place='a.pdf, page 3', text='words')
+        whole = json.dumps(dict(model='m', sources=[good], cited=[6, 1, 0]))
+        bad = [whole[:-1], '["sources"]', json.dumps(dict(model='m', noted=dict(sources=[good])))]   # nothing of these can be read
+        part = [dict(sources=s) for s in (None, 'x', 5, {}, [None], [good | dict(n='1')], [good | dict(page=True)], [good | dict(text=None)], [{k: v for k, v in good.items() if k != 'place'}])]
+        part += [dict(cited=c) for c in (5, [1], [1, 2, 'x'], None)]
+        self.changed(*(self.turn(n, stats=s) for n, s in enumerate([whole, *bad, *(json.dumps(dict(model='m') | p) for p in part)], 1)))
+        door.checked('history.db')
+        with contextlib.closing(sqlite3.connect('history.db')) as db: got = [s for s, in db.execute('select stats from turns order by id')]
+        self.assertEqual(got, [whole] + [''] * len(bad) + [json.dumps(dict(model='m'))] * len(part))
+
+    def test_a_record_with_a_number_that_is_none(self):
+        """What belongs to a message, or to a question that waits, is emptied or put right, and all else is shown."""
+        waits = 'update rooms set waiting=? where id=1', ('{"q":"What \\ud83d is it?","files":[],"skill":"","why":""}',)
+        steps = self.turn(1, stats='{"model":"m","speed":NaN}'), self.turn(2, attached='[{"file":"Harbor-1.txt","name":"x","size":-Infinity}]'), self.turn(3, stats='{"model":"NaN"}'), waits
+        self.changed(*steps); page = self.start()[0]; contract.answer(contract.line(type='reply', id=1, pages=[page]))
+        self.assertEqual([(r[8], r[9]) for r in page['rows']], [('', '[]'), ('', '[]'), ('{"model":"NaN"}', '[]')]); self.assertEqual(page['waits']['q'], 'What \ufffd is it?'); self.end()
+        self.assertIn('restoreCheck', self.brought(steps[0], waits)); self.act('restoreConfirm'); page = self.act('load')[0]   # these name no file, so the chats are taken without them
+        contract.answer(contract.line(type='reply', id=1, pages=[page])); self.assertEqual((page['rows'][0][8], page['waits']['q']), ('', 'What \ufffd is it?')); self.end()
+
+    def test_the_trial_looks_at_every_chat_in_which_a_file_waits(self):
+        steps = "insert into rooms(title) values('another')", ('insert into staged values(?,(select max(id) from rooms),?,1)', ('a', record(HEX + '.pdf', thumb='x' * 9_000_000)))
+        with unittest.mock.patch.object(door, 'checked', lambda name: None): self.refused(*steps, words='cannot be opened')
 
     def test_the_trial_builds_what_the_start_builds(self):
         """Whatever keeps the page from being made is found before anything is replaced."""

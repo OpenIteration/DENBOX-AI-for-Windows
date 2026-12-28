@@ -6,7 +6,7 @@ Service to host:  {"v":2,"type":"ready","python":"3.12"}, then one answer per re
 {"v":2,"type":"cancel","id":7} has no answer of its own: request 7 is answered with the fault "cancelled", or as usual if it was too late.
 {"v":2,"type":"step","pages":[{...}]} comes without a request: the next words of an answer, and its end.
 """
-import json, pathlib
+import json, math, pathlib
 
 RULES = json.loads(pathlib.Path(__file__).resolve().parent.parent.joinpath('contracts', 'bridge.json').read_text('utf-8'))
 VERSION, LIMITS = RULES['version'], RULES['limits']
@@ -99,4 +99,22 @@ def answer(raw):
     return x
 
 
+def mended(v):
+    """The same without what the host refuses. Two halves of a character that belong together become one, a half alone becomes the sign for a damaged character, and a number that is none becomes null."""
+    if isinstance(v, bytes): v = v.decode('utf-8', 'replace')
+    if isinstance(v, str): return v if v.isascii() else v.encode('utf-16-le', 'surrogatepass').decode('utf-16-le', 'replace')
+    if isinstance(v, float): return v if math.isfinite(v) else None
+    if isinstance(v, dict): return {mended(k): mended(x) for k, x in v.items()}
+    return [mended(x) for x in v] if isinstance(v, (list, tuple)) else v
+
+
 def line(**fields): return json.dumps(dict(v=VERSION, **fields), separators=(',', ':'), allow_nan=False).encode('ascii')
+
+
+def told(**fields):
+    """line() for what the service says. The host ends a service that sends what it does not take, so that is mended first: it can come out of an old history or from another program."""
+    try:
+        raw = line(**fields)
+        if b'\\ud' in raw: json.dumps(fields, ensure_ascii=False).encode('utf-8')   # only this finds a half character
+        return raw
+    except (ValueError, TypeError): return line(**mended(fields))

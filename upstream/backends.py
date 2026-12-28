@@ -15,6 +15,7 @@ ENGINES = {
 }
 REPAIR = ' Open Preferences, Models and choose a model.'
 DAMAGED = 'The record of the chosen model is damaged, so nothing was loaded.' + REPAIR
+NO_OMLX = 'This model runs with your own oMLX, which is not on this Mac now.' + REPAIR
 
 
 class EngineError(ValueError):
@@ -77,7 +78,7 @@ def chosen():
     if bad: raise EngineError(bad)
     r = entry['runtime']
     if not present(r):
-        raise EngineError('This model runs with your own oMLX, which is not on this Mac now.' + REPAIR if r == 'omlx' else
+        raise EngineError(NO_OMLX if r == 'omlx' else
                           'This copy of DENBOX AI is missing %s. Download the app again.' % ENGINES[r]['name'])
     if r in ('ollama', 'lmstudio') and not all(isinstance(entry.get(k), str) and entry[k] for k in ('model', 'address')): raise EngineError(DAMAGED)
     if own(r) and r != 'omlx' and not (isinstance(entry.get('path'), str) and entry['path']): raise EngineError(DAMAGED)

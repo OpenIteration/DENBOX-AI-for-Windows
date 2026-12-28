@@ -1,7 +1,5 @@
 # Files from the Mac app
 
-One line differs from the Mac app; [UPSTREAM.json](../UPSTREAM.json) names it under `changed`.
-
 `upstream/` holds files of [DENBOX AI for Mac](https://github.com/OpenIteration/DENBOX-AI), byte for byte, from the commit in
 [UPSTREAM.json](../UPSTREAM.json). Their code is MIT licensed (`upstream/LICENSE`). **The artwork of Denbo inside them is not:** all rights reserved, and only unchanged
 copies of DENBOX AI, its source code and its website may be passed on with it ([ARTWORK-LICENSE.md](../upstream/docs/ARTWORK-LICENSE.md)). The libraries among them keep their own licences
@@ -14,6 +12,10 @@ The app's icon, `host/app.ico`, shows Denbo too, and the same holds for it. The 
 | `studio.html`, `workspace.css`, the `.js` files, `help.json`, the icon, `vendor/` | The page people see |
 | `bundle.py` | Builds the page. The result must have the SHA-256 in `page_sha256`, which is the page the Mac app shows |
 | `store.py`, `characters.py`, `agent.py` | Chats, settings and characters. Only the wording of agent reports is used from `agent.py`; its macOS parts are not called |
+| `linked*.py`, `linked.js` | Projects with linked documents (Make something). `service/linkedwin.py` brings them the text of files and the replies of the model |
+| `scene.js`, `scene/`, `scene_store.py` | The 3D workspace and its movements: its page, whose parts `bundle.py` packs together, and its place in the database. `service/scenewin.py` calls the store, and the host opens the windows for files |
+| `flow.js`, `flow.css` | The movement of the page itself |
+| `rescue.py` | Reads the projects out of a damaged history for `service/spare.py`. Its reader of single pages is for the Mac only |
 | `docs/ARTWORK-LICENSE.md`, `licences/texts/katex/` | The licences of Denbo's artwork and of the fonts for formulas, which are both in the page |
 | `shared/fixtures/`, `tests/made_by_0.16.0.json` | Test data that both apps must pass |
 
@@ -33,8 +35,8 @@ Corrected here around the files of `upstream/`, until an import brings the same 
 
 | What | Where |
 |---|---|
-| Every passage of a table in Knowledge begins with its first row; an empty cell is a dash; the fields of a PDF form are read | `passages()` in `service/knowledge.py`, `service/office.py`, `filled()` in `service/reader.py` |
-| `[1, 3]` counts as two sources, the numbers of a list are no facts, and attached files count beside the passages | `finished()` in `service/knowledge.py` |
+| Every passage of a table in Knowledge begins with its first row; the fields of a PDF form are read | `passages()` in `service/knowledge.py`, `service/office.py`, `filled()` in `service/reader.py` |
+| Attached files count beside the passages when the numbers of an answer are looked at, and `\[1\]` counts as a source | `finished()` in `service/knowledge.py` |
 | The number of a removed document, or of a message with files after the history was lost, is not given again | `last()` in `service/knowledge.py`, `open()` in `service/denbox_service.py` |
 | Later questions get the attached files whole and the end of the last answer. A cloud model still gets what `outgoing.py` sends: 1,200 characters of a question and 3,000 of an answer | `earlier()`, `less()` and `ends()` in `service/answers.py` |
 | A short notice stays long enough to be read | `window.receive` in `host/adapter.js` |
@@ -43,7 +45,10 @@ Corrected here around the files of `upstream/`, until an import brings the same 
 
 ## Taking a newer commit
 
-1. `python tools/upstream.py import <folder of the Mac repository> <commit>`. It only reads that repository, and lists what changed.
+1. Write the commit into `COMMIT` in `tools/import_mac.py`, add new files to `NEW`, and run `python tools/import_mac.py <folder of the Mac repository>`. It only reads that repository, and lists what changed. The files in `scene/` are taken as they are in that commit.
 2. Read the changes: new imports, new files a program loads, new messages of the page (`contracts/bridge.json`), changes to stored data,
    new licences.
-3. Run all checks, on Windows too, and commit the import by itself.
+3. The commit must be on GitHub. An import from a commit that no branch of the GitHub repository has, as far as the folder knows from its last fetch, records
+   `"published": false` in `UPSTREAM.json`, and `package.ps1` then stops.
+4. `python tools/page.py <a new file>` says which words of the page are found more or less often than `words.json` expects. Look at each new place before you change the number.
+5. Run all checks, on Windows too, and commit the import by itself.

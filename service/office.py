@@ -174,22 +174,25 @@ def slides(raw):
 
 DATES = {*range(14, 23), 45, 46, 47}   # the styles that every Excel knows by number
 TAKEN = re.compile(r'".*?"|\[(?!hh?\]|mm?\]|ss?\])[^\]]*\]')   # words, colours and currencies in a style
+SAID = re.compile(r'"[^"]*"|\\.|\[[^\]]*\]')   # a percent sign in quotes or behind a backslash is only shown, and the number is not a hundredth
 LASTING = re.compile(r'\[(?:hh?|mm?|ss?)\]', re.I)
 
 
 def styles(z):
-    """(styles that show a date or time, those of them that show how long something lasts)"""
-    if 'xl/styles.xml' not in z.names: return set(), set()
+    """(styles that show a date or time, those of them that show how long something lasts, styles that show hundredths)"""
+    if 'xl/styles.xml' not in z.names: return set(), set(), set()
     top = z.tree('xl/styles.xml')
     own = {f.get('numFmtId'): (f.get('formatCode') or '').split(';')[0] for f in top.all('numFmt')}
-    dates, lasting = set(), set()
+    whole = {f.get('numFmtId'): f.get('formatCode') or '' for f in top.all('numFmt')}
+    dates, lasting, parts = set(), set(), set()
     for n, x in enumerate(x for group in top if group.name == 'cellXfs' for x in group):
         id = x.get('numFmtId') or '0'
         code = own.get(id)
+        if '%' in SAID.sub('', whole[id]) if id in whole else id in ('9', '10'): parts.add(n)
         if re.search(r'(?<![_\\])[dmhys]', TAKEN.sub('', code), re.I) if code is not None else id.isdigit() and int(id) in DATES:
             dates.add(n)
             if LASTING.search(code) if code is not None else id == '46': lasting.add(n)
-    return dates, lasting
+    return dates, lasting, parts
 
 
 def moment(days, first, lasts):
@@ -229,7 +232,7 @@ def sheets(raw):
     if 'xl/workbook.xml' not in z.names: raise Bad('damaged')
     book, where = z.tree('xl/workbook.xml'), z.leads('xl/_rels/workbook.xml.rels', 'xl/')
     first = datetime.datetime(1904, 1, 1) if any((p.get('date1904') or '') in ('1', 'true') for p in book.all('workbookPr')) else datetime.datetime(1899, 12, 30)
-    texts, (dates, lasting) = strings(z), styles(z)
+    texts, (dates, lasting, parts) = strings(z), styles(z)
     out, count, odd = [], 0, set()
 
     def shown(kind, style, value, own):
@@ -242,6 +245,7 @@ def sheets(raw):
             if kind != 'n': return value
             number = float(value) if any(c in value for c in '.eE') else int(value)
         except (ValueError, IndexError, OverflowError): raise Bad('damaged') from None
+        if style in parts: return f'{number * 100:.10g}%'
         if style not in dates: return str(number)
         try: return moment(number, first, style in lasting)
         except (OverflowError, ValueError): return '#VALUE!'
@@ -257,17 +261,17 @@ def sheets(raw):
             elif name == 'c':
                 gap, at = max(0, column(has.get('r', '')) - at - 1), max(column(has.get('r', '')), at + 1)   # a file does not name the cells that are empty
                 cells.extend([''] * gap if gap <= 30 else [gap])
-                cell = [has.get('t', 'n'), has.get('s', '0'), '', '', False]; text.clear()
-            elif name in ('v', 't'): text.clear()
+                cell = [has.get('t', 'n'), has.get('s', '0'), '', '', '']; text.clear()
+            elif name in ('v', 't', 'f'): text.clear()
         def end(name):
             nonlocal cell, count
             inside.pop()
             if cell and name == 'v': cell[2] = ''.join(text)
             elif cell and name == 't' and 'rPh' not in inside: cell[3] += ''.join(text)
-            elif cell and name == 'f': cell[4] = True
+            elif cell and name == 'f': cell[4] = '[formula =' + ''.join(text) + ', result not saved]' if text else '[formula, result not saved]'
             elif cell and name == 'c':
                 if cell[4] and not cell[2]: odd.add('formulas')
-                said = ' '.join(shown(cell[0], int(cell[1]) if cell[1].isdigit() else 0, cell[2], cell[3]).split())
+                said = ' '.join(shown(cell[0], int(cell[1]) if cell[1].isdigit() else 0, cell[2], cell[3]).split()) or cell[4]
                 cells.append(said)
                 cell = None
             elif name == 'row' and (said := row(cells)):

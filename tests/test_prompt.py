@@ -34,6 +34,11 @@ class Prompt(test_answers.Answers):
         self.assertIn('Always say please', StandIn.asked[-1][0]['content']); self.assertIn('I like short words', StandIn.asked[-1][0]['content'])
         self.assertNotIn('briefly', StandIn.asked[1][0]['content']); self.assertIn('briefly', told(StandIn.asked[1])); self.assertEqual(StandIn.asked[1][-2]['role'], 'system')
 
+    def test_messages_that_are_too_many_are_told(self):
+        """The person reads below the answer that it was given without them."""
+        t = self.talk(); n = answers.MOST + 1; self.asks(t, *map(str, range(n + 1))); stats = [json.loads(r[8]) for r in t.do(action='load')[0]['rows']]
+        self.assertTrue(all('older' not in s for s in stats[:n])); self.assertEqual(stats[n]['older'], n - answers.EARLIER)
+
     def test_what_the_engine_keeps(self):
         t = self.talk(); self.asks(t, 'one', 'two', 'three')
         self.assertEqual(StandIn.how, [{}, dict(goes_on=True), dict(goes_on=True)])

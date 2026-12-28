@@ -87,8 +87,16 @@ def unused(db, table, also=()):
     return after([*also, *(r[0] for c, t in (('id', table), *((column, n) for n in names)) for r in db.execute(f'select distinct {c} from {t}'))])
 
 
+def _called(name): return ' '.join(str(name).split())[:60]
+
+
+def _gone(name):
+    """Under which key the highest number of a deleted case is remembered, as a number of no case. It does not hold the name, only a mark by which the same name is known again."""
+    return 'numbers ' + hashlib.sha256(_called(name).casefold().encode()).hexdigest()[:24]
+
+
 def case_id(db, name, create=True):
-    name = ' '.join(str(name).split())[:60]
+    name = _called(name)
     row = db.execute('select id from cases where name=?', (name,)).fetchone()
     if row:
         _put_right(db, row['id'])
@@ -100,6 +108,7 @@ def case_id(db, name, create=True):
     db.execute('insert into cases(id,name,created) values(?,?,?)', (cid, name, time.time()))
     log(db, cid, 'case created', name)
     db.execute("insert or replace into settings(case_id,key,value) values(?,'kinds','2')", (cid,))
+    db.execute("insert into settings(case_id,key,value) select ?,'numbers',value from settings where case_id=0 and key=?", (cid, _gone(name)))   # there was a case of this name, and its chats still name its papers
     db.commit()
     return cid
 
@@ -259,10 +268,14 @@ def keep(source, stored, digest):
         raise IOError('The folder of this case is a link to another place, so nothing was written there')
     if os.path.lexists(stored):
         stored.unlink()   # never through a link
-    shutil.copyfile(source, stored)
-    os.chmod(stored, 0o400)
-    if sha256_file(stored) != digest:
-        raise IOError('Stored copy does not match the original')
+    try:
+        shutil.copyfile(source, stored)
+        os.chmod(stored, 0o400)
+        if sha256_file(stored) != digest:
+            raise IOError('Stored copy does not match the original')
+    except BaseException:   # half a copy is of no use, and takes the last room on a full disk
+        stored.unlink(missing_ok=True)
+        raise
 
 
 def add_document(db, cid, source, filename, pages, note='', category=None):
@@ -350,6 +363,36 @@ def remove_document(db, cid, doc_id, trash):
     return label
 
 
+def held(db, name):
+    """What a case of this name holds already: dict(name, docs, added), or None when there is no such case or it is empty. Nothing is made."""
+    row = db.execute('select c.name,count(d.id) docs,min(d.added) added from cases c join documents d on d.case_id=c.id where c.name=? collate nocase group by c.id order by c.name=? desc', (_called(name),) * 2).fetchone()
+    return dict(name=row['name'], docs=row['docs'], added=row['added']) if row else None
+
+
+def delete_case(db, name, trash):
+    """A whole case leaves this Mac: its papers, their text, its statements, analyses, settings and log. The folder with the app's copies of the originals goes
+    through `trash`; when that refuses, everything stays as it was. Its chats stay, so the highest number of its papers is remembered (`_gone`): in a new case of
+    this name no other paper gets one of the old numbers."""
+    row = db.execute('select id from cases where name=?', (_called(name),)).fetchone()
+    if not row: raise ValueError('This case is no longer there.')
+    cid = row['id']; mine = '(select id from documents where case_id=?)'
+    try:
+        if most := _highest(db, cid): db.execute('insert or replace into settings(case_id,key,value) values(0,?,?)', (_gone(name), str(max(most, *(int(r[0]) for r in db.execute('select value from settings where case_id=0 and key=?', (_gone(name),)) if str(r[0]).isdecimal()), 0))))
+        db.execute(f"insert into passage_index(passage_index,rowid,text) select 'delete',id,text from passages where doc_id in {mine}", (cid,))
+        db.execute(f'delete from passages where doc_id in {mine}', (cid,))
+        for table in ('facts', 'analyses', 'settings', 'audit', 'documents'): db.execute(f'delete from {table} where case_id=?', (cid,))
+        db.execute('delete from cases where id=?', (cid,))
+        db.execute("insert into passage_index(passage_index) values('optimize')")
+        folder = ROOT / str(cid)
+        if folder.is_dir() and not folder.is_symlink() and not ROOT.is_symlink(): trash(folder)
+        db.commit()
+    except BaseException:
+        db.rollback()
+        raise
+    try: db.execute('vacuum')
+    except sqlite3.Error: pass
+
+
 def read_again(db, doc, pages, note):
     """Put a new reading in the place of one that macOS had refused, unless the new one lacks a page that is there now. Returns whether it did."""
     if not set(later(note)) < set(later(doc['note'])) or len(pages) != doc['pages']:
@@ -398,6 +441,17 @@ STOP = set('the and for that with this from have has had was were are not but yo
 
 
 CJK = r'[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]+'
+INDIC = r'[\u0900-\u0dff]'   # Hindi, Nepali, Bengali, Tamil and their neighbours: a vowel sign belongs to its word, and many words have two letters
+
+
+def _words(query):
+    """The words of a question as the index holds them, without the ones that say little."""
+    query = re.sub(CJK, ' ', query.lower())
+    whole = ''.join(c if c.isalnum() or c == '_' or unicodedata.category(c) in ('Mn', 'Mc') else ' ' for c in query).split()
+    found = [w for w in whole if re.search(INDIC, w) and len(w) > 1] + [w for w in re.findall(r'\w{3,}', query) if not re.search(INDIC, w)]
+    return [w for w in dict.fromkeys(found) if w not in STOP][:24]
+
+
 _FOUND = ('select p.id,p.page,p.para,p.text,d.label,d.filename,d.category,d.note,d.pages from passage_index '
           'join passages p on p.id=passage_index.rowid join documents d on d.id=p.doc_id ')
 
@@ -405,10 +459,10 @@ _FOUND = ('select p.id,p.page,p.para,p.text,d.label,d.filename,d.category,d.note
 def search(db, cid, query, limit=12):
     """Search over a case's passages, best matches first: by words, and for Chinese and Japanese, which the word index
     takes a whole run of for one word, by each two signs that stand together."""
-    words = [w for w in re.findall(r'\w{3,}', re.sub(CJK, ' ', query.lower())) if w not in STOP][:24]
+    words = _words(query)
     hits = []
     if words:
-        match = ' OR '.join('"' + w.replace('"', '') + '"' for w in dict.fromkeys(words))
+        match = ' OR '.join('"' + w.replace('"', '') + '"' for w in words)
         hits = db.execute(_FOUND + 'where passage_index match ? and d.case_id=? order by bm25(passage_index) limit ?', (match, cid, limit)).fetchall()
     pairs = list(dict.fromkeys(run[k:k + 2] for run in re.findall(CJK, unicodedata.normalize('NFKC', query)) for k in range(len(run) - 1)))[:40]
     if not pairs:

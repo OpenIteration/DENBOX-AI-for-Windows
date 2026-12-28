@@ -14,9 +14,11 @@ OURS = {t.split()[2]: t for t in (
     "CREATE TRIGGER local_new after insert on rooms when new.project like 'Case: %' begin update rooms set local='case' where id=new.id; end",
     "CREATE TRIGGER local_case after update of project on rooms when new.project like 'Case: %' begin update rooms set local='case' where id=new.id; end",
     "CREATE TRIGGER local_agent after insert on turns when new.kind='agent' begin update rooms set local='agent' where id=new.room and local=''; end",
+    "CREATE TRIGGER local_agent_mended after insert on turns when new.kind='agent' begin update rooms set local='mended agent' where id=new.room and local='mended'; end",
     "CREATE TRIGGER local_branch after insert on rooms when new.parent is not null and new.local='' begin update rooms set local=coalesce((select local from rooms where id=new.parent),'') where id=new.id; end")}
 PLAIN = re.compile(r'create\s+(table|index|unique\s+index)\s', re.I)
 SEARCH = re.compile(r'create\s+virtual\s+table\s+\S+\s+using\s+fts5\s*\(', re.I)   # of Knowledge and of legal cases
+CARD = dict.fromkeys(('id', 'name', 'file', 'ext', 'kind', 'label', 'mime', 'sha256', 'thumb'), str) | dict(size=int)   # the fields of such a file, as both apps write them
 DEEP = 20_000   # characters of a record that can be nested too deeply to be read; ours are far shorter
 FOREIGN = 'The chats in this backup hold something that DENBOX AI did not write there: %s. It may be made up, damaged, or from a newer version. Nothing was changed.'
 MOST = 1 << 53
@@ -40,11 +42,18 @@ def missing(name):
     return 'Harbor-0' + (end[0] if end else '.txt')
 
 
+class NoNumber(Exception):
+    """A record holds NaN or Infinity."""
+
+
+def never(_): raise NoNumber
+
+
 def read(text):
-    """(the JSON in a record, whether it can be read). Nesting without end is damage, too."""
-    try: return json.loads(text), True
+    """(the JSON in a record, whether it can be read). Nesting without end is damage, too, and so are NaN and Infinity: Python takes them, and the page ends in the middle of the chat."""
+    try: return json.loads(text, parse_constant=never), True
     except (ValueError, TypeError): return None, True   # the store reads nothing from it, so it names no file
-    except RecursionError: return None, False
+    except (RecursionError, NoNumber): return None, False
 
 
 def names(text, attached=False):
@@ -61,11 +70,31 @@ def named(name, form): return isinstance(name, str) and bool(form.fullmatch(name
 
 
 def card(text):
-    """The same for a file that waits in a message box; None when nothing can be shown of it."""
-    said, _ = read(text)
+    """The same for a file that waits in a message box; None when nothing can be shown of it. It goes to the page as it is, so every field has to be of its kind, and none may hold more fields."""
+    try: said = json.loads(text)
+    except (ValueError, TypeError, RecursionError): return None
     if not isinstance(said, dict) or not all(isinstance(said.get(k), str) for k in ('id', 'name', 'file')): return None
-    if named(said['file'], WAITS): return text
-    return json.dumps(said | dict(file='0' * 32 + os.path.splitext(missing(said['file']))[1].lower()))
+    right = contract.mended({k: v for k, v in said.items() if (type(v) is CARD[k] if k in CARD else not isinstance(v, (dict, list)))})
+    if not named(right['file'], WAITS): right['file'] = '0' * 32 + os.path.splitext(missing(right['file']))[1].lower()
+    return text if right == said else json.dumps(right)
+
+
+def stats(text):
+    """The same for what is kept beside an answer. The page draws the passages of Knowledge that it cites from it, so these have to be of their kind; without them the answer shows its sources as text."""
+    said, fine = read(text)
+    if not fine or not isinstance(said, dict): return ''
+    good = (lambda v: isinstance(v, list) and all(isinstance(s, dict) and contract.whole(s.get('n')) and contract.whole(s.get('page')) and all(isinstance(s.get(k), str) for k in ('name', 'sha256', 'ext', 'place', 'text')) for s in v)), lambda v: isinstance(v, list) and len(v) == 3 and all(map(contract.whole, v))
+    right = {k: v for k, v in said.items() if k not in ('sources', 'cited') or good[k == 'cited'](v)}
+    if 'sources' not in right and '"sources"' in json.dumps(right): return ''   # the page looks for the word
+    return text if right == said else json.dumps(right)
+
+
+def question(text):
+    """The same for a question that waits. Its words go to the page as they are, too."""
+    try: said = json.loads(text); right = contract.mended(said)
+    except (ValueError, TypeError): return text   # the store reads nothing from it
+    except RecursionError: return ''
+    return text if right == said or not isinstance(said, dict) else json.dumps(right)
 
 
 def wrong(db):
@@ -76,8 +105,11 @@ def wrong(db):
             for row, text in db.execute(f"select rowid,{column} from turns where {column} not in ('[]','')"):
                 if (right := names(text, column == 'attached')) != text: yield 'turns', column, row, right
     if 'stats' in turns:
-        for row, text in db.execute('select rowid,stats from turns where length(stats)>?', (DEEP,)):
-            if not read(text)[1]: yield 'turns', 'stats', row, ''
+        for row, text in db.execute("select rowid,stats from turns where length(stats)>? or instr(stats,'NaN') or instr(stats,'Infinity') or instr(stats,'sources') or instr(stats,'cited')", (DEEP,)):
+            if (right := stats(text)) != text: yield 'turns', 'stats', row, right
+    if 'waiting' in spare.columns(db, 'rooms'):
+        for row, text in db.execute("select rowid,waiting from rooms where waiting<>''"):
+            if (right := question(text)) != text: yield 'rooms', 'waiting', row, right
     if 'card' in spare.columns(db, 'staged'):
         for row, text in db.execute('select rowid,card from staged'):
             if (right := card(text)) is None or right != text: yield 'staged', 'card', row, right
@@ -117,8 +149,10 @@ def checked(name):
         counted(db)
         apart(db)
         spare.tasks(db)
-        if any(wrong(db)): raise Refused(FOREIGN % 'the name of an attached file that is not one of its own')
+        found = list(wrong(db))
+        if any(column not in ('stats', 'waiting') for _, column, _, _ in found): raise Refused(FOREIGN % 'the name of an attached file that is not one of its own')
         with db:
+            for table, column, row, right in found: db.execute(f'update {table} set {column}=? where rowid=?', (right, row))   # these name no file, so they are put right as at a start
             if 'k' in spare.columns(db, 'settings'): db.execute("delete from settings where k='local.seen'")
             distrust(db)   # before the next line: after it, nothing tells a result of an old version from a newer one
             if 'known' in spare.columns(db, 'turns'): db.execute('update turns set known=0')

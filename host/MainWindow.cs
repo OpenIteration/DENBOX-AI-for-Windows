@@ -14,15 +14,17 @@ sealed class MainWindow : Form {
   readonly Paths paths;
   readonly Log log;
   readonly Contract contract = new();
-  readonly List<long> restarts = [], reloads = [];   // when the service was started again, and when the page was loaded again after a crash, in milliseconds
+  readonly List<long> restarts = [], reloads = [], graphics = [];   // when the service was started again, when the page was loaded again after a crash, and when the part that draws was lost, in milliseconds
   Service service;
-  bool shown, picking, stuck;   // stuck: the page keeps crashing, and only the button goes on
+  bool shown, stuck;   // stuck: the page keeps crashing, and only the button goes on
   internal readonly WebView2 View = new() { Dock = DockStyle.Fill };
   // Covers the empty window until the page has the chats. The first start of WebView2 on a PC can take several seconds.
   readonly Label opening = new() { Dock = DockStyle.Fill, Text = "Opening DENBOX AI…", TextAlign = ContentAlignment.MiddleCenter, Font = new Font("Segoe UI", 12) };
   internal readonly Button Fresh = new() { Dock = DockStyle.Bottom, Text = "Open a new chat", Visible = false };
   internal bool Failed;
+  string? picking;   // the action whose file window is open
   internal bool BackupRuns;   // a backup is being written
+  internal bool Unsaved;   // the page has changes that are not saved, in a 3D scene
   internal Func<string, bool>? MayClose;   // the tests answer here whether the window may close
   static readonly string[] Editing = ["undo", "redo", "cut", "copy", "paste", "pasteAsPlainText", "pasteAndMatchStyle", "selectAll", "spellCheck"];
   internal string Limiter = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "PerfLimiter", "PerfLimiter.exe");   // where its installer puts it
@@ -78,7 +80,7 @@ sealed class MainWindow : Form {
       return;
     }
     log.Write("service started again");
-    Notice("A part of DENBOX AI stopped and was started again. Check your last step, and do it again if it is missing.", "restart");
+    Notice("A part of DENBOX AI stopped and was started again. Check your last step, and do it again if it is missing.", "restart", picking);
   }
 
   const string Stopped = "A part of DENBOX AI stopped working. Your saved chats are safe. Open DENBOX AI again.";
@@ -137,6 +139,7 @@ sealed class MainWindow : Form {
 
   /// A page that crashes is loaded again, three times in a minute at most: after that the open chat may be the cause, so a new one is offered.
   void PageCrashed(CoreWebView2 core) {
+    Unsaved = false;   // they are gone
     reloads.RemoveAll(at => Net48.Now - at > 60_000);
     if (reloads.Count < 3) { reloads.Add(Net48.Now); core.Reload(); return; }
     log.Write("web view: keeps crashing");
@@ -146,6 +149,15 @@ sealed class MainWindow : Form {
     opening.Show();
     opening.BringToFront();
     Fresh.Focus();
+  }
+
+  /// The program that draws, also the 3D scenes, was lost: a driver was updated or crashed. WebView2 starts it again by itself, and the page draws its scene anew when it hears of it
+  /// (webglcontextlost and webglcontextrestored, scene/gl.mjs), so nothing is loaded again here, which would take away what is not saved. If it goes on, the person hears what helps.
+  void GraphicsLost() {
+    graphics.RemoveAll(at => Net48.Now - at > 300_000);
+    graphics.Add(Net48.Now);
+    if (graphics.Count != 3) return;
+    Notice("The graphics of this PC have stopped several times. In a 3D scene, choose Lightweight. An update of the graphics driver can help, too.", "graphics");
   }
 
   void NewChat() {
@@ -184,10 +196,12 @@ sealed class MainWindow : Form {
       for (var n = e.MenuItems.Count - 1; n >= 0; n--) if (!Editing.Contains(e.MenuItems[n].Name)) e.MenuItems.RemoveAt(n);
       if (e.MenuItems.Count == 0) e.Handled = true;
     };
+    core.ContentLoading += (_, _) => Unsaved = false;   // another page, or the same one anew
     core.WebMessageReceived += FromPage;
     core.ProcessFailed += (_, e) => {
       log.Write("web view: " + e.ProcessFailedKind);
       if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited) PageCrashed(core);
+      else if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.GpuProcessExited) GraphicsLost();
       else if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited) Fail("The part of DENBOX AI that draws the window stopped working. Your saved chats are safe. Open DENBOX AI again.");
     };
 
@@ -208,6 +222,7 @@ sealed class MainWindow : Form {
       else if (action == "copy") Copy(body.GetProperty("text").GetString()!);
       else if (action == "perflimiter") BeginInvoke(() => PerfLimiter(body.GetProperty("show").ValueEquals("app")));
       else if (action == "zoom") View.ZoomFactor = Math.Min(200, Math.Max(100, body.GetProperty("percent").GetInt32())) / 100.0;   // the page offers 100 to 200 %
+      else if (action == "edited") Unsaved = body.GetProperty("n").GetInt64() == 1;
       else if (action == "openData") BeginInvoke(OpenData);
       else if (action == "close") BeginInvoke(Close);
     });
@@ -227,8 +242,8 @@ sealed class MainWindow : Form {
 
   /// Lets the person choose the file, and sends the message on with its path.
   void Pick(string action, JsonElement body) {
-    if (picking) return;   // pressed twice
-    picking = true;
+    if (picking != null) return;   // pressed twice
+    picking = action;
     try {
       var html = body.TryGetProperty("format", out var format) && format.ValueKind == JsonValueKind.String && format.ValueEquals("html");
       using FileDialog window = action switch {
@@ -243,6 +258,11 @@ sealed class MainWindow : Form {
         "healthReport" => new SaveFileDialog { Title = "Save the report", FileName = "DENBOX report.txt", Filter = "Text (*.txt)|*.txt" },
         "importChats" => new OpenFileDialog { Title = "Import chats", Filter = "Exported chats (*.json)|*.json|All files (*.*)|*.*" },
         "saveText" or "memoryExport" => Saving(action),
+        "linkedSource" => new OpenFileDialog { Title = "Replace a source", Filter = "Text, tables and documents|*.txt;*.md;*.csv;*.tsv;*.pdf;*.docx;*.xlsx;*.pptx" },
+        "linkedSave" => Document(body),
+        // The endings of IMPORTS in scene_store.py; tests/test_scene.py compares them.
+        "sceneImport" => new OpenFileDialog { Title = "Bring a file into the scene", Filter = "Scenes, models, points and pictures|*.glb;*.ply;*.xyz;*.png;*.jpg;*.jpeg;*.json" },
+        "sceneSave" => Scene(body),
         "exportChats" => new SaveFileDialog { Title = "Export chats", FileName = "DENBOX chats.json", Filter = "Exported chats (*.json)|*.json" },
         _ => new SaveFileDialog { Title = "Export conversation", FileName = html ? "Conversation.html" : "Conversation.md", Filter = html ? "Web page (*.html)|*.html" : "Markdown (*.md)|*.md" }
       };
@@ -251,13 +271,38 @@ sealed class MainWindow : Form {
       if (window is SaveFileDialog) window.DefaultExt = Regex.Match(window.Filter, @"\|\*\.(\w+)").Groups[1].Value;
       if (window.ShowDialog(this) != DialogResult.OK) {
         if (action is "modelPick" or "modelCheck" or "modelReport" or "knowledgeAdd") ToPage(JsonSerializer.Serialize(new { dev = new { id = body.GetProperty("id").GetInt64(), ok = new { } } }));   // the page waits for an answer
+        if (action == "sceneImport") ToPage(JsonSerializer.Serialize(new { scene = new { imported = new { id = body.GetProperty("id").GetInt64(), cancelled = true } } }));
+        if (action == "sceneSave") {
+          ToPage(JsonSerializer.Serialize(new { scene = new { saved = new { id = body.GetProperty("id").GetInt64(), format = body.GetProperty("format").GetString(), cancelled = true } } }));
+          // What came in parts lies in the service. Beginning it again with nothing lets go of it.
+          if (body.TryGetProperty("part", out var part) && part.ValueKind == JsonValueKind.Number)
+            Try(() => { var (free, _, nothing) = contract.Page($"{{\"action\":\"scenePart\",\"part\":{part.GetInt64()},\"at\":0,\"data\":\"\",\"last\":true}}"); service.Send(free, nothing); });
+        }
         if (action == "healthReport") ToPage(JsonSerializer.Serialize(new { dev = new { id = body.GetProperty("id").GetInt64(), error = "No report was saved." } }));   // the page waits for it
         return;
       }
       foreach (var name in window.FileNames) Picked?.Invoke(name);
       Try(() => service.Send(action, contract.Picked(action, body, window.FileNames)));
     }
-    finally { picking = false; }
+    finally { picking = null; }
+  }
+
+  /// The window for one document of a project. The page names only the kind, and an unknown one is refused by the service.
+  static SaveFileDialog Document(JsonElement body) {
+    var format = body.GetProperty("format");
+    var (name, ending) = format.ValueEquals("budget.xlsx") ? ("Budget", "xlsx") : format.ValueEquals("slides.pptx") ? ("Slides", "pptx")
+      : format.ValueEquals("invitation.html") ? ("Invitation", "html") : ("Invitation", "docx");
+    return new() { Title = "Save the document", FileName = $"{name}.{ending}", Filter = $"{ending.ToUpperInvariant()} files (*.{ending})|*.{ending}" };
+  }
+
+  /// The window for a file of a 3D scene. The page names only the kind, and an unknown one is refused by the service.
+  static SaveFileDialog Scene(JsonElement body) {
+    var format = body.GetProperty("format");
+    var (title, name, filter) = format.ValueEquals("png") ? ("Save the picture", "Scene.png", "Pictures (*.png)|*.png")
+      : format.ValueEquals("glb") ? ("Save the 3D model", "Scene.glb", "3D models (*.glb)|*.glb")
+      : format.ValueEquals("frames") ? ("Save the frames", "Scene frames.zip", "Numbered pictures (*.zip)|*.zip")
+      : ("Save the scene", "Scene.denbox-scene.json", "DENBOX scenes (*.json)|*.json");
+    return new() { Title = title, FileName = name, Filter = filter };
   }
 
   /// The windows for one answer, and for the notes with the settings of the characters. The names are those of the Mac app.
@@ -304,8 +349,8 @@ sealed class MainWindow : Form {
     ToPage(JsonSerializer.Serialize(new { notice = done ? "Copied" : "Copying did not work. Select the text and copy it yourself.", copied = done ? text : "" }));
   }
 
-  /// With `stay` the page shows it until the person has read it.
-  void Notice(string text, string? stay = null) => ToPage(JsonSerializer.Serialize(new { notice = text, stay }));
+  /// With `stay` the page shows it until the person has read it. `picking`: a request that is still to be answered, because its file window is open (host/adapter.js).
+  void Notice(string text, string? stay = null, string? picking = null) => ToPage(JsonSerializer.Serialize(new { notice = text, stay, picking }));
 
   void ToPage(string json, bool chats = false) {
     if (stuck || View.CoreWebView2 is not { } core || !Policy.IsPage(core.Source)) return;
@@ -339,10 +384,11 @@ sealed class MainWindow : Form {
 
   bool asking;   // the question is on screen; an installer or a second start asks to close again and again meanwhile
 
-  /// Closing ends a backup that is being written, so the person is asked, once. Not when Windows itself ends: that may not wait.
+  /// Closing ends a backup that is being written, and what is not saved in a 3D scene is lost, so the person is asked, once. Not when Windows itself ends: that may not wait.
   protected override void OnFormClosing(FormClosingEventArgs e) {
-    const string text = "A backup is still being saved. If you close DENBOX AI now, there will be no backup.\n\nClose it anyway?";
-    if (BackupRuns && !Failed && e.CloseReason == CloseReason.UserClosing) {
+    var text = (BackupRuns ? "A backup is still being saved. If you close DENBOX AI now, there will be no backup.\n\n" : "")
+      + (Unsaved ? "A 3D scene has changes that are not saved. If you close DENBOX AI now, they are lost.\n\n" : "") + "Close it anyway?";
+    if ((BackupRuns || Unsaved) && !Failed && e.CloseReason == CloseReason.UserClosing) {
       if (asking) e.Cancel = true;
       else try {
         asking = true;

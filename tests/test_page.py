@@ -70,7 +70,7 @@ class Page(unittest.TestCase):
                 if action in rules['unavailable']: continue
                 known = (rules['service'] | rules['picked'] | rules['host']).get(action)
                 self.assertIsNotNone(known, 'not in the contract')
-                if action in ('health', 'ask') and fields is None: continue   # healthAsk() and routeSend(), see below
+                if action in ('health', 'ask', 'linked') and fields is None: continue   # healthAsk(), routeSend() and linked.js, see below
                 if action == 'knowledge': continue   # askKnow(), see below
                 self.assertIsNotNone(fields, 'fields that cannot be read here')
                 self.assertLessEqual(set(fields), set(known))
@@ -90,6 +90,13 @@ class Page(unittest.TestCase):
         self.assertGreater(n, 5)
         self.assertIn('return{...v,...(r?.key?{shown:r.key}:{}),...(pick?{model:pick.key}:', (UP / 'routing.js').read_text('utf-8'))
         self.assertLessEqual({'shown', 'model'}, known)
+
+    def test_questions_about_a_project(self):
+        """linked.js puts the message together in one place, with only the fields that have a value."""
+        said = (UP / 'linked.js').read_text('utf-8')
+        self.assertEqual(said.count("post('linked',"), 1)
+        self.assertIn("post('linked',{op,...(id?{id}:{}),...(base?{base}:{}),...(data?{data:JSON.stringify(data)}:{})})", said)
+        self.assertEqual(contract.RULES['service']['linked'], dict(op='text', id='id?', base='id?', data='text?'))
 
     def test_questions_about_health(self):
         """healthAsk(op,{...}) puts the message together itself: the name, the number, and the fields it was given."""
@@ -112,7 +119,8 @@ class Page(unittest.TestCase):
             text = file.read_text('utf-8')
             self.assertEqual(text.count("post('knowledge',{op,id,args})"), file.name == 'knowledge.js'); self.assertEqual(text.count("post('knowledge'"), file.name == 'knowledge.js')
             for m in re.finditer(r"\b(?:askKnow|knowDo)\('(\w+)'(?:,\{([^}]*)\})?\)", text): given.add(m[1]); self.assertLessEqual({f.split(':')[0] for f in (m[2] or '').split(',') if f}, known, m[0])
-        self.assertEqual(given, {'view', 'add', 'again', 'stop', 'open', 'remove', 'search'})   # `again` only for a document that says so, as one of a Mac backup can
+        # `again` only for a document that says so, as one of a Mac backup can. `casehas` and `casedelete` belong to legal cases, which are not offered here; the service refuses them (test_knowledge.py)
+        self.assertEqual(given, {'view', 'add', 'again', 'stop', 'open', 'remove', 'search', 'cited', 'page', 'casehas', 'casedelete'})
         self.assertIn("m.op === 'add' ? {action: 'knowledgeAdd', id: m.id} : {action: m.action, op: m.op, id: m.id, ...m.args}", (ROOT / 'host/adapter.js').read_text('utf-8'))
 
     def test_words_of_windows(self):
@@ -214,6 +222,38 @@ class Page(unittest.TestCase):
         listed = [k for k, _ in re.findall(r"\['([^']*)','([^']+)'\]", re.search(r'\nShortcuts\(\)\{for\(let \[k,l\] of \[(.*?)\]\)\{', page)[1]) if k]
         self.assertEqual(set(listed), keys | {'Ctrl+Shift+N', 'Ctrl+Plus', 'Ctrl+Minus', 'Ctrl+0', 'F1', '↑'}); self.assertEqual(len(listed), len(set(listed)))
         self.assertLessEqual(set(re.findall(r'\bCtrl\+(?:Shift\+)?(?:\w+|[^\s<\')])', page)), set(listed))
+
+    def test_a_contrast_theme_shows_what_is_on(self):
+        """The rules only; they were looked at in Chrome with its imitation of such a theme. Each state that the page sets has them, and the accents keep their colours."""
+        adapter = (ROOT / 'host/adapter.js').read_text('utf-8')
+        on = re.search(r"const ON = ':is\((.*)\)'", adapter)
+        self.assertIsNotNone(on, 'host/adapter.js has no rules for it')
+        states = {s for f in FILES for s in re.findall(r"setAttribute\('(aria-(?:pressed|selected|checked|current))'", f.read_text('utf-8'))}
+        self.assertEqual(states, {'aria-pressed', 'aria-selected', 'aria-checked', 'aria-current'})
+        for s in states: self.assertIn(f'[{s}', on[1])
+        rules = adapter[adapter.index('@media (forced-colors: active)'):].split('}`)')[0]
+        self.assertRegex(rules, r'\$\{ON\} \{[^}]*background: Highlight !important; color: HighlightText !important')
+        self.assertRegex(rules, r'(?m)^ +button \{ border: 1px solid ButtonText')
+        self.assertRegex(rules, r'button\[aria-label\^="Accent "\] \{ forced-color-adjust: none \}')
+        self.assertIn(",'Accent '+c)", (UP / 'studio.html').read_text('utf-8'))
+
+    def test_the_list_of_files_offers_only_what_works(self):
+        """A button there whose message the service refuses is hidden."""
+        adapter, page = (ROOT / 'host/adapter.js').read_text('utf-8'), (UP / 'studio.html').read_text('utf-8')
+        listed = page[page.index('function drawLibrary(){'):page.index('\nconst paneCommand=')]
+        titles = []
+        for m in re.finditer(r'\bbtn\(r,', listed):
+            args = parts(listed[m.start() + 4:closing(listed, m.start() + 3) - 1])
+            if {a for a in re.findall(r"\bpost\('(\w+)'", args[3])} & set(contract.RULES['unavailable']): titles.append(args[4].strip("'"))
+        self.assertEqual(titles, ['Save a copy', 'Move to Trash'], 'Windows can do this now, or there is a new button: change host/adapter.js')
+        hidden = re.search(r"style\.replaceSync\('(.*?) \{ display: none \}", adapter)[1]
+        for t in titles: self.assertIn(f'#library [title="{t}"]', hidden)
+
+    def test_words_that_were_true_only_on_the_mac(self):
+        with contextlib.chdir(UP): page = runpy.run_path('bundle.py')['build']()
+        page = runpy.run_path(str(ROOT / 'tools/page.py'))['put'](page, WORDS)
+        for old in ('is read when you attach it (18,000', 'Dragging the app', 'a program on another computer; then you see', 'a program on another computer, his'): self.assertNotIn(old, page)
+        for new in ('a note below the answer says how much', 'Uninstalling the app leaves your data', 'that program gets the instructions along', 'what he calls you go to that program'): self.assertIn(new, page)
 
     def test_words_that_do_not_fit_are_refused(self):
         put = runpy.run_path(str(ROOT / 'tools/page.py'))['put']

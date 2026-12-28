@@ -239,6 +239,17 @@ class Spare(unittest.TestCase):
         self.assertIn('there was no good spare copy', self.notice())
         self.assertEqual(rows("select v from settings where k='cloud.consent'"), [('0',)])
 
+    def test_a_project_and_a_scene_of_a_damaged_history_can_be_opened(self):
+        """Whose chat or name was lost would be erased at the next start, as the rest of a chat that was deleted."""
+        self.torn(); db = sqlite3.connect(FILE)
+        db.executescript("""insert into linked_revisions(id,project,at,kind,state) values(1,7,1,'made','{}'),(2,7,2,'edit','{}'); update linked_revisions set parent=1 where id=2;
+                            insert into linked(id,room,schema,title,branch,updated) values(8,999,1,'Boat',3,1); insert into linked_branches(id,project,name,head) values(3,8,'Main',55); insert into linked_revisions(id,project,at,kind,state) values(5,8,1,'made','{}');
+                            insert into scenes(id,room,schema,title,head,updated) values(4,100,1,'Pier',77,1); insert into scene_revisions(id,scene,at,kind,state) values(6,4,1,'made','{}')"""); db.commit(); db.close()
+        self.damage_in_the_middle(); self.notice()
+        self.assertEqual(rows('select l.id,b.head from linked l join linked_branches b on b.id=l.branch order by l.id'), [(7, 2), (8, 5)]); self.assertEqual(rows('select id,head from scenes'), [(4, 6)])
+        self.assertEqual(rows("select count(*) from linked where room in (select id from rooms where local like 'mended lost%')"), [(2,)])
+        self.talk(dict(action='load')); self.assertEqual(rows('select count(*) from linked'), [(2,)])
+
     def damage_in_the_middle(self):
         raw = bytearray(FILE.read_bytes()); at = len(raw) // 2 // 4096 * 4096; raw[at:at + 4096] = bytes(4096); FILE.write_bytes(raw)
 
@@ -362,6 +373,38 @@ class Spare(unittest.TestCase):
             self.assertFalse(SPARE.exists())
             p.communicate()
         for name in (FILE, SPARE): self.assertNotIn(b'forget these words', name.read_bytes())
+
+    def test_a_deleted_project_is_gone_from_the_copy(self):
+        """A project and a scene are deleted by an operation of their action, not by an action of their own."""
+        for action in ('linked', 'scene'):
+            with self.subTest(action):
+                self.talk(dict(action='load'))
+                self.assertTrue(SPARE.exists())
+                with subprocess.Popen(RUN, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as p:
+                    p.stdout.readline()
+                    for n, (op, there) in enumerate((('list', True), ('delete', False)), 1):
+                        p.stdin.write(ask(n, dict(action=action, op=op, id=1)))
+                        p.stdin.flush()
+                        p.stdout.readline()
+                        self.assertEqual(SPARE.exists(), there, op)
+                    p.communicate()
+
+    def test_the_copy_leaves_room_to_open(self):
+        """On a nearly full disk no copy is begun, and one that fails half way leaves nothing behind. The copy before stays."""
+        self.talk(dict(action='promptSave', title='t', text='words'))
+        before, size = SPARE.read_bytes(), FILE.stat().st_size
+        with contextlib.closing(sqlite3.connect(FILE)) as db:
+            for free, made in ((size, False), (size + spare.ROOM - 1, False), (size + spare.ROOM, True)):
+                with self.subTest(free=free), mock.patch.object(spare.shutil, 'disk_usage', return_value=mock.Mock(free=free)), mock.patch.object(spare, 'copy', side_effect=spare.copy) as copy:
+                    spare.save(db)
+                    self.assertEqual(copy.called, made)
+            before = SPARE.read_bytes()
+            def full(db, name):
+                for n in (name, name + '-journal'): pathlib.Path(n).write_bytes(b'half')
+                raise sqlite3.OperationalError('database or disk is full')
+            with mock.patch.object(spare, 'copy', full), contextlib.redirect_stderr(None): spare.save(db)
+        self.assertEqual(SPARE.read_bytes(), before)
+        self.assertEqual([p.name for p in pathlib.Path().iterdir() if p.name.startswith(spare.PART)], [])
 
     def test_every_kind_of_deleting_is_known(self):
         self.assertLessEqual(spare.FOR_GOOD, set(contract.RULES['service']))

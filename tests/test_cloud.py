@@ -10,7 +10,8 @@ import backends, backup, cloud, health, hub, online, places, servers, spare
 from fakeserver import Fake
 from nokeys import Keys
 
-TOKEN, MODEL = 'hf_' + 'MadeUpTokenForThisTest0123456789', 'made-up/hosted-model'
+TOKEN, MODEL = 'hf_' + 'MadeUpTokenForThisTest0123456789', 'made-up/hosted-model:some-company'
+REPO = MODEL.partition(':')[0]
 KNOWS = backends.chosen
 
 
@@ -22,7 +23,7 @@ class ByHTTP(urllib.request.HTTPHandler):
 class Account:
     """huggingface.co, as far as it is asked here."""
     def __init__(self):
-        me = self; self.seen, self.to = [], None
+        me = self; self.seen, self.to, self.runs = [], None, {}
 
         class H(http.server.BaseHTTPRequestHandler):
             def log_message(self, *_): pass
@@ -30,7 +31,7 @@ class Account:
                 me.seen.append((self.path, self.headers.get('Authorization')))
                 if me.to: self.send_response(307); self.send_header('Location', me.to + self.path); self.end_headers(); return
                 good = self.headers.get('Authorization') == 'Bearer ' + TOKEN
-                v = dict(name='mara') if self.path.startswith('/api/whoami') else [dict(id=MODEL, downloads=5, likes=2), dict(id='bad name'), dict(id=7), 'x', dict(id='a/b', downloads='many')]
+                v = dict(name='mara') if self.path.startswith('/api/whoami') else dict(inferenceProviderMapping=me.runs) if 'expand=' in self.path else [dict(id=REPO, downloads=5, likes=2), dict(id='bad name'), dict(id=7), 'x', dict(id='a/b', downloads='many')]
                 raw = json.dumps(v if good else dict(error='no')).encode()
                 self.send_response(200 if good else 401); self.send_header('Content-Length', str(len(raw))); self.end_headers(); self.wfile.write(raw)
         self.server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), H); self.at = f'http://127.0.0.1:{self.server.server_port}'
@@ -110,13 +111,13 @@ class Cloud(unittest.TestCase):
         v = self.page(t, 'token', token=f' {TOKEN} ')
         self.assertEqual((v['user'], v['token'], v['consent'], self.keys), ('mara', True, False, dict(huggingface=TOKEN))); self.assertNotIn(TOKEN, json.dumps(v))
         self.assertIn('Confirm', self.page(t, 'usecloud', model=MODEL)); self.page(t, 'consent', on=True)
-        self.assertEqual([r['repo'] for r in self.page(t, 'cloudmodels', text='x' * 200)['rows']], [MODEL, 'a/b']); self.assertIn('search=' + 'x' * 80 + '&', self.hub.seen[-1][0] + '&'); self.assertNotIn('x' * 81, self.hub.seen[-1][0])
+        self.assertEqual([r['repo'] for r in self.page(t, 'cloudmodels', text='x' * 200)['rows']], [REPO, 'a/b']); self.assertIn('search=' + 'x' * 80 + '&', self.hub.seen[-1][0] + '&'); self.assertNotIn('x' * 81, self.hub.seen[-1][0])
         for bad in ('no-slash', 'a/b c', '../x/y', '', None, 5, 'a/' + 'b' * 300): self.assertIsInstance(self.page(t, 'usecloud', model=bad), str, bad)
         self.assertEqual(self.page(t, 'usecloud', model=MODEL)['active'], dict(key='cloud:' + MODEL, kind='text', runtime='cloud', model=MODEL, provider='Hugging Face Inference Providers', name=MODEL))
         t.do(action='update', id=self.room, key='instructions', value='Answer like a sailor.'); t.do(action='memoryAdd', text='Likes boats.', project='')
         v = self.question(t, 'What is a tide?')
         self.assertEqual((self.router.seen, self.count()), ([], 0), 'nothing is sent or stored before the yes')
-        self.assertEqual((v['model'], v['program'], v['secrets']), (MODEL, '', [])); self.assertIn('Hugging Face', v['provider'])
+        self.assertEqual((v['model'], v['program'], v['secrets']), (REPO, '', [])); self.assertIn('Hugging Face', v['provider']); self.assertIn('passes it to some-company', v['provider'])
         row = self.yes(t, v)
         self.assertEqual((row[1], row[2], json.loads(row[8])['model'], json.loads(row[8])['away']), ('What is a tide?', 'Made-up test answer.', MODEL, 1))
         v = self.question(t, 'And the next one? This Mac said this Mac.'); self.assertEqual(len(self.router.seen), 1, 'every answer needs its own yes')
@@ -131,6 +132,24 @@ class Cloud(unittest.TestCase):
         self.assertEqual((shown['Your message'], shown['Earlier messages in this chat (2)']), (said[2], 'You: What is a tide?\n\nAnswer: Made-up test answer.'))
         self.assertEqual(test_answers.StandIn.loads, 0)
 
+    def test_the_company_that_gets_the_text_is_named(self):
+        """Without its name the router chooses, today this one and tomorrow another."""
+        t = self.talk(); on, off = dict(status='live', task='conversational'), dict(status='staging', task='conversational')
+        self.hub.runs = {'zeta': on, 'alpha-1': on, 'draft': off, 'pictures': dict(status='live', task='text-to-image'), 'Bad Name': on, 'x': 5}
+        self.assertEqual(self.page(t, 'cloudproviders', model=REPO), dict(providers=['alpha-1', 'zeta']))
+        self.assertEqual(self.hub.seen[-1], (f'/api/models/{REPO}?expand=inferenceProviderMapping', 'Bearer ' + TOKEN))
+        self.hub.runs = [on | dict(provider='listed'), off | dict(provider='draft'), 'x']; self.assertEqual(self.page(t, 'cloudproviders', model=REPO), dict(providers=['listed']))
+        for runs in ({}, [], None, 'x', {'draft': off}): self.hub.runs = runs; self.assertIn('No company runs this model', self.page(t, 'cloudproviders', model=REPO))
+        asked = len(self.hub.seen)
+        for bad in (MODEL, '../x/y', 'a/b?c', '', None): self.assertIn('Not a model name', self.page(t, 'cloudproviders', model=bad), bad)
+        self.assertEqual(len(self.hub.seen), asked)
+        for open_ in (REPO, *(f'{REPO}:{r}' for r in ('fastest', 'cheapest', 'preferred', 'auto'))):
+            self.assertIn('which company', self.page(t, 'usecloud', model=open_))
+            backends.write(dict(runtime='cloud', model=open_, provider=cloud.PROVIDER))   # chosen with an older version, or it came with a backup
+            self.kept(t, 'one', 'not settled which company')
+            with self.assertRaisesRegex(cloud.Trouble, 'Nothing was sent. It is not settled which company'): cloud.Model(e := backends.chosen('text'), self.room, dict(mark=cloud.mark(e, []), secrets=[])).allowed([])
+        self.page(t, 'token', token=''); self.assertIn('token first', self.page(t, 'cloudproviders', model=REPO)); self.assertEqual(self.router.seen, [])
+
     def test_a_yes_is_for_one_text_one_chat_and_one_model_once(self):
         t, sent = self.talk(), lambda: len(self.router.seen)
         closed = lambda v: self.assertIn('nothing was sent', self.yes(t, v, done=False)[0]['notice'])
@@ -140,7 +159,7 @@ class Cloud(unittest.TestCase):
         v = self.question(t, 'one'); t.do(action='memoryAdd', text='New note', project='')
         again = next(p['cloudAsk'] for p in self.yes(t, v, done=False) if 'cloudAsk' in p)                       # other text now: it is shown once more
         self.assertNotEqual(again['mark'], v['mark']); self.assertIn('New note', json.dumps(again['parts']))
-        self.page(t, 'usecloud', model='made-up/other'); more = next(p['cloudAsk'] for p in self.yes(t, again, done=False) if 'cloudAsk' in p); self.assertEqual(more['model'], 'made-up/other')
+        self.page(t, 'usecloud', model='made-up/other:some-company'); more = next(p['cloudAsk'] for p in self.yes(t, again, done=False) if 'cloudAsk' in p); self.assertEqual(more['model'], 'made-up/other')
         self.assertEqual((sent(), self.count()), (0, 0))
         v = self.question(t, 'one'); other = t.do(action='new')[0]['current']; closed(v); t.do(action='select', id=self.room); closed(v)
         v = self.question(t, 'one'); self.yes(t, v); closed(v); self.assertEqual((sent(), other != self.room), (1, True))
@@ -192,6 +211,7 @@ class Cloud(unittest.TestCase):
             v = self.question(t, 'one'); self.assertIsInstance(self.page(t, take[0], **take[1]), dict)
             self.assertIn('nothing was sent', self.yes(t, v, done=False)[0]['notice']); self.kept(t, 'two', 'not set up')
             self.assertIsInstance(self.page(t, give[0], **give[1]), dict)
+            if take[0] == 'token': self.kept(t, 'three', 'not set up'); self.page(t, 'consent', on=True)   # the yes went with the token
         self.assertEqual(self.router.seen, []); self.assertEqual(self.keys, dict(huggingface=TOKEN))
 
     def test_an_answer_on_its_way_ends_with_the_consent(self):
@@ -206,7 +226,7 @@ class Cloud(unittest.TestCase):
         good = dict(mark=cloud.mark(entry, messages), secrets=[s['id'] for s in cloud.shared().out.secrets(messages[0]['content'])])
         allowed = lambda yes=good, messages=messages, entry=entry, room=self.room: cloud.Model(entry, room, yes).allowed(messages)
         self.assertEqual((allowed(), len(good['secrets'])), (TOKEN, 1))
-        for case, says in ((dict(messages=[dict(role='user', content='other')]), 'not what you were shown'), (dict(entry=entry | dict(model='made-up/other')), 'not what you were shown'), (dict(yes=None), 'not what you were shown'), (dict(yes=good | dict(secrets=[])), 'have not decided'), (dict(room=999), 'gone')):
+        for case, says in ((dict(messages=[dict(role='user', content='other')]), 'not what you were shown'), (dict(entry=entry | dict(model='made-up/other:some-company')), 'not what you were shown'), (dict(yes=None), 'not what you were shown'), (dict(yes=good | dict(secrets=[])), 'have not decided'), (dict(room=999), 'gone')):
             with self.subTest(says), self.assertRaisesRegex(cloud.Trouble, says): allowed(**case)
         for do, undo, says in (("update rooms set local='case'", "update rooms set local=''", 'legal case'), ('update rooms set temp=1', 'update rooms set temp=0', 'temporary'), ("update settings set v='0' where k='cloud.consent'", "update settings set v='1' where k='cloud.consent'", 'not set up')):
             self.change(do)

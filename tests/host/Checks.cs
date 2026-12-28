@@ -312,6 +312,19 @@ static partial class Checks {
     var empty = Directory.CreateDirectory(Path.Combine(folder, "alone")).FullName;
     Is(Program.Unfit(new Paths(empty, folder), empty) is { } why && why.Contains("Extract All"), "without its files it says so");
     Is(Program.Unfit(new Paths(app, folder), app) == null, "with them it goes on", Program.Unfit(new Paths(app, folder), app));
+    // A made-up packed app, whose list names files that the start needs and some that it does not.
+    foreach (var name in new[] { "runtime/python.exe", "service/denbox_service.py", "web/index.html", "Microsoft.Web.WebView2.Core.dll", "Microsoft.Web.WebView2.WinForms.dll", "System.Text.Json.dll", "upstream/store.py" }) {
+      Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(empty, name))!);
+      File.WriteAllText(Path.Combine(empty, name), "");
+    }
+    void List(params string[] names) => File.WriteAllLines(Path.Combine(empty, "SHA256SUMS.txt"), names.Select(name => new string('0', 64) + "  " + name));
+    List("System.Text.Json.dll", "upstream/store.py", "engine/llama-server.exe", "licences/a.txt");
+    Is(Program.Unfit(new Paths(empty, folder), empty) == null, "without an engine or a text of the list it goes on", Program.Unfit(new Paths(empty, folder), empty));
+    foreach (var name in new[] { "System.Text.Json.dll", "upstream/store.py" }) {
+      File.Delete(Path.Combine(empty, name));
+      Is(Program.Unfit(new Paths(empty, folder), empty) is { } which && which.Contains("run the installer"), "without " + name + " it names the installer");
+      File.WriteAllText(Path.Combine(empty, name), "");
+    }
   }
 
   /// The uninstaller runs from the folder of the app while it asks whether the app is open. A copy of a 32-bit program of Windows, as the real one is, stands for it.
@@ -710,7 +723,14 @@ static partial class Checks {
       window.Close();
       Is(question.Contains("A backup is still being saved") && !window.IsDisposed && await Run("all.length") == "2", "closing during a backup asks first, and No keeps the window", question);
       Is(questions == 1, "and it asks once, also when closing is asked for again meanwhile", $"{questions}");
-      window.BackupRuns = false; window.MayClose = null;
+      window.BackupRuns = false; question = "";
+      await Run("post('edited',{n:1})");
+      Is(await Until(() => Task.FromResult(window.Unsaved)), "the window hears of changes that are not saved");
+      window.Close();
+      Is(question.Contains("changes that are not saved") && !question.Contains("backup") && !window.IsDisposed, "closing then asks first, and No keeps the window", question);
+      await Run("post('edited',{n:0})");
+      Is(await Until(() => Task.FromResult(!window.Unsaved)), "and of their end");
+      window.MayClose = null;
       await Ask("importChats");
       Is(await Pick("Import chats", file) && await Until(async () => await Run("all.length") == "3"), "a third chat comes after the backup", await Run("all.length"));
       await Run("window.testOld=1");

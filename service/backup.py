@@ -30,21 +30,28 @@ UNCHANGED = ' Nothing was changed.'
 UNFIT = 'No backup was made: a part of your data has a form that DENBOX AI does not know (%s). Your data is as it was.'
 GIT = re.compile(r'\.git|git~\d+', re.I)   # such a folder can tell Git to start programs; the second is the short name that Windows gives it
 # A small program that opens the history in its current folder as the app does, with all that the start makes of it: the message box, and the page with the open chat.
-# It ends with 0 when that is possible and the host would take the page.
+# It ends with 0 when that is possible and the host would take the page, also of every other chat in whose message box a file waits; with 3 when the disk is full.
+# Nobody needs a spare copy of the trial.
 TRY = '''import os, sys
 sys.path.insert(0, sys.argv[1])
-import attach, contract, door, routes, windows
+import attach, contract, door, routes, spare, windows
+spare.save = lambda db: None
 for name in ('artifacts', 'drafts'): os.mkdir(name)
-store, damaged, since = windows.store(sys.argv[2])
-attach.Desk(store, None)
-page = store.packet()
-page |= dict(rows=door.shown(page), votes=store.feedback(), route=routes.view(store.db, store.current, dict(installed=[], active=None)))
-large = len(contract.line(type='reply', id=1, pages=[page])) > contract.LIMITS['answer_bytes']
-store.db.close()
-sys.exit(bool(damaged or since or large))'''
+try:
+    store, damaged, since = windows.store(sys.argv[2])
+    attach.Desk(store, None)
+    for room in [store.current] + [r for r, in store.db.execute('select distinct room from staged where room in (select id from rooms)').fetchall()]:
+        store.current = room
+        page = store.packet()
+        page |= dict(rows=door.shown(page), votes=store.feedback(), route=routes.view(store.db, room, dict(installed=[], active=None)))
+        contract.answer(contract.line(type='reply', id=1, pages=[page]))   # an error here ends it, too
+    store.db.close()
+except Exception as e: sys.exit(3 if windows.full(e) else 1)
+sys.exit(bool(damaged or since))'''
 
 
 CLOSED = 'The chats in this backup cannot be opened.' + UNCHANGED
+CRAMPED = 'There is not enough free space to try the chats of this backup. Free some space and try again.' + UNCHANGED
 
 
 class Stopped(Exception):
@@ -88,11 +95,32 @@ def link(path): return os.path.islink(path) or os.path.isjunction(path)
 def fits(name):
     """Whether a file with this name may come out of a backup: in a known place, and nothing that Windows reads as something else."""
     if name in (HISTORY, SESSION): return True
+    return len(name) <= LONGEST and known(name)
+
+
+def side(name):
+    """Whether this is a side file of one of the databases. Any other file may end like one."""
+    return any(name.lower() == base.replace(os.sep, '/') + end for base in (HISTORY, SHELF, CASES) for end in SIDE)
+
+
+def known(name):
+    """The same however long the path is."""
     parts = name.split('/')
-    if len(parts) < 2 or parts[0] not in FOLDERS or '' in parts or '\\' in name or len(name) > LONGEST or name.lower().endswith(SIDE) or any(GIT.fullmatch(p) for p in parts): return False
+    if len(parts) < 2 or parts[0] not in FOLDERS or '' in parts or '\\' in name or side(name) or any(GIT.fullmatch(p) for p in parts): return False
     try: places.written('C:\\' + name)
     except Refused: return False
     return True
+
+
+def foreign(name):
+    """Whether only Windows has no such name: a sign in it that Windows has in none, or folders in folders until the path is too long. The Mac app takes both. Such a file is left out of a restore, and
+    nothing is lost with it but the file itself. What Windows would read as something else, such as a device or a hidden stream, is no such name."""
+    return not fits(name) and all(len(p) <= LONGEST for p in name.split('/')) and known(re.sub('[<>"|?*]', '_', name))
+
+
+def shown(name):
+    """A name out of a backup, for a sentence."""
+    return '“' + ''.join(c if c.isprintable() else '?' for c in name[:80]) + ('…”' if len(name) > 80 else '”')
 
 
 def files():
@@ -106,7 +134,7 @@ def files():
             for path in (os.path.join(folder, n) for n in sorted(names)):
                 name = path.replace(os.sep, '/')
                 if not link(path) and fits(name): found.append((name, path))
-                elif not name.endswith(SIDE): left += 1
+                elif not side(name): left += 1
     return found, left
 
 
@@ -156,7 +184,7 @@ def begin(db, version):
             if place == CASES and names is None: continue   # nothing writes to it, so it is saved as it is
             unknown += names or []
             found = [(n, new if p == place else p) for n, p in found]
-        return dict(format=2 if any(n.startswith(('drafts/', 'skills/')) for n, _ in found) else 1, app='DENBOX AI', version=version,
+        return dict(format=3 if any(n.lower().endswith(SIDE) for n, _ in found) else 2 if any(n.startswith(('drafts/', 'skills/')) for n, _ in found) else 1, app='DENBOX AI', version=version,
                     created=datetime.datetime.now().astimezone().isoformat(timespec='seconds'), **counts(COPY), files=[]), found, (left, unknown, damaged)
     except (OSError, sqlite3.Error, Refused) as e:
         for name in COPIES:
@@ -221,35 +249,38 @@ LOST = dict(history='The chat history was damaged. All that could still be read 
 
 
 def listed(z):
-    """The list of a backup, compared with what the archive says of itself. Nothing is unpacked here."""
+    """The list of a backup, compared with what the archive says of itself: (the files to unpack, what the person reads). Nothing is unpacked here."""
     try: info = z.getinfo(LIST)
     except KeyError: raise Refused('This .zip file is not a backup of DENBOX AI.' + UNCHANGED) from None
     if info.file_size > LARGEST_LIST: raise Refused('The list in this backup is too large.' + UNCHANGED)
     about = json.loads(z.read(info))
     if not isinstance(about, dict) or about.get('app') != 'DENBOX AI': raise Refused('This .zip file is not a backup of DENBOX AI.' + UNCHANGED)
-    if about.get('format') not in (1, 2): raise Refused('This backup was made by a newer version of DENBOX AI. Update the app first.' + UNCHANGED)
-    want = {}
+    if about.get('format') not in (1, 2, 3): raise Refused('This backup was made by a newer version of DENBOX AI. Update the app first.' + UNCHANGED)
+    want, out = {}, []   # out: what Windows has no name for
     for f in about['files']:
         name, size, digest = f['name'], f['size'], f['sha256']
         if type(name) is not str or type(size) is not int or size < 0 or not re.fullmatch('[0-9a-f]{64}', digest): raise ValueError
-        if not fits(name): raise Refused('This backup holds a file name that is not allowed or too long here.' + UNCHANGED)
-        want[name] = size, digest
+        if foreign(name): out.append(name)
+        elif not fits(name): raise Refused(f'This backup holds a file name that is not allowed or too long here: {shown(name)}.' + UNCHANGED)
+        else: want[name] = size, digest
     there = [i for i in z.infolist() if not i.is_dir()]
-    if len({n.lower() for n in want}) != len(about['files']) or sorted(i.filename for i in there) != sorted([*want, LIST]): raise ValueError   # Windows takes A and a for one name
+    if len({n.lower() for n in (*want, *out)}) != len(about['files']) or sorted(i.filename for i in there) != sorted([*want, *out, LIST]): raise ValueError   # Windows takes A and a for one name
     for i in there:
         if stat.S_IFMT(i.external_attr >> 16) not in (0, stat.S_IFREG): raise Refused('This backup holds a link, which is not allowed.' + UNCHANGED)
         if i.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED): raise ValueError
     if HISTORY not in want: raise ValueError
     total = sum(size for size, _ in want.values())
-    need, free = total + want[HISTORY][0] + SPACE, shutil.disk_usage('.').free
+    need, free = total + want[HISTORY][0] + SPACE, shutil.disk_usage('.').free   # opens() tries a copy. When that needs still more, as an older history can, it says so itself
     if need > free: raise Refused(f'There is not enough free space for this backup: it needs {need / 1e9:,.1f} GB, and {free / 1e9:,.1f} GB are free.' + UNCHANGED)
     said, parts_left = dict(created=str(about.get('created', ''))[:40], version=str(about.get('version', ''))[:40], files=len(want), bytes=total), about.get('without')
-    if isinstance(parts_left, list) and (without := ' '.join(v for k, v in LOST.items() if k in parts_left)): said['without'] = without
+    without = [v for k, v in LOST.items() if k in parts_left] if isinstance(parts_left, list) else []
+    if out: without.append(f'{len(out)} file(s) will be missing, because Windows cannot use their names or their paths are too long: {", ".join(map(shown, out[:3]))}{" and more" if len(out) > 3 else ""}.')
+    if without: said['without'] = ' '.join(without)
     return want, said
 
 
 def opens(store, step):
-    """Whether this version can open the unpacked history. It is tried on a copy, because opening an older one changes it, and by a program of its own: the
+    """Whether this version can open the unpacked history; an error when only the disk is too full to try it. It is tried on a copy, because opening an older one changes it, and by a program of its own: the
     store works in the current folder, and that of the app must not change while other things go on."""
     os.mkdir(TRIAL)
     shutil.copyfile(os.path.join(NEW, HISTORY), os.path.join(TRIAL, HISTORY))
@@ -263,7 +294,33 @@ def opens(store, step):
         p.kill()
         p.wait()
     shutil.rmtree(TRIAL, ignore_errors=True)
+    if p.returncode == 3: raise Refused(CRAMPED)
     return p.returncode == 0
+
+
+def settled(file, name, day):
+    """An unpacked file gets its day, by which the list of files goes, and our own copies of documents may only be read, as before the backup. No backup says where a document of Knowledge
+    came from, so it gets the mark of the internet. In this order: Windows changes nothing of a file that may only be read."""
+    if name.startswith('knowledge/originals/'):
+        try: places.mark(file)
+        except OSError as e: print('backup:', type(e).__name__, file=sys.stderr, flush=True)   # such as a disk that knows no marks
+    with contextlib.suppress(ValueError, OverflowError, OSError):   # a day that is none
+        day = datetime.datetime(*day).timestamp()
+        os.utime(file, (day, day))
+    if name.startswith(('cases/', 'knowledge/')) and '/originals/' in name: os.chmod(file, 0o400)
+
+
+def apart():
+    """Documents without the database that lists them go where nothing takes them for its own, and where LOST says they are. As in stage() of the Mac app."""
+    for name, inside in ((CASES, ''), (SHELF, 'originals')):
+        top = os.path.join(NEW, os.path.dirname(name))
+        if os.path.isfile(os.path.join(NEW, name)) or not os.path.isdir(os.path.join(top, inside)): continue
+        held, aside, n = os.path.join(NEW, 'aside'), os.path.join(top, 'aside'), 1
+        places.patient(os.rename, os.path.join(top, inside) if inside else top, held)
+        os.makedirs(top, exist_ok=True)
+        to = aside
+        while os.path.lexists(to): n += 1; to = f'{aside} ({n})'
+        places.patient(os.rename, held, to)
 
 
 def unpack(path, store, step=lambda *a, **more: None):
@@ -288,9 +345,8 @@ def unpack(path, store, step=lambda *a, **more: None):
                     to.flush()
                     os.fsync(to.fileno())
                 if (n, got.hexdigest()) != (size, digest): raise ValueError
-                with contextlib.suppress(ValueError, OverflowError, OSError):   # a day that is none
-                    day = datetime.datetime(*z.getinfo(name).date_time).timestamp()
-                    os.utime(out, (day, day))   # the list of files goes by it
+                settled(out, name, z.getinfo(name).date_time)
+        apart()
         new = os.path.join(NEW, HISTORY)
         step(what='Trying the chats of the backup…')
         if not spare.sound(new): raise Refused(CLOSED)
@@ -317,7 +373,11 @@ def leave(work):
         with open(HALF, 'w', encoding='utf-8'): pass
 
 
-def drop(): shutil.rmtree(WAITING, ignore_errors=True)
+def drop():
+    def again(do, at, e):   # Windows deletes no file that may only be read
+        with contextlib.suppress(OSError):
+            if do in (os.unlink, os.remove): os.chmod(at, 0o600); do(at)
+    shutil.rmtree(WAITING, onexc=again)
 
 
 def note(name, what):
@@ -398,7 +458,7 @@ def exchange():
 def groups():
     """{group: (what the person reads, the names that belong to it and are there)}. The spare copy belongs to the chats: alone, it would bring them back."""
     there = sorted(os.listdir())
-    return {'chats': ('Chats with their spare copy, the files made in them, Knowledge documents, notes, prompts, assistants, settings, and legal cases and skills from a Mac backup', [n for n in there if n in FOLDERS or HISTORIES.fullmatch(n) or n in ('active-model.json', 'servers.json', guard.OPENED, SESSION)]),
+    return {'chats': ('Chats with their spare copy, the files made in them, Knowledge documents, notes, prompts, assistants, settings, and legal cases and skills from a Mac backup', [n for n in there if n in FOLDERS or HISTORIES.fullmatch(n) or n == backends.ACTIVE and not download.names() or n in ('servers.json', guard.OPENED, SESSION)]),
             'backups': ('Chats and files that earlier restores have set aside', [n for n in there if n == KEPT]),
             'models': ('The downloaded AI model, or the part of it that is here', (files := [n for m in backends.MODELS for n in (download.file(m), download.part(m)) if os.path.lexists(n)]) + [download.RECORD] * bool(os.path.lexists(download.RECORD) and (files or download.begun()))),
             'logs': ('The log of the app, which holds no chat text', [LOG] if os.path.lexists(LOG) else [])}

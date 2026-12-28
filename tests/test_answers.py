@@ -310,6 +310,23 @@ class Answers(unittest.TestCase):
         self.assertTrue(page['rows'][-1][2].endswith(answers.CUT)); self.assertEqual((StandIn.open, self.saved('partial')), (0, [(None,)]))
         t.steps.clear(); self.ask(t, 'awake'); self.assertEqual((t.done()[2], StandIn.loads), ('You said awake. And more.', 2))
 
+    def test_a_question_that_waits_while_the_pc_goes_to_sleep(self):
+        """It would load the model that was just unloaded. It is asked when the PC is awake again."""
+        with unittest.mock.patch.object(backends, 'chosen', side_effect=backends.NoEngine(backends.NONE)):
+            t = self.talk(); t.waits('endless one', self.room); two = t.do(action='new')[0]['current']; t.waits('endless two', two)
+        with unittest.mock.patch.object(denbox_service.download, 'AWAKE', .8):
+            t.do(action='load'); t.until(lambda p: 'rows' in p) if not StandIn.asked else None; self.until(lambda: StandIn.open == 1)
+            t.do(action='sleep'); self.assertEqual((StandIn.open, StandIn.loads), (0, 1))
+            time.sleep(.3); self.assertEqual((StandIn.open, len(StandIn.asked)), (0, 1))
+            self.until(lambda: len(StandIn.asked) == 2); self.assertEqual(StandIn.asked[1][-1]['content'], 'endless two')
+        t.end()
+
+    def test_only_the_page_that_is_too_large_is_missing(self):
+        t = self.talk(); large = dict(stream='x' * (contract.LIMITS['answer_bytes'] + 1))
+        with unittest.mock.patch.object(answers.Answers, 'progress', lambda self, job: [dict(status='before'), large, dict(status='after')]):
+            self.ask(t, 'one'); self.assertEqual(t.until(lambda p: p.get('status') == 'before' or 'notice' in p), dict(status='before')); self.assertIn('too large', t.until(lambda p: 'notice' in p)['notice']); t.until(lambda p: p.get('status') == 'after')
+            t.done()
+
     def test_an_engine_that_does_not_stop(self):
         t = self.talk(); self.ask(t, 'endless'); t.more()
         with unittest.mock.patch.object(answers, 'SLOW', .2), unittest.mock.patch.object(StandIn, 'stop', lambda self: True):
@@ -449,6 +466,16 @@ class Answers(unittest.TestCase):
         self.ask(t, '<b>x</b>'); t.done(); kept = []
         with unittest.mock.patch.object(places, 'write', lambda path, data, picked: kept.append(data)): t.do(action='exportChat', id=self.room, format='html', path='C:\\x')
         self.assertIn(b'&lt;b&gt;x', kept[0]); self.assertNotIn(b'<b>x', kept[0])
+
+    def test_one_answer_that_cannot_be_written_holds_up_no_other(self):
+        t = self.talk(); a, b = self.ask(t, 'one')[0], None; t.done(); b = self.ask(t, 'two')[0]; t.done(); t.end()
+        store = denbox_service.system.store(str(ROOT / 'upstream/store.py'))[0]
+        try:
+            made = answers.Answers(store, denbox_service.private.Words(), None, None, None, None, None)
+            made.unsaved = {a: ('\ud83d', ''), b: ('new', '')}
+            with contextlib.redirect_stderr(open(os.devnull, 'w')): made.save()
+            self.assertEqual((list(made.unsaved), store.db.execute('select response from turns where id=?', (b,)).fetchone()), ([a], ('new',)))
+        finally: store.db.close()
 
     def test_an_answer_that_cannot_be_saved(self):
         t = self.talk()

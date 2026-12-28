@@ -1,6 +1,6 @@
 # Parity audit: DENBOX AI for Windows against the Mac app
 
-Made from [parity.json](../parity/parity.json) by `parity/audit.py`, table of 2026-12-24. Do not change this file by hand.
+Made from [parity.json](../parity/parity.json) by `parity/audit.py`, table of 2026-12-28. Do not change this file by hand.
 
 ## What this rests on
 
@@ -15,7 +15,7 @@ Made from [parity.json](../parity/parity.json) by `parity/audit.py`, table of 20
 - Run 51728228662: check, windows-2025, commit cbfc01a, with the shared files of 0.18.0: every test file, the fence, and the real window without a model; passed.
 - Run 51724996821: window, windows-2025, commit 7b579ac, with the shared files of 0.18.0: the smallest model is downloaded and answers in the real window; passed.
 
-**With the shared files of the Mac app 0.18.0**, run 51728228662 (the main checks) and run 51724996821 (the window) passed. A row that names an older run was not tried again by hand with them.
+**No run has used the shared files of the Mac app 0.19.0 yet**, which are the ones here now. With those of 0.18.0, run 51728228662 (the main checks) and run 51724996821 (the window) passed. A row that names an older run was not tried again by hand with them.
 
 A pass is a pass of the commit that its run names; a row that names an older run was not read again. All runs were on rented Windows Server 2025 machines without
 a graphics card. Never done: a PC that people use, Windows 11 or 10 itself, a screen reader, a real cloud account, the real Ollama, LM Studio or PerfLimiter, a
@@ -23,12 +23,12 @@ download of a model over a home or a metered connection, a signed build.
 
 ## Counts
 
-53 rows.
+55 rows.
 
 | Result for Windows | Rows |
 |---|---|
 | unbuilt | 18 |
-| untested | 4 |
+| untested | 6 |
 | partial | 31 |
 | implemented | 0 |
 | verified | 0 |
@@ -58,7 +58,7 @@ A run on Windows saw part of the feature. What is under "Open" was not seen ther
 - **F10 Text in pictures (Apple Vision)** (run 51555873133)
   Open: Tried only with the languages of GitHub's machine, and with made-up pictures; it knows only the languages of the person's Windows.
 - **F12 Knowledge library with citations** (run 51555873133)
-  Open: No real model has answered from a document there yet. It searches by words only; docs/proposals/meaning-search.md says what the search by meaning needs. Folder grants of W14: the first feature that asks for a folder, this one or F25, brings the window for it, keeps the real path that was allowed, can take it back, and reads and writes only through service/places.py.
+  Open: No real model has answered from a document there yet. The page of a cited PDF is not shown as a picture, as the Mac app does; the file opens in the program of the person. It searches by words only; docs/proposals/meaning-search.md says what the search by meaning needs. Folder grants of W14: the first feature that asks for a folder, this one or F25, brings the window for it, keeps the real path that was allowed, can take it back, and reads and writes only through service/places.py.
 - **F17 Model hub: search, download, check** (run 51555873133)
   Open: Only the three checked models of service/backends.py can be downloaded or opened. Search and details of GGUF models (service/hub.py) ran with made-up answers only, never against huggingface.co, and a variant that was found there cannot be downloaded. A download over a real connection ran for the smallest listed model only (window run 51712757087). GGUF instead of MLX.
 - **F18 Model doctor for own folders** (run 51555873133)
@@ -82,7 +82,7 @@ A run on Windows saw part of the feature. What is under "Open" was not seen ther
 - **F35 First start without a model** (run 51555873133, 51712757087)
   Open: A message without a model starts the download of the one that suits the PC (service/download.py, service/pick.py), and the message waits and is answered by itself; Cancel, Pause, a deleted model and a metered connection hold. Downloads over a real connection ran on GitHub's server only, never on a home connection or a metered one. The permissions of the Mac are not shown.
 - **F36 Looks and contrast** (run 51555873133)
-  Open: The looks by day and night come from the shared page and were not looked at there. High contrast is not built.
+  Open: The looks by day and night come from the shared page and were not looked at there. A contrast theme of Windows was tried only in Chrome's imitation of one, not in WebView2.
 - **F37 VoiceOver names and keyboard** (run 51555873133)
   Open: Narrator was never used, and the names that screen readers hear and the order of the focus were never checked there.
 - **F38 Disk image (on Windows: installer and portable ZIP)** (run 51555920059)
@@ -102,7 +102,7 @@ A run on Windows saw part of the feature. What is under "Open" was not seen ther
 - **X08 PerfLimiter link** (run 51555873133)
   Open: No link. PerfLimiter 0.2.0-preview.3 has no interface for other programs, so the page only names the profile that fits and opens PerfLimiter (docs/proposals/perflimiter.md); never tried with the real PerfLimiter. Giving a profile back on stop, crash and silence is simulated only (tests/companion.py).
 
-## There, and unproven on Windows (4)
+## There, and unproven on Windows (6)
 
 The code is in the app. No run on Windows has used it.
 
@@ -110,6 +110,8 @@ The code is in the app. No run on Windows has used it.
 - **X11 Denbo, the living robot on the start page (0.17)**. The page of Windows carries the module, his model and his sounds (imported from 0.17.1); he was never drawn, heard or clicked in WebView2, and what he costs on a PC was not measured.
 - **X12 A chat from a damaged history stays on the computer until it is allowed (0.17)**. tests/test_chats.py, tests/test_servers.py and tests/test_spare.py pass on a Mac. The button was never pressed in a window. A damaged history is read with the spare copy, not with the page by page reader of the Mac (rescue.py uses calls that Windows does not have), and damage to an index alone is not looked for.
 - **X13 The licences of everything in the app, from the app (0.17)**. The button only says where the folder with the licences is; it does not open it.
+- **X15 Projects with linked documents: invitation, budget and slides (Make something)**. It is unproven on Windows, and there is no PDF on Windows: the Mac app draws it with a part of macOS, so the page offers Word, Excel, PowerPoint and web page only. The service is tested with stand-ins for the model and the reader's container; the window, the two file windows, the shortcuts and the saved documents have not been seen on Windows. Only one kind of gathering can be made.
+- **X16 3D workspace: a scene with a time axis, saved in its chat**. It is unproven on Windows. The page has it since the files of 0.19.0. tests/test_scene.py passes on a Mac with stand-ins for the model and for what only Windows can check of a path. The C# code was not compiled on that Mac. Never seen in WebView2: WebGL2, on a graphics card or without one, a lost graphics process and the return of the scene after it, the two file windows, large scenes in parts, sleep, speed and memory. The suggested file name is always Scene, not the title of the scene.
 
 ## Not built for Windows (18)
 

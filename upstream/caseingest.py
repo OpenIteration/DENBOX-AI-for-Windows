@@ -4,7 +4,7 @@ Runs under the app interpreter (pypdf, python-docx, PyObjC available). Unlike th
 ordinary chat import, nothing is cut off at 18,000 characters: the whole document is
 stored page by page so later analysis can retrieve any part of it.
 """
-import re, runpy, time, types, zipfile
+import bisect, re, runpy, time, types, zipfile
 from pathlib import Path
 
 cs = types.SimpleNamespace(**runpy.run_path(str(Path(__file__).with_name('casestore.py'))))
@@ -51,16 +51,24 @@ def paragraphs(text, limit=1400):
 _reader = []   # ocr.py, once for all pages: it remembers when macOS refuses, so that a long scan does not wait at every page
 
 
-def _ocr_pdf_page(path, index):
-    """The picture of the page stays in memory. A file with it would be left behind when this is ended half way."""
+def page_picture(path, index, size=(1400, 1900)):
+    """One page of a PDF as a PNG that fits into `size`, in memory only. ValueError when the file has no such page."""
     import AppKit as A, Quartz as Q, objc
-    if not _reader:
-        _reader.append(runpy.run_path('ocr.py')['reading'])
     with objc.autorelease_pool():   # without it macOS keeps about 40 MB for each page until the program ends
         doc = Q.PDFDocument.alloc().initWithURL_(A.NSURL.fileURLWithPath_(str(path.absolute())))
-        image = doc.pageAtIndex_(index).thumbnailOfSize_forBox_((1400, 1900), 0)
+        if doc is None or not 0 <= index < doc.pageCount(): raise ValueError('There is no such page.')
+        image = doc.pageAtIndex_(index).thumbnailOfSize_forBox_(size, 0)
         rep = A.NSBitmapImageRep.imageRepWithData_(image.TIFFRepresentation())
-        page = bytes(rep.representationUsingType_properties_(A.NSBitmapImageFileTypePNG, {}))
+        return bytes(rep.representationUsingType_properties_(A.NSBitmapImageFileTypePNG, {}))
+
+
+def _ocr_pdf_page(path, index):
+    """The picture of the page stays in memory. A file with it would be left behind when this is ended half way."""
+    import objc
+    if not _reader:
+        _reader.append(runpy.run_path('ocr.py')['reading'])
+    with objc.autorelease_pool():
+        page = page_picture(path, index)
         began = time.monotonic()
         try:
             return _reader[0](page, max(0, PATIENCE - spent[0]))
@@ -482,19 +490,132 @@ def sheets(path, limit=20000):
     return out, False
 
 
+class Unknown(ValueError):
+    """A text file whose letters cannot be told. `plain` is for the owner."""
+    plain = 'This text file is not UTF-8, and how its letters are written could not be told. Save it as UTF-8 text and add it again.'
+
+
+# The letters that stand most often in a script, by which a character table is told from another one that also fits the bytes.
+_COMMON = dict(cyrillic=set('оеаинтсрвлкмдпуяы'), greek=set('αοιετσνηυρπκμλςάίόέή'), hebrew=set('יוהלאתרבשמםנ'), arabic=set('اليمنرتبةدعسوفقكهجشحأإ'), thai=set('านรอกเงมยลวดทสตะ่้ีิัชขคหพบจไุู็์ผ'))
+_TABLES = (('cp1251', 'Windows-1251', 'cyrillic'), ('koi8_r', 'KOI8-R', 'cyrillic'), ('cp866', 'DOS Cyrillic', 'cyrillic'), ('cp1253', 'Windows-1253', 'greek'),
+           ('cp1255', 'Windows-1255', 'hebrew'), ('cp1256', 'Windows-1256', 'arabic'), ('cp874', 'Windows-874', 'thai'))
+
+
+def _asian(raw):
+    """[(how well it fits, table, name)] for the tables that write a letter with two bytes. Pure guesswork is left out: a table counts by its everyday signs only."""
+    out = []
+    for table, name in (('cp932', 'Shift-JIS'), ('euc_jp', 'EUC-JP'), ('gb18030', 'GB18030'), ('big5', 'Big5'), ('cp949', 'Korean (CP949)')):
+        try: text = raw.decode(table)
+        except UnicodeDecodeError: continue
+        far = [c for c in text if ord(c) > 127]
+        kana, hangul, signs = (sum(bool(re.match(k, c)) for c in far) for k in ('[\u3040-\u30ff]', '[\uac00-\ud7a3]', '[\u4e00-\u9fff]'))
+        marks = sum(c in '，。、：；？！（）「」『』《》“”‘’・ー…　％' for c in far)
+        def usual(c, first, last):   # the everyday signs come first in the table
+            b = c.encode(table); return len(b) == 2 and first <= b[0] <= last
+        if 'JI' in name or 'JP' in name: fit = (kana + signs + marks) / len(far) if kana * 5 >= len(far) else 0
+        elif hangul: fit = (sum(usual(c, 0xb0, 0xc8) and c >= '\uac00' for c in far) + marks) / len(far) if table == 'cp949' else 0
+        else: fit = (sum(usual(c, *((0xb0, 0xd7) if table == 'gb18030' else (0xa4, 0xc6))) and '\u4e00' <= c <= '\u9fff' for c in far) + marks) / len(far) if table in ('gb18030', 'big5') else 0
+        if table == 'cp949' and fit > .97 and hangul > 7: fit += .1   # everyday Korean also fits the Chinese table; Chinese of some length never fits this one
+        out.append((fit, table, name))
+    return out
+
+
+DAMAGED = 'damaged UTF-8'
+
+
+def told(table):
+    """What is said of a text file that was no clean UTF-8, by what older() gave for it."""
+    return 'some signs of this file are damaged and could not be read; \ufffd stands in their place' if table == DAMAGED else f'file was not UTF-8; read as {table}. Check accented letters and symbols'
+
+
+def _damaged(raw):
+    """The text of a UTF-8 file in which a few bytes are damaged, or whose last letter was cut off, with \ufffd in the place of each, or ''. A letter of UTF-8 is two to four bytes that fit
+    each other, which text in an older table has by chance only: they have to be many more than the places that do not fit. Three bytes that fit say more than two."""
+    fit = [len(m) for m in re.findall(rb'[\xc2-\xdf][\x80-\xbf]|[\xe0-\xef][\x80-\xbf]{2}|[\xf0-\xf4][\x80-\xbf]{3}', raw)]
+    try: raw.decode('utf-8-sig'); return ''
+    except UnicodeDecodeError as e: cut = e.reason == 'unexpected end of data' and len(raw) - e.start < 4
+    text = raw.decode('utf-8-sig', 'replace'); bad = text.count('\ufffd') - raw.count(b'\xef\xbf\xbd')
+    return text if fit and (cut or sum({2: 1, 3: 4, 4: 8}[n] for n in fit) >= 4 * bad) else ''
+
+
+def _latin(west):
+    """The table of a neighbouring language, from what its letters look like in Windows-1252: '¿' for ż and '³' for ł in the middle of words, 'ø', 'ì' and 'è' together for Czech ř, ě and č,
+    'õ' beside 'ö' and 'á' for Hungarian ő, 'þ', 'ý' and 'ð' without the vowels of Icelandic for Turkish ş, ı and ğ. What a western language writes too is no sign of another one:
+    'ì', 'ù' and 'è' at the end of Italian words, '¿' before a Spanish question, 'm³' and a figure with '³', and the 'þ' and 'ð' of Icelandic."""
+    has = set(west.lower())
+    # Slovak and Czech: č, ď, ň, š, ž, ľ and ť, of which ľ ('¾') and ť (a byte that Windows-1252 does not have) never stand behind a letter in a western text. Their ô is one of French too
+    odd = {c for c in 'šžïò' if c in has} | ({'è'} if re.search(r'è(?=[^\W\d_])', west.lower()) else set()); after = len(set(re.findall('(?<=[^\\W\\d_])[¾\ufffd]', west)))
+    if has & set('áíýú') and not has & set('ãàâêñûùœæ') and (after and (odd or has & set('áíýúô')) or len(odd) > 2 or odd & set('šž') and odd - set('šž')) and not (after and has & set('ç')): return 'cp1250'
+    if len(has & set('ìøùèïò')) > 2 and has & set('áíý') and not has & set('åæàâêô') and (re.search(r'[øì](?=[^\W\d_])', west.lower()) or has & set('šž') and re.search(r'è(?=[^\W\d_])', west.lower())): return 'cp1250'
+    polish = re.sub(r'(?i)(?<![^\W\d_])[cdkm]?m³|\d[¹³¼]|(?<![^\W\d_³¹])¿', ' ', west)
+    if len(re.findall(r'[³¹¿¶¼\x9c\x9f](?=[a-zê³¹¿])', polish)) + len(re.findall(r'(?<=[a-z])[¿¹³ê](?=[a-z])', polish)) > 1 and has & set('³¹¿') and not has & set('áíúàèâîôûäß'): return 'cp1250'
+    if has & set('õû') and has & set('áé') and has & set('öü') and not has & set('ãçàêôîèâñ'): return 'cp1250'
+    if has & set('þýð') and has & set('çöüþ') and not has & set('áéíóúæ') and (has & set('çü') or re.search(r'þ(?!\w)', west)) and not re.search(r'(?i)\b(?:að|og|það|þú|við|með|því)\b', west): return 'cp1254'
+    return ''
+
+
 def older(raw):
-    """(text, name of the character table) for a text file that is not Unicode: Windows-1252, or Mac Roman where the bytes fit that better."""
+    """(text, name of the character table) for a text file that is not Unicode. Raises Unknown when no table fits clearly: gibberish must not pass for the file.
+    In Latin writing a letter beyond ASCII stands alone among others; in other scripts they stand in rows."""
+    if text := _damaged(raw): return text, DAMAGED
+    part = raw if len(raw) <= 200000 else raw[:raw.rfind(b'\n', 0, 200000) + 1 or 200000]   # enough to tell by
+    far = re.findall(rb'[\x80-\xff]+', part); high = sum(map(len, far))
+    if sum(len(r) for r in far if len(set(r)) > 2) * 2 > high:   # a line of dashes is no writing
+        found = []
+        for table, name, script in _TABLES:
+            try: text = part.decode(table)
+            except UnicodeDecodeError: continue
+            letters = [c for c in text if ord(c) > 127 and not c.isspace()]
+            if not letters: continue
+            fit = sum(c.lower() in _COMMON[script] for c in letters) / len(letters)
+            turned = len(re.findall(r'(?<=[^\W\d_a-zA-Z])[^\W\d_a-zA-Z]', text)); wrong = sum(a.islower() and b.isupper() for a, b in zip(text, text[1:]))
+            found.append((fit - wrong / max(1, turned) - .15 * (text.isupper() and script == 'cyrillic'), table, name))
+        found += _asian(part)
+        found.sort(key=lambda f: -f[0])
+        if found and found[0][0] >= .7 and (len(found) < 2 or found[0][0] - found[1][0] >= .08):
+            try: return raw.decode(found[0][1]), found[0][2]
+            except UnicodeDecodeError: pass
+        if high * 30 > len(part): raise Unknown(Unknown.plain)   # else a few odd signs in a text that can be read
+    if table := _latin(raw.decode('cp1252', 'replace')):
+        try: return raw.decode(table), 'Windows-' + table[2:]
+        except UnicodeDecodeError: pass
     letter = rb'(?:(?<=[A-Za-z])%s|%s(?=[a-z]))'
     mac, windows = (len(re.findall(letter % (some, some), raw)) for some in (rb'[\x87\x88\x8a\x8e\x8f\x9a\x9f]', rb'[\xc0-\xd6\xd8-\xf6\xf8-\xff]'))
-    if mac <= windows:
+    inside = len(re.findall(rb'(?<=[a-z])[\xe0-\xf4\xf6-\xfe](?=[a-z])', raw))   # accents and capitals in Mac Roman, which do not stand between small letters
+    if west := mac <= windows or inside * 3 >= mac:
         try:
             return raw.decode('cp1252'), 'Windows-1252'
         except UnicodeDecodeError:
             pass
+        if west and re.search(rb'(?<=[A-Za-z\xc0-\xff])[\x8d\x8f\x9d]', raw):   # Ť, Ź and ť: no letters of Mac Roman when most others are those of Windows
+            try: return raw.decode('cp1250'), 'Windows-1250'
+            except UnicodeDecodeError: pass
     try:
         return raw.decode('mac_roman'), 'Mac Roman'
     except UnicodeDecodeError:
         return raw.decode('latin-1'), 'Latin-1'
+
+
+def decoded(path):
+    """(text of a plain file, the older table of letters it had to be read with, or '')"""
+    raw = path.read_bytes()
+    try: return raw.decode('utf-16' if raw[:2] in (b'\xff\xfe', b'\xfe\xff') else 'utf-8-sig'), ''
+    except UnicodeDecodeError: return older(raw) if raw[:2] not in (b'\xff\xfe', b'\xfe\xff') else (raw.decode('utf-16', 'replace'), 'damaged UTF-16')
+
+
+def starts(path, pieces):
+    """Where in a file without pages each of these pieces begins: the line of a text, Markdown or CSV file, the paragraph or table row of a Word file, counted
+    from 1. pieces: all the text read_pages() gave, in order, cut anywhere. Only spaces and line ends differ from the file, so the other characters are counted.
+    None for other kinds of files, and when the pieces are not the whole text."""
+    path, ext = Path(path), Path(path).suffix.lower()
+    if ext == '.docx': units = word(path)
+    elif ext in ('.txt', '.md', '.csv'): units = re.split(r'\r\n|\n|\r', decoded(path)[0])
+    else: return None
+    solid, ends, at, out = lambda s: len(''.join(s.split())), [], 0, []
+    for u in units: at += solid(u); ends.append(at)
+    whole, at = at, 0
+    for p in pieces: out.append(bisect.bisect_right(ends, at) + 1); at += solid(p)
+    return out if at == whole else None
 
 
 def read_pages(path):
@@ -541,12 +662,8 @@ def read_pages(path):
     if ext == '.docx':
         return [[q for item in word(path) for q in paragraphs(item)]], '; '.join(filter(None, ('Word files have no fixed pages; all text is page 1', not_read(path))))
     if ext in ('.txt', '.md', '.csv'):
-        raw = path.read_bytes()
-        try:
-            text = raw.decode('utf-16' if raw[:2] in (b'\xff\xfe', b'\xfe\xff') else 'utf-8-sig')
-        except UnicodeDecodeError:
-            text, table = older(raw)
-            notes.append(f'file was not UTF-8; read as {table}. Check accented letters and symbols')
+        text, table = decoded(path)
+        if table: notes.append(told(table))
         if ext == '.csv':   # one passage per row, so that a value stays in one line with its label
             return [[q for row in text.splitlines() if row.strip() for q in paragraphs(row)]], '; '.join(notes)
         return [paragraphs(text)], '; '.join(notes)

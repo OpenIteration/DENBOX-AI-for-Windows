@@ -1,15 +1,15 @@
 # DENBOX AI for Windows
 
-> **[The first preview, v0.1.0, is on the Releases page](https://github.com/OpenIteration/DENBOX-AI-for-Windows/releases/tag/v0.1.0).**
+> **The previews are on the [Releases page](https://github.com/OpenIteration/DENBOX-AI-for-Windows/releases).** The files here are those of v0.2.0.
 > It is not signed, so Windows warns before running it. It was tested only on GitHub's Windows Server 2025, and on no real PC.
 
 A private AI workspace that runs language models on your own PC. This is the Windows version of
 [DENBOX AI](https://github.com/OpenIteration/DENBOX-AI), built as its own product.
 
-**Status: a first preview, still being built.** Before you use any of it, please know:
+**Status: an early preview, still being built.** Before you use any of it, please know:
 
 - **Tested only on GitHub's Windows Server 2025 on x64.** There the checks of this repository build the app, test it, use the real window and ask a real model.
-- **The shared files are those of the Mac app 0.18.0**, a version whose code is public but which was not released as an app. With them the checks of this repository passed on that server: run 51728228662 (the main checks) and run 51724996821 (the window). The speed and memory figures, and the answers of the three models, are from earlier builds with the files of 0.17.1.
+- **The shared files are those of the Mac app 0.19.0.** The checks of this repository have not yet run with them on that server. With those of 0.18.0 they passed there: run 51728228662 (the main checks) and run 51724996821 (the window). The speed and memory figures, and the answers of the three models, are from earlier builds with the files of 0.17.1.
 - **Nobody has tried it on a real PC.** Not on Windows 11, and not on Windows 10.
 - **Nothing is signed.** Windows warns before running it, and **Smart App Control blocks it**: with Smart App Control on, it cannot run.
 - **It needs Microsoft's Visual C++ Redistributable**, which many PCs have. DENBOX AI does not come with it; if it is missing, the app says so and names Microsoft's page.
@@ -28,13 +28,15 @@ A private AI workspace that runs language models on your own PC. This is the Win
 | Getting the model: the first message starts the download from huggingface.co, 0.6 to 2.5 GB depending on the PC, with progress and Cancel | Tried there with the smallest model and a real download, also with Cancel and a connection that was cut |
 | Projects, notes, prompts, assistants, new versions of an answer, search | Compared on Windows with chats of the Mac app, by a test with a stand-in for the model. Not yet tried by hand in the window |
 | Files in a message: PDF, Word, Excel, PowerPoint, text, and the text in pictures | Read there by tests. In the window, the smallest model was asked about a PDF and a picture |
+| Linked documents: an invitation, a budget and slides made from a brief and a cost sheet, which change together. Saved as Word, Excel, PowerPoint or a web page; no PDF | Built. Tested on a Mac with stand-ins only, and never seen on Windows |
+| 3D workspace: a scene with a time axis and movements, saved in its chat | Built. Tested on a Mac with stand-ins only, and never seen on Windows |
 | Knowledge: answers from your own documents, with file and page below them. It finds documents by their words, not yet by meaning | Tested there with a stand-in for the model. In the window only earlier. No real model has answered from a document there yet |
 | Answers from Ollama or LM Studio, if you run one on the same PC and connect it | Built. Tried with made-up servers only |
 | Answers from a cloud model through Hugging Face, with your own account, after your yes to the exact text each time | Written, but not yet part of the app as it is built, which says so. Tried on a Mac and in a check on Windows with a made-up provider only, never with a real account |
 
 ## What does not work on Windows yet
 
-Answers from legal cases, understanding or making pictures, film and music, voice, plugins and connections, the coding agent, the
+Saving a PDF, answers from legal cases, understanding or making pictures, film and music, voice, plugins and connections, the coding agent, the
 code workspace and the terminal, computer use, browsing, scheduled tasks, and the tasks that DENBOX does alone, which are being built for the Mac app. Buttons for these are not shown, and pages of
 Preferences about them say so. In the app, Help lists them under **What Windows cannot do yet**.
 

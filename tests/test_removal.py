@@ -1,6 +1,6 @@
 """Removal of data, and what else happens while a backup is made or checked (service/backup.py). The data and the programs that are ended by force are those of test_backup.py; they are
 two files so that both can run side by side."""
-import contextlib, itertools, os, pathlib, shutil, subprocess, sys, threading, time, unittest, zipfile
+import contextlib, itertools, json, os, pathlib, shutil, subprocess, sys, threading, time, unittest, zipfile
 from unittest import mock
 
 from test_service import ROOT, STORE, ask
@@ -147,6 +147,12 @@ class Remove(test_backup.Data):
             pathlib.Path(name).parent.mkdir(parents=True, exist_ok=True)
             pathlib.Path(name).write_text('x')
         self.start()
+
+    def test_the_choice_of_a_model_goes_with_the_model(self):
+        """The record of a downloaded model stays when only the chats are removed, or nothing would answer although the model is still there."""
+        there = lambda group: 'active-model.json' in next(g['items'] for g in backup.removable() if g['group'] == group)
+        for record, chats in ((dict(runtime='llama-cpu', path=os.path.abspath(download.file(backends.MODELS[0]))), False), (dict(runtime='llama-cpu', path='C:\\mine.gguf'), True), (dict(runtime='cloud', model='a/b:c'), True), (dict(runtime='ollama', model='x'), True), ('x', True)):
+            with self.subTest(record): pathlib.Path('active-model.json').write_text(json.dumps(record)); self.assertEqual(there('chats'), chats)
 
     def test_only_what_was_chosen(self):
         """Each choice alone, and all together, on the same data. What belongs to nobody's choice always stays."""

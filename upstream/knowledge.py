@@ -23,6 +23,7 @@ SCHEMA = """
 create table if not exists docs(id integer primary key, name text, sha256 text unique, bytes integer, ext text,
   pages integer, passages integer, added real, stored text, note text default '', meaning integer default 1);
 create table if not exists chunks(id integer primary key, doc integer, page integer, n integer, text text);
+create table if not exists places(chunk integer primary key, line integer);
 create table if not exists sentences(chunk integer, vec blob);
 create index if not exists sentences_by_chunk on sentences(chunk);
 create index if not exists chunks_by_doc on chunks(doc, page, n);
@@ -48,9 +49,34 @@ def connect():
     try: db.execute('pragma journal_mode=wal'); db.execute('pragma secure_delete=on'); db.executescript(SCHEMA)
     except UnicodeDecodeError: raise sqlite3.DatabaseError('malformed database schema (a name in it is not text)') from None   # damage like any other
     os.chmod(ROOT / 'knowledge.db', 0o600)
-    try: index_pairs(db)
+    try: columns(db); index_pairs(db)
     except sqlite3.Error: pass   # a full disk, another program is writing, or a damaged index: Knowledge opens as it is, and the next time tries again
     return db
+
+
+def columns(db):
+    """What came after the first version: the number of a document among those of its name (`same`)."""
+    have = lambda: 'same' in {r[1] for r in db.execute('pragma table_info(docs)')}
+    if not have():
+        try: db.execute('alter table docs add column same integer')
+        except sqlite3.OperationalError:
+            if not have(): raise   # else the process that adds files was quicker
+    if db.execute('select 1 from docs where same is null').fetchone():
+        with db:
+            db.execute('begin immediate')
+            for doc, name in db.execute('select id,name from docs where same is null order by id').fetchall():
+                db.execute('update docs set same=? where id=?', (_same(db, name), doc))
+
+
+def _same(db, name):
+    """The number of a new document among those of its name. A number is given out once, so that “budget.txt (2)” in an old answer never means another file; only when
+    no file of the name is left does the next one get the name without a number. A document that was removed leaves no name behind, only a fingerprint of it."""
+    name = str(name); key = 'same.' + hashlib.sha256(name.casefold().encode('utf-8', 'replace')).hexdigest()[:24]
+    was = db.execute('select v from settings where k=?', (key,)).fetchone(); was = was[0] if was and type(was[0]) is int else 0
+    used = [n for other, n in db.execute('select name,same from docs where same is not null') if str(other).casefold() == name.casefold()]
+    new = max([was, *used]) + 1 if used else 1
+    db.execute('insert or replace into settings(k,v) values(?,?)', (key, max(was, new)))
+    return new
 
 
 def index_pairs(db):
@@ -272,17 +298,18 @@ def add(db, source, name=None, reader=None, step=lambda s: None):
             pages, note = reader.read_pages(stored)
         except Refused:
             raise
-        except Exception:
-            raise Refused('%s could not be read. It may be damaged or protected by a password.' % name)
+        except Exception as e:
+            raise Refused('%s: %s' % (name, e.plain) if hasattr(e, 'plain') else '%s could not be read. It may be damaged or protected by a password.' % name)
         parts = passages(pages)
         if not parts and not cs.later(note):   # a picture macOS refused to read just now is kept, to be read again
             raise Refused('%s has no text that could be read.' % name)
+        lines = _lines(reader, stored, parts)
         vectors, meaning = _vectors(parts, name, step)
         with db:
             now = time.time(); seen(db, now)
-            doc = db.execute('insert into docs(id,name,sha256,bytes,ext,pages,passages,added,stored,note,meaning) values(?,?,?,?,?,?,?,?,?,?,?)',
-                             (number(db, 'docs'), name, digest, size, ext, len(pages), len(parts), now, stored.name, note or '', int(meaning))).lastrowid
-            _index(db, doc, parts, vectors, meaning)
+            doc = db.execute('insert into docs(id,name,sha256,bytes,ext,pages,passages,added,stored,note,meaning,same) values(?,?,?,?,?,?,?,?,?,?,?,?)',
+                             (number(db, 'docs'), name, digest, size, ext, len(pages), len(parts), now, stored.name, note or '', int(meaning), _same(db, name))).lastrowid
+            _index(db, doc, parts, vectors, meaning, lines)
         return db.execute('select * from docs where id=?', (doc,)).fetchone(), True
     except BaseException:
         if stored.exists():
@@ -305,9 +332,17 @@ def _vectors(parts, name, step):
     return vectors, meaning
 
 
-def _index(db, doc, parts, vectors, meaning):
-    for (page, n, text), vs in zip(parts, vectors):
+def _lines(reader, path, parts):
+    """The line or paragraph of the file in which each passage begins; None for each where the pages say enough or it cannot be told."""
+    try: found = reader.starts(path, [text for _, _, text in parts])
+    except Exception: found = None   # it only helps to find the place
+    return found or [None] * len(parts)
+
+
+def _index(db, doc, parts, vectors, meaning, lines):
+    for (page, n, text), vs, line in zip(parts, vectors, lines):
         cid = db.execute('insert into chunks(doc,page,n,text) values(?,?,?,?)', (doc, page, n, text)).lastrowid
+        if line: db.execute('insert or replace into places(chunk,line) values(?,?)', (cid, line))
         db.execute('insert into chunk_index(rowid,text) values(?,?)', (cid, indexed(text)))
         if meaning:
             db.executemany('insert into sentences(chunk,vec) values(?,?)', [(cid, v) for v in vs])
@@ -317,6 +352,7 @@ def _forget(db, doc):
     """The passages of a document go; the document stays."""
     for (cid,) in db.execute('select id from chunks where doc=?', (doc,)).fetchall():
         db.execute('delete from chunk_index where rowid=?', (cid,))
+    db.execute('delete from places where chunk in (select id from chunks where doc=?)', (doc,))
     db.execute('delete from sentences where chunk in (select id from chunks where doc=?)', (doc,))
     db.execute('delete from chunks where doc=?', (doc,))
 
@@ -327,8 +363,9 @@ def read_again(db, row, reader=None, step=lambda s: None):
     name, waits = row['name'], set(cs.later(row['note']))
     step('Reading %s again' % name)
     reader = reader or types.SimpleNamespace(**runpy.run_path('caseingest.py'))
+    copy = original(db, row['id'])
     try:
-        pages, note = reader.read_pages(original(db, row['id']))
+        pages, note = reader.read_pages(copy)
     except Refused:
         raise
     except Exception:
@@ -336,12 +373,13 @@ def read_again(db, row, reader=None, step=lambda s: None):
     if not set(cs.later(note)) < waits:
         raise Refused('macOS still could not read all of %s. It is kept; press Read again in a few minutes.' % name)
     parts = passages(pages)
+    lines = _lines(reader, copy, parts)
     vectors, meaning = _vectors(parts, name, step)
     with db:   # the reading takes a while: the document may have been removed meanwhile
         if not db.execute('update docs set pages=?,passages=?,note=?,meaning=? where id=?', (len(pages), len(parts), note or '', int(meaning), row['id'])).rowcount:
             raise Refused('%s was removed while it was being read again, so nothing was added.' % name)
         _forget(db, row['id'])
-        _index(db, row['id'], parts, vectors, meaning)
+        _index(db, row['id'], parts, vectors, meaning, lines)
     return db.execute('select * from docs where id=?', (row['id'],)).fetchone(), False
 
 
@@ -389,12 +427,27 @@ def tidy(db, age=120):
 
 
 def names(db):
-    """{document number: its name as shown}. Two different files can have the same name; a later one gets a number behind it."""
+    """{document number: its name as shown}. Two different files can have the same name; a later one gets a number behind it, and keeps it."""
     count, out = {}, {}
-    for doc, name in db.execute('select id,name from docs order by id'):
-        n = count[name.casefold()] = count.get(name.casefold(), 0) + 1
-        out[doc] = name if n == 1 else '%s (%d)' % (name, n)
+    for row in map(dict, db.execute('select * from docs order by id')):
+        key = str(row['name']).casefold(); count[key] = count.get(key, 0) + 1
+        n = row.get('same') or count[key]   # not numbered yet: the disk is full
+        out[row['id']] = row['name'] if n == 1 else '%s (%d)' % (row['name'], n)
     return out
+
+
+def day(added, clock=False):
+    t = time.localtime(added)
+    return '%d %s %d' % (t.tm_mday, 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split()[t.tm_mon - 1], t.tm_year) + (' at %02d:%02d' % (t.tm_hour, t.tm_min) if clock else '')
+
+
+def still(db, sha):
+    """What became of a document since an answer cited it: dict(state: '', 'removed', 'missing' or 'changed'; doc: its number; newer: files of
+    the same name that were added after it, as [(name, day)])."""
+    row = db.execute('select * from docs where sha256=?', (str(sha),)).fetchone()
+    if not row: return dict(state='removed', doc=None, newer=[])
+    shown = names(db)
+    return dict(state=state(row), doc=row['id'], newer=[(shown[r['id']], day(r['added'])) for r in db.execute('select * from docs where added>? order by added', (row['added'],)) if str(r['name']).casefold() == str(row['name']).casefold()])
 
 
 def listing(db):
@@ -444,32 +497,69 @@ def search(db, query, limit=SHOWN, docs=None, lost=None):
     `docs`: document numbers to search in (an assistant's documents); None searches all.
     A document whose kept copy is missing or changed is left out, because what it says can no longer be checked;
     `lost`, a dict, receives its name and 'missing' or 'changed'."""
-    only, keep = '', ()
-    if docs is not None:
-        keep = tuple(int(d) for d in docs)[:500]
-        if not keep:
-            return []
-        only = ' and rowid in (select id from chunks where doc in (%s))' % ','.join('?' * len(keep))
+    keep = None if docs is None else [int(d) for d in docs][:500]
+    if keep is not None and not keep:
+        return []
+    terms, q, states, out, left = words(query), vector(query), {}, [], set()
+    while True:   # passages of a lost document must not take the places of others: then the ranking is made again without it
+        out, gone = [], False
+        for cid, had, close in _ranked(db, terms, q, keep, left):
+            if len(out) >= limit:
+                break
+            row = db.execute('select c.*,p.line,d.name,d.ext,d.note,d.pages,d.sha256,d.added from chunks c join docs d on d.id=c.doc left join places p on p.chunk=c.id where c.id=?', (cid,)).fetchone()
+            if row and row['doc'] not in states:
+                states[row['doc']] = state(db.execute('select * from docs where id=?', (row['doc'],)).fetchone())
+                if states[row['doc']]:
+                    gone = True
+                    if lost is not None: lost[names(db).get(row['doc'], row['name'])] = states[row['doc']]
+            if row and not states[row['doc']]:
+                row = dict(row)
+                note = row.pop('note')
+                out.append(dict(row, gaps=gaps(note), unseen=cs.unseen(note), pictured=cs.pictured(note, row.pop('pages')), words=had, close=round(close, 3)))
+        if not gone or len(out) >= limit:
+            break
+        for r in db.execute('select * from docs').fetchall() if not left else ():   # the others with these words that are quickly known to be lost, at once
+            if r['id'] not in states and (keep is None or r['id'] in keep) and (what := state(r, full=False)) and _has(db, r['id'], terms):
+                states[r['id']] = what
+                if lost is not None: lost[names(db).get(r['id'], r['name'])] = what
+        left |= {d for d, what in states.items() if what}
+    shown, alike = names(db), {}
+    for p in out: alike.setdefault(str(p['name']).casefold(), {})[p['doc']] = p['added']
+    for p in out:
+        others = alike[str(p['name']).casefold()]
+        p['base'], p['name'] = p['name'], shown.get(p['doc'], p['name'])
+        if len(others) > 1:   # files of one name: the day tells which one is newer
+            p['dated'] = day(p['added'], len({day(a) for a in others.values()}) < len(others))
+    return out
+
+
+def _has(db, doc, terms):
+    try: return bool(terms and db.execute('select 1 from chunk_index where chunk_index match ? and rowid in (select id from chunks where doc=?) limit 1', (' OR '.join(map(asked, terms)), doc)).fetchone())
+    except sqlite3.OperationalError: return False
+
+
+def _ranked(db, terms, q, keep, left):
+    """[(passage, how many of the words it has, how close its nearest sentence is)], best first. keep: the documents to look in, or None for all; left: those to leave out."""
     import numpy as np
+    listed = lambda docs: '(%s)' % ','.join(str(int(d)) for d in docs)
+    only = ' and '.join((['doc in ' + listed(keep)] if keep is not None else []) + (['doc not in ' + listed(left)] if left else []))
+    only = only and '(select id from chunks where %s)' % only
     score, covered, near = {}, {}, {}
-    terms = words(query)
     for t in terms:
         try:
-            for (cid,) in db.execute('select rowid from chunk_index where chunk_index match ?' + only, (asked(t),) + keep):
+            for (cid,) in db.execute('select rowid from chunk_index where chunk_index match ?' + (only and ' and rowid in ' + only), (asked(t),)):
                 covered[cid] = covered.get(cid, 0) + 1
         except sqlite3.OperationalError:
             pass
     if terms:
         try:
-            hits = db.execute('select rowid from chunk_index where chunk_index match ?' + only + ' order by bm25(chunk_index) limit 80',
-                              (' OR '.join(map(asked, terms)),) + keep).fetchall()
+            hits = db.execute('select rowid from chunk_index where chunk_index match ?' + (only and ' and rowid in ' + only) + ' order by bm25(chunk_index) limit 80',
+                              (' OR '.join(map(asked, terms)),)).fetchall()
         except sqlite3.OperationalError:
             hits = []
         for k, (cid,) in enumerate(hits):
             score[cid] = score.get(cid, 0) + 1 / (8 + k)
-    q = vector(query)
-    rows = (db.execute('select chunk,vec from sentences' + (' where chunk in (select id from chunks where doc in (%s))' % ','.join('?' * len(keep)) if keep else ''), keep).fetchall()
-            if q is not None else [])
+    rows = db.execute('select chunk,vec from sentences' + (only and ' where chunk in ' + only)).fetchall() if q is not None else []
     if rows:
         m = np.frombuffer(b''.join(r[1] for r in rows), dtype=np.float32).reshape(len(rows), -1)
         mid = centre(db)
@@ -487,25 +577,11 @@ def search(db, query, limit=SHOWN, docs=None, lost=None):
                     break
         for k, cid in enumerate(near):
             score[cid] = score.get(cid, 0) + 1.2 / (8 + k)
-    out, states, shown = [], {}, names(db)
-    for cid in sorted(score, key=lambda c: -score[c]):
-        if len(out) >= limit:
-            break
-        row = db.execute('select c.id,c.page,c.n,c.text,d.name,d.id as doc,d.ext,d.note,d.pages from chunks c join docs d on d.id=c.doc where c.id=?', (cid,)).fetchone()
-        if row:
-            row = dict(row, name=shown.get(row['doc'], row['name']))
-        if row and row['doc'] not in states:
-            states[row['doc']] = state(db.execute('select * from docs where id=?', (row['doc'],)).fetchone())
-            if states[row['doc']] and lost is not None:
-                lost[row['name']] = states[row['doc']]
-        if row and not states[row['doc']]:
-            row = dict(row)
-            note = row.pop('note')
-            out.append(dict(row, gaps=gaps(note), unseen=cs.unseen(note), pictured=cs.pictured(note, row.pop('pages')), words=covered.get(cid, 0), close=round(near.get(cid, -1.0), 3)))
-    return out
+    return [(cid, covered.get(cid, 0), near.get(cid, -1.0)) for cid in sorted(score, key=lambda c: -score[c])]
 
 
 UNITS = {'.pdf': 'page', '.pptx': 'slide', '.xlsx': 'sheet'}
+COUNTED = {'.txt': 'line', '.md': 'line', '.csv': 'line', '.docx': 'paragraph'}
 
 
 def where(p):
@@ -514,14 +590,20 @@ def where(p):
     return p['name'] + (', %s %d' % (unit, p['page']) if unit else '')
 
 
+def spot(p):
+    """What where() leaves open: ', line 12' in a file without pages, and the day it was added when another file of its name was found too."""
+    unit = COUNTED.get(p['ext'])
+    return ((', %s %d' % (unit, p['line']) if p.get('line') else ', passage %d' % p['n'] if p.get('n') else '') if unit else '') + (', added ' + p['dated'] if p.get('dated') else '')   # a passage number: added before lines were counted
+
+
 def gaps(note):
     """The pages of which parts could not be read, from the note caseingest.py wrote; a picture is page 1."""
     return cs.gaps(note)
 
 
 def place(p):
-    """where(), and whether parts of that page could not be read."""
-    return where(p) + (' · parts of this %s could not be read' % UNITS.get(p['ext'], 'picture') if p['page'] in p.get('gaps', ()) else '')
+    """The exact place, and whether parts of that page could not be read."""
+    return where(p) + spot(p) + (' · parts of this %s could not be read' % UNITS.get(p['ext'], 'picture') if p['page'] in p.get('gaps', ()) else '')
 
 
 def marked(p):
@@ -557,7 +639,7 @@ def block(found):
 
 RULE = ('Answer only from the numbered passages from the owner\'s documents, given below the question. After each statement, put the number of the passage '
         'it comes from in square brackets, like [2]. If the passages do not contain the answer, say exactly that and do not answer from '
-        'general knowledge. Never invent a passage number.')
+        'general knowledge. If passages disagree, say so and give what each of them says, with its number, its file and the day it was added if that is shown. Never invent a passage number.')
 
 
 def nothing(db, docs=None):
@@ -604,32 +686,78 @@ def placeless(answer, cited):
     """The answer without the places it rightly names: "page 3" when a cited passage is from page 3, and the names of the cited files.
     The number of a page is on no page as text, so it would be reported as not found. Any other page number stays and is reported."""
     for name in sorted({p['name'] for p in cited}, key=len, reverse=True): answer = answer.replace(name, ' ')   # "a.txt (2)" before "a.txt"
-    places = {(UNITS[p['ext']], p['page']) for p in cited if p['ext'] in UNITS}
+    places = {(UNITS[p['ext']], p['page']) for p in cited if p['ext'] in UNITS} | {(COUNTED[p['ext']], p.get('line')) for p in cited if p['ext'] in COUNTED}
     def keep(m):
         unit = m[1].lower().rstrip('s'); return re.sub(r'\d+', lambda n: ' ' if (unit, int(n[0])) in places else n[0], m[0])
-    return re.sub(r'\b(pages?|slides?|sheets?)\s+\d{1,5}(?![\d.,]*\d)(?:(?:\s*,\s*|\s+(?:and|or)\s+)\d{1,5}(?![\d.,]*\d))*', keep, answer, flags=re.I)
+    return re.sub(r'\b(pages?|slides?|sheets?|lines?|paragraphs?)\s+\d{1,5}(?![\d.,]*\d)(?:(?:\s*,\s*|\s+(?:and|or)\s+)\d{1,5}(?![\d.,]*\d))*', keep, answer, flags=re.I)
+
+
+NUMBER = r'\d+(?:[.,]\d+)*'
+
+
+def credited(answer, found, good):
+    """[(number, passages cited for it)] for the numbers an answer states. Where the citations of a sentence follow its statements, each belongs to the numbers since
+    the one before; else all of the sentence count. A sentence without a citation has the next one in its line, or all that the answer cites."""
+    out = []
+    unlisted = re.sub(r'(?m)^[ \t]*(?:#{1,6}[ \t]+)?(?:\*\*)?\d{1,3}[.)](?=\*\*|[ \t]+\S)', ' ', answer)   # the numbers of a list are not statements
+    for line in placeless(unlisted, [found[n - 1] for n in good]).split('\n'):
+        parts = [[(m[1] and int(m[1]), m[0]) for m in re.finditer(r'\[(\d{1,2})\]|' + NUMBER, s)] for s in re.split(r'(?<=[.!?;])\s+(?!\[\d{1,2}\])', line)]
+        for k, part in enumerate(parts):
+            groups, cites = [[[], []]], [n for n, _ in part if n]
+            for n, said in part:
+                if n is None and groups[-1][1]: groups.append([[], []])
+                groups[-1][n is not None].append(said if n is None else n)
+            if not cites:
+                later = [n for n, _ in sum(parts[k + 1:], [])]
+                start = next((i for i, n in enumerate(later) if n), len(later)); end = next((i for i in range(start, len(later)) if later[i] is None), len(later))
+                cites = later[start:end]
+            if part and not (part[0][0] is None and part[-1][0]): groups = [[[said for n, said in part if n is None], cites]]
+            for numbers, beside in groups:
+                beside = [n for n in dict.fromkeys(beside) if n in good] or good
+                out += [(t, beside) for t in numbers]
+    return list(dict.fromkeys((t, tuple(b)) for t, b in out))
+
+
+def doubts(answer, found, good):
+    """(numbers and quotations that no cited passage has, [(what is said, passages that have it, passages cited for it)])."""
+    have = [set(re.findall(NUMBER, (p['text'] + ' ' + p.get('dated', '')).lower())) for p in found]
+    nowhere, moved = [], []
+    for t, beside in credited(answer, found, good):
+        has = [n for n, held in enumerate(have, 1) if t in held]
+        if not has: nowhere.append(t)
+        elif not set(has) & set(beside): moved.append((t, has, beside))
+    quotes, wrong = misplaced(answer, found, good)
+    return list(dict.fromkeys(nowhere)) + ['“%s”' % q[:60] for q in quotes], moved + [('“%s”' % q[:60], has, beside) for q, has, beside in wrong]
+
+
+def cites(answer, found):
+    """(the numbers of given passages that an answer cites, those of no given passage), each once, in its order."""
+    cited = [int(n) for n in dict.fromkeys(re.findall(r'\[(\d{1,2})\]', answer))]
+    return list(dict.fromkeys(n for n in cited if 1 <= n <= len(found))), [n for n in cited if not 1 <= n <= len(found)]
+
+
+def twins(found, good):
+    """The first passage of each file that was found, is not cited and has the name of a cited one."""
+    docs, bases, out = {found[n - 1].get('doc') for n in good}, {found[n - 1].get('base', '').casefold() for n in good if found[n - 1].get('dated')}, {}
+    for n, p in enumerate(found, 1):
+        if p.get('dated') and p['doc'] not in docs and p['base'].casefold() in bases: out.setdefault(p['doc'], n)
+    return list(out.values())
 
 
 def checked(answer, found):
     """Lines to add below an answer: the sources it cited, and anything in it that the cited passages do not back.
     Checks numbers and quotations only; whether a sentence means what its passage says is for the owner to judge."""
-    cited = [int(n) for n in re.findall(r'\[(\d{1,2})\]', answer)]
-    good = [n for n in dict.fromkeys(cited) if 1 <= n <= len(found)]
-    wrong = [n for n in dict.fromkeys(cited) if not 1 <= n <= len(found)]
+    good, wrong = cites(answer, found)
     lines = []
     if good:
         lines.append('**Sources**\n')
         lines += ['- [%d] %s' % (n, place(found[n - 1])) for n in sorted(good)]
         lines.append('')
-        source = ' '.join(found[n - 1]['text'] for n in good).lower()
-        have = set(re.findall(r'\d+(?:[.,]\d+)*', source))
-        unlisted = re.sub(r'(?m)^[ \t]*(?:#{1,6}[ \t]+)?(?:\*\*)?\d{1,3}[.)](?=\*\*|[ \t]+\S)', ' ', answer)   # the numbers of a list are not statements
-        body = placeless(re.sub(r'\[\d{1,2}\]', ' ', unlisted), [found[n - 1] for n in good])
-        extra = [t for t in dict.fromkeys(re.findall(r'\d+(?:[.,]\d+)*', body)) if t not in have and t.rstrip('.,') not in have]
-        quotes, moved = misplaced(answer, found, good)
-        if extra or quotes:
-            lines.append('*Not found in the cited passages: %s. Check these before relying on them.*' % ', '.join(extra + ['“%s”' % q[:60] for q in quotes]))
-        lines += ['*“%s” is in %s, not in %s.*' % (q[:60], ' and '.join('[%d] %s' % (n, where(found[n - 1])) for n in has[:3]), ', '.join('[%d]' % n for n in beside)) for q, has, beside in moved]
+        extra, moved = doubts(answer, found, good)
+        if extra:
+            lines.append('*Not found in the cited passages: %s. Check these before relying on them.*' % ', '.join(extra))
+        lines += ['*%s is in %s, not in %s.*' % (said, ' and '.join('[%d] %s' % (n, where(found[n - 1])) for n in has[:3]), ', '.join('[%d]' % n for n in beside)) for said, has, beside in moved]
+        lines += ['*Also found, but not cited: [%d] %s. It has the name of a cited file and may say something else.*' % (n, place(found[n - 1])) for n in twins(found, good)]
     else:
         lines.append('*This answer cites no passage. Passages looked at: %s.*' % '; '.join(dict.fromkeys(where(p) for p in found)))
     if wrong:
@@ -643,14 +771,38 @@ def checked(answer, found):
     return '\n\n' + '\n'.join(lines).strip()
 
 
-OWN = re.compile(r'\n*^(?:\*\*Sources\*\*(?=[ \t]*(?:\n+- \[\d{1,2}\] |\s*\Z))|\*Not read yet: “|\*This answer cites no passage|\*Not found in the cited passages|\*Parts of (?:pages? \d|“)|\*Not used: “|\*Not all of “|\*“[^*\n]*: This text was read from a picture|\*\[\d{1,2}\](?:, \[\d{1,2}\])* do(?:es)? not refer to a passage)[\s\S]*', re.M)
+OWN = re.compile(r'\n*^(?:\*\*Sources\*\*(?:[ \t]*\n+- (?:\[\d{1,2}\])+ [^\n]*(?:\n- (?:\[\d{1,2}\])+ [^\n]*)*|\s*\Z)|(?:\*Not read yet: “|\*This answer cites no passage|\*Not found in the cited passages|\*Parts of (?:pages? \d|“)|\*Not used: “'
+                 r'|\*Not all of “|\*“[^*\n]*: This text was read from a picture|\*\[\d{1,2}\](?:, \[\d{1,2}\])* do(?:es)? not refer to a passage|\*Also found, but not cited: \[|\*(?:“[^*\n]{1,64}”|\d[\d.,]*) is in \[\d{1,2}\] )[^\n]*)\n*', re.M)
+
+
+def spread(answer, count):
+    """[1, 2] and [1-3] as [1][2] and [1][2][3], outside code. A range that goes past the given passages gives only its two ends."""
+    def each(m):
+        ns = []
+        for a, b in re.findall(r'(\d+)(?:\s*[-–—]\s*(\d+))?', m[1]):
+            a, b = int(a), int(b or a); ns += range(a, b + 1) if a <= b <= count else dict.fromkeys((a, b))
+        return ''.join('[%d]' % n for n in dict.fromkeys(ns))
+    return ''.join(s if i % 2 else re.sub(r'\[([1-9]\d?(?:\s*(?:[,;&–—-]|and)\s*[1-9]\d?)+)\](?!\()', each, s) for i, s in enumerate(re.split(r'(```[\s\S]*?(?:```|\Z)|`[^`\n]+`)', answer)))
+
+
+def bare(answer, found):
+    """What the model said: its citations in one form, and without anything it wrote in the app's own note format (it copies that from earlier answers)."""
+    return OWN.sub('\n\n', spread(answer, len(found))).strip('\n').rstrip()
 
 
 def finished(answer, found):
-    """The answer as the owner sees it: anything the model wrote in the app's own note format is removed first
-    (it copies them from earlier answers), then the app's own check is added."""
-    answer = OWN.sub('', answer).rstrip()
+    """The answer as the owner sees it, with the app's own check below it."""
+    answer = bare(answer, found)
     return answer + checked(answer, found)
+
+
+def sources(answer, found):
+    """What is kept with an answer, so that its citations can be opened later: the passages it cites as they were given to the model, and those that
+    checked() names beside them; and how it used what it was given: (passages given, cited, statements that stand elsewhere or nowhere)."""
+    answer = bare(answer, found); good, wrong = cites(answer, found); extra, moved = doubts(answer, found, good) if good else ([], [])
+    return dict(sources=[dict(n=n, doc=p['doc'], sha256=p['sha256'], name=p['name'], ext=p['ext'], page=p['page'], passage=p['n'], line=p.get('line'), place=place(p) + marked(p), text=p['text'])
+                         for n in sorted({*good, *twins(found, good), *(n for _, has, _ in moved for n in has[:3])}) for p in [found[n - 1]]],
+                cited=[len(found), len(good), len(extra) + len(moved) + len(wrong)])
 
 
 def strangers(db, lists):

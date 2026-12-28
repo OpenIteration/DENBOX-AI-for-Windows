@@ -9,6 +9,14 @@ import cloud, container, files, guard, servers
 OURS = 'data', 'webview', 'in-use', 'host.log'   # all that DENBOX AI puts into its folder, see host/Paths.cs and host/OneCopy.cs
 
 
+KEYS = 2
+
+
+def code(bad):
+    """What the installer is told (Rest in DENBOX.iss). A Python that broke off ends with 1, and that must not look like an answer."""
+    return bad and 8 | bad
+
+
 def rights(root):
     """Takes our entry out of the rights of a model that a crash left open."""
     if not (root / 'data').is_dir(): return
@@ -25,7 +33,12 @@ def places(root):
 
 
 def keys(root):
-    for account in (*(servers.account(kind) for kind in servers.shared()['KINDS']), cloud.ACCOUNT): servers.keys().drop(account)
+    """One that stays does not keep the others."""
+    bad = None
+    for account in (*(servers.account(kind) for kind in servers.shared()['KINDS']), cloud.ACCOUNT):
+        try: servers.keys().drop(account)
+        except Exception as e: bad = e
+    if bad: raise bad
 
 
 def drop(path):
@@ -66,15 +79,15 @@ def elsewhere(root):
 
 
 def leave(root, delete=False):
-    """One step that fails does not stop the others."""
+    """One step that fails does not stop the others. Returns 0, or KEYS when keys may be left, and 1 when anything else is."""
     bad, still = 0, elsewhere(root) if delete else []
     for step in (rights, places, *((keys, folder) if delete else ())):
         try: step(root)
         except Exception as e:
             print(f'{step.__name__}: {type(e).__name__}', file=sys.stderr)
-            bad += 1
+            bad |= KEYS if step is keys else 1
     for place in still: print(place)
     return bad
 
 
-if __name__ == '__main__': sys.exit(bool(leave(pathlib.Path(sys.argv[1]), sys.argv[2:] == ['delete'])))
+if __name__ == '__main__': sys.exit(code(leave(pathlib.Path(sys.argv[1]), sys.argv[2:] == ['delete'])))

@@ -1,0 +1,93 @@
+/* What flow.js moves. Only colours of the page's own tokens; paper is paper in every theme. At rest nothing here is animated, except a source while it is really being read. */
+.fl-layer{position:fixed;inset:0;z-index:13;pointer-events:none;overflow:hidden;contain:strict}
+.fl-ghost{position:fixed!important;margin:0!important;pointer-events:none;z-index:2;max-width:none!important;animation:none!important}
+.fl-moving{will-change:transform,opacity}
+
+/* A source: a small page. --u is a 24th of its width, so the page in the air and the one in its place are the same drawing. */
+.fl-page{--u:1px;--paper:#fffdf8;--print:#2a2f38;--edge:#2a210e2e;position:relative;flex:none;display:inline-block;width:calc(24*var(--u));height:calc(30*var(--u));margin:0 calc(4*var(--u)) 0 calc(3*var(--u))}
+.dark .fl-page{--paper:#efebe1;--edge:#0000}
+.fl-paper{position:absolute;inset:0;overflow:hidden;border-radius:calc(2.4*var(--u));background:linear-gradient(225deg,transparent calc(4.6*var(--u)),var(--paper) 0);display:flex;flex-direction:column;gap:calc(2.1*var(--u));padding:calc(7.5*var(--u)) calc(4*var(--u)) 0;filter:drop-shadow(0 0 .5px var(--edge)) drop-shadow(0 calc(.6*var(--u)) calc(.8*var(--u)) #2a210e2b)}
+.fl-paper::before{content:'';position:absolute;top:0;right:0;width:calc(6.5*var(--u));height:calc(6.5*var(--u));background:linear-gradient(45deg,color-mix(in srgb,var(--paper),var(--print) 24%) 50%,transparent 51%);border-bottom-left-radius:calc(1.6*var(--u))}
+.fl-paper i{display:block;flex:none;height:calc(1.5*var(--u));border-radius:var(--u);background:var(--print);opacity:.55;transition:opacity .22s var(--ease)}
+.fl-paper i:nth-child(1){width:52%;opacity:.85}.fl-paper i:nth-child(3){width:86%}.fl-paper i:nth-child(5){width:64%}
+.fl-table .fl-paper{display:grid;grid-template-columns:1.5fr 1fr 1fr;grid-auto-rows:calc(2.6*var(--u));gap:calc(1.5*var(--u)) calc(1.2*var(--u));padding-inline:calc(3.4*var(--u))}
+.fl-table .fl-paper i{width:auto!important;height:auto;border-radius:calc(.5*var(--u));opacity:.3}.fl-table .fl-paper i:nth-child(-n+3){background:color-mix(in srgb,var(--live),var(--print) 25%);opacity:.85}
+.fl-sound .fl-paper{flex-direction:row;align-items:center;gap:calc(1.6*var(--u));padding-top:calc(4*var(--u))}.fl-sound .fl-paper i{width:calc(1.8*var(--u))!important;height:30%}.fl-sound .fl-paper i:nth-child(2n){height:58%}.fl-sound .fl-paper i:nth-child(3){height:78%}
+.fl-image .fl-paper i{display:none}.fl-image .fl-paper::after{content:'';position:absolute;inset:calc(7.5*var(--u)) calc(3.5*var(--u)) calc(5*var(--u));border-radius:var(--u);background:radial-gradient(circle at 72% 28%,var(--accent) 14%,transparent 15%),linear-gradient(155deg,transparent 52%,color-mix(in srgb,var(--live),var(--print) 30%) 53%),color-mix(in srgb,var(--live) 22%,var(--paper))}
+.fl-scan{position:absolute;inset:-45% 0 auto;height:45%;opacity:0;background:linear-gradient(transparent,color-mix(in srgb,var(--live) 34%,transparent) 88%,var(--live) 97%,transparent)}
+.fl-page[data-state=reading] .fl-paper i{opacity:.22}.fl-page[data-state=reading] .fl-scan{opacity:1;animation:fl-scan 1.5s cubic-bezier(.45,0,.55,1) infinite}@keyframes fl-scan{to{transform:translateY(330%)}}
+.fl-page[data-state=failed] .fl-paper i{opacity:.22}
+.fl-mark{position:absolute;right:calc(-3.5*var(--u));bottom:calc(-2.5*var(--u));width:calc(12*var(--u))!important;height:calc(12*var(--u));margin:0!important;overflow:visible;opacity:0;stroke:none}
+.fl-mark circle{fill:var(--ok);stroke:var(--card);stroke-width:1.4;paint-order:stroke}.fl-mark path{fill:none;stroke:var(--card);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}.fl-no{display:none}
+.fl-page:not([data-state=reading]) .fl-mark{opacity:1}[data-state=failed] .fl-mark circle{fill:var(--problem)}[data-state=failed] .fl-no{display:block}[data-state=failed] .fl-yes{display:none}
+.fl-just .fl-mark{animation:fl-in .16s var(--ease)}.fl-just .fl-yes{stroke-dasharray:1 2;animation:fl-write .22s .08s var(--ease) backwards}@keyframes fl-in{from{opacity:0;transform:scale(.7)}}@keyframes fl-write{from{stroke-dasharray:.001 2}}
+.fl-fly{position:absolute;left:0;top:0;will-change:transform}.fl-fly .fl-page{margin:0;will-change:transform}.fl-shade{position:absolute;inset:4%;border-radius:12px;background:#1a140a70;filter:blur(6px);will-change:transform,opacity}.fl-fly .fl-mark{display:none}
+/* Where flow.js works, the older entry of a chip would play again at every redraw */
+.chip[data-fl]{animation:none}
+
+/* The line under the selected tab */
+.fl-inkbar{position:relative}.fl-inkbar [role=tab][aria-selected=true]{border-bottom-color:transparent!important}.fl-ink{position:absolute;left:0;bottom:0;width:100px;height:2px;background:var(--accent);transform-origin:0 0;pointer-events:none}
+
+/* From a claim to its source */
+.fl-threads{position:absolute;inset:0;width:100%;height:100%;overflow:visible}.fl-threads path{fill:none;stroke-linecap:round}
+.fl-g0{stop-color:var(--accent-edge)}.fl-g1{stop-color:var(--live)}.fl-halo{stroke-width:7;opacity:.13}.fl-line{stroke-width:1.6;opacity:.9}.fl-dot{fill:var(--live)}
+.fl-claim.fl-claim{transition:none!important;background:color-mix(in srgb,var(--live) calc(var(--fl-lit,1)*16%),transparent)!important;border-radius:5px;text-decoration-color:transparent!important}
+.fl-source{position:relative;border-radius:4px;background:color-mix(in srgb,var(--live) calc(var(--fl-lit,1)*13%),transparent)!important;box-shadow:0 0 0 4px color-mix(in srgb,var(--live) calc(var(--fl-lit,1)*13%),transparent)}
+.fl-source::before{content:'';position:absolute;left:-6px;top:-4px;bottom:-4px;width:2px;border-radius:2px;background:var(--live);transform:scaleY(var(--fl-lit,1))}
+.contrast .fl-line{stroke:var(--focus)!important;opacity:1;stroke-width:2}.contrast .fl-halo{display:none}
+
+/* The wave, and the old and the new value together */
+.fl-wave path{stroke:var(--live)}.fl-tail{stroke-width:1;stroke-opacity:.22}.fl-tail2{stroke-width:1.5;stroke-opacity:.42}.fl-head{stroke-width:2.6;stroke-opacity:.95}
+.fl-value.fl-value{position:relative;transition:none!important;outline:none!important;animation:none!important;background:color-mix(in srgb,var(--live) calc(var(--fl-lit,1)*17%),var(--wash,transparent))!important}
+.fl-now{display:inline-block;text-decoration:inherit;text-underline-offset:3px}
+.fl-was{position:absolute;left:50%;top:50%;z-index:1;white-space:nowrap;padding:0 .4em;border-radius:1em;line-height:1.35;color:color-mix(in srgb,currentColor calc(100% - var(--fl-pill,1)*26%),transparent);transition:opacity .16s var(--ease);pointer-events:none}
+.fl-was::before{content:'';position:absolute;inset:0;z-index:-1;border-radius:inherit;background:var(--fl-ground,var(--card));box-shadow:0 0 0 1px color-mix(in srgb,currentColor 26%,transparent),0 2px 6px #1a140a24;opacity:var(--fl-pill,1)}
+.fl-was::after{content:'';position:absolute;left:.25em;right:.25em;top:52%;height:1.5px;border-radius:1px;background:color-mix(in srgb,#d8453c 72%,currentColor);transform-origin:0 50%;transform:scaleX(var(--fl-cut,1))}
+.fl-told .fl-was{opacity:0}.fl-told:is(:hover,:focus-visible) .fl-was{opacity:1}
+.fl-changes{margin:var(--space-4) auto;padding:var(--space-3) var(--space-4) var(--space-3) 36px;border:1px solid var(--line);border-radius:var(--round-control);background:var(--card);line-height:1.7}.fl-changes li>*{margin-right:7px}.fl-changes del{color:var(--muted)}.fl-changes ins{text-decoration:none;font-weight:600}
+
+.fl-more{position:absolute;pointer-events:auto;opacity:0;padding:6px 13px;border-radius:99px;background:var(--card);color:var(--text);font-size:12.5px;font-weight:600;white-space:nowrap;box-shadow:0 0 0 1px color-mix(in srgb,var(--live) 55%,transparent),0 6px 20px #1a140a2e}
+
+/* Versions under the hand */
+.fl-versions{display:flex;flex-direction:column;gap:var(--space-5);user-select:none;-webkit-user-select:none}
+.fl-stack{position:relative;height:var(--fl-high,clamp(240px,calc(100vh - 390px),440px));perspective:1300px;perspective-origin:42% 30%;touch-action:pan-y;cursor:grab;margin-top:58px}.fl-held .fl-stack,.fl-held .fl-time{cursor:grabbing}
+.fl-sheet{position:absolute;inset:0;margin:auto;width:min(100%,520px);transform-origin:50% 60%}.fl-face{height:100%;overflow:hidden;border-radius:var(--round-card);background:#fff;color:#222;box-shadow:0 0 0 1px var(--line),0 1px 2px #1a140a1f,0 14px 34px #1a140a26}
+.fl-face>*{height:100%;border:none!important;margin:0!important}
+.fl-veil{position:absolute;inset:0;border-radius:var(--round-card);background:var(--bg);opacity:var(--fl-veil,0);pointer-events:none}
+.fl-tag{position:absolute;left:10px;top:-24px;font-size:12px;font-weight:600;color:var(--text);opacity:var(--fl-tag,0);white-space:nowrap}
+.fl-time{position:relative;z-index:1;height:54px;width:min(100%,520px);margin-inline:auto;cursor:grab;touch-action:none}.fl-time input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;pointer-events:none}
+.fl-rail{position:absolute;left:34px;right:34px;top:12px;height:2px;border-radius:2px;background:color-mix(in srgb,var(--text) 22%,transparent)}
+.fl-tickmark{position:absolute;top:-3px;width:0;display:flex;flex-direction:column;align-items:center;white-space:nowrap;font-size:12px;color:var(--muted)}.fl-tickmark>:not(i){transition:opacity .14s var(--ease)}.fl-tickmark[data-bare]>:not(i){opacity:0}.fl-tickmark i{width:var(--fl-dot,8px);height:var(--fl-dot,8px);margin-top:calc((8px - var(--fl-dot,8px))/2);border-radius:50%;background:var(--bg);box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--text) 45%,var(--bg));margin-bottom:calc(9px + (8px - var(--fl-dot,8px))/2);flex:none}.fl-tickmark b{font-weight:500}.fl-tickmark small{font-size:11px}.fl-tickmark[data-on]{color:var(--text)}.fl-tickmark[data-on] b{font-weight:650}
+.fl-knob{position:absolute;top:-8px;width:18px;height:18px;margin-left:-9px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 3px var(--bg),0 0 0 4px var(--accent-edge),0 3px 8px #1a140a33}
+.fl-versions:not(.fl-hand) .fl-time:has(input:focus-visible) .fl-knob{outline:2px solid var(--focus);outline-offset:5px}
+.fl-flat .fl-stack{height:auto;min-height:var(--fl-high,clamp(240px,calc(100vh - 390px),440px));display:flex;gap:var(--space-5);justify-content:center;cursor:default;perspective:none}.fl-flat .fl-sheet{position:relative;flex:1;margin:0;min-width:0}.fl-flat .fl-sheet[hidden]{display:none}.fl-flat .fl-tag{opacity:1}.fl-flat .fl-veil{display:none}
+
+/* A page that becomes the workspace */
+.fl-rim{position:absolute;box-shadow:0 0 0 1px var(--line),0 16px 50px #1a140a38}.dark .fl-rim{box-shadow:0 0 0 1px #f3f0e82e,0 16px 50px #000000a6}
+.fl-room.fl-room{will-change:clip-path;overflow:clip;z-index:12!important}.fl-room>*{transform-origin:50% 0}.fl-lift{position:absolute;left:0;top:0;will-change:transform,opacity}.fl-lifted,.fl-under{position:absolute;inset:0;transform-origin:50% 50%;will-change:transform}.fl-under{border-radius:28px;background:#1a140a61;filter:blur(20px);opacity:0}.dark .fl-under{background:#000000bf}
+
+/* For a machine that cannot keep up, or has to save power: the same movements without blur, soft shadows and halo */
+.fl-lite :is(.fl-shade,.fl-under,.fl-halo,.fl-tail){display:none}.fl-lite .fl-rim{box-shadow:0 0 0 1px var(--line)}.fl-lite .fl-fly .fl-paper{filter:none;box-shadow:0 0 0 1px var(--edge)}.fl-lite .fl-face{box-shadow:0 0 0 1px var(--line)}
+
+/* Panels, and every dialog: it comes from the side of what was pressed and goes back there */
+.fl-out{position:fixed!important;z-index:9;pointer-events:none;margin:0!important}
+@media(prefers-reduced-motion:no-preference){
+ body:not(.reduce) dialog{opacity:0;transform:translate(var(--fl-x,0px),var(--fl-y,10px)) scale(.972);transition:opacity .15s var(--ease),transform .15s var(--ease),overlay .15s allow-discrete,display .15s allow-discrete}
+ body:not(.reduce) dialog[open]{opacity:1;transform:none;transition-duration:.24s}
+ @starting-style{body:not(.reduce) dialog[open]{opacity:0;transform:translate(var(--fl-x,0px),var(--fl-y,10px)) scale(.972)}}
+ body:not(.reduce) dialog::backdrop{opacity:0;transition:opacity .18s var(--ease),overlay .18s allow-discrete,display .18s allow-discrete}
+ body:not(.reduce) dialog[open]::backdrop{opacity:1}
+ @starting-style{body:not(.reduce) dialog[open]::backdrop{opacity:0}}
+ /* Where a closing dialog leaves the top layer at once (WebKit), it stays in its place over the page until it has gone */
+ body:not(.reduce) dialog:not([open]){pointer-events:none;position:fixed;inset:0;margin:auto;height:fit-content;z-index:30}
+}
+body.reduce .fl-scan,body.reduce .fl-just *{animation:none!important}body.reduce .fl-page[data-state=reading] .fl-scan{opacity:0}
+@media(prefers-reduced-motion:reduce){.fl-scan,.fl-just *{animation:none!important}.fl-page[data-state=reading] .fl-scan{opacity:0}}
+
+/* The ground on which the first 3D picture appears: paper by day, the dark table by night (HELD in scene/view.mjs). Until then the workspace itself is there, but not to be seen. */
+.fl-ground{position:absolute;inset:48px 12px 12px;border-radius:13px;background:#ede7dd}.dark .fl-ground{background:#1b1d21}
+.fl-soon{opacity:0!important}
+.fl-said{position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.scenehold{position:relative}
+/* A second press in the 3D workspace marks no words */
+#scene{-webkit-user-select:none;user-select:none}#scene :is(input,textarea){-webkit-user-select:text;user-select:text}
