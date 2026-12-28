@@ -76,6 +76,7 @@ class Site(unittest.TestCase):
         finally: gate.set()
     def noted(self): return json.loads((self.home / 'download.json').read_text())
     def part(self): return self.home / PART
+    def gone(self): self.until(lambda: not self.part().exists())   # after Cancel the page hears it at once, and the thread of the download takes the file away a moment later
 
 
 class Download(Site):
@@ -208,7 +209,7 @@ class Download(Site):
         self.costs = False; self.comes(t, 'READY'); self.assertEqual(self.asked[-1], 300_000)   # and goes on by itself over another network
         self.models(t, 'remove', key=KEY); self.answers = [lost]; self.press(t); self.comes(t, 'PAUSED')
         self.models(t, 'resume', key=KEY); self.comes(t, 'READY')   # or when the person wants it all the same
-        self.models(t, 'remove', key=KEY); self.costs = False; self.answers = [lost]; self.press(t); self.comes(t, 'PAUSED'); self.models(t, 'cancel', key=KEY); self.comes(t, 'CANCELED'); self.assertFalse(self.part().exists())
+        self.models(t, 'remove', key=KEY); self.costs = False; self.answers = [lost]; self.press(t); self.comes(t, 'PAUSED'); self.models(t, 'cancel', key=KEY); self.comes(t, 'CANCELED'); self.gone()
 
     def test_a_yes_on_a_free_network_is_none_for_the_phone(self):
         def lost(s): self.costs = True; return Reply(DATA, s, breaks=300_000)
@@ -251,7 +252,7 @@ class Download(Site):
             t.do(action='unwait', room=self.room); v = t.waits('hello', self.room); self.assertEqual(((v['first'] or {}).get('state'), v['auto']['why'], len(self.asked)), (state, why, 1))
         for again in range(2): still('PAUSED', ''); t.end(); t = self.talk()
         self.models(t, 'cancel', key=KEY)
-        for again in range(2): still(None, 'off'); self.assertFalse(self.part().exists()); t.end(); t = self.talk()
+        for again in range(2): still(None, 'off'); self.gone(); t.end(); t = self.talk()
         self.press(t); self.assertEqual(t.done()[2], 'You said hello. And more.'); n = len(self.asked)
         self.models(t, 'remove', key=KEY); self.assertEqual((t.waits('again', self.room)['auto']['why'], len(self.asked)), ('deleted', n))
         t.do(action='unwait', room=self.room); (self.home / 'download.json').unlink(); (self.home / backends.ACTIVE).unlink(); t.end(); t = self.talk()
