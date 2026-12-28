@@ -151,8 +151,9 @@ Step 'the ZIP on a stick, a made-up disk without rights' {
     "create vdisk file=`"$stick`" maximum=900 type=expandable", "select vdisk file=`"$stick`"", 'attach vdisk', 'create partition primary', 'format fs=exfat quick label=STICK', 'assign letter=S' | Set-Content "$place\make.txt"
     $said = diskpart /s "$place\make.txt"; if ($LASTEXITCODE -or !(Test-Path 'S:\')) { throw "No made-up stick: $said" }
     Write-Host '  info  the stick is there'
+    # Only the engine stays out: the app opens without it, and names every other file that is missing.
     # Without /R and /W, robocopy tries a file that fails a million times, half a minute apart.
-    $said = robocopy "$root\out\app" 'S:\DENBOX AI' /E /XD engine licences /R:2 /W:2 /NFL /NDL /NJH /NJS /NP; if ($LASTEXITCODE -ge 8) { throw "The stick could not be filled: $($said -join ' ')" }
+    $said = robocopy "$root\out\app" 'S:\DENBOX AI' /E /XD "$root\out\app\engine" /R:2 /W:2 /NFL /NDL /NJH /NJS /NP; if ($LASTEXITCODE -ge 8) { throw "The stick could not be filled: $($said -join ' ')" }
     Write-Host '  info  the stick is filled'
     $before = Starts
     $null = Start-AsThem 'S:\DENBOX AI\DENBOX AI.exe'
