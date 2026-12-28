@@ -30,7 +30,9 @@ const linkedUI=(()=>{
  function attach(){
   bar.replaceChildren();let usable=staged.filter(c=>['text','office','pdf'].includes(c.kind))
   if(busy){icon(bar,'loader-circle');el(bar,'span',busy+'…','clip');btn(bar,null,'Stop',()=>send('stop',null,0,0))}
-  else if(usable.length&&!caseOf(current)){let b=btn(bar,'wand-sparkles','Make something',()=>send('start',{request:q.value,staged:usable.map(c=>c.id)},0,0),'Make an invitation, a budget and slides from the attached files');b.id='linkedmake'}
+  else if(usable.length&&!caseOf(current)){let b=btn(bar,'wand-sparkles','Make something',()=>send('start',{request:q.value,staged:usable.map(c=>c.id)},0,0),'Make an invitation, a budget and slides from the attached files');b.id='linkedmake'
+   // Pressed before every file is read, it would leave one out without a word
+   let mine=preparing.filter(p=>p.room===current);if(mine.length){b.disabled=true;b.title=mine.some(p=>p.error)?'Remove or retry the attachment that could not be prepared':'Wait until every file is read'}}
   if(projects.length&&!caseOf(current)){let b=btn(bar,'files','Project',e=>projects.length===1?openProject(projects[0].id):menu(e,projects.map(p=>['files',p.title,()=>openProject(p.id)])),'Open the project of this chat');b.id='linkedopen'}
   bar.hidden=!bar.children.length;icons()
  }

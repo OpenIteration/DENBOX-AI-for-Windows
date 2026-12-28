@@ -382,7 +382,7 @@ static partial class Checks {
 
   static async Task<bool> Loaded(MainWindow window) {
     var ok = await Until(async () => window.View.CoreWebView2 is { } core && Policy.IsPage(core.Source) && await core.ExecuteScriptAsync("typeof all!='undefined'&&all.length>0") == "true");
-    if (!ok) Is(false, "the page loads");
+    if (!ok) Is(false, "the page loads", $"at {window.View.CoreWebView2?.Source ?? "no page yet"}, gave up: {window.Failed}, without an answer: {window.Unanswered}, chats: {(window.View.CoreWebView2 is { } it ? await it.ExecuteScriptAsync("typeof all=='undefined'?'no script':all.length+' '+document.readyState") : "none")}");
     return ok;
   }
 
@@ -456,7 +456,7 @@ static partial class Checks {
       File.Copy(@"upstream\tests\linked\a\brief.txt", brief); File.Copy(@"upstream\tests\linked\a\costs.csv", costs);
       await Run("post('stage',{tokens:[]})");
       Is(await Choose("Attach files", $"\"{brief}\" \"{costs}\""), "a brief and a table of costs are attached");
-      if (await Comes("!!document.getElementById('linkedmake')", "Make something is offered")) {
+      if (await Comes("(b=>!!b&&!b.disabled)(document.getElementById('linkedmake'))", "Make something is offered when both are read")) {
         await Run("document.getElementById('linkedmake').click()");
         await Comes("document.getElementById('linked').innerText.includes('Moonrise Supper')", "the documents are made from the two files, without a model");
         await Picture("documents");

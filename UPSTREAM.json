@@ -1,6 +1,6 @@
 {
  "repository": "OpenIteration/DENBOX-AI",
- "commit": "2b999ee63e19914ddba2e30a601d60e2d72a6eac",
+ "commit": "813d293f87b261a1fb431c1156692de29870d784",
  "version": "0.19.0",
  "license": "MIT",
  "checked": "2026-12-28",
@@ -42,7 +42,7 @@
   "knowledge.py": "fd64185883ab2fc9f62dc39f119f3eca58d27344932621438d246a1b10fe71da",
   "licences/texts/katex/OFL-openfontlicense.txt": "1d361a8f8e8ce6e68457dcd93fb56e162e6baa3bbb7e7573a290d44399f6b57e",
   "licences/texts/katex/fonts-notice.txt": "253dec29171bc6656906f9688cbc646bd04ef9590d39cabc28ccfdbb61f36708",
-  "linked.js": "f2f3f8610037c110406f4acd3bb7444e58d8e12fae17bf51a8220b368d4fafdb",
+  "linked.js": "cdd49b9866d5f3e69ade4fa875c1215aa9fb1c9a8813dc57c465297c97295a31",
   "linked.py": "e2f65b3cd467981ed8fcb6b41879a50a44367b97cbc7508458a7a65f7ba6974a",
   "linked_core.py": "8f5ce8dd64b9b31a8e164422c0a18c3b64ed86cf276362cb9d3317cd34efec6c",
   "linked_export.py": "264e1a1f8bfba637902aa34001c84e9d8576c69a506389430b2babbaa8308222",
@@ -150,6 +150,6 @@
   "workspace.css": "f26f230866e1bf35c3e1d45b32e001d61e92cc564bdd5ab649448370cd36321f",
   "workspace.js": "58c3f6caaf48200cdbbfcb655c7c3de82fa1e2ca1253a0910262e17757987c66"
  },
- "page_sha256": "cb4ade8137576bedf45949a79450e6d42ae1b32490221993d7962da59b94d37b",
+ "page_sha256": "3975fc0903a9c68a8765cbae4064065fe3858153d42ba3687cf6def0df308e10",
  "published": true
 }
