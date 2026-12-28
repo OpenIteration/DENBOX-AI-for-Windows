@@ -60,6 +60,7 @@ static partial class Checks {
     Window("the file windows", new Paths(Path.GetFullPath(a[0]), Path.Combine(folder, "files")), Files);
     var chat = new Paths(Path.GetFullPath(a[0]), Path.Combine(folder, "chat"));
     var texts = Fill(chat);
+    Window("documents and the 3D workspace", new Paths(Path.GetFullPath(a[0]), Path.Combine(folder, "making")), Making);
     Window("a chat with hostile text", chat, (window, _) => Hostile(window, texts));
     Is(!Directory.EnumerateDirectories(folder, "models", SearchOption.AllDirectories).Any(), "no check has begun to download a model");
     Is(Freed(folder), "every file is let go in the end");
@@ -223,7 +224,11 @@ static partial class Checks {
   /// WebView2 ends its programs a moment after the window is closed.
   static bool Freed(string folder) {
     for (var i = 0; ; i++) {
-      try { Directory.Delete(folder, true); return true; }
+      try {
+        // Knowledge keeps its copies as files that may only be read, and Windows deletes no such file. A file that is still open is not let go by this.
+        foreach (var file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories)) if ((File.GetAttributes(file) & FileAttributes.ReadOnly) != 0) File.SetAttributes(file, FileAttributes.Normal);
+        Directory.Delete(folder, true); return true;
+      }
       catch (Exception e) when (e is IOException or UnauthorizedAccessException) { if (i == 100) { Console.WriteLine("  info  " + e.Message); return false; } Thread.Sleep(100); }
     }
   }
@@ -429,6 +434,58 @@ static partial class Checks {
     await Comes("modal.open&&[...modal.querySelectorAll('.websearch')].every(e=>getComputedStyle(e).display==='none')", "no search service is asked for, because tasks that DENBOX does alone are not on Windows");
     await Run("modal.close()");
     Is(refused.Count == 0, "nothing was opened", string.Join(", ", refused));
+  }
+
+  /// "Make something" and the 3D workspace as a person uses them: two files are attached, a value is changed, a document is saved, a scene is opened, saved and opened again.
+  /// No model is here, so the documents come from what the files say. This machine has no graphics card: how fast a scene is drawn on a PC is not shown by this.
+  static async Task Making(MainWindow window, List<string> refused) {
+    if (!await Loaded(window)) return;
+    var core = window.View.CoreWebView2;
+    Task<string> Run(string script) => core.ExecuteScriptAsync(script);
+    async Task<bool> Comes(string script, string name) { var ok = await Until(async () => await Run(script) == "true"); Is(ok, name, ok ? "" : await Run("(notice.textContent+' | '+(modal.open?modal.innerText:'')+' | '+document.getElementById('linked').innerText+' | '+document.getElementById('scene').innerText).slice(0,900)")); return ok; }
+    async Task Picture(string name) {
+      Directory.CreateDirectory(@"out\evidence");
+      using var file = File.Create($@"out\evidence\{name}.png");
+      await core.CapturePreviewAsync(Microsoft.Web.WebView2.Core.CoreWebView2CapturePreviewImageFormat.Png, file);
+    }
+    await Run("window.faults=[];addEventListener('error',e=>faults.push(e.message));addEventListener('unhandledrejection',e=>faults.push(String(e.reason&&e.reason.stack||e.reason)));document.addEventListener('securitypolicyviolation',e=>faults.push('policy: '+e.violatedDirective+' '+e.blockedURI))");
+    var own = Path.Combine(Path.GetTempPath(), "denbox making " + Guid.NewGuid().ToString("N")[..8]);
+    Directory.CreateDirectory(own);
+    try {
+      string brief = Path.Combine(own, "brief.txt"), costs = Path.Combine(own, "costs.csv"), budget = Path.Combine(own, "My budget.xlsx");
+      File.Copy(@"upstream\tests\linked\a\brief.txt", brief); File.Copy(@"upstream\tests\linked\a\costs.csv", costs);
+      await Run("post('stage',{tokens:[]})");
+      Is(await Choose("Attach files", $"\"{brief}\" \"{costs}\""), "a brief and a table of costs are attached");
+      if (await Comes("!!document.getElementById('linkedmake')", "Make something is offered")) {
+        await Run("document.getElementById('linkedmake').click()");
+        await Comes("document.getElementById('linked').innerText.includes('Moonrise Supper')", "the documents are made from the two files, without a model");
+        await Picture("documents");
+        await Run("document.querySelector('#linked [data-k=tabBudget]').click()");
+        await Comes("!document.querySelector('#linked [data-k=\"budget.xlsx\"]').disabled", "the budget can be saved");
+        await Run("document.querySelector('#linked [data-k=\"budget.xlsx\"]').click()");
+        Is(await Choose("Save the document", budget) && await Until(() => Task.FromResult(File.Exists(budget) && new FileInfo(budget).Length > 2000)), "and is an Excel file where the person typed", await Run("notice.textContent"));
+        await Run("document.querySelector('#linked [data-k=\"close\"]').click()");
+      }
+      await Run("window.isReady=()=>document.querySelector('#scene .sc-root')?.dataset.ready==='1'");
+      await Comes("!!document.getElementById('sceneopen')&&document.getElementById('sceneopen').checkVisibility()", "the 3D workspace is offered");
+      await Run("document.getElementById('sceneopen').click()");
+      if (await Comes("isReady()", "it opens and draws its first picture")) {
+        Console.WriteLine("  info  drawn by " + await Run("(g=>g?g.getParameter(g.getExtension('WEBGL_debug_renderer_info')?.UNMASKED_RENDERER_WEBGL||g.RENDERER):'no WebGL 2')(document.createElement('canvas').getContext('webgl2'))"));
+        await Task.Delay(1500);
+        await Picture("workspace");
+        await Run("document.querySelector('#scene [data-k=save]').click()");
+        await Comes("document.querySelector('#scene .sc-title').innerText.includes('Saved')", "a scene is saved");
+        await Run("document.querySelector('#scene [data-k=close]').click()");
+        await Comes("document.getElementById('scene').hidden", "and closed");
+        await Run("document.getElementById('sceneopen').click()");
+        await Comes("isReady()&&document.querySelector('#scene .sc-title').innerText.includes('Saved')||isReady()&&document.querySelector('#scene .sc-title').innerText.includes('Nothing')", "and comes back as it was saved");
+        await Run("document.querySelector('#scene [data-k=close]').click()");
+        await Comes("document.getElementById('scene').hidden", "and is closed again");
+      }
+      var faults = await Run("faults");
+      Is(faults == "[]", "without a fault or a refused script in the page", faults);
+    }
+    finally { Directory.Delete(own, true); }
   }
 
   static async Task KeyPresses(MainWindow window, List<string> refused) {

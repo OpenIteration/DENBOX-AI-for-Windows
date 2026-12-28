@@ -8,7 +8,7 @@ U = runpy.run_path(str(ROOT / 'tools/upstream.py'))
 class Upstream(unittest.TestCase):
     def setUp(self):
         self.root = pathlib.Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, self.root)
+        self.addCleanup(shutil.rmtree, self.root, onexc=lambda again, path, _: (os.chmod(path, 0o600), again(path)))   # Windows deletes no file that may only be read, and git makes such files
         shutil.copy(ROOT / 'UPSTREAM.json', self.root)
         shutil.copytree(ROOT / 'upstream', self.root / 'upstream')
 
