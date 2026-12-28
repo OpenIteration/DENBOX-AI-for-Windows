@@ -8,7 +8,7 @@ import pathlib, subprocess, sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import upstream
 
-COMMIT = '813d293f87b261a1fb431c1156692de29870d784'   # package.ps1 stops until this is a commit that GitHub has (docs/UPSTREAM.md)
+COMMIT = '729c8338a1bdd32ae15833d214b6cec90986be24'   # package.ps1 stops until this is a commit that GitHub has (docs/UPSTREAM.md)
 NEW = ['work.js', 'linked.js', *('linked%s.py' % n for n in ('', '_core', '_export', '_extract', '_formula', '_store')),
        *(f'tests/linked/{a}/{n}' for a in 'ab' for n in ('brief.txt', 'costs.csv')),
        'flow.js', 'flow.css', 'scene.js', 'scene_store.py']   # parts the page and the app need since then

@@ -29,14 +29,14 @@ download of a model over a home or a metered connection, a signed build.
 | Result for Windows | Rows |
 |---|---|
 | unbuilt | 18 |
-| untested | 6 |
-| partial | 31 |
+| untested | 4 |
+| partial | 33 |
 | implemented | 0 |
 | verified | 0 |
 | blocked | 0 |
 | unavailable | 0 |
 
-## Partly checked on Windows (31)
+## Partly checked on Windows (33)
 
 A run on Windows saw part of the feature. What is under "Open" was not seen there.
 
@@ -102,8 +102,12 @@ A run on Windows saw part of the feature. What is under "Open" was not seen ther
   Open: No page or list of what may leave the PC yet. Cloud models were tried with a made-up provider only. What goes to huggingface.co, its cloud models, Ollama and LM Studio is in docs/ARCHITECTURE.md.
 - **X08 PerfLimiter link** (run 51555873133)
   Open: No link. PerfLimiter 0.2.0-preview.3 has no interface for other programs, so the page only names the profile that fits and opens PerfLimiter (docs/proposals/perflimiter.md); never tried with the real PerfLimiter. Giving a profile back on stop, crash and silence is simulated only (tests/companion.py).
+- **X15 Projects with linked documents: invitation, budget and slides (Make something)** (run 52343088196)
+  Open: There is no PDF on Windows: the Mac app draws it with a part of macOS, so the page offers Word, Excel, PowerPoint and web page only. The service is tested with stand-ins for the model and the reader's container; not seen on Windows: a real model at work, a source that is replaced through its file window, Word, PowerPoint and web page files, and any of them in Office. Only one kind of gathering can be made.
+- **X16 3D workspace: a scene with a time axis, saved in its chat** (run 52343088196)
+  Open: The page has it since the files of 0.19.0. Never seen in WebView2: a graphics card, a lost graphics process and the return of the scene after it, the two file windows, large scenes in parts, sleep, speed and memory. The suggested file name is always Scene, not the title of the scene.
 
-## There, and unproven on Windows (6)
+## There, and unproven on Windows (4)
 
 The code is in the app. No run on Windows has used it.
 
@@ -111,8 +115,6 @@ The code is in the app. No run on Windows has used it.
 - **X11 Denbo, the living robot on the start page (0.17)**. The page of Windows carries the module, his model and his sounds (imported from 0.17.1); he was never drawn, heard or clicked in WebView2, and what he costs on a PC was not measured.
 - **X12 A chat from a damaged history stays on the computer until it is allowed (0.17)**. tests/test_chats.py, tests/test_servers.py and tests/test_spare.py pass on a Mac. The button was never pressed in a window. A damaged history is read with the spare copy, not with the page by page reader of the Mac (rescue.py uses calls that Windows does not have), and damage to an index alone is not looked for.
 - **X13 The licences of everything in the app, from the app (0.17)**. The button only says where the folder with the licences is; it does not open it.
-- **X15 Projects with linked documents: invitation, budget and slides (Make something)**. It is unproven on Windows, and there is no PDF on Windows: the Mac app draws it with a part of macOS, so the page offers Word, Excel, PowerPoint and web page only. The service is tested with stand-ins for the model and the reader's container; the window, the two file windows, the shortcuts and the saved documents have not been seen on Windows. Only one kind of gathering can be made.
-- **X16 3D workspace: a scene with a time axis, saved in its chat**. It is unproven on Windows. The page has it since the files of 0.19.0. tests/test_scene.py passes on a Mac with stand-ins for the model and for what only Windows can check of a path. The C# code was not compiled on that Mac. Never seen in WebView2: WebGL2, on a graphics card or without one, a lost graphics process and the return of the scene after it, the two file windows, large scenes in parts, sleep, speed and memory. The suggested file name is always Scene, not the title of the scene.
 
 ## Not built for Windows (18)
 

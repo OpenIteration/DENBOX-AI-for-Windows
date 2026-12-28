@@ -30,7 +30,7 @@ The installer shows them first; the ZIP has them as `TERMS.txt`.
 - **Ollama and LM Studio** on the same PC, if you use one and connect it.
 - **Where help is:** words about danger to life bring up a card that says to call for help. Not yet seen in the Windows window.
 
-Not seen working on Windows yet: linked documents and the 3D workspace, also not on a graphics card, and a real model answering from Knowledge. Answers from Ollama and LM Studio were tried with made-up servers only.
+Not seen working on Windows yet: the 3D workspace on a PC with a graphics card, a model that writes words for linked documents or changes a scene, saved documents opened in Office, and a real model answering from Knowledge. Answers from Ollama and LM Studio were tried with made-up servers only.
 
 ## New since v0.1.0
 
@@ -124,7 +124,7 @@ DENBOX AI itself needs no administrator. Installing Microsoft's Redistributable,
 - The window may take long to show its page on a slow PC (see "What was checked" at the top).
 - Not signed. Not tried on an ordinary PC, with a screen reader, with several screens, or beside other virus scanners than Microsoft's.
 - Files that came with chats from the Mac app are listed, but cannot be opened.
-- The 3D workspace needs WebGL 2 from Microsoft Edge WebView2. On a PC without a graphics card it may be slow or not open; nobody has tried it.
+- The 3D workspace needs WebGL 2 from Microsoft Edge WebView2. It opened on GitHub's Windows Server, which has no graphics card. How fast it is there or on a PC was not measured.
 - Some texts still speak of things that only the Mac has.
 - Ollama and LM Studio were tried with made-up servers only.
 - Restore only backups that you made yourself.
