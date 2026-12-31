@@ -209,7 +209,29 @@ Tried on 31 December 2026 on GitHub's Windows machine (an AMD EPYC with 2 cores 
 
 The two runs differ by nearly half, on machines that GitHub gives the same name. That is why the limits are not written down anywhere but measured on each PC: in the second run a first decision got 60 seconds, a later one 25, one event 93, and a new start of the app still knew it.
 
-An answer of the person's model would come at about 60 % of its speed beside a decision, so a decision gives way to it. That is what the lower priority of the built-in engine is worth: in a run before, where both had the same one, it was a third (34.8 and 12.1 tokens a second). It is one kind of machine, and two runs. Not tried: a PC of a person, one with a graphics card, a larger model of the person beside it, and the installer with the true file, which `installer/check.ps1` does.
+An answer of the person's model would come at about 60 % of its speed beside a decision, so a decision gives way to it. That is what the lower priority of the built-in engine is worth: in a run before, where both had the same one, it was a third (34.8 and 12.1 tokens a second). It is one kind of machine, and two runs. Not tried: a PC of a person, one with a graphics card, and a larger model of the person beside it.
+
+### At its true size
+
+`installer/trial.ps1` (label `engine-package`) makes the installer and the ZIP, tries them with `installer/check.ps1` as an ordinary user, and deletes them. Run 52986662338 of 31 December 2026, GitHub's windows-2025, was green with both files: one that is made up, of 1,870,000,000 bytes that cannot be compressed, and the public Qwen3 4B Q4_K_M. The made-up one cannot think, so that part shows the way of the files only.
+
+| | Made up, 1,870,000,000 bytes | Qwen3 4B Q4_K_M, 2,497,280,256 bytes |
+|---|---|---|
+| Installer | Setup.exe, 1,890,364,883 bytes | Setup.exe 2,439,705, Setup-1.bin 1,897,559,808, Setup-2.bin 617,695,576 |
+| ZIP | 1,901,598,270 bytes | 1,900,000,000 and 628,891,162 |
+| The app without its uninstaller | 1,958,583,089 bytes | 2,585,863,425 |
+| Making all of it | 73 s | 107 s |
+| Installing | 15 to 18 s; 1,971,367,936 bytes more in use at most | 29 s; 2,598,977,536 |
+| The same version again, nothing damaged: the large file is only read | 13 s; 10,600,448 bytes | 28 s; 10,604,544 |
+| Repairing the damaged large file | 24 s; 1,879,166,976 bytes | 53 s; 2,506,498,048 |
+| Over 0.4.0, the published version | 19 s; 1,880,809,472 bytes | 29 s; 2,507,554,816 |
+| Back to 0.4.0 | 3 s | 5 s |
+| Forward again: the large file is still there and is not written again | 13 s | 28 s |
+| Uninstalling | 1.3 s | 1.5 s |
+| Unpacking the ZIP | 27 s | 52 s |
+| Reading every file and comparing it with SHA256SUMS.txt | 1.4 s | 2.4 s |
+
+The installer of 0.4.0 does not know the large file, so after going back 1,870,038,048 bytes stay in `builtin\` until the next update or until the app is uninstalled; the uninstaller of 0.4.0 takes them along. The chats were the same after each step. The installer asks for all that it writes and 1 GB more, which was enough each time. With the other files as they are now, one Setup.exe and one ZIP are possible up to a model of about 2,058,900,000 bytes. Not tried: the disk, the virus scanner and SmartScreen of a person's PC, which can make all of this slower.
 
 ### For what it is asked, and how often
 
