@@ -127,6 +127,8 @@ Answer with one JSON object: {"wants": "..."}"""
 WATCHES = """You sort one message of the owner of a computer. You do not answer it. "later": it says to keep looking at something and to tell the owner when it changes, falls, rises or comes back. "now": anything else, also a question about how something is at the moment, or one about watching films, clocks or people.
 Examples: Tell me when the price falls below 50 -> later. Watch this for ten minutes and tell me if it changes -> later. Let me know as soon as it is in stock again -> later. Keep an eye on that page until six -> later. Has the price dropped? -> now. Tell me if this price is good -> now. What should I watch tonight? -> now
 Answer with one JSON object: {"when": "..."}"""
+NEWEST = re.compile(r"\b(?:latest|newest|most recent|current|neueste[nrs]?|aktuelle[nrs]?)\b[^.?!]{0,40}\b(?:version|release|update|build)\b|\b(?:version|release)\b[^.?!]{0,30}\b(?:latest|newest|current)\b", re.I)
+EARLY = re.compile(r"pre-?releases?\b|(?<![a-z])(?:alpha|beta|nightly)(?![a-z])|\brelease candidate|\brc ?\d|\bpreview \d|\bdevelopment versions?\b|\bvorab", re.I)
 FROM = re.compile(r"\b(?:where (?:did|do|does|is|was).{0,40}\b(?:from|get|find|read|see)|source|how do you know|says who|who says|are you sure|woher)\b", re.I)
 HANDED = tuple(k for k in KINDS if k != 'answer')   # what a worker may give back to the app instead of an answer
 
@@ -423,6 +425,9 @@ class Turn:
         if odd: self.remark('%s on %s spoke to an AI assistant. That was left out.' % ('One line' if odd == 1 else '%d lines' % odd, source['title']))
         self.show('observing', 'Reading ' + source['title'])
         lines = E['pieces'](about(kept, self.asks(), ROOM))
+        # “The newest version” is the newest that is finished, unless the person asks for the others: small models take the first line of a list, and that is often a pre-release.
+        if NEWEST.search(self.text) and not EARLY.search(self.asks()) and any(EARLY.search(l) for l in lines) and any(re.search(r'\d\.\d', l) for l in lines if not EARLY.search(l)):
+            lines = [l for l in lines if not EARLY.search(l)]; self.remark('Versions that are not finished yet, such as pre-releases, were left out.')
         line = dict(type='object', properties=dict(line=dict(type='integer'), what=dict(enum=list(E['WHATS']))), required=['line', 'what'], additionalProperties=False)
         entry = dict(type='object', properties=dict(about=dict(enum=['asked', 'offer', 'general']), name=S(60), lines=several(line, 12)), required=['about', 'name', 'lines'], additionalProperties=False)
         form = dict(type='object', properties=dict(things=several(entry, 6, 0)), required=['things'], additionalProperties=False)

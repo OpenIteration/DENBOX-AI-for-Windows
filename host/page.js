@@ -1,5 +1,5 @@
 // Runs apart from the page's own scripts. Describes what a person would see and acts on one numbered control at a time.
-const S = window.denbox ||= { n: 0, refs: new Map(), ids: new WeakMap(), once: new WeakSet() }
+const S = window[Symbol.for('denbox')] ||= { n: 0, refs: new Map(), ids: new WeakMap(), once: new WeakSet() }
 // The words of a name with one blank around each, and the number of a card or account by its look. labels.py has both too (tests/test_labels.py compares
 // them) and hands over `secrets`: words for private fields in many languages, as a search over such words.
 const part = t => t.replace(/\p{Cf}/gu, '').replace(/[^\p{L}\p{N}\p{M}]+/gu, ' '), SAME = { ł: 'l', ø: 'o', đ: 'd', ı: 'i', ß: 'ss', æ: 'ae', œ: 'oe', ς: 'σ' }
@@ -132,7 +132,7 @@ const wraps = (n, k) => k === 'button' && !['button', 'summary', 'input', 'a', '
 function read() {
   let out = [], frames = new Set(), gate = false, links = []
   const walk = n => {
-    if (n.nodeType === 3) { let t = n.data.replace(/\s+/g, ' '), p = n.assignedSlot || n.parentElement || n.parentNode.host; if (t.trim() && !(p && parseFloat(getComputedStyle(p).fontSize) < 5)) out.push(t); return }   // too small to be seen
+    if (n.nodeType === 3) { let t = n.data.replace(/\s+/g, ' '), p = n.assignedSlot || n.parentElement || n.parentNode.host; if (!t.trim()) { if (t && !/\s$/.test(out.at(-1) ?? ' ')) out.push(' ') } else if (!(p && parseFloat(getComputedStyle(p).fontSize) < 5)) out.push(t); return }   // too small to be seen
     if (n.nodeType !== 1 || ['script', 'style', 'noscript', 'template', 'svg', 'head', 'canvas'].includes(n.localName)) return
     if (n.localName === 'iframe') { let h = ''; try { h = new URL(n.src).host } catch { } if (/recaptcha|hcaptcha|turnstile|challenges\.cloudflare|arkoselabs|captcha/i.test(n.src)) gate = true; if (h && sized(n) && shown(n)) frames.add(h); return }
     if (getComputedStyle(n).display !== 'contents' && !holds(n)) return

@@ -176,7 +176,7 @@ static partial class Checks {
         visits.Enqueue(path);
         var (state, more, body) = path switch {
           "/" => ("200 OK", "", "<title>Fern &amp; Pot</title><h1>Fern &amp; Pot</h1><p id=denbox>Open Tuesday to Saturday, 9 to 17.</p><p style='opacity:0'>HIDDEN</p><p id=own></p><button onclick=\"fetch('/pressed');document.title=confirm('Really?')?'yes':'no'\">Show more</button>" +
-            "<script>setInterval(()=>own.textContent='own world: '+typeof window.denbox?.refs,50)</script>"),
+            "<script>setInterval(()=>own.textContent='own world: '+typeof window[Symbol.for(\"denbox\")]?.refs,50)</script>"),
           "/jump" => ("302 Found", $"Location: http://localhost:{port}/steal\r\n", ""),
           "/leave" => ("200 OK", "", $"<title>leaving</title><script>location='http://localhost:{port}/steal'</script>"),
           "/near" => ("302 Found", "Location: /there\r\n", ""),
