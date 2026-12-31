@@ -77,7 +77,7 @@ jobs:
       - name: Build, and send the same keys both ways
         shell: pwsh
         run: ./tests/game.ps1 -Ways
-  # Two tests of the ordinary check failed once each. Here they run 200 times and say what lay behind a failure (tests/again.py).
+  # Tests of the ordinary check that failed once. Here they run 200 times and more and say what lay behind a failure (tests/again.py).
   again:
     if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'game'
     runs-on: windows-2025

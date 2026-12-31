@@ -170,7 +170,8 @@ class Pictures(unittest.TestCase):
         ring = gamewin.look_into(less.value, 256); self.assertEqual(bytes(ring[64:68]), b'DBXG')
 
 
-STORE = """import runpy, sys, threading, time
+STORE = """import faulthandler, runpy, sys, threading, time
+faulthandler.dump_traceback_later(20, file=sys.stderr)   # where each thread stands, if it is not over by then
 import gc, gamewin, gamewire
 def play():
     say = lambda *a: print(*a, file=sys.stderr, flush=True)
@@ -213,6 +214,7 @@ class Program(unittest.TestCase):
                             send(action='gameSaid', link=step['link'], line=json.dumps(dict(v, id=q['id'])))
                             if asks == 5: send(action='gameSaid', link=step['link'], line=json.dumps(dict(event='resized', at=1, w=5, h=5)))
                         if x['type'] == 'reply' and x['id'] == 2: break
+                    else: time.sleep(.2); self.fail('no answer to the request of the page, after %d questions of the game; the last was %s\n%s' % (asks, seen and str(seen[-1])[:300], '\n'.join(' '.join(w) for _, w in told[-120:])))
                     rest = p.stdin.close(); wait(lambda: any(w == ['lost'] for _, w in told)); [contract.answer(l) for l in p.stdout]; p.wait(15)
                 finally: guard.cancel()
         words = [w for _, w in told]; self.assertEqual(p.returncode, 0, words)

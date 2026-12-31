@@ -101,7 +101,7 @@ def child(name, count):
         heard.clear(); r = unittest.TestResult(); began = time.perf_counter()
         unittest.defaultTestLoader.loadTestsFromName(name).run(r)
         bad = r.failures + r.errors
-        if bad or heard: print(f'{"FAILED" if bad else "heard"} {name} after {time.perf_counter() - began:.1f} s at {time.strftime("%H:%M:%S")}', *heard, *([bad[0][1][-600:]] if bad else []), sep='\n    ', flush=True)
+        if bad or heard: print(f'{"FAILED" if bad else "heard"} {name} after {time.perf_counter() - began:.1f} s at {time.strftime("%H:%M:%S")}', *heard, *([bad[0][1][-6000:]] if bad else []), sep='\n    ', flush=True)
         print('ran', bool(bad), flush=True)
     over.set()
     for (who, kind), n in seen.most_common(6): print(f'seen {who} {kind or "without an ending"} {n}', flush=True)

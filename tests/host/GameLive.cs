@@ -122,7 +122,7 @@ static partial class Checks {
     /// What is down in the window itself, by the last thing that it heard of each key.
     public int[] Held { get { lock (all) return [.. held]; } }
     public GameSeen(string name, int x, string kind = "") {
-      process = Process.Start(With(Net48.Start(Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(Me)!)!, "boats", "Boats.exe"), "--game-window", [name, x.ToString(CultureInfo.InvariantCulture), .. (kind == "" ? Array.Empty<string>() : [kind])]), true))!;
+      process = Process.Start(With(Net48.Start(Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(Me)!)!, "boats", "Boats.exe"), kind == "" ? ["--game-window", name, x.ToString(CultureInfo.InvariantCulture)] : ["--game-window", name, x.ToString(CultureInfo.InvariantCulture), kind]), true))!;
       new Thread(() => {
         while (process.StandardOutput.ReadLine() is { } line) {
           var w = line.Split(' ');
