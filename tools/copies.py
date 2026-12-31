@@ -5,7 +5,7 @@
 
 A new file is named as it is to lie here: service/x.py, or page/x.js for a part of the page. The Mac app has all of them in one folder. service/ runs in the service; what is different on Windows is
 put in when they are loaded (service/macparts.py). page/ holds the parts of the page that are newer than upstream/, see tools/page.py; so that they take nothing back, each has to
-be a later version of the one in upstream/, and after every new import of upstream/ they are taken anew. The other repository is only read (git archive)."""
+be a later version of the one in upstream/, and after every new import of upstream/ they are taken anew. The other repository is only read (git archive), and git changes no end of a line, as it would on Windows."""
 import hashlib, io, json, pathlib, re, subprocess, sys, tarfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -28,7 +28,7 @@ def take(source, commit='HEAD', more=(), root=ROOT):
         if n.startswith('page/') and (was := root / 'upstream' / n[5:]).is_file():
             was = was.read_bytes(); mark = hashlib.sha1(b'blob %d\0' % len(was) + was).hexdigest()   # as git names it
             if mark not in subprocess.run(['git', '-C', source, 'rev-list', '--objects', commit, '--', n[5:]], check=True, capture_output=True, text=True).stdout: raise SystemExit(f'{n[5:]} of upstream/ is not among the earlier versions of that commit, so its page would take something back.')
-    raw = subprocess.run(['git', '-C', source, 'archive', '--format=tar', commit, '--', *sorted({pathlib.PurePosixPath(n).name for n in names})], check=True, capture_output=True).stdout
+    raw = subprocess.run(['git', '-C', source, '-c', 'core.autocrlf=false', 'archive', '--format=tar', commit, '--', *sorted({pathlib.PurePosixPath(n).name for n in names})], check=True, capture_output=True).stdout
     with tarfile.open(fileobj=io.BytesIO(raw)) as tar: data = {m.name: tar.extractfile(m).read() for m in tar if m.isfile()}
     for n in names: (root / n).parent.mkdir(parents=True, exist_ok=True); (root / n).write_bytes(data[pathlib.PurePosixPath(n).name])
     said['engine'] = dict(commit=commit, upstream=on, files={n: sha(data[pathlib.PurePosixPath(n).name]) for n in names})
