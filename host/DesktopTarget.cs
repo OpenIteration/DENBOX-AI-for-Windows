@@ -118,6 +118,24 @@ sealed class DesktopTarget : ITarget {
     return [.. found];
   }
 
+  const int MostOpen = 40;
+
+  /// The programs that have a window now, from front to back and each once, minimised ones too. Three texts for each: its file without the ending, its name, and why it is never used, or "".
+  /// Nothing in a window is read, and no title is given away. Ours are left out.
+  public static string[] Open() {
+    var all = new List<string>();
+    var had = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    foreach (var window in Tops()) {
+      if (had.Count == MostOpen) break;
+      if (!IsWindowVisible(window) || DwmGetWindowAttribute(window, Cloaked, out var cloaked, 4) == 0 && cloaked != 0) continue;
+      if (GetWindow(window, OwnerOf) != IntPtr.Zero || ((long)GetWindowLongPtrW(window, ExtendedStyle) & ToolWindow) != 0 || Title(window) == "") continue;
+      var process = Process(window);
+      if (process == GetCurrentProcessId() || Known(process) is not { } known || !had.Add(known.Program)) continue;
+      all.AddRange([known.Program, known.App, known.Barred ?? ""]);
+    }
+    return [.. all];
+  }
+
   static List<IntPtr> Tops() {
     var all = new List<IntPtr>();
     EnumWindows((window, _) => { all.Add(window); return true; }, IntPtr.Zero);
@@ -144,7 +162,7 @@ sealed class DesktopTarget : ITarget {
   }
 
   /// What a program is and when it was started, or null when Windows does not say, as for one that runs as administrator.
-  static (string App, long Started, string? Barred)? Known(int process) {
+  static (string App, long Started, string? Barred, string Program)? Known(int process) {
     if (process == 0) return null;
     var handle = OpenProcess(QueryLimited, false, process);
     if (handle == IntPtr.Zero) return null;
@@ -158,7 +176,7 @@ sealed class DesktopTarget : ITarget {
       try { var about = FileVersionInfo.GetVersionInfo(path.ToString()); product = about.ProductName ?? ""; described = about.FileDescription ?? ""; }
       catch (Exception x) when (x is IOException or UnauthorizedAccessException or ArgumentException) { }
       var why = its > ours ? "This program runs as administrator, so DENBOX AI cannot use it." : process == GetCurrentProcessId() ? Never[0].Why : Barred(program, product + "\n" + described);
-      return (Clean(described.Trim() is { Length: > 0 } d ? d : program, 100), started, why);
+      return (Clean(described.Trim() is { Length: > 0 } d ? d : program, 100), started, why, Clean(program, 60));
     }
     finally { CloseHandle(handle); }
   }

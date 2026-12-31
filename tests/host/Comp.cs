@@ -170,6 +170,11 @@ static partial class Checks {
       if (window == null) return;
       Choice chosen = window;
       Is(!target.List().Any(c => c.Process == Process.GetCurrentProcess().Id), "a window of ours cannot");
+      var open = DesktopTarget.Open();   // what goes to the service with a question
+      var at = Array.FindIndex(open, x => x.Equals("notepad", StringComparison.OrdinalIgnoreCase));
+      Is(open.Length % 3 == 0 && at >= 0 && at % 3 == 0 && open[at + 1] == chosen.App && open[at + 2] == "", "it is among the programs that are open", string.Join(" | ", open));
+      Is(!open.Any(x => x.Contains(Path.GetFileNameWithoutExtension(file))), "and no title of a window is told");
+      Is(open.Where((_, n) => n % 3 == 0).Distinct(StringComparer.OrdinalIgnoreCase).Count() == open.Length / 3, "each program is there once");
       var read = target.Read(chosen, new Gate());
       Is(read.State == "read" && (read.Text ?? "").StartsWith("## Window: "), "it is read", read.Said);
       var field = System.Text.RegularExpressions.Regex.Match(read.Text ?? "", "^\\[(\\d+) text field \"([^\"]*)\"[^\\n]* = \"first\"", System.Text.RegularExpressions.RegexOptions.Multiline);

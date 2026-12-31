@@ -7,7 +7,7 @@ request, and then only the model engine (guard.py) and, for a restore, a short t
 import json, os, pathlib, platform, queue, re, shutil, sqlite3, sys, threading, traceback
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # -I leaves this folder out
-import answers, attach, backends, backup, chatfiles, cloud, compcontrol, contract, danger, doctor, door, download, flight, folder, guard, hardware, health, hub, knowledge, linkedwin, memory, orders, places, private, restdesk, restwin, routes, scenewin, servers, skydive, spare, turnwin, windows as system
+import answers, attach, backends, backup, chatfiles, cloud, compcontrol, contract, danger, doctor, door, download, flight, folder, guard, hardware, health, hub, knowledge, ledgerwin, linkedwin, memory, nearwin, orders, places, private, restdesk, restwin, routes, scenewin, servers, skydive, spare, turnwin, windows as system
 
 DATA = ('backupMake', 'backupStop', 'backupRestore', 'restoreConfirm', 'restoreCancel', 'removeInfo', 'removeConfirm')
 CATALOGUE = ('recommend', 'search', 'details', 'source')   # what the page asks about models on Hugging Face
@@ -54,11 +54,13 @@ class Service:
         self.asleep = None    # the timer that runs from the moment before the PC sleeps until it is awake again
         self.work = None      # the backup that is being made or checked
         self.checked = self.report = None   # the path of the last checked model, for `again`, and what was found
+        self.near = []        # the programs that had a window at the last question (nearwin.py)
         self.later = None   # serve() sets it: takes a function that the first thread is to do, and sends the page what that returns
         self.open()
 
     def open(self):
         guard.take_back()   # first of all: a removal that goes on here must not take the record along
+        restored = os.path.exists(backup.PLAN)   # then the chats are others from now on, and their numbers say nothing about what was done before
         self.told = backup.resume()
         for name in ('artifacts', 'drafts'): pathlib.Path(name).mkdir(exist_ok=True)
         self.store, self.set_aside, self.since = system.store(self.path)
@@ -66,6 +68,8 @@ class Service:
         used = max((int(m[1]) for f in os.listdir('artifacts') if (m := re.fullmatch(r'Harbor-(\d{1,12})\..+', f))), default=0)
         was = str(self.store.prefs.get('lastturn'))
         if used > (int(was) if was.isascii() and was.isdigit() else 0): self.store.prefs['lastturn'] = str(used)   # store.next_turn() goes on from here
+        self.book = ledgerwin.Ledger(() if restored else [r[0] for r in self.store.db.execute('select id from rooms')])   # what became of every step that matters
+        self.store.gone = self.book.forget_all
         self.words = private.Words()
         self.shelf = knowledge.Shelf(lambda do: self.later(do))
         self.shelf.own(self.store)   # also after a restore, which opens everything anew
@@ -74,7 +78,7 @@ class Service:
         self.fetch = download.Download(lambda do: self.later(do), self.answers.loaded)
         self.linked = linkedwin.Linked(self.store, lambda do: self.later(do), self.desk, self.answers, self.path.with_name('linked.py'))
         self.scenes = scenewin.Scenes(self.store, lambda do: self.later(do), self.answers, self.linked, self.path.with_name('scene_store.py'))
-        self.comp = compcontrol.Control(self.store, lambda do: self.later(do), self.answers, self.linked)
+        self.comp = compcontrol.Control(self.store, lambda do: self.later(do), self.answers, self.linked, self.book)
         self.rest = restwin.Rest(self.store, lambda do: self.later(do), self.answers, self.linked, self.comp)
         self.chat = self.answers.chat = turnwin.Chat(self.store, lambda do: self.later(do), self.answers, self.desk)
         flight.meter = self.meter = flight.Meter(lambda v: self.later and self.later(lambda: [dict(net=v)]))
@@ -124,6 +128,7 @@ class Service:
             x, yes = agreed
             try: return [self.votes(p) for p in self.question(x, yes)]
             except Exception as e: return self.failed(x | dict(action='cloudYes') if x.get('waited') else x, e)   # what was typed goes back into the message box, and what waits goes on waiting
+        if action == 'ask': self.near = nearwin.listed(x.pop('apps', None))   # only the host adds it, and nothing keeps it with the question
         if action == 'ask': return [self.votes(p) for p in self.masked(x | dict(q=self.whole(x.get('q'), 1, x.get('replace'))))]
         if action in ('knowledge', 'knowledgeAdd'): return self.shelf.act(x, store)
         if action == 'stage': return self.desk.picked(x['paths'])
@@ -219,6 +224,11 @@ class Service:
         with self.store.db as db: db.execute("update turns set kind='agent' where id=?", (turn,))   # the model handed it over: until now it was a message like any other, and those have no panel
         self.comp.turn = turn
         return self.chat.write(turn, WINDOW, dict(mode='Computer', win=dict(over=0, text=task[:compcontrol.TASK]))) + [dict(comp=dict(opened=task[:compcontrol.TASK]))]
+
+    def situation(self, message=''):
+        """What is known about this PC and the open chat when a message comes, for whoever sorts it (nearwin.py). Nothing is opened, and no window and no file is read."""
+        no = linkedwin.BUSY if self.comp.task else self.comp.choice()['why']
+        return self.words.show(nearwin.situation(self.store, self.book, self.near, message, no, self.comp.task and self.comp.task.message))   # a chat that is not kept has its words only in memory
 
     def windowed(self, turn, text):
         """What came of the task stays as the text of its message. The box is closed."""
@@ -580,7 +590,9 @@ class Service:
             self.store.drop_temporary()
             db.commit()
             spare.save(db)
-        finally: db.close()
+        finally:
+            db.close()
+            self.book.close()
 
 
 def serve(service, source, out):

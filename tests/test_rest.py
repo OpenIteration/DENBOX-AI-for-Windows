@@ -70,6 +70,8 @@ class Rest(unittest.TestCase):
         self.assertTrue(self.ask(t, op, 'restPick', paths=[str(p) for p in paths], **(dict(text='Name these like this one') if op == 'choose' else {}))['busy'])
         return self.ready(t)
 
+    def states(self, v): return [x['state'] for x in v['done']['items'].values()]
+
     def named(self, v): return {x['source']: x['name'] for x in v['items'] if x['state'] == 'ready'}
 
     def copies(self, t, v, op='make'):
@@ -130,7 +132,10 @@ class Rest(unittest.TestCase):
 
         (out / NAMES[1]).write_bytes(b'my own remarks')   # Undo leaves what was changed since
         v = self.copies(t, v, 'undo')
-        self.assertEqual((os.listdir(out), (out / NAMES[1]).read_bytes()), ([NAMES[1]], b'my own remarks'))
+        for _ in range(5):   # Windows lets nobody move a file that another program has open, such as one that looks for viruses. DENBOX AI says so then, and one can undo again. Nothing else is tried twice.
+            if os.name != 'nt' or 'held' not in self.states(v): break
+            self.assertIn('Close it there, then finish or undo', v['note']); time.sleep(2); v = self.copies(t, v, 'undo')
+        self.assertEqual((os.listdir(out), (out / NAMES[1]).read_bytes()), ([NAMES[1]], b'my own remarks'), (self.states(v), v['note']))
         self.assertEqual({f.name: f.read_bytes() for f in self.files}, self.before)
 
     def test_after_an_answer_it_means_that_answer(self):

@@ -32,6 +32,9 @@ sealed class MainWindow : Form {
   readonly CompControl comp;   // a task in the window of another program
   readonly RestWindow rest;    // what “Do the rest” shows in another program
   internal static Func<ITarget> Windows = () => new DesktopTarget();   // the tests put made-up ones here
+  internal static Func<string[]> Near = DesktopTarget.Open;   // and here which programs are open
+  string[] near = [];   // the programs that had a window when ours came to the front the last time: whoever opens another one leaves ours for it
+  int looks;
   internal string Limiter = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "PerfLimiter", "PerfLimiter.exe");   // where its installer puts it
   internal Action<string>? Linked;   // and here which address
   internal Action<string>? Opened;   // the tests hear here what would be opened, and then nothing is
@@ -237,7 +240,7 @@ sealed class MainWindow : Form {
       var (action, by, body) = contract.Page(text);
       // Written in full: a window has its own property named Owner.
       if (action is "compControl" or "compPlan" or "compStop") comp.FromPage(action, body);
-      else if (by == Denbox.Owner.Service) service.Send(action, body);
+      else if (by == Denbox.Owner.Service) service.Send(action, action == "ask" && near.Length > 0 ? contract.Added(body, "apps", near) : body);
       else if (by == Denbox.Owner.Picked) BeginInvoke(() => Pick(action, body));   // afterwards: WebView2 allows no waiting window inside its events
       else if (action == "copy") Copy(body.GetProperty("text").GetString()!);
       else if (action == "perflimiter") BeginInvoke(() => PerfLimiter(body.GetProperty("show").ValueEquals("app")));
@@ -440,6 +443,17 @@ sealed class MainWindow : Form {
     if (on) return RegisterHotKey(Handle, StopKey, 0x4003, 0x79) ? "Ctrl+Alt+F10" : "";   // Alt and Ctrl, once for each press
     UnregisterHotKey(Handle, StopKey);
     return "";
+  }
+
+  /// Looks beside the window which programs are open, so that no question waits for it.
+  protected override void OnActivated(EventArgs e) {
+    base.OnActivated(e);
+    var mine = ++looks;
+    _ = Task.Run(() => {
+      string[] found;
+      try { found = Near(); } catch (Win32Exception) { found = []; }
+      OnWindow(() => { if (mine == looks) near = found; });
+    });
   }
 
   protected override void OnHandleCreated(EventArgs e) {

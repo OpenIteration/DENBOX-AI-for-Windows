@@ -26,6 +26,7 @@ The app's icon, `host/app.ico`, shows Denbo too, and the same holds for it. The 
 Some modules of the Mac's service run here unchanged, too. They are in `service/`, because that is what the app is made of, and `tests/copies.json` has their SHA-256. `service/macparts.py` puts in what is different on Windows when it loads them.
 Two have another name here, because ours had it first: the Mac's `online.py` is `offline.py`, and its `orders.py`, which answers from the record of orders, is `ownorders.py`. `host/page.js` is the Mac's `browser/page.js`.
 `tab/Program.cs` is written new for Windows. It does what `tab/main.swift` of the Mac app does, by the protocol in the Mac's `docs/TAB_SHARING.md`. When that changes there, it has to change here.
+`service/ledger.py` (what became of every step that matters) and `service/nearby.py` (what is known when a message comes) are newer than the commit in `tools/import_mac.py`: they were taken from the Mac's `1ace37ee`, which is not published. The next import needs a commit that has both. `service/ledgerwin.py` and `service/nearwin.py` hold what is different on Windows.
 `service/skydive.py` stays at the one of 0.22.0: the newer one has steps that the host here cannot do yet.
 
 Not taken: Swift programs, Mac packaging, built files, models, and every part that needs macOS or MLX. The published package

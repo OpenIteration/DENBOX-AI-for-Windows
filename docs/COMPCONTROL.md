@@ -69,6 +69,7 @@ settings and system tools, remote control, passwords, finance, other AI apps, an
 | `service/orders.py` | whether a message is such a task, by its words and the names of the open programs |
 | `host/CompControl.cs` | the session on the side of the host: answers of the person, what a yes covers, Stop, lock, sleep |
 | `host/DesktopTarget.cs` | which windows can be chosen, reading, one step, looking again |
+| `service/ledger.py`, `service/ledgerwin.py` | the record on the disk of what became of each step. A step stands in it before the host gets it. If it cannot be written down, the step is not done. What the window did not show, and what was under way when the app ended, is unknown there and never “done” |
 | `service/compcontrol.py` | the session in the service: model, states, questions, record, result |
 | `service/skydive.py`, `service/labels.py` | the command language, and which names always ask |
 | `service/comptest.py` | the test of twelve tasks |

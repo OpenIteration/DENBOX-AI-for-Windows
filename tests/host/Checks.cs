@@ -274,6 +274,8 @@ static partial class Checks {
       if (pages.Length == 0) continue;
       Is(got.TryTake(out var back, 20000) && back.Length == pages.Length && back.Zip(pages, JsonElement.DeepEquals).All(same => same), name + ": the answer");
     }
+    using (var near = JsonDocument.Parse(contract.Added(contract.Page("{\"action\":\"ask\",\"q\":\"x\"}").Body, "apps", ["notepad", "Notepad", ""]).GetRawText()))
+      Is(near.RootElement.GetProperty("q").GetString() == "x" && near.RootElement.GetProperty("apps").EnumerateArray().Select(x => x.GetString()).SequenceEqual(new[] { "notepad", "Notepad", "" }), "a question takes along which programs are open");
     var id = service.Id;
     var clock = Stopwatch.StartNew();
     service.Dispose();

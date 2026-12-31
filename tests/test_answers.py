@@ -142,7 +142,7 @@ class Answers(unittest.TestCase):
         def raw(p):
             try: return p.read_bytes()
             except PermissionError:   # SQLite locks its index of the -wal file on Windows. It holds numbers of pages, no text
-                if not p.name.endswith('-shm'): raise
+                if not p.name.endswith(('-shm', '.on', '.lock')): raise   # and the two of the record of what was done are only locks
                 return b''
         return [p.name for p in self.home.rglob('*') if p.is_file() and any(f in raw(p) for f in forms)]
 

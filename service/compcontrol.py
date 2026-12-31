@@ -8,7 +8,7 @@ Every step and every question has a number of its own. What comes with another s
 kept in memory until the task ends. It is never written into a file or the log; the message that asked for the task gets the one sentence of the model about its result."""
 import collections, hashlib, itertools, json, os, pathlib, queue, re, sys, threading
 
-import answers, attach, backends, comptest, contract, engine, guard, labels, linkedwin, memory, places, routes, skydive
+import answers, attach, backends, comptest, contract, engine, guard, labels, ledger, ledgerwin, linkedwin, memory, places, routes, skydive
 
 STATES = ('observing', 'planning', 'reviewing', 'acting', 'verifying', 'paused', 'testing')   # while a task goes on. Before it: ready, and editing in the page
 ENDS = ('completed', 'cancelled', 'blocked', 'failed')   # nothing follows one of these
@@ -96,6 +96,7 @@ class Task(linkedwin.Task):
         self.state, self.ending, self.result, self.asked, self.step = 'testing' if testing else 'observing', 'stop', None, None, 0   # `asked`: the question that is open; `step`: the number of the one the host is at
         self.paused, self.again, self.before, self.ready = threading.Event(), False, '', False   # `again`: there was a pause, so the window has to be read anew; `before`: the state to go back to; `ready`: the model is loaded
         self.agreed, self.tried, self.record, self.seen, self.steps, self.lost = [], None, [], None, 0, set()   # `agreed`: [(step, whether the yes covers it)] in the order of the plan; `tried`: the last one of them
+        self.token, self.message, self.press, self.plan, self.sent = ledgerwin.token(), control.turn, 0, 0, False   # for the record of what was done: this task, its message, the numbers of the last yes and of the one to the plan, and whether the host got the step
 
     def stop(self, why='stop'):
         """Ends it. A model that is loaded stays, one that is still loading ends with it."""
@@ -109,8 +110,9 @@ class Task(linkedwin.Task):
 
 
 class Control:
-    def __init__(self, store, later, answers_, linked):
-        """`linked`: linkedwin.Linked, whose work uses the same model."""
+    def __init__(self, store, later, answers_, linked, book):
+        """`linked`: linkedwin.Linked, whose work uses the same model. `book`: the record of what was done (ledgerwin.py)."""
+        self.book = book
         self.store, self.later, self.answers, self.linked, self.task, self.closed = store, later, answers_, linked, None, False
         self.turn, self.finished = 0, lambda turn, text: []   # the message whose panel is open, and what writes the result into it
 
@@ -308,7 +310,7 @@ class Control:
         step = dict(session=task.session, step=n, do=do, number=c.get('n', 0), kind=c.get('kind', ''), label=c.get('label', ''), window=c.get('window', ''), text=text, direction=direction)
         def ask():
             if self.task is not task or task.stopped: return []
-            task.step = n   # only from now on an answer to it counts
+            task.step, task.sent = n, True   # only from now on an answer to it counts
             return [dict(compStep=step)]
         self.later(ask)
         got = self.wait(task, 'result', n, SLOW)
@@ -342,6 +344,7 @@ class Control:
             return [self.page(task)]
         self.later(ask)
         got = self.wait(task, 'answer', id)
+        if got not in (None, 'pause') and got[2] == 'yes': task.press = id   # the press that allows what comes now
         return got if got in (None, 'pause') else got[2]
 
     def fine(self, task, c, text):
@@ -375,7 +378,7 @@ class Control:
             if len(grants) < 2: return 'each'
             got = self.question(task, 'Do these steps?', lines, 'Nothing else is pressed or typed without asking you. The steps marked “asks again” still ask you by themselves. If the window changes, DENBOX AI stops and asks.', 'Allow these steps', grants, 'Ask me at each step')
             if got == 'pause': continue
-            if got == 'yes': task.agreed[:], task.tried = cover, None
+            if got == 'yes': task.agreed[:], task.tried, task.plan = cover, None, task.press
             return got and dict(yes='all', each='each', no='no')[got]
 
     def covered(self, task, grant):
@@ -417,7 +420,8 @@ class Control:
             if not typing and labels.hides(old['label']): return no('refused', OWNERS, 'Refused: ')
             if do != 'scroll':
                 grant = self.grant(do, old, text if typing else direction if do == 'adjust' else None)
-                if not self.covered(task, grant) or (do, old['n']) in task.lost:
+                allowed = self.covered(task, grant) and (do, old['n']) not in task.lost
+                if not allowed:
                     notes = [n for n in ('It opens in your own browser, where you may be signed in.' if old['kind'] == 'link' else '', 'This replaces all the text that is there now (%d characters).' % len(old['old']) if typing and old['old'] else '',
                                          'The last time it was not clear whether this step worked. It may be done twice.' if (do, old['n']) in task.lost else '', 'There is more than one control with this name.' if task.seen.many[old['kind'], old['label']] > 1 else '') if n]
                     shown = dict(press='Press “%s”' % label, type='Type “%s” into “%s”' % (flat(text or ''), label), adjust='Move “%s” %s' % (label, direction))[do]
@@ -426,7 +430,16 @@ class Control:
                     if got == 'pause': continue
                     if got == 'no': return no('declined', 'You declined this step.', 'The owner declined. ')
             self.show(task, 'acting', said=said[:200] if said and not typing else line)
-            x = self.host(task, do, old, text, direction)
+            entry = None
+            if do != 'scroll':   # written down before it is done, or not done at all
+                by = ledgerwin.receipt
+                try: entry = ledgerwin.Step(self.book, do, labels.tidy(task.app), by('gate', task.token, next(number)) if allowed else by('button', task.token, task.press),
+                                             by('button', task.token, task.plan) if allowed else '', task.room, 'win:%d' % task.message if task.message else None)
+                except (ledger.Refused, OSError) as e: return no('refused', str(e) if isinstance(e, ledger.Refused) else 'This could not be written down on this PC, so it was not done.', 'Refused: ')
+            x, task.sent = None, False
+            try: x = self.host(task, do, old, text, direction)
+            finally:   # also when the task ends in the middle of it
+                if entry: entry.ends(x['state'] if x else 'lost' if task.sent else 'unsent', x and (x.get('text') or x['said']) or '')
             if x is None: return None
             if x['state'] == 'held': continue   # it was paused before the host got to it, so nothing was done
             state, why = x['state'], x['said'][:300]

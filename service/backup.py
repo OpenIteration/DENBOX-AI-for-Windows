@@ -12,7 +12,7 @@ from places import Refused
 
 HISTORY, LIST = spare.FILE, 'manifest.json'
 FOLDERS = ('artifacts', 'drafts', 'cases', 'knowledge', 'skills')   # cases and skills come only with a backup of the Mac app; nothing here opens them yet
-ALONG = ('checkpoints', 'agent-journal')   # what was looked up for the chats, and the record of it. It is not in a backup: it belongs to a run on this PC
+ALONG = ('checkpoints', 'agent-journal', 'ledger')   # what was looked up for the chats, and the records of that and of what was done. They are not in a backup: they belong to runs on this PC
 SESSION = 'session.json'   # also in a backup of the Mac app: whether it was closed in order. Checked, but of no use here
 SIDE = ('-wal', '-shm', '-journal')
 PACKED = ('.png', '.jpg', '.jpeg', '.gif', '.webp', '.heic', '.mp4', '.mov', '.m4a', '.mp3', '.zip', '.gz', '.pdf', '.docx', '.xlsx', '.pptx')

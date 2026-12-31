@@ -113,6 +113,7 @@ In `%LOCALAPPDATA%\DENBOX AI\data`:
 |---|---|---|
 | Facts, their words and addresses; that a form was sent, to whom | `checkpoints` | erase the message or chat |
 | Names of steps, such as “Fill in “Email” on …”, not what was typed | `agent-journal` | Preferences, Privacy, **Remove data from this PC…**, with the chats |
+| What became of each step in a window of another program: which program, when, how it ended. Not what was pressed or typed | `ledger` | the name of the program goes with the chat; all of it by Preferences, Privacy, **Remove data from this PC…**, with the chats |
 | Details for forms, receipts | `secure`, encrypted | Preferences, Privacy, **Remove…** in the Secure Folder |
 | Offers that were compared, the last order that was shown | `checkpoints` | erase the message or chat |
 | Orders begun with you: site, number, total, state. No card, name or address | `shared-tab\orders.json` | Preferences, Privacy, **Remove data from this PC…**, with the chats |

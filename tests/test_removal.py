@@ -143,7 +143,7 @@ class Remove(test_backup.Data):
     def setUp(self):
         super().setUp()
         self.fill()
-        for name in ('my own.txt', '../my own too.txt', 'history.txt', 'Backups/before-restore-x/history.db', 'checkpoints/1/turn.json', 'agent-journal/1.jsonl', 'secure/folder.bin', 'shared-tab/orders.json', 'history.damaged-20260101-000000.db', 'history.before-v2.db', download.file(backends.MODELS[0]), download.part(backends.MODELS[0]), 'download.json'):
+        for name in ('my own.txt', '../my own too.txt', 'history.txt', 'Backups/before-restore-x/history.db', 'checkpoints/1/turn.json', 'agent-journal/1.jsonl', 'ledger/ledger.jsonl', 'secure/folder.bin', 'shared-tab/orders.json', 'history.damaged-20260101-000000.db', 'history.before-v2.db', download.file(backends.MODELS[0]), download.part(backends.MODELS[0]), 'download.json'):
             pathlib.Path(name).parent.mkdir(parents=True, exist_ok=True)
             pathlib.Path(name).write_text('x')
         self.start()
@@ -167,7 +167,7 @@ class Remove(test_backup.Data):
 
     def test_only_what_was_chosen(self):
         """Each choice alone, and all together, on the same data. What belongs to nobody's choice always stays."""
-        groups = {'chats': ('artifacts/big.bin', 'cases/cases.db', 'history.damaged-20260101-000000.db', 'active-model.json', 'checkpoints/1/turn.json', 'agent-journal/1.jsonl', 'shared-tab/orders.json'), 'secure': ('secure/folder.bin',), 'backups': ('Backups/before-restore-x/history.db',), 'models': (download.file(backends.MODELS[0]), download.part(backends.MODELS[0]), 'download.json'), 'logs': ('../host.log',)}
+        groups = {'chats': ('artifacts/big.bin', 'cases/cases.db', 'history.damaged-20260101-000000.db', 'active-model.json', 'checkpoints/1/turn.json', 'agent-journal/1.jsonl', 'ledger/ledger.jsonl', 'shared-tab/orders.json'), 'secure': ('secure/folder.bin',), 'backups': ('Backups/before-restore-x/history.db',), 'models': (download.file(backends.MODELS[0]), download.part(backends.MODELS[0]), 'download.json'), 'logs': ('../host.log',)}
         others = ('my own.txt', '../my own too.txt', 'history.txt', 'models/registry.json', 'plugins/beispiel/denbox-plugin.json')
         shown = {g['group']: g for g in self.act('removeInfo')[0]['removeInfo']}
         self.assertEqual({g: bool(v['items']) and v['bytes'] > 0 for g, v in shown.items()}, dict.fromkeys(groups, True))
