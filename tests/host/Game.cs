@@ -157,6 +157,9 @@ static partial class Checks {
   static void Games(JsonElement cases, string folder) {
     Console.WriteLine("games, made up");
     Directory.CreateDirectory(folder);
+    // As in the app, where a window is always there before anything is drawn: with its first one .NET tells Windows how this program sees the screens, and after a drawing it is too late for that.
+    var first = new Thread(() => { using var window = new Form(); _ = window.Handle; });
+    first.SetApartmentState(ApartmentState.STA); first.Start(); first.Join();
     var contract = new Contract();
     var wrong = new List<string>();
     foreach (var c in cases.GetProperty("game").EnumerateArray()) {
@@ -186,7 +189,7 @@ static partial class Checks {
     HashSet<int> Of(string keys) => [.. keys.Split(' ').Select(k => k == "win" ? GameKeys.Wins[0] : GameKeys.Codes[k])];
     foreach (var k in new[] { "win w", "ctrl alt", "right_ctrl alt x", "alt tab", "alt f4", "right_alt return", "alt space", "alt escape", "ctrl escape", "ctrl space", "shift alt", "ctrl right_shift" }) Is(GameKeys.IsOrder(Of(k)), "an order to Windows: " + k);
     foreach (var k in new[] { "shift w d", "ctrl c", "alt w", "space w mouse_left", "tab", "f4", "shift f4", "escape" }) Is(!GameKeys.IsOrder(Of(k)), "none: " + k);
-    foreach (var (key, scan, flags, want) in new (uint, uint, uint, int)[] { (0x57, 0x11, 0, 0x11), (0x26, 0x48, 1, 0xC8), (0x68, 0x48, 0, 0x48), (0xA1, 0x36, 1, 0x36), (0xA1, 0x36, 0, 0x36), (0xA2, 0x21D, 0, -1), (0xA5, 0x38, 1, 0xB8), (0x57, 0, 0x10, 0x11), (0x26, 0, 0x10, 0xC8), (0x5B, 0x5B, 1, 0xDB) })
+    foreach (var (key, scan, flags, want) in new (uint, uint, uint, int)[] { (0x57, 0x11, 0, 0x11), (0x26, 0x48, 1, 0xC8), (0x68, 0x48, 0, 0x48), (0xA1, 0x36, 1, 0x36), (0xA1, 0x36, 0, 0x36), (0xA2, 0x21D, 0, -1), (0xA5, 0x38, 1, 0xB8), (0x57, 0, 0x10, 0x11), (0x26, 0, 0x10, 0xC8), (0x2E, 0, 0x10, 0xD3), (0x68, 0, 0x10, 0x48), (0x5B, 0x5B, 1, 0xDB) })
       Is(GameEar.PlaceOf(key, scan, flags) == want, $"the place of key {key:x} with {scan:x}", GameEar.PlaceOf(key, scan, flags));
     // By Microsoft's rule for the whole of all screens: the point has to come out as itself again.
     var off = 0;

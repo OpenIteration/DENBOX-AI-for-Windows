@@ -155,7 +155,8 @@ sealed class GameEar : IDisposable {
     var far = (flags & 1) != 0;   // LLKHF_EXTENDED
     if ((scan & 0x7F) == 0) {   // another program sent a key by its meaning and not by its place
       scan = MapVirtualKeyW(key, 4);   // MAPVK_VK_TO_VSC_EX
-      far = scan >> 8 is 0xE0 or 0xE1;
+      // Windows gives the arrows and the keys above them without the sign that they are extended, because the digits at the right have the same place.
+      far = scan >> 8 is 0xE0 or 0xE1 || key is >= 0x21 and <= 0x28 or 0x2D or 0x2E;
     }
     var place = (int)(scan & 0x7F);
     return place == GameKeys.RightShift ? place : place | (far ? GameKeys.Far : 0);   // the right Shift comes as an extended key here, and is none
@@ -448,9 +449,10 @@ sealed class GameWindow : IGameWorld {
     for (var place = 1; place < GameKeys.Mouse; place++) {
       if (place == GameKeys.Far) continue;
       var code = (uint)(place & 0x7F);
-      // The digits at the right share their place with the arrows, and Windows tells those apart by the key.
-      var key = GameKeys.Name(place) is var name && name.StartsWith("pad_", StringComparison.Ordinal) ? 0x60 + (uint)(name[4] - '0') : MapVirtualKeyW((place & GameKeys.Far) != 0 ? 0xE000 | code : code, 3);   // VK_NUMPAD0, MAPVK_VSC_TO_VK_EX
-      if (key != 0 && !(key is >= 0x21 and <= 0x2E && place < GameKeys.Far) && GetAsyncKeyState((int)key) < 0) all.Add(place);
+      var key = MapVirtualKeyW((place & GameKeys.Far) != 0 ? 0xE000 | code : code, 3);   // MAPVK_VSC_TO_VK_EX
+      // The digits at the right share their place with the arrows and what is above them. Without Num Lock Windows does not tell the two apart here, and then both count as held.
+      if (GameKeys.Name(place) is var name && name.StartsWith("pad_", StringComparison.Ordinal) && GetAsyncKeyState(0x60 + (name[4] - '0')) < 0) all.Add(place);   // VK_NUMPAD0
+      if (key != 0 && GetAsyncKeyState((int)key) < 0) all.Add(place);
     }
     var swapped = GameSink.GetSystemMetrics(23) != 0;
     if (GetAsyncKeyState(1) < 0) all.Add(swapped ? 257 : 256);

@@ -43,7 +43,6 @@ The service asks with a step `gameStep`, which the page never gets, and hears `g
 - A game that has the screen to itself can hide the banner. Any key of the person still ends the lease.
 - Windows from the Store that live in a frame of Windows are not offered.
 - The list of programs that are left alone goes by words, so it also refuses some harmless games.
-- Times must stay below 2^53 nanoseconds. On a PC that has not been started anew for 104 days every request is refused, until it is.
 - If the host **and** its second process are ended in the same moment, a key can stay down until it is pressed once by hand.
 
 ## Checking it

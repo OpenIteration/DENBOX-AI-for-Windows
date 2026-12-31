@@ -11,7 +11,7 @@ VERSION = 1
 WIDEST, ANSWER = 16_384, 2_000_000   # the longest line to the helper and from it
 SLOT = struct.Struct('<4sIQQQIII20x')   # magic, version, seq, captured_ns, delivered_ns, w, h, flags: 64 bytes, then w * h * 3 bytes RGB
 BLACK, SAME, RESIZED = 1, 2, 4
-BIG = 2 ** 53 - 1
+BIG, TIME = 2 ** 53 - 1, 2 ** 62 - 1   # numbers, and nanoseconds of the clock: 2 ** 53 of those are over after 104 days without a restart
 BUTTONS, AXES = ('mouse_left', 'mouse_right', 'mouse_middle'), ('mouse_x', 'mouse_y', 'wheel', 'pointer')
 KEYS = (*'abcdefghijklmnopqrstuvwxyz0123456789', *('f%d' % n for n in range(1, 11)), *('pad_%d' % n for n in range(10)), 'up', 'down', 'left', 'right', 'space', 'return', 'escape', 'tab', 'backspace', 'shift', 'right_shift',
         'ctrl', 'right_ctrl', 'alt', 'right_alt', 'comma', 'period', 'slash', 'semicolon', 'quote', 'minus', 'equals', 'left_bracket', 'right_bracket', 'backslash', 'grave')
@@ -25,8 +25,8 @@ FORMS = {
     'look': {'x': 'n 0 1', 'y': 'n 0 1', 'w': 'n 0 1', 'h': 'n 0 1', 'most': 'i 16 1600'},
     'ocr': {'regions': 'R 8', 'langs': 'L 6 ?'},
     'lease': {'lease': 't 64', 'task': 't 64', 'revision': 'i 0 1000000000', 'keys': 'K 32', 'long': 'K 32 ?', 'buttons': 'W mouse_left|mouse_right|mouse_middle ?', 'axes': 'W mouse_x|mouse_y|wheel|pointer ?', 'theirs': 'K 32 ?', 'their_mouse': 'i 0 1 ?',
-              'until_ns': 'i 1 9007199254740991', 'hold_ms': 'i 20 250', 'rate': 'i 1 60', 'step': 'i 0 200', 'way': 'w app|session ?'},
-    'act': {'lease': 't 64', 'revision': 'i 0 1000000000', 'seq': 'i 1 9007199254740991', 'basis': 'i 1 9007199254740991', 'basis_ns': 'i 1 9007199254740991', 'kind': 'w down|keep|up|pulse|move|button|wheel|point', 'key': 't 24 ?', 'ms': 'i 1 1500 ?',
+              'until_ns': 'i 1 4611686018427387903', 'hold_ms': 'i 20 250', 'rate': 'i 1 60', 'step': 'i 0 200', 'way': 'w app|session ?'},
+    'act': {'lease': 't 64', 'revision': 'i 0 1000000000', 'seq': 'i 1 9007199254740991', 'basis': 'i 1 9007199254740991', 'basis_ns': 'i 1 4611686018427387903', 'kind': 'w down|keep|up|pulse|move|button|wheel|point', 'key': 't 24 ?', 'ms': 'i 1 1500 ?',
             'dx': 'i -200 200 ?', 'dy': 'i -200 200 ?', 'x': 'n 0 1 ?', 'y': 'n 0 1 ?'},
     'revoke': {'why': 't 80'},
     'known': {'at': 't 4000', 'here': 't 4000'}, 'barred': {'bundle': 't 300', 'name': 't 300', 'path': 't 4000'}}
@@ -34,16 +34,16 @@ FORMS = {
 NEEDS = {'down': ({'key'}, {'key', 'ms'}), 'keep': ({'key'}, {'key'}), 'up': ({'key'}, {'key'}), 'pulse': ({'key', 'ms'}, {'key', 'ms'}), 'button': ({'key'}, {'key', 'ms'}),
          'move': ({'dx', 'dy'}, {'dx', 'dy'}), 'wheel': ({'dy'}, {'dx', 'dy'}), 'point': ({'x', 'y'}, {'x', 'y'})}
 # What comes back. N: names of keys. Any further field is refused, so a new one has to be added here first.
-FREED = {'keys': 'N', 'left': 'N', 'stuck': 'N', 'asked_ns': 'i 0 %d' % BIG, 'done_ns': 'i 0 %d' % BIG}
+FREED = {'keys': 'N', 'left': 'N', 'stuck': 'N', 'asked_ns': 'i 0 %d' % TIME, 'done_ns': 'i 0 %d' % TIME}
 OVER = dict(FREED, why='t 80', over='b', lease='t 64')
 OK = {'ok': 'b'}
 ANSWERS = {
-    'status': {'access': 'b', 'listen': 'b', 'screen': 'b', 'hotkey': 'b', 'locked': 'b', 'lease': 't 64', 'held': 'N', 'now_ns': 'i 1 %d' % BIG, 'bound': 'b', 'made': 'b ?'}, 'beat': {'now_ns': 'i 1 %d' % BIG}, 'ask': OK, 'unwatch': OK, 'windows': {'windows': 'windows'},
+    'status': {'access': 'b', 'listen': 'b', 'screen': 'b', 'hotkey': 'b', 'locked': 'b', 'lease': 't 64', 'held': 'N', 'now_ns': 'i 1 %d' % TIME, 'bound': 'b', 'made': 'b ?'}, 'beat': {'now_ns': 'i 1 %d' % TIME}, 'ask': OK, 'unwatch': OK, 'windows': {'windows': 'windows'},
     'bind': {'ok': 'b', 'bounds': 'box', 'front': 'b'}, 'watch': {'ring': 't 200', 'slots': 'i 4 4', 'slot': 'i 64 400000', 'w': 'i 32 320', 'h': 'i 32 320'},
-    'look': {'png': 'png', 'w': 'i 1 1600', 'h': 'i 1 9000', 'seq': 'i 1 %d' % BIG, 'captured_ns': 'i 1 %d' % BIG}, 'ocr': {'lines': 'lines', 'seq': 'i 1 %d' % BIG, 'captured_ns': 'i 1 %d' % BIG},
-    'lease': {'ok': 'b', 'since_ns': 'i 1 %d' % BIG, 'held': 'N'}, 'act': {'sent_ns': 'i 1 %d' % BIG, 'until_ns': 'i 1 %d ?' % BIG}, 'neutral': FREED, 'revoke': OVER,
+    'look': {'png': 'png', 'w': 'i 1 1600', 'h': 'i 1 9000', 'seq': 'i 1 %d' % BIG, 'captured_ns': 'i 1 %d' % TIME}, 'ocr': {'lines': 'lines', 'seq': 'i 1 %d' % BIG, 'captured_ns': 'i 1 %d' % TIME},
+    'lease': {'ok': 'b', 'since_ns': 'i 1 %d' % TIME, 'held': 'N'}, 'act': {'sent_ns': 'i 1 %d' % TIME, 'until_ns': 'i 1 %d ?' % TIME}, 'neutral': FREED, 'revoke': OVER,
     'known': {'known': 'b', 'own': 'b', 'caller': 't 5000'}, 'barred': {'barred': 'b', 'launcher': 'b', 'guarded': 'b'}}
-AT = {'at': 'i 0 %d' % BIG}
+AT = {'at': 'i 0 %d' % TIME}
 EVENTS = {'taken': dict(AT, by='w key|mouse', name='t 40'), 'stop': AT, 'front': dict(AT, **{'is': 'b'}), 'gone': AT, 'resized': dict(AT, w='i 1 320', h='i 1 320'), 'black': AT, 'frozen': AT, 'slept': AT, 'released': OVER}
 WINDOW = {'window': 'i 1 4294967295', 'pid': 'i 2 99999999', 'started': 'i 1 %d' % BIG, 'app': 't 200', 'bundle': 't 200', 'title': 'any 300', 'bounds': 'box', 'full': 'b', 'minimised': 'b', 'role': 't 20'}
 LINE = {'text': 'any 300', 'x': 'near', 'y': 'near', 'w': 'near', 'h': 'near', 'sure': 'n 0 1'}

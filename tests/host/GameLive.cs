@@ -253,6 +253,15 @@ static partial class Checks {
     }
     Is(missed.Count == 0, $"{names.Length} keys arrive as the keys they are, with our mark", string.Join("; ", missed));
 
+    Ready(); missed.Clear();
+    foreach (var k in GameKeys.Codes.Keys) {
+      person.Press(place[k], true); Thread.Sleep(15);
+      var held = world.Down();
+      person.Press(place[k], false);
+      if (!held.Contains(place[k]) || !SpinWait.SpinUntil(() => world.Down().Count == 0, 500)) missed.Add(k + ": " + string.Join(" ", held.Select(GameKeys.Name)));
+    }
+    Is(missed.Count == 0, "what the person holds before a lease is known, for every key", string.Join("; ", missed));
+
     Console.WriteLine("the mouse");
     Ready();
     Is(Lease(["w"], ("buttons", new[] { "mouse_left" }), ("axes", new[] { "mouse_x", "mouse_y", "wheel", "pointer" })) == "", "a lease with the mouse");
