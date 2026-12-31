@@ -11,15 +11,17 @@ a screen that is really locked, exchanged mouse buttons, or a program that runs 
 
 | What was measured there | How often | Median | 99 of 100 | Longest |
 |---|---|---|---|---|
-| The person stops (key, mouse, click, wheel, stop keys, the button), until our last key is up | 513 | 1.1 ms | 26 ms | 30 ms |
-| Another window comes to the front | 69 | 5.7 ms | 41 ms | 41 ms |
-| The host is ended by force | 25 | 18 ms | 19 ms | 19 ms |
-| The host is stopped in the middle; the second process waits a second before it acts | 10 | 1,026 ms | 1,102 ms | 1,102 ms |
-| Age of a picture when it is seen, Windows.Graphics.Capture, 32 in a second | 64 | 36 ms | 62 ms | 62 ms |
-| Age of a picture when it is seen, PrintWindow, 21 in a second | 43 | 48 ms | 82 ms | 82 ms |
+| The person stops (key, mouse, click, wheel, stop keys, the button), until our last key is up | 512 | 1.0 ms | 24 ms | 31 ms |
+| Another window comes to the front | 469 | 5.2 ms | 15 ms | 40 ms |
+| All interruptions that were measured, these two among them | 1,399 | 1.4 ms | 22 ms | 40 ms |
+| The host is ended by force | 25 | 13 ms | 15 ms | 15 ms |
+| The host is stopped in the middle; the second process waits a second before it acts | 10 | 1,053 ms | 1,079 ms | 1,079 ms |
+| Age of a picture when it is seen, Windows.Graphics.Capture, some 30 in a second | 59 | 36 ms | 65 ms | 65 ms |
+| Age of a picture when it is seen, PrintWindow, some 20 in a second | 37 | 55 ms | 88 ms | 88 ms |
 
-The first two rows are part of 1,100 random interruptions, after which no key was down. The window beside the game got no press and no movement, only 114 keys that came up. "The screen is locked" was
-only said to the host there, and the service that goes silent was made up.
+There were 1,100 random interruptions and 400 more in which another window came to the front, and afterwards no key was down. That other window got no press and no movement of ours; ten were held back at the
+last moment. Before the last correction one press did reach it, in one of three runs, and Windows gives no way to rule that out. "The screen is locked" was only said to the host there, and the service that
+goes silent was made up.
 
 ## The parts
 
