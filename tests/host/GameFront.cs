@@ -22,16 +22,17 @@ static partial class Checks {
     readonly List<(long At, uint What, IntPtr Window, int Late)> all = [];
     readonly Seen seen;
     ApplicationContext? loop;
-    public GameSigns() {
+    /// `every`: all that Windows tells, of everything.
+    public GameSigns(bool every = false) {
       var desktop = GetDesktopWindow();
       seen = (_, what, window, thing, child, _, time) => {
-        if (what == 0x8004 ? window != desktop : what >= 0x8000 && (thing != 0 || child != 0 || window == IntPtr.Zero || GetAncestor(window, 1) != desktop)) return;   // OBJID_WINDOW; GA_PARENT: a window of its own, no part of one. What lies over what is told of the desktop
+        if (!every && (what == 0x8004 ? window != desktop : what >= 0x8000 && (thing != 0 || child != 0 || window == IntPtr.Zero || GetAncestor(window, 1) != desktop))) return;   // OBJID_WINDOW; GA_PARENT: a window of its own, no part of one. What lies over what is told of the desktop
         var late = unchecked((int)(GetTickCount() - time));
         lock (all) { all.Add((GameClock.Now, what, window, late)); if (all.Count > 20_000) all.RemoveRange(0, 10_000); }
       };
       var there = new ManualResetEventSlim(false);
       new Thread(() => {
-        var hooks = new[] { (3u, 3u), (8u, 8u), (0x8000u, 0x8000u), (0x8002u, 0x8002u), (0x8004u, 0x8004u) }.Select(p => SetWinEventHook(p.Item1, p.Item2, IntPtr.Zero, seen, 0, 0, 0)).ToArray();   // foreground, capture start, create, show, reorder
+        var hooks = (every ? [(1u, 0x7FFFFFFFu)] : new[] { (3u, 3u), (8u, 8u), (0x8000u, 0x8000u), (0x8002u, 0x8002u), (0x8004u, 0x8004u) }).Select(p => SetWinEventHook(p.Item1, p.Item2, IntPtr.Zero, seen, 0, 0, 0)).ToArray();   // foreground, capture start, create, show, reorder
         loop = new(); there.Set(); Application.Run(loop);
         foreach (var h in hooks) UnhookWinEvent(h);
       }) { IsBackground = true, Priority = ThreadPriority.Highest }.Start();
@@ -132,7 +133,7 @@ static partial class Checks {
       var aimed = n % 2 == 1;
       var player = new Thread(() => { while (!quit.WaitOne(e.Next(5, 45))) Press(Any()); }) { IsBackground = true };
       if (!aimed) player.Start();
-      Thread.Sleep(160 + dice.Next(0, 120));
+      Thread.Sleep((int)(GameCalm.Enough / GameClock.Ms) + 10 + dice.Next(0, 120));   // from here on nothing waits any more
       bool Gone() => GetForegroundWindow() is var w && w != target.Window && w != IntPtr.Zero;
       var start = GameClock.Now;
       // The next input takes the leave to come to the front back, so it is asked until the window really is there.
@@ -181,8 +182,30 @@ static partial class Checks {
     if (order.Count > 0) Console.WriteLine("        " + GameSpread("that windows change their order is told before", order));
     var strange = other.All.Where(x => x.Mark == mark && x.What != "up").ToArray();
     Is(strange.Length == 0, "the other window got no press of ours", string.Join("; ", strange.Take(20).Select(x => $"{x.What} {GameKeys.Name(x.Place)}")) + $", {strange.Length} in all");
-    if (fresh) GameArrivals(signs, target);
+    if (fresh) GameArrivals(signs, target); else GameBefore(target, other, () => { Front(target); Thread.Sleep(60); });
     foreach (var line in log.Distinct()) Console.WriteLine("        log: " + line);
+  }
+
+  /// A window that was there already comes to the front, and nothing is pressed: does Windows tell anything at all before it says that the front has changed?
+  static void GameBefore(GameSeen target, GameSeen other, Action back) {
+    using var signs = new GameSigns(true);
+    var (found, times) = (new Dictionary<string, List<double>>(), 0);
+    for (var i = 0; i < 60; i++) {
+      back();
+      target.Tell("allow");
+      var start = GameClock.Now;
+      other.Tell("front");
+      Thread.Sleep(40);
+      var heard = signs.Since(start);
+      if (heard.FirstOrDefault(x => x.What == 3 && x.Window == other.Window) is not { At: > 0 } front) continue;
+      times++;
+      foreach (var x in heard.Where(x => x.At < front.At).GroupBy(x => $"0x{x.What:X} of {(x.Window == target.Window ? "the game" : x.Window == other.Window ? "the other window" : x.Window == IntPtr.Zero ? "none" : "something else")}")) {
+        if (!found.TryGetValue(x.Key, out var all)) found[x.Key] = all = [];
+        all.Add((front.At - x.Min(y => y.At)) / (double)GameClock.Ms);
+      }
+    }
+    Console.WriteLine($"what Windows tells before a window that was there already is in front, in {times} changes: {(found.Count == 0 ? "nothing" : "")}");
+    foreach (var (what, all) in found.OrderByDescending(p => p.Value.Count)) Console.WriteLine("        " + GameSpread("event " + what, all));
   }
 
   /// Programs of Windows itself are started, and nothing is pressed: how long before it is in front does a real program tell that its window is coming?

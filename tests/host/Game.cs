@@ -204,16 +204,16 @@ static partial class Checks {
     Is(GameKeys.Codes.Where(k => GameKeys.Does(k.Value)).Select(k => k.Key).Except(does).All(k => k.Length == 2 && k[0] == 'f') && does.All(k => GameKeys.Does(GameKeys.Codes[k])), "the keys that do something in every program");
     // The clock of this one is turned by hand.
     var calm = new GameCalm();
-    const long ms = GameClock.Ms;
+    const long ms = GameClock.Ms, enough = GameCalm.Enough / ms;
     Is(!calm.Calm(0), "nothing is calm before a window is in front");
     calm.Front(true, 1000 * ms); calm.Front(true, 1100 * ms);
-    Is(!calm.Calm(1149 * ms) && calm.Calm(1150 * ms), "it is after a while in front, and looking again does not begin it anew");
-    calm.Sign(1200 * ms);
-    Is(!calm.Calm(1349 * ms) && calm.Calm(1350 * ms), "another window that comes up breaks it for as long");
-    calm.Front(false, 1400 * ms);
-    Is(!calm.Calm(1400 * ms), "not in front, not calm");
-    calm.Front(true, 1500 * ms); calm.Changed(true, 1600 * ms);
-    Is(!calm.Calm(1700 * ms) && calm.Calm(1750 * ms), "a change that nobody saw while it lasted counts, too");
+    Is(!calm.Calm((999 + enough) * ms) && calm.Calm((1000 + enough) * ms), "it is after a while in front, and looking again does not begin it anew");
+    calm.Sign(2000 * ms);
+    Is(!calm.Calm((1999 + enough) * ms) && calm.Calm((2000 + enough) * ms), "another window that comes up breaks it for as long");
+    calm.Front(false, 3000 * ms);
+    Is(!calm.Calm(3000 * ms), "not in front, not calm");
+    calm.Front(true, 4000 * ms); calm.Changed(true, 4100 * ms);
+    Is(!calm.Calm((4099 + enough) * ms) && calm.Calm((4100 + enough) * ms), "a change that nobody saw while it lasted counts, too");
   }
 
   [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr MapViewOfFile(IntPtr memory, uint rights, uint high, uint low, UIntPtr size);

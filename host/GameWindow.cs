@@ -92,7 +92,7 @@ sealed class GameSink(long mark) : IGameSink {
 /// Whether nothing moves among the windows. Keys that do something in every program wait for that: the game has been in front without a break for a while, and no other window is just coming up. It
 /// knows no Windows, so the tests can turn its clock.
 sealed class GameCalm {
-  public const long Enough = 150 * GameClock.Ms;
+  public const long Enough = 250 * GameClock.Ms;   // measured with programs of Windows itself: the last sign of a window came at most 186 ms before it was in front (docs/GAME_INPUT.md)
   readonly object gate = new();
   long since, sign;
   bool front;

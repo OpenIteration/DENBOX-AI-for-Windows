@@ -162,7 +162,7 @@ class Shelf:
                     if spare.columns(db, 'docs') and db.execute('select 1 from docs limit 1').fetchone(): return
             except sqlite3.Error: raise Refused(BROKEN) from None   # nobody knows what is in the list, so nothing is moved or deleted
         name = time.strftime('aside-%Y%m%d-%H%M%S')
-        os.rename(there, mac.ROOT / name)
+        places.patient(os.rename, there, mac.ROOT / name)
         self.news.append(dict(notice=ALONE % name))
 
     def tidy(self, db):

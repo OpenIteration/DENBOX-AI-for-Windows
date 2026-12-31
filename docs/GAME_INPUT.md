@@ -29,6 +29,8 @@ got through**; every key was up again within 18 ms of the change in that run. Th
 
 | File | What it does |
 |---|---|
+| `service/gamewish.py`, `service/gameroom.py` | what a message wants of a game, the card, the line while it plays, and the way back; the files of the Mac app ([CHAT_AGENT.md](CHAT_AGENT.md)) |
+| `host/games.js` | their part of the page |
 | `service/gamewin.py` | the service's end: gives `gamewire.py` a link, and opens the pictures |
 | `host/GamePlay.cs` | takes the lines of the service and answers them; one link at a time |
 | `host/GameHands.cs` | the lease, the watchdog on a thread of its own, and the second process |
@@ -42,7 +44,7 @@ The service asks with a step `gameStep`, which the page never gets, and hears `g
 
 - **One stream of input.** Windows gives keys to the window in front, and no program can send them to one window alone in a way that games take. So `app` and `session` both mean that shared stream.
   Right before each act the host asks whether the approved window is in front and, for the mouse, whether it lies under the pointer. It looks once more in its keyboard and mouse hook, where the event
-  passes last, and holds a press or a movement of its own back there if another window has come to the front. A moment remains between that and the window, so this is **no promise**. After the front is lost every key is let go, and the window that is in front then can hear a key come up.
+  passes last, and holds a press or a movement of its own back there if another window has come to the front. A moment remains between that and the window, so this is **no promise** ([below](#a-press-and-another-window)). After the front is lost every key is let go, and the window that is in front then can hear a key come up.
 - **No permissions.** Windows asks nobody before a program sees a window or sends a key, so `access`, `listen` and `screen` are always true.
 - **Rights.** A program that runs as administrator takes no input from DENBOX AI. It is refused as `barred` with "runs as administrator", and DENBOX AI never asks to run as one.
 - **Pictures** come from Windows.Graphics.Capture, from Windows 10 1903 on. Where that fails the window is asked to draw itself (PrintWindow); many games give black there, and then `black` is told.
@@ -51,7 +53,22 @@ The service asks with a step `gameStep`, which the page never gets, and hears `g
 - **Text** is read by Windows, for the languages that are installed. Windows does not say how sure it is, so `sure` is always 0.5, which means that nobody knows.
 - **The stop keys** are Ctrl+Alt+F10. The first of the three already counts as a key of the person and ends the lease.
 
-**Never pressed**: the Windows key; Ctrl with Alt; Shift with Ctrl or Alt; Alt with Tab, Escape, Space, Return, ` or F1 to F10; Ctrl with Escape, Space or F4.
+**Never pressed**: the Windows key, and Ctrl or Alt together with any other key or a button of the mouse. Alone, Ctrl and Alt are keys of the game. Ctrl+Alt, Ctrl+Shift and Alt+Shift are not pressed either.
+
+## A press and another window
+
+Windows gives a press to the window that is in front when it arrives. If another window comes to the front in the same moment, the press can land there. What makes that rare:
+
+1. **Keys that do something in ordinary programs wait.** These are Enter, Escape, Backspace, Tab, Space, F1 to F10, Alt and the buttons of the mouse. They go out only when the game has been in front for 250 ms without a break
+   and no window has given a sign for as long. A sign is that a window of its own is made, is shown or comes back, that a menu or a dialog of another program takes the mouse, or that somebody changes between windows.
+   A press that comes too early is refused as `covered` with "a window is just coming up", and the lease goes on. There is no key called Delete in this list, so it is never pressed.
+2. Letters, numbers and arrows do not wait. In another window they write a letter or move a mark.
+3. The host looks at the window in front right before each press, and once more in its hook, where the press passes last.
+4. As soon as another window is in front the lease is over, and everything comes up.
+
+Windows tells of a new window before that is in front, so point 1 mostly sees it coming. A window that was there already gives no such sign.
+Windows also has a lock against programs that push themselves to the front. While keys are pressed it holds most of them back, but not one that the person has just started, or one that Windows itself brings.
+A program can switch that lock on only while it is in front itself (`LockSetForegroundWindow`), and that is the game and not DENBOX AI.
 
 ## Limits, said plainly
 

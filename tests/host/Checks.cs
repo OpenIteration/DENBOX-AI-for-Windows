@@ -516,13 +516,13 @@ static partial class Checks {
       }
       // A message about a game (host/games.js): the card, which window, and the two requests of the line, on their whole way through the service. Nothing is played here.
       const string Card = "document.querySelector('.gamecard')";
-      await Run("window.sentBefore=askAgent;window.decided=[];askAgent=(op,a)=>op==='decide'?(decided.push(a),Promise.resolve(true)):sentBefore(op,a);window.stand=document.createElement('div');document.body.append(stand);"
+      await Run("window.decided=[];window.way=webkit.messageHandlers.bridge;window.sentBefore=way.postMessage;way.postMessage=t=>{const m=JSON.parse(t);if(m.action==='agent'&&m.op==='decide')decided.push(m.args);else sentBefore(t)};window.stand=document.createElement('div');document.body.append(stand);"
         + "window.card={kind:'chatplay',ask:7,title:'Let DENBOX play?',rows:[['Game','<b>Night</b> Courier']],flags:['One <i>line</i>'],names:'Night Courier',note:'',yes:'Yes, play',no:'Not now',digest:'abc'};agentApproval(stand,card)");
       Is(await Run($"!!{Card}&&{Card}.innerText.includes('<b>Night</b> Courier')&&{Card}.innerText.includes('One <i>line</i>')&&!{Card}.querySelector('dd b,p i')") == "true", "the card about a game shows what it is given as words", await Run("stand.innerHTML"));
       Is(await Run($"(()=>{{const yes={Card}.querySelector('button.primary'),was=yes.disabled;yes.click();const none=decided.length;{Card}.querySelector('input').click();yes.click();yes.click();return was&&!none&&decided.length===1&&decided[0].ok&&decided[0].note==='abc|Night Courier'}})()") == "true", "without the tick there is no yes, and then there is one", await Run("JSON.stringify(decided)"));
       await Run("stand.replaceChildren();decided=[];agentApproval(stand,{kind:'chatgame',ask:8,title:'Which window?',note:'',choices:['Tidal','Tool Box'],again:'Look again',no:'Not now'});[...stand.querySelectorAll('button')].find(b=>b.innerText.includes('Tool Box')).click()");
       Is(await Run("decided.length===1&&decided[0].ask===8&&decided[0].note==='Tool Box'") == "true", "a window is chosen by its name", await Run("JSON.stringify(decided)"));
-      await Run("window.words=null;stand.remove();askAgent=sentBefore;askAgent('gamesaid',{text:'I’ve got this part'}).then(v=>words=JSON.stringify(v),e=>words='no: '+e.message)");
+      await Run("window.words=null;stand.remove();way.postMessage=sentBefore;askAgent('gamesaid',{text:'I’ve got this part'}).then(v=>words=JSON.stringify(v),e=>words='no: '+e.message)");
       await Comes("words==='{\"took\":false}'", "words for a game are looked at by the service, and none is played");
       var faults = await Run("faults");
       Is(faults == "[]", "without a fault or a refused script in the page", faults);

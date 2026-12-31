@@ -394,7 +394,7 @@ def note(name, what):
         json.dump(what, file)
         file.flush()
         os.fsync(file.fileno())
-    os.replace(name + '.tmp', name)
+    places.patient(os.replace, name + '.tmp', name)
 
 
 def restore(about):
@@ -431,7 +431,7 @@ def exchange():
     try: plan = planned()
     except (ValueError, KeyError, TypeError, RecursionError):
         if begun(): raise CutOff('plan') from None   # the app does not open: it would show less than there is
-        os.remove(PLAN)
+        places.patient(os.remove, PLAN)
         for name in os.listdir(KEPT) if os.path.isdir(KEPT) else ():   # made for this restore, and still empty
             with contextlib.suppress(OSError): os.rmdir(os.path.join(KEPT, name))
         with contextlib.suppress(OSError): os.rmdir(KEPT)
@@ -442,17 +442,17 @@ def exchange():
             old, new = os.path.join(a, n), os.path.join(b, n)
             if not os.path.lexists(old) or b == kept and os.path.lexists(new): continue   # done before the stop
             if os.path.lexists(new): raise FileExistsError(new)
-            os.rename(old, new)
+            places.patient(os.rename, old, new)   # Windows moves no folder while anything in it is open, and a virus scanner opens what was just written
     try:
         os.makedirs(kept, exist_ok=True)
         move(plan['move'], '', kept)
         move(plan['place'], NEW, '')
-        os.remove(PLAN)   # one step: from here on it is done
+        places.patient(os.remove, PLAN)   # one step: from here on it is done
     except OSError:
         # Everything goes back. When that fails, too, the plan stays, the app does not open, and the next start goes on: nothing is lost, and nothing is written in between.
         move([n for n in plan['place'] if not os.path.lexists(os.path.join(NEW, n))], '', NEW)
         move(plan['move'], kept, '')
-        os.remove(PLAN)
+        places.patient(os.remove, PLAN)
         with contextlib.suppress(OSError): os.removedirs(kept)   # empty by now
         return 'The backup could not be put in place. A file may be open in another program. Your data is as it was before.'
     with contextlib.suppress(OSError), open(os.path.join(kept, 'README.txt'), 'w', encoding='utf-8') as file:
@@ -507,11 +507,11 @@ def clear():
         known = groups()
         gone = [known[g] for g in chosen]
     except (ValueError, KeyError, TypeError):
-        os.remove(REMOVE)
+        places.patient(os.remove, REMOVE)
         return 'The note about what to remove was damaged, so nothing was removed.'
     failed = [os.path.basename(n) for _, names in gone for n in names if link(n) or not recycle(n)]
     if 'models' in chosen: download.deleted()
-    os.remove(REMOVE)   # when this fails, the app does not open: the next start would remove new chats
+    places.patient(os.remove, REMOVE)   # when this fails, the app does not open: the next start would remove new chats
     return ('Moved to the Recycle Bin: ' + '; '.join(label for label, _ in gone) + '. Until you empty it, you can put it back. Close DENBOX AI before you do that.' +
             (' This could not be moved and is still there: ' + ', '.join(failed) + '. It may be open in another program.' if failed else ''))
 
@@ -522,7 +522,7 @@ def resume():
     if os.path.exists(HALF):
         with open(HALF, encoding='utf-8') as file: name = file.read()[:60]
         said.append(f'The last backup was not finished. A half file named {name} may be in the folder you had chosen. You can delete it.' if name else 'DENBOX AI was closed before the last backup was finished, so it was not saved.')
-        os.remove(HALF)
+        places.patient(os.remove, HALF)
     for name in (n + end for n in COPIES for end in ('', '-journal')):
         if os.path.exists(name): os.remove(name)
     if os.path.exists(REMOVE): said.append(clear())

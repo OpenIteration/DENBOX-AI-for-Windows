@@ -1,6 +1,6 @@
 """Backup and restore (service/backup.py) through the service itself; test_removal.py has the removal, and what else happens meanwhile. Only Windows knows its paths, so elsewhere the
 check of the picked place has a stand-in. So has the Recycle Bin, on Windows too: only one test puts something into the real one, and takes it out again."""
-import base64, concurrent.futures, contextlib, hashlib, io, itertools, json, os, pathlib, queue, re, shutil, sqlite3, struct, subprocess, sys, tempfile, threading, time, unittest, zipfile
+import base64, collections, concurrent.futures, contextlib, hashlib, io, itertools, json, os, pathlib, queue, re, shutil, sqlite3, struct, subprocess, sys, tempfile, threading, time, unittest, zipfile
 from unittest import mock
 
 from test_service import ROOT, STORE, ask
@@ -103,7 +103,7 @@ class Data(unittest.TestCase):
         db = sqlite3.connect('cases/cases.db')
         db.execute('create table cases(id integer primary key, name text unique not null, created real)')
         db.close()
-        more = {'knowledge/a/Notizen zu Tee 茶.txt': 'Grün'.encode(), 'artifacts/big.bin': os.urandom(3_000_000), 'artifacts/empty.txt': b''}
+        more = {'knowledge/a/Notizen zu Tee 茶.txt': 'Grün'.encode(), 'artifacts/big.bin': os.urandom(1_500_000) + b'PK\1\2' + os.urandom(1_500_000), 'artifacts/empty.txt': b''}
         for name, data in ({n: base64.b64decode(d) for n, d in MADE['files'].items()} | more).items():
             path = pathlib.Path(name)
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -195,7 +195,7 @@ class Restore(Data):
         raw = pathlib.Path(path).read_bytes(); out = bytearray(raw)
         with zipfile.ZipFile(path) as z:   # month 0, day 0
             for i in z.infolist(): out[i.header_offset + 12:i.header_offset + 14] = bytes(2)
-        at = raw.index(b'PK\1\2')
+            at = z.start_dir   # the list at the end. The same four bytes can stand in a file before it, too
         while (at := raw.find(b'PK\1\2', at)) >= 0: out[at + 14:at + 16] = bytes(2); at += 4
         pathlib.Path(path).write_bytes(out)
         self.assertIn('restoreCheck', self.act('backupRestore', path=path)[0])
@@ -439,6 +439,16 @@ class Restore(Data):
         self.assertIn('newer words', str(content()['turns']))
         self.assertEqual(files(but=('history',)), before)
         self.assertFalse(os.path.exists('Backups'))
+
+    def test_a_folder_that_is_held_for_a_moment(self):
+        """A virus scanner opens what was just unpacked, and Windows does not move the folder in that moment. The backup is restored all the same."""
+        self.fill(); self.start(); path = self.backed_up(); self.say('newer words'); self.act('backupRestore', path=path)
+        real, left = os.rename, collections.Counter(knowledge=2, artifacts=1)
+        def rename(a, b):
+            if left[os.path.basename(a)] > 0: left[os.path.basename(a)] -= 1; raise PermissionError(13, 'open in another program')
+            real(a, b)
+        with mock.patch.object(os, 'rename', rename): self.assertEqual(self.act('restoreConfirm'), [dict(reopen=True)]); said = self.told(self.act('load'))
+        self.assertIn('Restored the backup of', said); self.assertEqual(sum(left.values()), 0); self.assertNotIn('newer words', str(content()['turns']))
 
     def test_a_backup_that_cannot_be_saved(self):
         self.fill()

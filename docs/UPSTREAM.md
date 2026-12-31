@@ -44,6 +44,7 @@ Corrected here around the files of `upstream/`, until an import brings the same 
 | The number of a removed document, or of a message with files after the history was lost, is not given again | `last()` in `service/knowledge.py`, `open()` in `service/denbox_service.py` |
 | Later questions get the attached files whole and the end of the last answer. A cloud model still gets what `outgoing.py` sends: 1,200 characters of a question and 3,000 of an answer | `earlier()`, `less()` and `ends()` in `service/answers.py` |
 | A short notice stays long enough to be read | `window.receive` in `host/adapter.js` |
+| Messages about a game: the page's part of the card and the line, the two requests of that line, and the sentence after DENBOX AI was closed in a game. `gamewish.py`, `gameroom.py`, `gate.py` and `gamewire.py` are newer here than the other files, and what they need of the others is added around them | `host/games.js`, `rooms()` in `service/macparts.py` (both do nothing when the newer files are there), `PLAYED` in `service/turnwin.py` |
 | Results of a legal case from versions of the Mac app before 0.17.0 carry its warning, after a restore, an import and the start with a copied history | `distrust()` in `service/door.py`, `act()` in `service/chatfiles.py`. The store's own `distrust()` is switched off in `service/windows.py` |
 | A chat out of a damaged history is held until the person allows it, as on the Mac | `gathered()` in `service/spare.py`, `stays()` in `service/servers.py`, `held()` in `service/chatfiles.py` |
 
