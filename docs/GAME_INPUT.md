@@ -10,18 +10,18 @@ a screen that is really locked, exchanged mouse buttons, or a program that runs 
 
 | What was measured there, with keys as messages to the game alone | How often | Median | 99 of 100 | Longest |
 |---|---|---|---|---|
-| The person stops (key, mouse, click, wheel, stop keys, the button), until the game has heard our last key come up | 512 | 1.1 ms | 26 ms | 30 ms |
-| Another window comes to the front | 469 | 7.6 ms | 9.3 ms | 11 ms |
-| All interruptions that were measured, these two among them | 1,389 | 1.6 ms | 24 ms | 30 ms |
-| The host is ended by force | 25 | 18 ms | 18 ms | 18 ms |
-| The host is stopped in the middle; the second process waits a second before it acts | 10 | 1,074 ms | 1,108 ms | 1,108 ms |
+| The person stops (key, mouse, click, wheel, stop keys, the button), until the game has heard our last key come up | 513 | 1.1 ms | 26 ms | 29 ms |
+| Another window comes to the front | 469 | 7.1 ms | 8.4 ms | 10 ms |
+| All interruptions that were measured, these two among them | 1,390 | 1.5 ms | 23 ms | 29 ms |
+| The host is ended by force | 25 | 18 ms | 23 ms | 23 ms |
+| The host is stopped in the middle; the second process waits a second before it acts | 10 | 1,073 ms | 1,101 ms | 1,101 ms |
 | Age of a picture when it is seen, Windows.Graphics.Capture, some 30 in a second | 59 | 36 ms | 65 ms | 65 ms |
 | Age of a picture when it is seen, PrintWindow, some 20 in a second | 37 | 55 ms | 88 ms | 88 ms |
 
 There were 1,100 random interruptions and 400 more in which another window came to the front, and afterwards no key was down. "The screen is locked" was only said to the host there, and the service that
 goes silent was made up.
 
-**No press reached another window**: 0 in 10,400 changes of the window in front, and 0 in the 1,500 interruptions ([below](#a-press-and-another-window)).
+**No press reached another window**: 0 in 15,600 changes of the window in front, and 0 in the 1,500 interruptions ([below](#a-press-and-another-window)).
 
 ## The parts
 
@@ -71,7 +71,7 @@ the front, with half of the presses aimed at that very moment. "Ear" is the hook
 So a look in the ear, which is the last place where a program can look, is not enough: Windows hands the press on only after the ear has answered. Waiting did not help, and the numbers are too small to
 say which of these is better, so the simple rule at the top is the one that is left, for the checks alone. An already open window gives no sign before it comes to the front.
 
-**Keys as messages to the game alone: 0 in 10,400**, and the other window did not hear a key come up either. In that count 12,924 presses reached the game. The 0 does not rest on luck or speed: Windows itself
+**Keys as messages to the game alone: 0 in 15,600**, and the other window did not hear a key come up either. In that count 19,394 presses reached the game. The 0 does not rest on luck or speed: Windows itself
 puts a message into the line of the window that it names, whatever is in front. The host names the approved window or a part of it, and looks right before whether that still belongs to the same thread.
 
 What the message costs, with three windows of our own (`tests/host/GameWays.cs`), 24 presses each:
