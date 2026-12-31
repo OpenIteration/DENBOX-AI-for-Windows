@@ -16,11 +16,13 @@ static partial class Checks {
 
   [STAThread]
   static int Main(string[] a) {
+    Application.EnableVisualStyles();   // first, as in host/Program.cs: it reads app.config, and the first use of UI Automation would otherwise settle how this program draws
     Console.OutputEncoding = Encoding.UTF8;
     var folder = Path.Combine(Path.GetTempPath(), "denbox tést " + Guid.NewGuid().ToString("N")[..8]);
     if (a.Length == 0) { File.WriteAllText("opened.txt", "without a switch"); return 0; }   // it plays PerfLimiter, see Files()
     if (a[0] == "--hold") return Hold(a[1], a[2]);
     if (a[0] == "--answer") return Answer(a[1], a[2], a[3], a[4]);
+    if (a[0] == "--desk") return Desk(a[1], a[2], a[3]);
     if (a[0] == "--download") return Fetch(a[1], a[2], a[3], a[4]);
     if (a[0] == "--installer") {   // only what the installer relies on, for installer/check.ps1
       Uninstalling(Path.Combine(folder, "uninstalling"));
@@ -50,7 +52,7 @@ static partial class Checks {
     Window("a folder that is open to others", new Paths(Path.GetFullPath(a[0]), Path.Combine(folder, "open")), async (window, _) =>
       Is(await Loaded(window) && await Until(async () => (await window.View.CoreWebView2.ExecuteScriptAsync("notice.textContent")).Contains("may be able to open your chats")), "the person is told"));
     OneCopy.Open = false;
-    // After the first window, as in the app: the first use of UI Automation settles how a program draws, if no window has done that before. So the scalings are looked at behind it.
+    // Before the other scalings, so that these are looked at when UI Automation was used, too.
     Task.Run(() => Notepad(Path.Combine(folder, "notepad"))).GetAwaiter().GetResult();
     Task.Run(Calculator).GetAwaiter().GetResult();
     Window("other scalings", new Paths(Path.GetFullPath(a[0]), Path.Combine(folder, "scales")), Scales);
@@ -146,7 +148,6 @@ static partial class Checks {
     foreach (var name in new[] { "vcruntime140.dll", "vcruntime140_1.dll" }) File.WriteAllText(Path.Combine(other, name), "no version");
     Is(VisualC.Look(empty, other).Old, "a file without a good version is too old", VisualC.Look(empty, other).Wrong);
     // The message itself: "Try again" while it is still missing asks again, once the files are there it goes on; closing it ends the app.
-    Application.EnableVisualStyles();
     foreach (var (name, press, want) in new[] { ("try again", true, true), ("close", false, false) }) {
       var installed = Directory.CreateDirectory(Path.Combine(folder, name)).FullName; var asked = 0;
       using var done = new ManualResetEventSlim();
