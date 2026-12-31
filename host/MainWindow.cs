@@ -59,8 +59,12 @@ sealed class MainWindow : Form {
     return made;
   }
 
-  /// Notes whether a backup is being written. Always true, so that it can stand in a condition.
+  /// Notes whether a backup is being written, and calls from the taskbar when something that the person waits for has happened while another program is in front. Always true, so that it can stand in a condition.
   bool Heard(JsonElement page) {
+    if (page.TryGetProperty("agent", out var a) && a.ValueKind == JsonValueKind.Object && a.TryGetProperty("news", out var news) && news.ValueKind == JsonValueKind.String && news.GetString() != "" && ActiveForm == null) {
+      var call = new Flash { Size = (uint)Marshal.SizeOf<Flash>(), Window = Handle, How = 2, Times = 3 };   // FLASHW_TRAY: only the button in the taskbar
+      FlashWindowEx(ref call);
+    }
     if (page.TryGetProperty("working", out var w)) BackupRuns = w.ValueKind == JsonValueKind.Object && w.TryGetProperty("saving", out var s) && s.ValueKind == JsonValueKind.True;
     return true;
   }
@@ -450,6 +454,8 @@ sealed class MainWindow : Form {
 
   [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr window, int id, uint with, uint key);
   [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr window, int id);
+  [StructLayout(LayoutKind.Sequential)] struct Flash { public uint Size; public IntPtr Window; public uint How, Times, Pause; }
+  [DllImport("user32.dll")] static extern bool FlashWindowEx(ref Flash call);
   [DllImport("wtsapi32.dll")] static extern bool WTSRegisterSessionNotification(IntPtr window, int which);
   [DllImport("wtsapi32.dll")] static extern bool WTSUnRegisterSessionNotification(IntPtr window);
 

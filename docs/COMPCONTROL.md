@@ -58,6 +58,7 @@ settings and system tools, remote control, passwords, finance, other AI apps, an
 | Speaking a task, and hearing the result | DENBOX AI for Windows has no microphone and no voice yet. The words that open the panel are understood only when they are written |
 | Pointing at something that only a picture shows | It needs a model that can see, and none of the three can; and nothing here takes a picture of a window. The checks for such places are in `service/skydive.py`, unused |
 | Pausing when you use the other program yourself | Windows tells this only to programs that watch every key and click, and this app does not. What you change is still noticed: the control or its content is no longer the same, and nothing is done |
+| Pages that WebView2 draws inside a program | They belong to another process, so they are not read. The panel then says that there is more in the window than is shown |
 | Dragging, drawing, shortcuts, and controls that a program does not describe to screen readers | No way without imitating the mouse and the keyboard |
 
 ## Files

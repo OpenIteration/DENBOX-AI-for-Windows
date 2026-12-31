@@ -2,7 +2,7 @@
 what is different here: the one model of answers.py, the first thread of the service, the window for pages, and the keys of Windows.
 
 One thing at a time: while a message is looked up, `Lookup` stands in answers.job, so no other answer begins, and Stop, sleep and the end reach it like an answer."""
-import base64, json, os, pathlib, queue, re, runpy, sqlite3, sys, threading, traceback, types
+import base64, json, os, pathlib, queue, re, runpy, sqlite3, sys, threading, traceback, types, urllib.parse
 
 import answers, contract, engine, files, flight, folder, guard, macparts, memory, offline, orders, places, tabwin, vault
 
@@ -13,7 +13,20 @@ SLOW = 8        # seconds that a stopped lookup may take to end before the PC sl
 LOST = 'This could not be looked up. Send the message again.'
 
 
-FEELS = re.compile(r"(?is)(?:i['’ ]?a?m|i feel|i['’]?ve been)\b(?!.*(?:\?|\b(?:look|find|check|search|get|show|tell|need|want|give|how|what|when|where|which|who|weather|price)\b)).{0,200}")   # “I am so sad today” asks for nothing: no question to the model first, which takes long on a PC without a graphics card
+FEELS = re.compile(r"(?is)(?:i['’ ]?a?m|i feel|i['’]?ve been)(?: feeling)?(?: (?:so|very|really|just|quite|too|a bit|a little|still|pretty|always))*"
+                   r" (?:sad|happy|tired|lonely|bored|stressed|anxious|nervous|afraid|scared|angry|upset|down|depressed|exhausted|worried|proud|excited|ashamed|jealous|hurt|heartbroken|overwhelmed|unhappy|glad|sorry|lost)\b"
+                   r"(?!.*(?:\?|\b(?:look|find|check|search|get|show|tell|need|want|give|how|what|when|where|which|who|weather|price|news|buy|order)\b)).{0,120}")   # “I am so sad today” asks for nothing: no question to the model first, which takes long on a PC without a graphics card
+
+
+LINK = re.compile(r'https?://[^\s<>"“”)\]]+')
+BACK = re.compile(r"(?i)\b(?:it|its|that|this|these|those|they|them|their|there|ones?|others?|another|first|second|third|last|instead|compared?|than|also|again|both|same|else|too|and|or|das|dies\w*|dort|ander\w*|auch|beide\w*|vergleich\w*|als|und|oder)\b")
+
+
+def elsewhere(q, kept):
+    """Whether a message names a page of its own and nothing in it points back: then it begins something new, and a small model is not asked whether it goes on with the findings before."""
+    links = LINK.findall(q); site = lambda a: re.sub(r'^www\.', '', (urllib.parse.urlsplit(a).hostname or '').lower())
+    try: known = {site(x['url']) for x in kept.get('refs', {}).values() if x.get('url')} | {site(f['source']['url']) for f in kept.get('facts', {}).values() if f['source'].get('url')}; return bool(links) and not BACK.search(LINK.sub(' ', q)) and not known & {site(a) for a in links}
+    except ValueError: return False   # no address after all
 
 
 class Problem(Exception):
@@ -153,7 +166,7 @@ class Chat:
         self.safe = Folder(pathlib.Path('secure').resolve(), self, lambda reason: True) if keys is None else folder.Folder(pathlib.Path('secure').resolve(), keys, lambda reason: True)   # no question who is there: Windows has asked that when the person signed in, and the page says so
         self.tab = tabwin.Desk(told=lambda v: self.emit(dict(agent=dict(tab=v))), grounded=lambda: bool(flight.refused('D4')), reveal=lambda p: self.queued.append(dict(tabFolder=1)), **(tab or {}))   # one tab of the person's own browser; nothing of it is there before a browser was allowed
         robots = robots or ROBOTS['Robots']()
-        web, window = web or (lambda: PUBLIC['Web'](SEARCH['chosen']({}, standard=PUBLIC['SERVICES'], page=PAGE['service'](robots)))), window or (lambda: BROWSE['Window'](lambda e: None, quiet=True))
+        web, window = web or (lambda: PUBLIC['Web'](SEARCH['chosen']({}, standard=PUBLIC['SERVICES'], page=PAGE['service'](robots)))), window or (lambda: BROWSE['Window'](self.pressed, quiet=True))
         self.turns = ROOM['Turns'](self.agent, AGENTS, web, window, BROWSE, lambda: store.prefs, store.setting, self.link, model=self.mind, grounded=lambda: bool(flight.refused('D4')), folder=self.safe, desk=self.tab, robots=robots, **(dict(line=line) if line else {}))
         for run, turn in store.runs().items():   # what was under way when the app ended is told in its message
             row = store.db.execute("select id from turns where id=? and (response is null or response like 'Interrupted.%')", (turn,)).fetchone()
@@ -186,12 +199,18 @@ class Chat:
         """What the agent has to say, from any thread."""
         ended = (page.get('agent') or {}).get('ended')
         if ended: self.over.put(ended); return self.later(self.ends_now)
-        if threading.get_ident() == self.first and self.queued is not None: return self.queued.append(page)
-        self.later(lambda: [self.shown(page)])
+        if threading.get_ident() == self.first and self.queued is not None: return self.queued.extend(self.shown(page))
+        self.later(lambda: self.shown(page))
 
     def shown(self, page):
-        """Of a message in another chat the page gets only that something is going on."""
-        return page
+        """The pages for it. Something that was waited for has happened: the message shows it, and a line says it in any chat. The host calls from the taskbar if another program is in front (MainWindow.Heard)."""
+        news = (page.get('agent') or {}).get('news')
+        return [page, dict(notice=news)] if news else [page]
+
+    def pressed(self, event):
+        """“Stop Agent” in the window for pages. It comes on the thread that listens to that window."""
+        def halt(): self.agent.stop(); return []
+        if event == 'stop': self.later(halt)
 
     def pages(self, do):
         """Runs `do` on the first thread, and returns what was emitted meanwhile, in its order."""
@@ -230,6 +249,7 @@ class Chat:
         talked = [t for a, b, _ in past[-2:] for t in ('Owner: ' + a[:280], 'Answer: ' + str(b or '')[:280])]
         self.offers = {turn: dict(offer, seen=seen if chosen else (), kept=kept, past=talked, knew=TURN['knew'](kept, past[-2:], self.turns.states(store.current, at)))}
         kinds = [] if how != 'maybe' else [k for k in TURN['offered'](q, bool(kept), bool(chosen), store.prefs.get('comporder') != 'Off', kept) if k != 'window']
+        if kept and elsewhere(q, kept): kinds = [k for k in kinds if k not in ('earlier', 'further')]
         if does and kinds and 'act' not in kinds: kinds.append('act')
         return dict(kinds=kinds, earlier=self.turns.brief(kept) if kept and kinds else '', meant=meant, text=q, talk=talked, files=bool(chosen))
 
@@ -278,7 +298,11 @@ class Chat:
         return pages
 
     def write(self, turn, text, stats):
-        self.answers.unsaved[turn] = contract.mended(text), json.dumps(contract.mended(stats))
+        """The answer of a message that DENBOX AI answers itself. In a temporary chat its words stay in memory, as those of every other answer there."""
+        text, stats, hide = contract.mended(text), contract.mended(stats), self.answers.words.hide
+        def hidden(v): return {k: hide(x) if k == 'text' and isinstance(x, str) else hidden(x) for k, x in v.items()} if isinstance(v, dict) else [hidden(x) for x in v] if isinstance(v, list) else v
+        if self.store.db.execute('select 1 from turns t join rooms r on r.id=t.room where t.id=? and r.temp=1', (turn,)).fetchone(): text, stats = hide(text), hidden(stats)
+        self.answers.unsaved[turn] = text, json.dumps(stats)
         return self.answers.save()
 
     def ended(self, job):

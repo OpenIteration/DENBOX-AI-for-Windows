@@ -199,7 +199,7 @@ class Service:
     def asked(self, q):
         """The message of the person, which DENBOX AI answers itself. Its number."""
         with self.store.db as db:
-            turn = self.store.insert(q, kind='agent', commit=False)
+            turn = self.store.insert(self.words.hide(q) if self.answers.temporary(self.store.current) else q, kind='agent', commit=False)
             db.execute("update rooms set draft='' where id=?", (self.store.current,))
         self.typed.pop(self.store.current, None)
         return turn
@@ -215,6 +215,7 @@ class Service:
         """A task in a window of another program: its panel stands in this message (docs/COMPCONTROL.md). Nothing is read or pressed before the person starts it."""
         if self.comp.task: return self.chat.write(turn, linkedwin.BUSY, dict(mode='Computer', win=dict(over=1, text=task)))
         self.over('win')
+        with self.store.db as db: db.execute("update turns set kind='agent' where id=?", (turn,))   # the model handed it over: until now it was a message like any other, and those have no panel
         self.comp.turn = turn
         return self.chat.write(turn, WINDOW, dict(mode='Computer', win=dict(over=0, text=task[:compcontrol.TASK]))) + [dict(comp=dict(opened=task[:compcontrol.TASK]))]
 
@@ -227,7 +228,7 @@ class Service:
         row = self.store.db.execute("select stats from turns where id=? and kind='agent'", (turn,)).fetchone()
         try: v = json.loads(row[0]) if row else {}
         except (TypeError, ValueError): v = {}
-        return v if isinstance(v.get(kind), dict) else None
+        return self.words.show(v) if isinstance(v.get(kind), dict) else None
 
     def boxes(self, x):
         """Closing the box in a message, or opening the one for a window once more."""

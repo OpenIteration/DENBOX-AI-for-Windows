@@ -11,7 +11,7 @@ New in 0.4.0; buying and one shared tab are new in 0.5.0. There is one place to 
 | Find me the cheapest black Sony WH-1000XM5, new, from an authorized seller, for under $300 including tax and shipping | It asks before it looks, compares offers by their whole price, and says which one fits, what was left out and why ([below](#buying)). |
 | How much did I pay? · What is my order number? | It answers from its own record of the order, not from a model. |
 | What is the score of the Packers game? · What is new today? | It reads scores and news, with the source and the time ([below](#scores-and-news)). |
-| Watch this for 15 minutes and tell me if it drops below $80 | It looks again at the same pages, shows the last look and the end, and tells you once. It never buys. |
+| Watch this for 15 minutes and tell me if it drops below $80 | It looks again at the same pages, shows the last look and the end, and tells you once, in any chat. If another program is in front, the button in the taskbar blinks. It never buys. |
 | Fill in the form at https://… for me | A draft in the message, then a last look, then one press. |
 | Multiply 24 by 7 in Calculator | The panel for a task in a window opens in the message ([COMPCONTROL.md](COMPCONTROL.md)). |
 | Give these files better names | “Do the rest” opens in the message: you show one, and it makes named copies of the others. |

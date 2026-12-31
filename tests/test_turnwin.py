@@ -245,6 +245,37 @@ class Chat(test_answers.Answers):
         with unittest.mock.patch('orders.names', side_effect=AssertionError('nothing here is an order')): self.assertIsNone(orders.meant('What is the capital of France?'))
         self.assertEqual(orders.meant('Click Bold in Notepad'), 'Notepad'); self.assertIsNone(orders.meant('Type “in Notepad” for me'))
 
+    def test_how_somebody_feels_needs_no_search(self):
+        for q in ('I am so sad today', "I'm tired.", 'I’ve been feeling a bit lonely since I moved', 'I feel exhausted'): self.assertTrue(turnwin.FEELS.fullmatch(q), q)
+        for q in ("I'm looking for noise cancelling headphones under 300 dollars", "I've been thinking about a train to Rome tomorrow", 'I am in Oakland tonight and hungry', "I'm sad, what is the weather in Oakland?", 'I am a teacher in San Mateo'): self.assertFalse(turnwin.FEELS.fullmatch(q), q)
+        StandIn.needs = 'answer'; t = self.talk(); self.ask(t, "I'm looking for noise cancelling headphones under 300 dollars"); t.done(); self.assertTrue(StandIn.first, 'the model says what it needs')
+
+    def test_a_question_about_another_page_begins_anew(self):
+        kept = dict(facts=dict(F1=dict(source=dict(url='https://open-meteo.com/en/docs'))), refs=dict(R1=dict(url='https://www.shop.example/a')))
+        for q in ('What is the newest version of Python on https://www.python.org/downloads/ right now?', 'https://news.example/today'): self.assertTrue(turnwin.elsewhere(q, kept), q)
+        for q in ('What is the newest version of Python?', 'Compare the second one with https://other.example/b', 'Is it cheaper on https://other.example/b?', 'What does https://shop.example/c cost?', 'And https://other.example/b?'): self.assertFalse(turnwin.elsewhere(q, kept), q)
+        t = self.talk(); self.look(t, TOWN); StandIn.needs, StandIn.first = 'answer', []; self.ask(t, 'What is the newest version of Python on https://www.python.org/downloads/ right now?'); row = t.done()
+        self.assertTrue(StandIn.first); self.assertFalse([m for ms in StandIn.first for m in ms if m['role'] == 'system' and 'got the findings below' in m['content']], 'nobody asks a model whether this is about the weather'); self.assertNotIn('°', row[2])
+
+    def test_what_was_waited_for_is_said_in_any_chat(self):
+        chats, real = [], turnwin.Chat
+        with unittest.mock.patch.object(turnwin, 'Chat', lambda *a, **k: chats.append(real(*a, **k)) or chats[-1]):
+            t = self.talk(); _, row = self.look(t, TOWN); chat = chats[0]; view = dict(value='$40', state='met', first='$50', looks=3, at=time.time(), until=time.time() + 60, every=60, gaps=[], note='', name='A lamp', limit=None, url='https://shop.example/a', title='Shop')
+            chat.later(lambda: chat.turns.watched(row[0], view, 'The lamp costs $40 now.') and [] or []); t.until(lambda p: (p.get('agent') or {}).get('news')); self.assertEqual(t.until(lambda p: 'notice' in p)['notice'], 'The lamp costs $40 now.')
+            t.steps = []; chat.later(lambda: chat.turns.watched(row[0], view, '') and [] or []); t.until(lambda p: 'watch' in (p.get('agent') or {})); self.assertFalse([p for p in t.steps if 'notice' in p])
+        text = (ROOT / 'host' / 'MainWindow.cs').read_text('utf-8'); self.assertIn('FlashWindowEx(ref call)', text)
+
+    def test_stop_in_the_window_for_pages(self):
+        """The red button there ends the task as Stop in the chat does."""
+        heard, chats, real = [], [], turnwin.Chat
+        with unittest.mock.patch.object(turnwin, 'Chat', lambda *a, **k: chats.append(real(*a, **k)) or chats[-1]), unittest.mock.patch.dict(turnwin.BROWSE, Window=lambda tell, quiet: heard.append(tell)):
+            t = self.talk(); self.ask(t, TOWN); self.waits(t); chats[0].turns.window(); heard[0]('closed'); self.assertTrue(chats[0].agent.busy()); heard[0]('stop'); row = t.done()
+        self.assertEqual((json.loads(row[8])['state'], self.got), ('stopped', []))
+
+    def test_a_task_that_the_model_hands_over_has_its_panel(self):
+        StandIn.needs = 'act'; t = self.talk(); self.ask(t, 'Make a list of friends in Excel'); t.until(lambda p: 'opened' in p.get('comp', {})); row = t.do(action='load')[0]['rows'][-1]
+        self.assertIn(('agent',), self.saved('kind')); pages = t.do(action='agent', op='compagain', id=9, turn=row[0]); self.assertNotIn('error', next(p['dev'] for p in pages if p.get('dev')), pages)
+
     def test_a_task_for_a_window(self):
         """The model says that the message is for a program: the panel for it opens in this message, and nothing starts."""
         StandIn.needs = 'act'; t = self.talk(); self.ask(t, 'Make the text in this window bigger')

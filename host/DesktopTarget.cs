@@ -253,7 +253,8 @@ sealed class DesktopTarget : ITarget {
   /// A button can be called one thing and show another. Then both stand here, and what is shown comes first, so that the person reads it and the rules see it (TWO in service/compcontrol.py).
   internal static string Label(string name, string id, string drawn = "") {
     if (Regex.Match(id, @"\Anum(\d)Button\z") is { Success: true } digit) return digit.Groups[1].Value;
-    return name.Trim() == "" || drawn == "" || Letters(name).Contains(Letters(drawn)) ? Clean(name, 200) : $"{Clean(drawn, 90)} (named: {Clean(name, 90)})";
+    if (name.Trim() == "") return Clean(drawn, 200);   // it has no name, and what it shows is all that anybody knows of it
+    return drawn == "" || Letters(name).Contains(Letters(drawn)) ? Clean(name, 200) : $"{Clean(drawn, 90)} (named: {Clean(name, 90)})";
   }
 
   static string Letters(string text) => new(text.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
@@ -289,7 +290,7 @@ sealed class DesktopTarget : ITarget {
       if (Has(e, AutomationElement.IsPasswordProperty)) return ("", ", private: only the owner fills it");
       var value = Pattern<ValuePattern>(e, ValuePattern.Pattern);
       var held = value?.Current.Value ?? (Pattern<TextPattern>(e, TextPattern.Pattern) is { } text ? text.DocumentRange.GetText(Long + 1) : "");
-      var more = held.Length > Long ? $", cut here: the field holds {held.Length - Long} more characters" : "";
+      var more = held.Length <= Long ? "" : value == null ? ", cut here: the field holds more than this" : $", cut here: the field holds {held.Length - Long} more characters";   // of a plain text only its beginning was fetched, so nobody knows how much more there is
       var closed = value == null ? Box(e) != IntPtr.Zero ? "" : ", unavailable: Windows gives no way to type here" : value.Current.IsReadOnly ? ", unavailable: it can only be read" : "";
       return (held, (held == "" ? "" : $" = \"{Content(held, Long)}\"") + more + closed + off);
     }
@@ -363,7 +364,7 @@ sealed class DesktopTarget : ITarget {
     // Writes one line at most. False: what is in it is not looked at.
     bool One(AutomationElement e, string window, ref string label) {
       var type = e.Cached.ControlType;
-      if (e.Cached.ProcessId != app && e.Cached.ProcessId != frame) return false;   // a part that belongs to another program
+      if (e.Cached.ProcessId != app && e.Cached.ProcessId != frame) { lost |= !e.Cached.IsOffscreen; return false; }   // a part that belongs to another program, such as a page that WebView2 draws. It is not read, and that is said
       if (type == ControlType.TitleBar || type == ControlType.ScrollBar || type == ControlType.Thumb || type == ControlType.Separator) return false;
       if (type == ControlType.Window) { windows.Enqueue(e); return false; }
       if (e.Cached.IsOffscreen) return type != ControlType.Text && type != ControlType.ListItem && type != ControlType.DataItem && type != ControlType.TreeItem && Kind(e) == "";   // a group can say so although its parts are there
