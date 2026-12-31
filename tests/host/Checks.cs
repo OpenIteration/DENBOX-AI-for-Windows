@@ -16,7 +16,7 @@ static partial class Checks {
 
   [STAThread]
   static int Main(string[] a) {
-    Application.EnableVisualStyles();   // first, as in host/Program.cs: it reads app.config, and the first use of UI Automation would otherwise settle how this program draws
+    Application.EnableVisualStyles();   // first, as in host/Program.cs
     Console.OutputEncoding = Encoding.UTF8;
     var folder = Path.Combine(Path.GetTempPath(), "denbox tést " + Guid.NewGuid().ToString("N")[..8]);
     if (a.Length == 0) { File.WriteAllText("opened.txt", "without a switch"); return 0; }   // it plays PerfLimiter, see Files()
@@ -35,7 +35,6 @@ static partial class Checks {
     var log = new Log(paths.LogFile);
     Shared(cases.RootElement);
     Addresses();
-    Task.Run(Comp).GetAwaiter().GetResult();   // without a window, so away from the thread for windows
     Older();
     Runtime();
     CRuntime(paths, Path.Combine(folder, "c"), log);
@@ -52,7 +51,8 @@ static partial class Checks {
     Window("a folder that is open to others", new Paths(Path.GetFullPath(a[0]), Path.Combine(folder, "open")), async (window, _) =>
       Is(await Loaded(window) && await Until(async () => (await window.View.CoreWebView2.ExecuteScriptAsync("notice.textContent")).Contains("may be able to open your chats")), "the person is told"));
     OneCopy.Open = false;
-    // Before the other scalings, so that these are looked at when UI Automation was used, too.
+    // These use UI Automation, which settles how a program draws if it had no window until then. In the app a window always comes first, so here, too; and the other scalings come after them.
+    Task.Run(Comp).GetAwaiter().GetResult();   // away from the thread for windows
     Task.Run(() => Notepad(Path.Combine(folder, "notepad"))).GetAwaiter().GetResult();
     Task.Run(Calculator).GetAwaiter().GetResult();
     Window("other scalings", new Paths(Path.GetFullPath(a[0]), Path.Combine(folder, "scales")), Scales);
