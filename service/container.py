@@ -195,8 +195,8 @@ def job(memory=0):
 
 class Process:
     """A started program: stdin and stdout as files of bytes, stderr goes into stdout. As with subprocess, but with the fences that Python does not know.
-    `container`: a Container, or None for the same rights as the caller; what a program in a container starts is in it, too. `alone`: it may start nothing. `behind`: it and what it starts get the
-    processor only when nothing else wants it."""
+    `container`: a Container, or None for the same rights as the caller; what a program in a container starts is in it, too. `alone`: it may start nothing. `behind`: it and what it starts
+    have a lower priority."""
     def __init__(self, arguments, env, cwd=None, container=None, job=None, alone=False, behind=False):
         theirs_in, self_in = os.pipe()
         self_out, theirs_out = os.pipe()

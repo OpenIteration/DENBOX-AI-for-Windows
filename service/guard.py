@@ -100,7 +100,7 @@ def open_app(sid, parts=('runtime', 'engine', 'service')):
 
 class Model:
     """One model in the container, to be used with `with`. One thread asks. Any thread may stop() an answer, or close(), from the first moment on, and that ends everything in the container.
-    `box`: the name of the container. `behind`: it gets the processor only when nothing else wants it."""
+    `box`: the name of the container. `behind`: with a lower priority."""
 
     def __init__(self, path, context, box=NAME, adapter=None, behind=False):
         self.path, self.context, self.box, self.adapter, self.behind = path, context, box, adapter, behind

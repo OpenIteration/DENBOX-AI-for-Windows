@@ -12,7 +12,8 @@ records of its own, never reads or writes which model was chosen (active-model.j
     e.last                               seconds that the last start, the first answer after it and the last answer took
 
 It yields. It is not started when memory is short or not known, or while the model of the person is loaded into memory; it goes when that model needs the room (loaded.py), when memory gets
-short, before the PC sleeps, and after a while without a question. It gets the processor only when nothing else wants it.
+short, before the PC sleeps, and after a while without a question. It runs with a lower priority. That does not make it free: without a graphics card a small model of the person wrote at a
+third of its speed while this one was deciding (docs/ENGINES.md). So it is better asked when no answer is being written.
 
 Its files lie in `builtin` beside the program (enginefile.py). The last ones that worked get a second name in the data folder, so that an update with a damaged file leaves an engine that works."""
 import contextlib, hashlib, json, os, pathlib, queue, sys, threading, time

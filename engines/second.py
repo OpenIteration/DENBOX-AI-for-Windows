@@ -2,7 +2,7 @@
 without a network, by the Python of a copy of the app that belongs to this user.
     python -I -X utf8 -B second.py <app folder> <model file> <new folder for data>
     python -I -X utf8 -B second.py <app folder> measure <new folder for data> <model file>    how long the engine that is in this app needs for a decision of brain.py, and what that costs the model of a person"""
-import json, os, pathlib, shutil, sys, threading, time
+import json, os, pathlib, shutil, subprocess, sys, threading, time
 
 MEASURE = sys.argv[2] == 'measure'; APP, MODEL, HOME = (pathlib.Path(a).resolve() for a in sys.argv[1:4])
 WORDS = pathlib.Path(__file__).resolve().parent.parent / 'engine/instructions.txt'
@@ -90,6 +90,8 @@ try:
     free = memory.free()[0]; began = time.monotonic(); l.get(str(own), 2048, lambda text: None, guard.Model(str(own), 2048)); ok(bool(say('Say hello.').strip()), 'the model of the person answers', f'after {time.monotonic() - began:.1f} s')
     began = time.monotonic(); e.start(); ok(e.ready() and l.model.alive(), 'the built-in engine is loaded beside it', f'{time.monotonic() - began:.1f} s; {(free - memory.free()[0]) / 2 ** 20:.0f} MB less are free with both, {l.holds() / 2 ** 20:.0f} MB are counted')
     ok((has(own), has(file)) == ({guard.NAME: True, guard.BUILTIN: False}, {guard.NAME: False, guard.BUILTIN: True}), 'each container may read its own file only', (has(own), has(file)))
+    said = subprocess.run(['powershell', '-NoProfile', '-Command', "(Get-CimInstance Win32_Process -Filter \"Name='llama-server.exe'\" | Sort-Object CreationDate).Priority -join ' '"], capture_output=True, text=True, timeout=60, creationflags=subprocess.CREATE_NO_WINDOW).stdout.split()
+    ok(said == ['8', '6'], 'the built-in engine has the lower priority of the two', said)   # 8 is normal, 6 below normal
     a = e.ask(QUESTION, 200, FORM); v = json.loads(a.text); ok(v['do'] in ('wait', 'stop') and set(v) == {'do', 'why'}, 'it answers in the form', a); ok(e.ask(QUESTION, 200, FORM).text == a.text, 'and the same request gets the same answer')
     both = []; t = threading.Thread(target=lambda: both.append(say('Count from 1 to 9.'))); t.start(); v = e.ask(QUESTION, 200, FORM); t.join(120); ok(bool(both and both[0].strip()) and v.text == a.text, 'both answer at the same time', f'the built-in engine writes {v.speed} tokens a second meanwhile, {a.speed} alone')
     got = []

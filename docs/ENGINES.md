@@ -193,4 +193,15 @@ DENBOX AI comes with a model of its own (Qwen3 4B, in the extended edition Qwen3
 - **After an update.** What has worked once keeps a second name in the data folder (`engine-kept`, a hard link, so it takes no room as long as the app has the same file). If the files of a new version are damaged or do not work on the PC, that one is used until the app is repaired. A copy of the ZIP on another disk than the data has no such second name.
 - **Sizes.** Inno Setup makes one Setup.exe of up to 4.2 GB; above that, and with `package.ps1 -Slices`, there are files `Setup-1.bin` and so on, of 1.9 GB at most. GitHub takes no release file of 2 GiB or more, so the standard edition needs `-Slices` there, or a model file that is smaller.
 
-Tried on a Mac, with a made-up engine: the rules above (`tests/test_builtin.py`, `tests/test_builtin_files.py`). Not tried yet: the real engine beside another one on Windows, which `engines/second.ps1` does on GitHub's machine, and the installer, which `installer/check.ps1` tries.
+Tried on 31 December 2026 on GitHub's Windows machine (an AMD EPYC with 2 cores and 4 threads, 16 GB, no graphics card), by an ordinary user without a network (`engines/second.ps1`): the real engine beside another one, each in its container, Stop, making room, and going back after a damaged update. With the true Qwen3 4B Q4_K_M and decisions of `brain.py` on made-up events:
+
+| | |
+|---|---|
+| Start | 3.0 s; the file may still have been in the memory of Windows |
+| First decision after a start | 38.4 s with the start. 1,344 tokens are read, 43 a second |
+| Later decisions, the middle one of five | 10.1 s. 192 tokens are read again, 38 a second, and 21 written, 8 a second |
+| Memory | 2.4 GB less were free; 3.0 GB are counted |
+| The smallest model of a person, Qwen3 0.6B | 34.8 tokens a second alone, 36.8 with the engine at rest beside it, 12.1 while it decides |
+| A decision while that model writes | 10.5 s |
+
+So on such a PC a first decision fits into 60 seconds, a later one into 30 and none into 10, and an answer of the person's model comes at a third of its speed meanwhile. It is one machine, and one run. Not tried: a PC of a person, one with a graphics card, a larger model of the person beside it, and the installer with the true file, which `installer/check.ps1` does.
