@@ -187,7 +187,9 @@ DENBOX AI comes with a model of its own (Qwen3 4B, in the extended edition Qwen3
 
 - **Files.** `engine/manifest.json` alone says which files there are; it has the form of the one in the Mac app, and another model needs a change there and nowhere else. In the app they lie in `builtin\`, because `engine\` is llama.cpp. `tools/builtin.py` fetches them (`get`), puts them into the app (`put`), and writes the lines for the installer (`lines`). `tools/parts.py` refuses a release without them, or without a file that the manifest names.
 - **Running.** `service/builtin.py`: a second llama-server in a container of its own, `DENBOX.AI.Builtin`, with a record of its own for the rights of its file. It is not started when less than its need and 1 GB, or a sixteenth of the memory, would stay free, and not while the person's model is being loaded. It goes when that model needs the room, when memory gets short, before the PC sleeps, and 75 seconds after the last question. There is never more than one model of its own in memory.
-- **For the shared code.** `service/brain.py`, `broker.py` and `brainworker.py` are the files of the Mac app, byte for byte. `Engine.brain()` gives a `Brain` with this engine. `Engine.make` gives it the model, and `Engine.worker` runs it on a thread for `brain.py`; there is no second Python process, because the container already holds what the Mac's process keeps apart. A request that did not fit is told as a wrong request, not as a broken engine. The engine notes how long its start, the first answer and the last one took (`Engine.last`). When a decision could not come within its time, it is not asked at all (`timely()`), and after ten minutes it is tried again.
+- **For the shared code.** `service/brain.py`, `broker.py` and `brainworker.py` are the files of the Mac app, byte for byte. `Engine.brain()` gives a `Brain` with this engine. `Engine.make` gives it the model, and `Engine.worker` runs it on a thread for `brain.py`; there is no second Python process, because the container already holds what the Mac's process keeps apart. A request that did not fit is told as a wrong request, not as a broken engine. The engine notes how long its start, the first answer and the last one took (`Engine.last`), as numbers in `engine-kept/times.json`, so that they are known after a new start of the app.
+- **On a slow PC.** The limits come from these numbers. A decision may take three times what it took here before, 15 seconds at least and 120 at most, and 120 while nothing is known (`limit()`). All decisions about one event may take half as much again as a first one and five others, 90 seconds at least and 300 at most (`patience()`). What cannot come in time is not asked at all (`timely()`). A PC that was too slow is tried again after 10 minutes, and each time that it was too slow again after twice as long, up to a day.
+- **The person goes first.** While an answer is being written, or something else of the person waits for the model, the engine is not asked, and what it was deciding is given up (`waits`). Nothing that a person waits for ever waits for it: the sentence that a rule has for the case without the engine stands at once. When it works for more than a second, the line below the message box says “A check runs in the background”, with the rest as its title: that one can go on, and how long a step takes on this PC when it is 5 seconds or more (`view()`). It is loaded only for a decision, only when enough memory is free, and it leaves after 75 seconds.
 - **No download by itself.** While the built-in engine is there, a question does not start the download of a model for the chat, as on the Mac: a press does. Without the engine, or with a damaged one, it starts as before.
 - **Installing.** The large files are stored as they are (`nocompression`) and written first; only then the older program goes. A large file that is there already, byte for byte, is not written again, and one that is damaged is. The installer looks for enough free space before it changes anything.
 - **After an update.** What has worked once keeps a second name in the data folder (`engine-kept`, a hard link, so it takes no room as long as the app has the same file). If the files of a new version are damaged or do not work on the PC, that one is used until the app is repaired. A copy of the ZIP on another disk than the data has no such second name.
@@ -203,5 +205,26 @@ Tried on 31 December 2026 on GitHub's Windows machine (an AMD EPYC with 2 cores 
 | Memory | 2.2 GB less were free; 3.0 GB are counted |
 | The smallest model of a person, Qwen3 0.6B | 44.5 tokens a second alone, 44.1 with the engine at rest beside it, 27.8 while it decides |
 | A decision while that model writes | 12.7 s |
+
+### For what it is asked, and how often
+
+`brain.py` knows 13 kinds of decision: observe, request_context, return_evidence, propose_tool, run_workflow, request_research, request_deep, verify, recover, ask_user, wait, stop, complete. They are the answers that the model may give, not reasons to ask it. Only those that are possible at that moment are offered to it, and the host looks at every one again.
+
+Whether it is asked at all is decided by rules, without a model. In the Mac app, whose rules (`triggers.json`) are meant for both, 126 rules look after what goes wrong. 118 of them never ask it. These 8 may, and only after their plain way did not help:
+
+| Rule | When | What it may choose |
+|---|---|---|
+| tool_failed, tool_plan, tool_empty | a step of a task failed, was used in a wrong way, or came back with nothing | look closer, or think again |
+| tool_again | the same step three times with the same result | hold the task |
+| task_silent | a task did nothing for 180 seconds | look closer |
+| task_differ | two results do not agree | look closer |
+| errors | the same error of the app five times in ten minutes | load the page again, free the engine, clear leftovers |
+| asked_often | the same request four times | nothing but a sentence, so no model is loaded for it |
+
+In the Mac app of 31 December 2026 only the last two can happen so far, because the parts that would report the others are not joined.
+
+How often that is on an ordinary day is **an estimate, nobody has counted it**: on most days never. After an installation or an update there is one decision as a trial. `errors` can come at most once an hour for one kind of error, with six decisions at most; on a PC like the one measured below that is one and a half minutes in the background. Once tasks report their steps, it would be a few events on a day with tasks.
+
+**On Windows nothing asks it yet.** The rules and the repairs are not in this app. What is here, the engine, its limits, the way it yields and the words on the page, was tried by tests and by `engines/second.ps1`.
 
 So on such a PC a first decision fits into 60 seconds, a later one into 30 and none into 10, and an answer of the person's model comes at about 60 % of its speed meanwhile. That is what the lower priority of the built-in engine is worth: in a run before, where both had the same one, it was a third (34.8 and 12.1 tokens a second). It is one kind of machine, and one run of each. Not tried: a PC of a person, one with a graphics card, a larger model of the person beside it, and the installer with the true file, which `installer/check.ps1` does.

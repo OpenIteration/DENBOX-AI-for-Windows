@@ -195,7 +195,7 @@ class Packed(unittest.TestCase):
         """The lines that tools/builtin.py makes from the manifest alone: each model stored as it is, checked, and left alone where it is there already."""
         B = runpy.run_path(str(ROOT / 'tools/builtin.py')); m = json.loads((ROOT / 'engine/manifest.json').read_text('utf-8')); script = (ROOT / 'installer/DENBOX.iss').read_text('utf-8')
         for edition, count in (('standard', 1), ('extended', 2)):
-            to = self.app / 'builtin'; to.mkdir(exist_ok=True); (to / 'manifest.json').write_text(json.dumps(B['manifest'](edition)), 'utf-8'); text = B['lines'](to); entries = re.findall('(?m)^Source: .*$', text); self.assertEqual(len(entries), count)
+            to = self.app / 'builtin'; to.mkdir(exist_ok=True); (to / 'manifest.json').write_text(json.dumps(B['manifest'](edition)), 'utf-8'); text = B['lines'](to); entries = re.findall('(?m)^Source: .*$', text); self.assertEqual(len(entries), count); self.assertTrue(text.startswith('[Files]\n'), 'they come after code')
             for n, (x, line) in enumerate(zip(m['models'], entries)):
                 self.assertEqual(line, 'Source: "{#App}\\builtin\\%s"; DestDir: "{app}\\builtin"; Flags: ignoreversion nocompression solidbreak; Hash: "%s"; Check: Wanted(%d)' % (x['file'], x['sha256'], n)); self.assertIn("  AddModel('%s', '%d', '%s');" % (x['file'], x['bytes'], x['sha256']), text)
             self.assertRegex(text, r"Ours := '\|manifest\.json\|.*\|LICENSE\|';"); self.assertIn('#define Program "%d"' % sum(p.stat().st_size for p in self.app.rglob('*') if p.is_file() and p.parent != to), text)

@@ -23,7 +23,7 @@ def short():
 
 
 class Loaded:
-    def __init__(self): self.todo, self.thread, self.model, self.path, self.context, self.held, self.used, self.why = None, None, None, None, 0, None, 0, ''; self.beside, self.coming = None, False   # `beside`: the built-in engine, a builtin.Engine; `coming`: a model is being loaded
+    def __init__(self): self.todo, self.thread, self.model, self.path, self.context, self.held, self.used, self.why = None, None, None, None, 0, None, 0, ''; self.beside, self.coming, self.doing = None, False, False   # `beside`: the built-in engine, a builtin.Engine; `coming`: a model is being loaded
 
     def do(self, what):
         if not self.thread:
@@ -40,10 +40,16 @@ class Loaded:
                 if not tight and (quiet := time.monotonic() - self.used) <= (LONG if quiet > IDLE and plenty() else IDLE): continue
                 what = self.unload
                 if tight: self.why = ' again, because memory was short'   # for the next question, which has to wait
+            self.doing = True
             try: (what or self.unload)()
             except Exception as e: print('answer:', type(e).__name__, file=sys.stderr, flush=True)
+            finally: self.doing = False
             if not what: return
             self.used = time.monotonic()
+
+    def wanted(self):
+        """Whether something of the person is being done with the model, or waits for it."""
+        todo = self.todo; return self.doing or bool(todo and not todo.empty())
 
     def ready(self, path): return bool(self.held) and self.path == path and self.model.alive()
 

@@ -72,7 +72,8 @@ class Service:
         self.desk = attach.Desk(self.store, lambda do: self.later(do))
         self.answers = answers.Answers(self.store, self.words, lambda do: self.later(do), self.desk, self.shelf, lambda: self.fetch.listing(backends.listing()), self.record)
         self.fetch = download.Download(lambda do: self.later(do), self.answers.loaded)
-        self.builtin = self.answers.loaded.beside = builtin.Engine(busy=lambda: self.answers.loaded.coming)   # the built-in engine. Nothing is read or started before something asks it
+        self.builtin = self.answers.loaded.beside = builtin.Engine(busy=lambda: self.answers.loaded.coming, waits=lambda: bool(self.answers.job) or self.answers.loaded.wanted(),
+            told=lambda v: self.later and self.later(lambda: [dict(ownEngine=v)]))   # the built-in engine. Nothing is read or started before something asks it, and what the person asks for goes first
         self.linked = linkedwin.Linked(self.store, lambda do: self.later(do), self.desk, self.answers, self.path.with_name('linked.py'))
         self.scenes = scenewin.Scenes(self.store, lambda do: self.later(do), self.answers, self.linked, self.path.with_name('scene_store.py'))
         self.comp = compcontrol.Control(self.store, lambda do: self.later(do), self.answers, self.linked)

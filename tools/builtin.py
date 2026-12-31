@@ -112,7 +112,7 @@ def lines(folder):
     bad = [n for n in names if not re.fullmatch(r'[\w.-]+', n)]
     if bad: raise SystemExit('A name that the installer cannot take: ' + ', '.join(bad))
     rest = sum(p.stat().st_size for p in folder.parent.rglob('*') if p.is_file() and p.parent != folder)
-    out = ['; Made by tools/builtin.py from the manifest in the app', f'#define Program "{rest}"', '[Files]']
+    out = ['[Files]', '; Made by tools/builtin.py from the manifest in the app', f'#define Program "{rest}"']   # it comes after a part with code, where a comment of this kind is none
     out += [f'Source: "{{#App}}\\builtin\\{f["file"]}"; DestDir: "{{app}}\\builtin"; Flags: ignoreversion nocompression solidbreak; Hash: "{f["sha256"]}"; Check: Wanted({n})' for n, f in enumerate(large)]
     out += ['[Code]', 'procedure Models();', 'begin'] + [f"  AddModel('{f['file']}', '{f['bytes']}', '{f['sha256']}');" for f in large]
     return '\n'.join(out + [f"  Ours := '|{'|'.join(names)}|';", 'end;', ''])

@@ -74,7 +74,14 @@ def measure():
         for n in range(11, 14):
             t = threading.Thread(target=lambda: took.append(decide(b, n).took['seconds'])); t.start(); during.append(story()); t.join()
         ok(len(took) == 3, 'the smallest model of a person beside it', f'{alone:.1f} tokens a second alone, {beside:.1f} with the engine loaded and at rest, {middle(during):.1f} while it decides; a decision then takes {middle(took)} s')
-        for seconds in (10, 30, 60, 90): print(f'  info  within {seconds} s: {"yes" if e.timely(seconds) else "no"} when loaded')
+        print(f'  info  from what was measured here, a later decision may take {e.limit():.0f} s and one event {e.patience():.0f} s; the page would say: {e.view()["why"] or e.view()["state"]}')
+        wants = threading.Event(); e.waits = wants.is_set
+        for name, wait in (('a later decision', 2), ('the first one after a start', 6)):   # the person asks for something in the middle of it
+            if wait > 2: b.leave()
+            got = []; t = threading.Thread(target=lambda: got.append(b.decide(request(20 + wait), b.clock() + 120))); t.start(); time.sleep(wait); began = time.perf_counter(); wants.set()
+            speed = story(); t.join(60); gone = got[0].took['seconds'] - wait if got and not got[0] else None; wants.clear()
+            ok(bool(got) and not got[0] and got[0].kind == 'busy', f'{name} gives way to the person', f'{gone and round(gone, 1)} s after the question the engine was quiet; the answer came at {speed:.1f} tokens a second, {alone:.1f} without the engine')
+        again = builtin.Engine(); ok(again.expected() is not None and again.timely(120) and not again.timely(1), 'what was measured is known after a new start of the app', f'a first decision {again.expected():.1f} s, limit {again.limit():.0f} s'); again.close()
     except Exception as x: ok(False, 'it was measured', f'{type(x).__name__}: {x}')
     finally: b.close(); e.close(); l.unload()
     sys.exit(bool(bad))

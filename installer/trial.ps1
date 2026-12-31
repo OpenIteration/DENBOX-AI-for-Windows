@@ -26,8 +26,10 @@ try {
   Say-Time 'all that was tried'
 }
 finally {
-  Remove-Item out\dist, out\models, out\app, out\earlier, 'C:\denbox package' -Recurse -Force -ErrorAction SilentlyContinue
-  $left = @(Get-ChildItem out, 'C:\denbox package' -Recurse -File -ErrorAction SilentlyContinue | Where-Object Length -gt 300MB); Say-Time "deleted again, $($left.Count) large files left"
+  Say-Time 'up to here'
+  $made = { 'out\dist', 'out\models', 'out\app', 'out\earlier', 'C:\denbox package' | Where-Object { Test-Path -LiteralPath $_ } }   # asked for a folder that is not there, Get-ChildItem -Recurse looks for its name on the whole disk
+  & $made | ForEach-Object { Remove-Item -LiteralPath $_ -Recurse -Force -ErrorAction SilentlyContinue }
+  $left = @(& $made) + @(Get-ChildItem out -Recurse -File -ErrorAction SilentlyContinue | Where-Object Length -gt 300MB); Say-Time "deleted again, $($left.Count) of the large folders and files left"
   Stop-Transcript | Out-Null
 }
 exit $code

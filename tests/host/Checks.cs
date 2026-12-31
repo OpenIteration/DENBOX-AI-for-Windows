@@ -452,6 +452,10 @@ static partial class Checks {
     await Comes("notice.textContent.includes('cannot be opened on Windows yet')&&right.hidden", "and a press on it says that it cannot be opened here");
     await Comes("setupLook({key:'k',state:'INSTALLED',broken:true,message:'A part is missing.'}).text==='The AI model is on this PC, but it could not be tried. A part is missing.'", "a model that could not be tried has not failed its test");
     await Comes("(was=>{hubState={first:{key:'k',state:'DOWNLOADING',lost:'Hugging Face is busy at the moment.',total:2,done:1}};const w=setupWords();hubState=was;return !!w&&w[0].endsWith('waiting for Hugging Face')})(hubState)", "a busy site is not called a lost connection");
+    await Run("receive({ownEngine:{state:'working',why:'What you ask goes first.'}})");
+    await Comes("(b=>!b.hidden&&b.textContent.includes('A check runs in the background')&&b.title==='What you ask goes first.'&&b.closest('[role=status]')!==null&&!busy)(document.getElementById('inBack'))", "a check of the built-in engine is said below the message box, and nothing is blocked by it");
+    await Run("receive({ownEngine:{state:'resting',why:null}})");
+    await Comes("(b=>b.hidden&&b.textContent==='')(document.getElementById('inBack'))", "and the words go with it");
     await Run("helpOpen()");
     await Comes("modal.open&&modal.innerText.includes('What Windows cannot do yet')&&!modal.innerText.includes('What DENBOX sees now')", "Help has no look at this PC");
     await Run("settings('Setup')");

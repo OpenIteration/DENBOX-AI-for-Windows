@@ -214,6 +214,15 @@ class Service(test_download.Site):
                 self.assertFalse((self.home / builtin.KEPT).exists(), 'the service alone starts and reads nothing of it')
                 for f in (self.home / test_download.FILE, self.home / backends.ACTIVE, self.home / download.RECORD): f.unlink(missing_ok=True)
 
+    def test_what_is_asked_goes_first_and_the_page_hears_of_a_check(self):
+        self.app(); made, real = [], denbox_service.Service; self.patch(denbox_service, Service=lambda *a: made.append(real(*a)) or made[-1]); t = self.talk(); s = made[0]; l = s.answers.loaded
+        self.assertFalse(s.builtin.waits()); s.answers.job = 1; self.assertTrue(s.builtin.waits()); s.answers.job = None; go = threading.Event(); l.do(lambda: go.wait(9)); l.do(lambda: None); self.assertTrue(s.builtin.waits()); go.set(); end = time.monotonic() + 9
+        while s.builtin.waits(): self.assertLess(time.monotonic(), end); time.sleep(.01)
+        self.patch(builtin, SHOWN=0)
+        said = lambda: t.until(lambda p: 'ownEngine' in p)['ownEngine']['state']
+        with s.builtin.working(): self.assertEqual(said(), 'working')
+        self.assertEqual(said(), 'resting')
+
     def test_its_file_is_no_model_for_the_chat(self):
         self.app(); file = self.home / 'app' / builtin.FOLDER / 'made-up-4b.gguf'; self.assertTrue(backends.own(str(file))); self.assertFalse(backends.own(str(self.home / 'app/builtin.gguf')))
         with self.assertRaisesRegex(backends.EngineError, 'belongs to the built-in engine'): backends.choose(str(file))
@@ -294,6 +303,59 @@ class Thinking(Case):
 
     def test_what_a_start_takes(self):
         self.slow['load'] = .3; self.decide(20); self.assertTrue(self.e.timely(.2), 'loaded, and the beginning is read'); self.e.leave(); self.assertFalse(self.e.timely(.2)); self.assertTrue(self.e.timely(5)); self.assertTrue(self.e.timely(.1, '8b'), 'nothing is known about that one')
+
+    def test_the_limits_are_those_of_this_pc(self):
+        e = self.e; self.assertEqual((e.limit(), e.patience()), (builtin.LONGEST, builtin.UNKNOWN), 'nothing is known yet')
+        for (load, first, answer), warm, limit, patience in (((3, 37.8, 9.9), False, 120, 135.45), ((3, 37.8, 9.9), True, 29.7, 135.45), ((.5, 1, .6), True, 15, 90), ((9, 100, 60), False, 120, 300)):   # the first two are those of GitHub's machine
+            e.last = dict(level='4b', load=load, first=first, answer=answer, least=[]); e.noted = time.monotonic()
+            with self.subTest(load=load, warm=warm), unittest.mock.patch.object(e, 'warm', lambda level: warm): self.assertAlmostEqual(e.limit(), limit); self.assertAlmostEqual(e.patience(), patience)
+        e.last['least'] = ['first']; self.assertEqual((e.limit(), e.patience()), (builtin.LONGEST, builtin.UNKNOWN), 'one that was given up in the middle says only how long it took at least')
+
+    def test_a_decision_gets_the_time_that_it_takes_here(self):
+        """And one event the time of its decisions, which brain.py takes for a fast computer to be 90 seconds."""
+        until, B = [], type(self.b).__mro__[1]; self.patch(self.e, limit=lambda level='4b': 3)
+        with unittest.mock.patch.object(B, 'decide', lambda b, request, deadline, stop, level: until.append(deadline - b.clock()) or dict(do='stop')): self.decide(20); self.decide(2)
+        self.assertAlmostEqual(until[0], 3, delta=.2); self.assertAlmostEqual(until[1], 2, delta=.2)
+        self.patch(self.e, patience=lambda level='4b': 135.4); left, real = [], B.solve.__globals__
+        with unittest.mock.patch.object(B, 'solve', lambda b, *a: left.append(real['SECONDS'])): self.b.solve({}, 'x', [], None)
+        self.assertEqual(left, [135])
+
+    def test_what_was_measured_is_kept(self):
+        self.slow.update(load=.2, answer=.1); self.decide(20); self.decide(20); self.e.leave(); v = json.loads((self.home / builtin.KEPT / builtin.TIMES).read_text()); (mark, row), = v.items()
+        self.assertEqual({*row}, {'load', 'first', 'answer', 'least', 'slow', 'at'}); self.assertGreater(row['load'], .15); self.assertRegex(mark, '^[0-9a-f]{16}$')
+        again = self.engine(); self.assertAlmostEqual(again.expected(), row['load'] + row['first']); self.assertFalse(again.timely(.1)); self.assertTrue(again.timely(9)); self.assertEqual(again.limit(), builtin.LEAST)
+        file = self.home / builtin.KEPT / builtin.TIMES
+        for bad in ('', '[]', '{"%s": 3}' % mark, json.dumps({mark: dict(row, load='x', first=-1, answer=1e999, least=7, slow=True, at='now')}), json.dumps({'0' * 16: row})):
+            with self.subTest(bad): file.write_text(bad); e = self.engine(); self.assertEqual((e.expected(), e.limit(), e.timely(.1)), (None, builtin.LONGEST, True))
+        file.write_text(json.dumps({mark: dict(row, at=time.time() + 9e9)})); self.assertTrue(self.engine().timely(.1), 'a clock that was set back')
+        self.files['4b'] = HEAD + b'other' * 50; self.put('standard', name='engine-2'); self.assertNotEqual(self.engine().mark('4b'), mark); self.assertIsNone(self.engine().expected(), 'another model')
+
+    def test_a_pc_that_is_too_slow(self):
+        """It is not asked again and again: each time that it was too slow again, twice as much time goes by."""
+        self.patch(builtin, LONGEST=.6, LEAST=.1); self.slow['answer'] = 9; self.assertEqual(self.decide(20).kind, 'late'); self.assertEqual(self.e.slow, 1); n = len(Small.made); began = time.monotonic()
+        self.assertEqual((self.decide(20).says, len(Small.made)), (builtin.SAYS['slow'], n)); self.assertLess(time.monotonic() - began, .4); self.assertEqual((self.e.view()['state'], self.e.view()['why']), ('waiting', builtin.SAYS['slow']))
+        self.e.noted -= builtin.AGAIN + 1; self.assertFalse(self.e.timely(.6)); self.e.noted -= builtin.AGAIN; self.assertTrue(self.e.timely(.6)); self.assertEqual(self.decide(20).kind, 'late'); self.assertEqual(self.e.slow, 2)
+        e = self.engine(); e.know('4b'); self.assertEqual(e.slow, 2, 'also after a new start')
+        self.e.noted -= 9e5; self.slow['answer'] = 0; self.assertEqual(self.decide(20)['do'], 'stop'); self.assertEqual(self.e.slow, 0)
+
+    def test_the_person_goes_first(self):
+        """Nothing begins while the person waits for an answer, and what is going on is given up at once. That is not a Stop of the person, and it says nothing about how fast the PC is."""
+        wants = threading.Event(); self.e.waits = wants.is_set; wants.set(); d = self.decide(20); self.assertEqual((d.kind, d.says, len(Small.made)), ('busy', builtin.SAYS['waits'], 0)); wants.clear()
+        for what in ('answer', 'load'):
+            self.slow.update(load=0, answer=0); self.slow[what] = 1.5 if what == 'load' else 9; self.e.leave(); n = len(Small.made); got = []; t = threading.Thread(target=lambda: got.append(self.decide(20))); t.start()
+            self.until(lambda: len(Small.made) > n); time.sleep(.2); began = time.monotonic(); wants.set(); t.join(5)
+            with self.subTest(what): self.assertLess(time.monotonic() - began, 1.6); self.assertEqual((got[0].kind, got[0].says), ('busy', builtin.SAYS['waits'])); self.assertEqual(self.e.slow, 0); self.assertIsNone(self.e.expected())
+            wants.clear()
+        self.slow.update(load=0, answer=0); self.assertEqual(self.decide(20)['do'], 'stop', 'and later it is asked again')
+        self.slow['answer'] = 9; stop = threading.Event(); threading.Timer(.2, stop.set).start(); self.assertEqual(self.b.decide(self.asked, self.b.clock() + 9, stop).kind, 'stopped', 'the Stop of the caller stays one')
+
+    def test_the_page_hears_of_what_takes_long(self):
+        said = []; self.e.told = said.append; self.patch(builtin, SHOWN=.3); self.assertEqual(self.decide(20)['do'], 'stop'); time.sleep(.4); self.assertEqual(said, [], 'it was done before anybody could read it')
+        self.slow['answer'] = .8; self.decide(20); self.assertEqual([v['state'] for v in said], ['working', 'resting']); self.assertTrue(said[0]['why'].startswith(builtin.SAYS['works'])); self.assertIsNone(said[1]['why'])
+        self.assertEqual({*said[0]}, {'state', 'why', 'model', 'bytes', 'memory', 'context', 'deep', 'revision'}); self.assertNotIn(str(self.home), json.dumps(said)); self.assertNotIn('seconds', said[0]['why'])
+        self.e.last.update(answer=9.9)
+        with self.e.working(): self.assertIn('One step takes about 10 seconds on this PC.', self.e.view()['why'])
+        self.memory(1 * GB); self.assertEqual((self.e.view()['state'], self.e.view()['why']), ('waiting', builtin.SAYS['memory'])); self.assertEqual(builtin.Engine(self.home / 'other', self.home / 'nowhere').view()['state'], 'missing')
 
 
 class Server(Case):

@@ -16,7 +16,7 @@ $py = Resolve-Path out\app\runtime\python.exe
 & $py -X utf8 -B tools\upstream.py published; if ($LASTEXITCODE) { throw 'The pinned Mac commit is not published' }
 & $py -X utf8 -B tools\package.py zip out\app "out\dist\$name.zip" $PSScriptRoot $env:USERPROFILE $env:COMPUTERNAME; if ($LASTEXITCODE) { throw 'The app names this machine' }
 & $py -X utf8 -B tools\builtin.py lines out\app\builtin out\builtin.iss; if ($LASTEXITCODE) { throw 'The lines for the installer could not be written' }
-$pieces = if ((Get-ChildItem out\app -Recurse -File | Measure-Object Length -Sum).Sum -ge $never) { @("/DSlice=$most") } else { @() }   # the installer is never larger than the app
+$pieces = @(if ((Get-ChildItem out\app -Recurse -File | Measure-Object Length -Sum).Sum -ge $never) { "/DSlice=$most" })   # the installer is never larger than the app. A list also with one word in it: @pieces of a single word would be its letters
 if ((Get-Item "out\dist\$name.zip").Length -ge $never) { & $py -X utf8 -B tools\package.py cut "out\dist\$name.zip" $most; if ($LASTEXITCODE) { throw 'The ZIP could not be cut' } }
 & out\inno\ISCC.exe /Qp "/DVersion=$version" "/DOutName=$(if ($pieces -and !$Publish) { $name.Replace('-x64', '-x64-PRIVATE-TEST') } else { $name })-Setup" "/DApp=$PSScriptRoot\out\app" "/DOut=$PSScriptRoot\out\dist" "/DBuiltin=$PSScriptRoot\out\builtin.iss" @pieces installer\DENBOX.iss; if ($LASTEXITCODE) { throw 'The installer could not be made' }
 # Files that are not made for publishing say so in their names. Nothing inside them differs, so their hashes can be compared with those of the published ones. Only an installer in pieces has that

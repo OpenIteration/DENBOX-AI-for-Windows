@@ -9,26 +9,33 @@ records of its own, never reads or writes which model was chosen (active-model.j
     e.make(job)                          the model for serve(make, …) of brainworker.py
     e.worker(gone)                       the same as an object with send, next and close, which speaks the lines of brainworker.py. For Brain(start=…) of brain.py
     e.brain(folder)                      the Brain of brain.py with this engine. It is not asked when its decision could not come in time (timely())
-    e.last                               seconds that the last start, the first answer after it and the last answer took
+    e.last                               seconds that the last start, the first answer after it and the last answer took. Kept for the next start of the app (TIMES)
+    e.limit(), e.patience()              seconds that one decision and one event may take on this PC, from what was measured here
+    e.view()                             what the page shows: whether it works in the background, how long a step takes here, or why it does not
 
 It yields. It is not started when memory is short or not known, or while the model of the person is loaded into memory; it goes when that model needs the room (loaded.py), when memory gets
 short, before the PC sleeps, and after a while without a question. It runs with a lower priority. That does not make it free: without a graphics card a small model of the person wrote at
-about 60 % of its speed while this one was deciding (docs/ENGINES.md). So it is better asked when no answer is being written.
+about 60 % of its speed while this one was deciding (docs/ENGINES.md). So nothing that the person waits for ever waits for it: while an answer is wanted (`waits`) it is not asked, and what it was
+deciding is given up at once.
 
 Its files lie in `builtin` beside the program (enginefile.py). The last ones that worked get a second name in the data folder, so that an update with a damaged file leaves an engine that works."""
-import contextlib, hashlib, json, os, pathlib, queue, sys, threading, time
+import contextlib, hashlib, json, math, os, pathlib, queue, sys, threading, time
 from typing import NamedTuple
 
 import backends, brainworker, engine, enginefile, guard, loaded, macparts, memory, places
 
-(FOLDER, KEPT), NOTES = backends.OWN, 'notes.json'   # in the app; in the data folder; in KEPT: what a check of the files has found, see Engine.note()
+(FOLDER, KEPT), NOTES, TIMES = backends.OWN, 'notes.json', 'times.json'   # in the app; in the data folder; in KEPT: what a check of the files has found, see Engine.note(), and how long they took on this PC
 WINDOW, ANSWER = 4096, 700   # tokens of a request and its answer together; of an answer
 IDLE, LOOK = 75, 10          # seconds without a question until it goes. brain.py ends it after 60 by itself; how often this and the memory are looked at while it is loaded
-AGAIN = 600                  # seconds after which an engine that was too slow is tried again: the PC may have been busy
+AGAIN = 600                  # seconds after which an engine that was too slow is tried again: the PC may have been busy. Twice as long after each time that it was too slow again, up to a day
+SURE, LEAST, LONGEST = 3, 15, 120   # a decision may take three times what it took here before, but at least and at most so many seconds. Nothing measured yet: the most
+EVENT, UNKNOWN = (90, 300), 180   # seconds for all decisions about one event, at least (as in brain.py) and at most; while nothing is measured
+SHOWN = 1                    # seconds that it works before the page says so. On a fast PC it is done by then
 LEAVES = 1 << 30             # bytes that stay free beside it at least, or a sixteenth of the memory if that is more
 # brainworker.py knows by the words "not enough memory" that an engine had no room and did not break
 SAYS = dict(not_here='The built-in engine is not in this copy of DENBOX AI.', larger='The larger model of the built-in engine is not in this copy of DENBOX AI, or it is damaged.', memory='There is not enough free memory for the built-in engine now.',
             unknown='Windows does not say how much memory is free. That counts as not enough memory for the built-in engine.', person='Your own model is being loaded and goes first, so there is not enough memory for the built-in engine now.', room='There was not enough memory for both, so the built-in engine made room.', broken='The built-in engine does not work now.',
+            waits='What you asked for goes first, so the built-in engine was not asked now.', works='DENBOX AI is checking something in the background with its built-in engine. You can go on: what you ask goes first, and the check gives way.',
             slow='The built-in engine is too slow on this PC for this, so it was not asked.', stopped='Stopped.', long='There was too much to look at.')
 
 
@@ -47,9 +54,10 @@ class Answer(NamedTuple):
 
 class Engine:
     """start() and ask() block and take turns; all others may be called by any thread at any time. `busy`: whether the model of the person is being loaded. `leaving`: called first when
-    the engine has to go, so that brain.py knows why (Brain.leave)."""
+    the engine has to go, so that brain.py knows why (Brain.leave). `waits`: whether the person waits for something of a model now. `told`: gets view() when it works for a while, and when it is done."""
 
-    def __init__(self, data='.', app=None, busy=lambda: False, leaving=lambda: None):
+    def __init__(self, data='.', app=None, busy=lambda: False, leaving=lambda: None, waits=lambda: False, told=lambda v: None):
+        self.waits, self.told, self.doing, self.shown, self.soon, self.slow = waits, told, 0, False, None, 0   # `slow`: how often in a row it was too slow
         self.app, self.kept, self.busy, self.leaving = pathlib.Path(app or guard.APP / FOLDER), enginefile.Kept(pathlib.Path(data) / KEPT, os.link), busy, leaving
         self.turn, self.lock, self.over = threading.Lock(), threading.RLock(), threading.Event()
         self.model = self.held = self.level = self.checking = None; self.size = self.before = 0; self.used = 0.0; self.count = self.asking = 0; self.fresh, self.noted = True, 0.0; self.away = self.old = self.settled = False; self.last = {}   # `asking`: the number of the answer that is being written, 0 for none; `old`: the files are the ones from before; `settled`: there is nothing left to check
@@ -202,17 +210,95 @@ class Engine:
 
     def took(self, level, what, began, whole=True):
         """Notes how long it took. What was given up in the middle took at least so long."""
-        s, now = round(time.perf_counter() - began, 3), time.monotonic()   # the other clock of Windows goes in steps of 16 ms
-        if self.last.get('level') != level: self.last = dict(level=level)
-        self.last[what] = s if whole else max(s, self.last.get(what) or 0); self.noted = now
+        s = round(time.perf_counter() - began, 3)   # the other clock of Windows goes in steps of 16 ms
+        old = self.know(level).get(what); new = s if whole else max(s, old or 0); least = {*self.last.get('least', ())}
+        if whole: least.discard(what)
+        elif new != old: least.add(what)   # it takes longer than that, and nobody knows how much
+        self.last[what], self.last['least'], self.noted = new, sorted(least), time.monotonic()
+        if whole and what != 'load': self.slow = 0
+        if old is None or abs(new - old) > old / 4: self.remember()   # small changes are not worth a write
+
+    def mark(self, level):
+        """Stands for this model with this version of llama.cpp. '' without its files."""
+        try: at = self.found(); return next((hashlib.sha256((x['sha256'] + engine.VERSION).encode()).hexdigest()[:16] for x in at['manifest']['models'] if x['level'] == level), '') if at['ok'] else ''
+        except (OSError, KeyError, TypeError): return ''
+
+    def times(self):
+        try: v = json.loads((self.kept.folder / TIMES).read_text('utf-8')); return v if isinstance(v, dict) else {}
+        except (OSError, ValueError, RecursionError): return {}
+
+    def know(self, level):
+        """What is known of this model here, also from the last time the app was open."""
+        if self.last.get('level') != level:
+            v = self.times().get(self.mark(level)); good = lambda x: type(x) in (int, float) and math.isfinite(x) and 0 <= x <= 3600; v = v if isinstance(v, dict) else {}
+            names = ('load', 'first', 'answer'); self.last = dict(level=level) | {k: v[k] for k in names if good(v.get(k))} | dict(least=[k for k in names if k in (v.get('least') if isinstance(v.get('least'), list) else ())]); self.slow = v['slow'] if type(v.get('slow')) is int and 0 <= v['slow'] < 99 else 0
+            at = v.get('at'); ago = time.time() - at if type(at) in (int, float) else math.inf; self.noted = time.monotonic() - (ago if ago >= 0 else math.inf)   # a clock that was set back: as if long ago
+        return self.last
+
+    def remember(self):
+        """Numbers only."""
+        level = self.last.get('level'); mark = self.mark(level)
+        if not mark: return
+        with contextlib.suppress(OSError):
+            self.kept.folder.mkdir(parents=True, exist_ok=True); new = self.kept.folder / (TIMES + '.part')
+            row = {k: v for k, v in self.last.items() if k != 'level'} | dict(slow=self.slow, at=int(time.time()))
+            new.write_text(json.dumps(dict([*((k, v) for k, v in self.times().items() if k != mark), (mark, row)][-4:])), 'utf-8'); places.patient(os.replace, new, self.kept.folder / TIMES)
+
+    def warm(self, level): return self.ready() and self.level == level and not self.fresh   # it has read the words that every request begins with
+
+    def expected(self, level='4b'):
+        """Seconds that the next decision takes as far as was measured here, or None. The first one after a start takes longest: the model is loaded, and the words that every request begins with
+        are read; later the engine knows them."""
+        v = self.sure(level)
+        if self.warm(level): return v.get('answer')
+        return v['load'] + v['first'] if 'load' in v and 'first' in v else None
+
+    def sure(self, level): v = self.know(level); return {k: v[k] for k in ('load', 'first', 'answer') if k in v and k not in v['least']}   # without what was given up in the middle
+
+    def limit(self, level='4b'):
+        s = self.expected(level); return LONGEST if s is None else min(LONGEST, max(LEAST, SURE * s))
+
+    def patience(self, level='4b'):
+        """Seconds for all decisions about one event: a first one and five others, and half as much again."""
+        v = self.sure(level); few, most = EVENT
+        return UNKNOWN if len(v) < 3 else min(most, max(few, 1.5 * (v['load'] + v['first'] + 5 * v['answer'])))
 
     def timely(self, seconds, level='4b'):
-        """Whether a decision can come within so many seconds, as far as is known. The first one after a start takes longest: the model is loaded, and the words that every request begins with
-        are read; later the engine knows them. A PC that was too slow is tried again after a while."""
-        v = self.last
-        if v.get('level') != level or time.monotonic() - self.noted > AGAIN: return True
-        if self.ready() and self.level == level and not self.fresh: return (v.get('answer') or 0) * 1.1 <= seconds
-        return ((v.get('load') or 0) + (v.get('first') or 0)) * 1.1 <= seconds
+        """Whether a decision can come within so many seconds, as far as is known. A PC that was too slow is tried again after a while."""
+        v = self.know(level)
+        if time.monotonic() - self.noted > min(86400, AGAIN * 2 ** min(self.slow, 8)): return True
+        return (v.get('answer') or 0 if self.warm(level) else (v.get('load') or 0) + (v.get('first') or 0)) * 1.1 <= seconds
+
+    # ---- what the page says
+
+    @contextlib.contextmanager
+    def working(self):
+        """Around everything that it is asked. The page is told only when it takes a while, and then also that it is over."""
+        with self.lock:
+            self.doing += 1
+            if self.doing == 1: self.soon = threading.Timer(SHOWN, self.show); self.soon.daemon = True; self.soon.start()
+        try: yield
+        finally:
+            with self.lock:
+                self.doing -= 1
+                if not self.doing:
+                    self.soon.cancel(); over, self.shown = self.shown, False
+                    if over: self.told(self.view())   # with the lock, so that the page hears it in this order
+
+    def show(self):
+        with self.lock:
+            if not self.doing or self.shown: return
+            self.shown = True; self.told(self.view())
+
+    def view(self):
+        """In the form of enginepage.py of the Mac app: state, and why in words for the person. What is not known is None."""
+        at, none = self.found(), dict(state='missing', why=None, model=None, bytes=None, memory=None, context=None, deep=None, revision=None)
+        if not at['ok']: return dict(none, state='missing' if at['kind'] in ('absent', 'missing') else 'broken', why=at['say'])
+        x = at['manifest']['models'][0]; level = x['level']; s = self.expected(level); long = f' One step takes about {round(s)} seconds on this PC.' if s and s >= 5 else ''
+        try: need = self.cost(at['models'][level])[0]
+        except (OSError, ValueError): return dict(none, state='broken', why=SAYS['broken'])
+        can, why = self.enough(need); state, why = ('working', SAYS['works'] + long) if self.doing else ('waiting', SAYS['slow']) if not self.timely(LONGEST, level) else ('waiting', why) if not can else ('checking', None) if self.checking and self.checking.is_alive() else ('resting', None)
+        return dict(none, state=state, why=why, model=x['name'], bytes=x['bytes'], memory=need, context=WINDOW, revision=x['source']['revision'])
 
     # ---- its end
 
@@ -260,11 +346,23 @@ class Engine:
     # ---- for brain.py
 
     def brain(self, folder='.', **more):
-        """A Brain of brain.py with this engine: it yields and it is asked only if the answer can come in time. After an update that went wrong a new one is needed (found())."""
-        B, e = macparts.load('brain.py'), self
+        """A Brain of brain.py with this engine: it yields, the person goes first, its times are those of this PC, and it is asked only if the answer can come in time. After an update that went
+        wrong a new one is needed (found())."""
+        B, e = macparts.load('brain.py'), self; real = macparts.its(B, 'brain.py')   # a copy of the module for this Brain alone
         class Timely(B['Brain']):
             def decide(self, request, deadline, stop=None, level='4b'):
-                return super().decide(request, deadline, stop, level) if e.timely(deadline - self.clock(), level) else B['Refusal']('late', SAYS['slow'], level=level, tokens=0, seconds=0.0, tries=0)
+                no = lambda kind, why, **took: B['Refusal'](kind, why, **dict(dict(level=level, tokens=0, seconds=0.0, tries=0), **took))
+                if e.waits(): return no('busy', SAYS['waits'])
+                most = e.limit(level); until = min(deadline, self.clock() + most)
+                if not e.timely(until - self.clock(), level): return no('late', SAYS['slow'])
+                stop = stop or threading.Event()
+                with e.working(): d = super().decide(request, until, Either(stop, e.waits), level)
+                if not d and d.kind == 'stopped' and not stop.is_set() and not e.over.is_set(): return no('busy', SAYS['waits'], **d.took)   # the person did not press Stop, but asked for something
+                if not d and d.kind == 'late' and most >= LONGEST and until < deadline: e.slow += 1; e.remember()
+                return d
+            def solve(self, *a, **k):
+                real['SECONDS'] = round(e.patience())
+                with e.working(): return super().solve(*a, **k)
         b = Timely(folder, self.folder(), start=lambda: self.worker(B['Gone']), pace=self.pace, **more); self.leaving = b.leave; return b
 
     def make(self, job, stopped=lambda: False, ended=lambda: False):
@@ -276,6 +374,16 @@ class Engine:
         raise Cannot('not_here')
 
     def worker(self, gone=EOFError): return Worker(self, gone)
+
+
+class Either:
+    """The stop of the caller, or that the person waits for something. As brain.py asks for it."""
+    def __init__(self, stop, more): self.stop, self.more = stop, more
+    def is_set(self): return self.stop.is_set() or self.more()
+    def wait(self, seconds):
+        end = time.monotonic() + seconds
+        while not self.is_set() and (left := end - time.monotonic()) > 0: self.stop.wait(min(.1, left))
+        return self.is_set()
 
 
 class Held:

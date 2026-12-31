@@ -369,7 +369,14 @@
     notCut()
     q.dir = 'auto'
     const take = receive
-    window.receive = v => { if (v.prefs) keep(v.prefs); opening ? opened(v, take) : take(v)
+    // The built-in engine works in the background. The line below the message box says so, and only while it does; the whole sentence is its title. Nothing waits for it.
+    const inBack = document.createElement('span')
+    inBack.id = 'inBack'; inBack.hidden = true
+    statusText.after(inBack)
+    const ownEngine = v => { inBack.hidden = v.state !== 'working'; inBack.textContent = inBack.hidden ? '' : ' · A check runs in the background'; inBack.title = inBack.hidden ? '' : v.why || '' }
+    window.receive = v => { if (v.ownEngine) return ownEngine(v.ownEngine)
+      if (v.prefs) keep(v.prefs); opening ? opened(v, take) : take(v)
+      if (v.stay === 'restart') ownEngine({})   // the service was started again, and nothing of it goes on
       if (v.stay === 'restart' && chatComing) { chatComing.count = 1; chatOpened() }   // the service was started again: the answer to `opened` will not come
       if (v.notice && !v.stay) { clearTimeout(timer); timer = setTimeout(noticeRest, Math.max(2300, Math.min(15000, v.notice.length * 60))) }   // time enough to read it
     }
