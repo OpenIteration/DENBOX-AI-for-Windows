@@ -198,10 +198,10 @@ Tried on 31 December 2026 on GitHub's Windows machine (an AMD EPYC with 2 cores 
 | | |
 |---|---|
 | Start | 3.0 s; the file may still have been in the memory of Windows |
-| First decision after a start | 38.4 s with the start. 1,344 tokens are read, 43 a second |
-| Later decisions, the middle one of five | 10.1 s. 192 tokens are read again, 38 a second, and 21 written, 8 a second |
-| Memory | 2.4 GB less were free; 3.0 GB are counted |
-| The smallest model of a person, Qwen3 0.6B | 34.8 tokens a second alone, 36.8 with the engine at rest beside it, 12.1 while it decides |
-| A decision while that model writes | 10.5 s |
+| First decision after a start | 40.8 s with the start. 1,344 tokens are read, 42 a second |
+| Later decisions, the middle one of five | 9.9 s. 192 tokens are read again, 39 a second, and 21 written, 8 a second |
+| Memory | 2.2 GB less were free; 3.0 GB are counted |
+| The smallest model of a person, Qwen3 0.6B | 44.5 tokens a second alone, 44.1 with the engine at rest beside it, 27.8 while it decides |
+| A decision while that model writes | 12.7 s |
 
-So on such a PC a first decision fits into 60 seconds, a later one into 30 and none into 10, and an answer of the person's model comes at a third of its speed meanwhile. It is one machine, and one run. Not tried: a PC of a person, one with a graphics card, a larger model of the person beside it, and the installer with the true file, which `installer/check.ps1` does.
+So on such a PC a first decision fits into 60 seconds, a later one into 30 and none into 10, and an answer of the person's model comes at about 60 % of its speed meanwhile. That is what the lower priority of the built-in engine is worth: in a run before, where both had the same one, it was a third (34.8 and 12.1 tokens a second). It is one kind of machine, and one run of each. Not tried: a PC of a person, one with a graphics card, a larger model of the person beside it, and the installer with the true file, which `installer/check.ps1` does.
