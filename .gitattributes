@@ -5,3 +5,5 @@
 upstream/** -text
 # So do the licence texts, whose hashes are in licences/index.json.
 licences/texts/** -text
+# And the files of the built-in engine, whose hashes are in its manifest.
+engine/** -text

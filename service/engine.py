@@ -7,7 +7,7 @@ request to it, never on a command line, and is not logged.
 """
 import collections, http.client, json, os, pathlib, re, secrets, socket, subprocess, threading
 
-PROGRAM = 'llama-server.exe'
+PROGRAM, VERSION = 'llama-server.exe', '1.2.0'   # the version is that of engines/built.json; the manifest of the built-in engine names the oldest one that it needs
 # As on the Mac (llamacpp.py): one answer at a time, no page, nothing from the internet, no list of what it is doing.
 # `--load-mode none`: the file is read, not mapped. Otherwise the engine keeps the mapped file beside its own copy of the weights, see memory.py.
 # `--batch-size`: the prompt is read in steps of so many tokens. After each one the engine says how far it is and looks whether it was stopped; on a slow PC the usual 2048 take two minutes.
@@ -53,9 +53,10 @@ def why(log, code):
 class Model:
     """One loaded model. One thread asks, one answer at a time; any thread may stop() or close()."""
 
-    def __init__(self, folder, model, context=4096):
-        """Only remembers what to start, so that stop() and close() work from the first moment on."""
+    def __init__(self, folder, model, context=4096, adapter=None):
+        """Only remembers what to start, so that stop() and close() work from the first moment on. `adapter`: a small file with changes to the weights, made for exactly this model."""
         self.folder, self.file, self.context = pathlib.Path(folder).resolve(), pathlib.Path(model).resolve(), int(context)
+        self.adapter = pathlib.Path(adapter).resolve() if adapter else None
         self.key, self.server, self.port = secrets.token_urlsafe(32), None, None
         self.lock, self.closed, self.line, self.answer = threading.Lock(), False, None, None
 
@@ -66,14 +67,14 @@ class Model:
 
     def __exit__(self, *_): self.close()
 
-    def command(self): return [str(self.folder / PROGRAM), '--model', str(self.file), '--host', '127.0.0.1', '--port', '0', '--ctx-size', str(self.context), *OPTIONS]
+    def command(self): return [str(self.folder / PROGRAM), '--model', str(self.file), '--host', '127.0.0.1', '--port', '0', '--ctx-size', str(self.context), *(['--lora', str(self.adapter)] if self.adapter else []), *OPTIONS]
 
     def begin(self, env): return subprocess.Popen(self.command(), cwd=self.folder, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
 
     def start(self):
         """Returns when the model can answer."""
         if not (self.folder / PROGRAM).is_file(): raise EngineError(NO_ENGINE)
-        if not self.file.is_file(): raise EngineError('The file of this model is not where it was.')
+        if not all(f.is_file() for f in (self.file, self.adapter) if f): raise EngineError('The file of this model is not where it was.')
         env = {k: os.environ[k] for k in KEPT if k in os.environ} | dict(LLAMA_API_KEY=self.key)
         with self.lock:
             if self.closed: raise self._stopped()

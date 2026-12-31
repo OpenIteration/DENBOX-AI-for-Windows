@@ -41,6 +41,7 @@ The check `check` builds and tests every pull request and every push to `main`. 
 | `engine-build` | Builds the model engine from its source, about 497 MB of downloads. It can also be started by hand; started on `main`, its result can be used by the checks of all pull requests |
 | `window` | Uses the whole app with the real model, 639 MB. It can also be started by hand |
 | `engine-fence` | Tries to get out of the container of the engine. It can also be started by hand |
+| `engine-second` | Runs the built-in engine beside the model of a person, both with the real engine and the smallest model, 639 MB. It can also be started by hand |
 | `engine-answer` | Asks two larger models, 1.8 and 2.5 GB, and measures how fast they are. It can also be started by hand |
 | `commands` | Gives the two larger models the test for Computer use, for up to 80 minutes, and lets the largest one work in the calculator and Notepad of Windows. It can also be started by hand |
 | `engines` | Compares model engines |

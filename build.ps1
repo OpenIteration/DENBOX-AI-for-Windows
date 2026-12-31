@@ -1,8 +1,10 @@
 # Builds the app into out\app and its test program into out\checks. Everything it needs is in parts.json or downloaded by it into
 # out\cache; nothing is installed. -Cache takes the downloads of another copy. -Test leaves the check of the parts to check.ps1.
 # -Engine is the folder with our build of llama.cpp (engines\build.ps1). Without it the app is complete except that it has no model engine.
+# -Models is the folder with the files of the built-in engine (engine\manifest.json). A release fetches what is missing there; any other build takes them only if they are there, and is
+# complete without them except that DENBOX AI cannot think for itself. -Edition: standard, or extended with the larger model as well.
 # -Release is for package.ps1, which makes the installer and the ZIP. It refuses an app with a file that may not be in them, see "microsoft" in parts.json. -Publish gives the files their published names.
-param($Cache = "$PSScriptRoot\out\cache", $Engine = "$PSScriptRoot\out\engine", [switch]$Test, [switch]$Release, [switch]$Publish)
+param($Cache = "$PSScriptRoot\out\cache", $Engine = "$PSScriptRoot\out\engine", $Models = "$PSScriptRoot\out\models", [ValidateSet('standard', 'extended')]$Edition = 'standard', [switch]$Test, [switch]$Release, [switch]$Publish)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 Set-Location $PSScriptRoot
@@ -73,6 +75,10 @@ if (Test-Path $Engine) {
   Copy-Item $Engine out\app\engine -Recurse
   foreach ($name in (Get-Content engines\built.json -Raw | ConvertFrom-Json).left_out) { Remove-Item out\app\engine\$name }   # why: docs\ENGINES.md
 } else { Write-Host '  info  NO MODEL ENGINE: this app will answer no question' }
+if ($Release) { & $py -X utf8 -B tools\builtin.py get $Edition $Models; if ($LASTEXITCODE) { throw 'The files of the built-in engine could not be fetched' } }
+if (Test-Path $Models\*.gguf) {
+  & $py -X utf8 -B tools\builtin.py put $Edition $Models out\app\builtin; if ($LASTEXITCODE) { throw 'The built-in engine is not the one of its manifest' }
+} else { Write-Host '  info  NO BUILT-IN ENGINE: only a build for tests may be without it' }
 if ($Release) {   # the program that makes the installer, into a folder of its own; the text of its licence goes along
   $inno = Start-Process (Get-Part 'Inno Setup' $Cache) "/PORTABLE=1 /CURRENTUSER /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$PSScriptRoot\out\inno`"" -Wait -PassThru
   if ($inno.ExitCode) { throw "Inno Setup could not be unpacked: $($inno.ExitCode)" }

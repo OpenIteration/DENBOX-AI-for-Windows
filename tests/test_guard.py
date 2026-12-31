@@ -74,6 +74,15 @@ class Record(unittest.TestCase):
         with unittest.mock.patch.object(guard, 'write', side_effect=OSError(28, 'full')): guard.take_back()   # an answer that is there must not be lost by it
         self.assertEqual((self.rights['m'], self.left()), (b'first', True)); guard.take_back(); self.assertFalse(self.left())
 
+    def test_two_containers(self):
+        """The model of the person and the built-in engine: the end of one takes nothing away from the other, also when both have the same file."""
+        two = b'our other sid'; p = unittest.mock.patch.object(container, 'known', lambda name: SID if name == guard.NAME else two); p.start(); self.addCleanup(p.stop)
+        self.noted = guard.written; q = unittest.mock.patch.object(guard, 'written', lambda name=None: self.noted(name) if name else self.noted(guard.NAME) | self.noted(guard.BUILTIN)); q.start(); self.addCleanup(q.stop)   # setUp looks into the record of whoever writes
+        guard.open_model('m', SID); guard.open_model('m', two, guard.BUILTIN, ['n']); self.assertEqual((self.rights['m'], self.rights['n']), (b'first' + SID + two, b'other' + two))
+        guard.take_back(guard.NAME); self.assertEqual((self.rights['m'], self.left(), list(self.noted(guard.BUILTIN))), (b'first' + two, False, ['m', 'n']))
+        guard.open_model('m', SID); guard.take_back(guard.BUILTIN); self.assertEqual((self.rights['m'], self.rights['n'], self.left()), (b'first' + SID, b'other', True))
+        guard.open_model('n', two, guard.BUILTIN); guard.take_back(); self.assertEqual((self.rights, os.listdir()), ({'m': b'first', 'n': b'other'}, []))   # the start of the app takes back all
+
     def test_a_damaged_record(self):
         for raw in (b'{', b'[]', b'{"m":1}', b'{"here":1,"files":{}}', b'\xff'):
             pathlib.Path(guard.OPENED).write_bytes(raw); guard.take_back()   # must not keep the app from starting

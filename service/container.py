@@ -195,8 +195,9 @@ def job(memory=0):
 
 class Process:
     """A started program: stdin and stdout as files of bytes, stderr goes into stdout. As with subprocess, but with the fences that Python does not know.
-    `container`: a Container, or None for the same rights as the caller; what a program in a container starts is in it, too. `alone`: it may start nothing."""
-    def __init__(self, arguments, env, cwd=None, container=None, job=None, alone=False):
+    `container`: a Container, or None for the same rights as the caller; what a program in a container starts is in it, too. `alone`: it may start nothing. `behind`: it and what it starts get the
+    processor only when nothing else wants it."""
+    def __init__(self, arguments, env, cwd=None, container=None, job=None, alone=False, behind=False):
         theirs_in, self_in = os.pipe()
         self_out, theirs_out = os.pipe()
         handles = [msvcrt.get_osfhandle(n) for n in (theirs_in, theirs_out)]
@@ -215,7 +216,7 @@ class Process:
                 start = Startup(size=ctypes.sizeof(Startup), flags=0x100, input=handles[0], output=handles[1], errors=handles[1], attributes=ctypes.addressof(room))   # STARTF_USESTDHANDLES
                 block = ctypes.create_unicode_buffer(''.join(f'{k}={v}\0' for k, v in sorted(env.items(), key=lambda i: i[0].upper())) + '\0')
                 line = ctypes.create_unicode_buffer(subprocess.list2cmdline([str(a) for a in arguments]))
-                sure(kernel.CreateProcessW(str(arguments[0]), line, None, None, True, 0x80408, block, cwd and str(cwd), ctypes.byref(start), ctypes.byref(info)))   # with the settings above, a Unicode environment, no console
+                sure(kernel.CreateProcessW(str(arguments[0]), line, None, None, True, 0x80408 | (0x4000 if behind else 0), block, cwd and str(cwd), ctypes.byref(start), ctypes.byref(info)))   # with the settings above, a Unicode environment, no console; BELOW_NORMAL_PRIORITY_CLASS, which its own programs inherit
             finally: kernel.DeleteProcThreadAttributeList(room)
         except BaseException:
             os.close(self_in); os.close(self_out)

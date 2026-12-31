@@ -6,6 +6,10 @@ Installed: open DENBOX AI from the Start menu.
 From the ZIP: unpack the whole ZIP first (right click, "Extract All"), then open "DENBOX AI.exe" in the new folder. Nothing gets installed.
 The folder has to be on the PC's own disk, not on a USB stick or memory card.
 DENBOX AI itself needs no administrator. A model for the answers is not included. The app gets one from huggingface.co, 0.6 to 2.5 GB, depending on your PC.
+A built-in engine is included, the model Qwen3 4B (the Extended edition has Qwen3 8B as well). It works without the internet from the first start. DENBOX AI uses it only for its own work;
+it never answers in your chats, and it makes room when the model you chose needs the memory. The installed app takes about 3 GB on the disk with it, the Extended edition about 8 GB.
+If the installer came with files that end in .bin, keep them all in one folder with it. If the ZIP came in pieces (.zip.001, .zip.002), join them first, in the app Terminal:
+    cmd /c "copy /b DENBOX-AI-0.4.0-Windows-x64.zip.001+DENBOX-AI-0.4.0-Windows-x64.zip.002 DENBOX-AI-0.4.0-Windows-x64.zip"
 
 WINDOWS WILL WARN YOU
 This version is not signed. Windows cannot tell who made it, so it warns you before running it: "Windows protected your PC", with "Unknown publisher".

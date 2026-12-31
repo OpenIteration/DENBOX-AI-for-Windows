@@ -3,7 +3,7 @@ import os, pathlib, re, sys, unittest
 from unittest import mock
 
 from test_backup import Data, ROOT
-import backup, contract, health
+import backup, contract, enginefile, health
 
 SECRETS = ('SECRET', 'hf_', 'Mirela', 'Tandy', 'lantern', 'C:\\', '/Users/', 'diary')
 
@@ -60,6 +60,10 @@ class Health(Data):
         self.assertGreater(n, 8)
         self.assertTrue(health.KNOWN.fullmatch('service: history: put right, 12'))
         self.assertTrue(health.KNOWN.fullmatch('service restore'))   # what host/Service.cs writes after a restore that was cut off
+
+    def test_the_built_in_engine_in_the_log(self):
+        for kind in (*enginefile.SAYS, 'OSError'): self.assertTrue(health.KNOWN.fullmatch(f'service: the built-in engine: {kind}'))
+        self.assertFalse(health.KNOWN.fullmatch('service: the built-in engine: C:\\x y'))
 
     def test_about(self):
         """What Privacy and About show, in the form in which the page reads it."""

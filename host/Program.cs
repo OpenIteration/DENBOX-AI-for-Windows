@@ -29,7 +29,7 @@ static class Program {
     var list = Path.Combine(app, "SHA256SUMS.txt");
     if (!File.Exists(list)) return [];
     return File.ReadAllLines(list).Where(line => line.Length > 66).Select(line => line.Substring(66))   // the hash and two spaces
-      .Where(name => !name.StartsWith("engine/", StringComparison.Ordinal) && Kinds.Any(kind => name.EndsWith(kind, StringComparison.Ordinal)));
+      .Where(name => !name.StartsWith("engine/", StringComparison.Ordinal) && !name.StartsWith("builtin/", StringComparison.Ordinal) && Kinds.Any(kind => name.EndsWith(kind, StringComparison.Ordinal)));
   }
 
   /// Why the app cannot work from the folder it is in, or null. Windows opens a program inside a ZIP without the files beside it.

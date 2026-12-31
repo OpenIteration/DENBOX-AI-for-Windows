@@ -4,7 +4,7 @@
 $user = 'Jörg Müller'   # instead of the one that ordinary.ps1 names
 $root = Split-Path $PSScriptRoot; $dist = "$root\out\dist"; $seen = "$root\out\package"; $place = 'C:\denbox package'
 $version = [regex]::Match((Get-Content "$root\Common.props" -Raw), '<Version>([\d.]+)</Version>').Groups[1].Value
-$setup = "$place\$((Get-Item "$dist\*-Setup.exe").Name)"; $packed = "$place\$((Get-Item "$dist\*.zip").Name)"; $older = "$place\DENBOX-AI-0.0.9-Windows-x64-Setup.exe"
+$setup = "$place\$((Get-Item "$dist\*-Setup.exe").Name)"; $packed = "$place\$((Get-Item "$dist\*.zip", "$dist\*.zip.001" -ErrorAction SilentlyContinue).Name -replace '\.001$', '')"; $older = "$place\DENBOX-AI-0.0.9-Windows-x64-Setup.exe"
 if (Test-Path $place) { throw "$place is there already" }
 New-Item $place, $seen -ItemType Directory -Force | Out-Null
 function Is($ok, $name, $got) { if ($ok) { Write-Host "  ok    $name  $got" } else { Write-Host "  FAIL  $name  $got"; $script:bad = $true; $script:reds += "$name  $got" } }
@@ -79,7 +79,7 @@ function Step($part, $what) {
   $began = $clock.Elapsed.TotalSeconds
   Write-Host "`n$part"
   $script:reds = @(); $script:bad = $false
-  if ($clock.Elapsed.TotalMinutes -gt 12) { Is $false "$part was tried" 'no, the time is up' }
+  if ($clock.Elapsed.TotalMinutes -gt 40) { Is $false "$part was tried" 'no, the time is up' }
   else {
     try { . $what } catch { Is $false "$part ran to its end" "$_ $($_.InvocationInfo.PositionMessage)" }
     if ($bad) { try { Screen "failure in $part" } catch { Write-Host "  info  no picture: $_" } }
@@ -106,20 +106,24 @@ Step 'the host, with stand-ins' { & "$root\out\checks\Checks.exe" --installer "$
 Step 'the files to give out' {
   Get-Content "$dist\SHA256SUMS.txt" | ForEach-Object { $hash, $file = $_ -split '  ', 2; Is ((Get-FileHash "$dist\$file" -Algorithm SHA256).Hash -eq $hash) "the hash of $file" $hash }
   # The lines of READ ME, as a person copies them. Only the folder differs, and in a private test the names.
+  $sliced = Test-Path "$dist\*.zip.001"   # then the ZIP is there in pieces, and READ ME speaks of it whole
   $lines = @([regex]::Matches((Get-Content "$PSScriptRoot\READ ME.txt" -Raw), 'Get-FileHash ".*?"').Value)
-  $found = $lines | ForEach-Object { $line = $_.Replace('$HOME\Downloads', $dist); if (Get-Item "$dist\*PRIVATE-TEST*") { $line = $line.Replace('-x64', '-x64-PRIVATE-TEST') }; (Invoke-Expression $line).Hash }
-  Is ($lines.Count -eq 2 -and @($found | Where-Object { $_ -and (Get-Content "$dist\SHA256SUMS.txt" -Raw) -match $_ }).Count -eq 2) 'the lines of READ ME give the hashes of the list' ($found -join ', ')
+  $found = $lines | ForEach-Object { $line = $_.Replace('$HOME\Downloads', $dist); if (Get-Item "$dist\*Extended*") { $line = $line.Replace('-Windows', '-Extended-Windows') }; if ($sliced -and $line -match '\.zip') { return }; if (Get-Item "$dist\*PRIVATE-TEST*") { $line = $line.Replace('-x64', '-x64-PRIVATE-TEST') }; (Invoke-Expression $line).Hash }
+  Is ($lines.Count -eq 2 -and @($found | Where-Object { $_ -and (Get-Content "$dist\SHA256SUMS.txt" -Raw) -match $_ }).Count -eq $(if ($sliced) { 1 } else { 2 })) 'the lines of READ ME give the hashes of the list' ($found -join ', ')
 }
 Copy-Item $dist\* $place
+if (Test-Path "$packed.001") { $cut = (Get-ChildItem "$packed.0*" | Sort-Object Name | ForEach-Object { "`"$($_.FullName)`"" }) -join '+'; cmd /c "copy /b $cut `"$packed`"" | Out-Null; if ($LASTEXITCODE) { throw 'The pieces of the ZIP could not be joined' }; Remove-Item "$packed.0*" }
 New-Item "$place\logs" -ItemType Directory | Out-Null
 Step 'two installers for this check' {
   # An older version: the same app with two files that the new one does not have, one other file that differs, and an own number.
-  robocopy "$root\out\app" "$place\older" /E /NFL /NDL /NJH /NJS /NP | Out-Null
+  # Its built-in engine is a tiny file that only looks like one.
+  robocopy "$root\out\app" "$place\older" /E /XD "$root\out\app\builtin" /NFL /NDL /NJH /NJS /NP | Out-Null
   'old' | Set-Content "$place\older\service\left_over.py"; 'old' | Set-Content "$place\older\left-over.dll"; 'old' | Set-Content "$place\older\NOTICES.txt"
-  & "$root\out\inno\ISCC.exe" /Qp /DQuick /DVersion=0.0.9 "/DApp=$place\older" "/DOut=$place" "$PSScriptRoot\DENBOX.iss"; Is (!$LASTEXITCODE) 'an older version' "exit code $LASTEXITCODE"
+  & $py -X utf8 -B "$root\tools\builtin.py" made-up "$place\older\builtin" 1; & $py -X utf8 -B "$root\tools\builtin.py" lines "$place\older\builtin" "$place\older.iss"
+  & "$root\out\inno\ISCC.exe" /Qp /DQuick /DVersion=0.0.9 "/DBuiltin=$place\older.iss" "/DApp=$place\older" "/DOut=$place" "$PSScriptRoot\DENBOX.iss"; Is (!$LASTEXITCODE) 'an older version' "exit code $LASTEXITCODE"
   # One that asks for a Windows of the future, to see what a person reads who has the wrong PC.
   (Get-Content "$PSScriptRoot\DENBOX.iss" -Raw).Replace('MinVersion=10.0.19041', 'MinVersion=10.0.65000') | Set-Content "$PSScriptRoot\refuses.iss" -NoNewline
-  & "$root\out\inno\ISCC.exe" /Qp /DQuick /DVersion=0.0.8 "/DApp=$place\older" "/DOut=$place" "$PSScriptRoot\refuses.iss"; Is (!$LASTEXITCODE) 'one that refuses this Windows' "exit code $LASTEXITCODE"
+  & "$root\out\inno\ISCC.exe" /Qp /DQuick /DVersion=0.0.8 "/DBuiltin=$place\older.iss" "/DApp=$place\older" "/DOut=$place" "$PSScriptRoot\refuses.iss"; Is (!$LASTEXITCODE) 'one that refuses this Windows' "exit code $LASTEXITCODE"
   Remove-Item "$PSScriptRoot\refuses.iss"
 }
 # All that follows needs this person. Without them the check ends here.
@@ -151,9 +155,9 @@ Step 'the ZIP on a stick, a made-up disk without rights' {
     "create vdisk file=`"$stick`" maximum=900 type=expandable", "select vdisk file=`"$stick`"", 'attach vdisk', 'create partition primary', 'format fs=exfat quick label=STICK', 'assign letter=S' | Set-Content "$place\make.txt"
     $said = diskpart /s "$place\make.txt"; if ($LASTEXITCODE -or !(Test-Path 'S:\')) { throw "No made-up stick: $said" }
     Write-Host '  info  the stick is there'
-    # Only the engine stays out: the app opens without it, and names every other file that is missing.
+    # Only the two engines stay out: the app opens without them, and names every other file that is missing.
     # Without /R and /W, robocopy tries a file that fails a million times, half a minute apart.
-    $said = robocopy "$root\out\app" 'S:\DENBOX AI' /E /XD "$root\out\app\engine" /R:2 /W:2 /NFL /NDL /NJH /NJS /NP; if ($LASTEXITCODE -ge 8) { throw "The stick could not be filled: $($said -join ' ')" }
+    $said = robocopy "$root\out\app" 'S:\DENBOX AI' /E /XD "$root\out\app\engine" "$root\out\app\builtin" /R:2 /W:2 /NFL /NDL /NJH /NJS /NP; if ($LASTEXITCODE -ge 8) { throw "The stick could not be filled: $($said -join ' ')" }
     Write-Host '  info  the stick is filled'
     $before = Starts
     $null = Start-AsThem 'S:\DENBOX AI\DENBOX AI.exe'
@@ -190,7 +194,7 @@ Step 'the new version over an older one that is open' {
   Is ([Win]::Press($window, 'Install')) 'one press'
   $before = Starts
   $script:cancel = @()
-  $null = Wait-For { $script:cancel += [Win]::Usable([Win]::Find('Setup - DENBOX AI', 'Please wait while Setup installs'), 'Cancel'); [Win]::Find('Setup - DENBOX AI', 'Finish') -ne [IntPtr]::Zero } 120
+  $null = Wait-For { $script:cancel += [Win]::Usable([Win]::Find('Setup - DENBOX AI', 'Please wait while Setup installs'), 'Cancel'); [Win]::Find('Setup - DENBOX AI', 'Finish') -ne [IntPtr]::Zero } 600
   $seenThere = @($cancel | Where-Object { $_ -ge 0 })
   Is ($seenThere.Count -and !($seenThere -contains 1)) 'while the files change, Cancel cannot be pressed' "looked $($cancel.Count) times, $($seenThere.Count) times at the button"
   Get-Window 'Setup - DENBOX AI' 'Finish' 'setup-2' 20
@@ -207,6 +211,19 @@ Step 'the new version over an older one that is open' {
   Close-It 'the new version'
   Compare-List $app 'installed, after it was used'
   Is ((Get-FileHash "$app\TERMS.txt").Hash -eq (Get-FileHash "$PSScriptRoot\TERMS.txt").Hash) 'the terms are beside the app, the same as on the page' "$app\TERMS.txt"
+}
+Step 'the built-in engine: a repair, an update with the same model, and one that is not wanted any more' {
+  Install $setup 'the new version installs without questions'
+  $model = Get-Item "$app\builtin\*.gguf" | Sort-Object Length | Select-Object -First 1
+  $which = { (fsutil file queryfileid $model.FullName) -replace '.*(0x\w+).*', '$1' }; $before = & $which
+  'left' | Set-Content "$app\builtin\older.gguf"
+  Install $setup 'the same version over it'
+  Is ((& $which) -eq $before) 'a model that is there already is not written again' $before
+  Is (!(Test-Path "$app\builtin\older.gguf")) 'one of an older version goes'
+  $file = [IO.File]::Open($model.FullName, 'Open', 'ReadWrite'); $half = [long]($file.Length / 2); $file.Position = $half; $byte = $file.ReadByte(); $file.Position = $half; $file.WriteByte($byte -bxor 1); $file.Close()   # the size stays
+  Is (((& $py -X utf8 -B "$root\tools\package.py" verify $app) -join '; ').StartsWith('changed: builtin/')) 'it is damaged now'
+  Install $setup 'the same version repairs it'
+  Compare-List $app 'after the repair'
 }
 Step 'uninstalling by hand, with the usual answers' {
   Need-App; Need-Chats; $had = Draft
@@ -234,15 +251,15 @@ Step 'the ZIP, in a folder with spaces and umlauts' {
 }
 Step 'everything is to go, while the app is open' {
   Install $setup 'the new version installs without questions'
-  # A made-up key and the two protected places, as after connecting a server, using a model and reading a file.
-  $said = Invoke-AsThem "$app\runtime\python.exe" "-I -B -X utf8 -c `"import sys; sys.path.insert(0, r'$app\service'); import cloud, container, files, guard, servers; k = next(iter(servers.shared()['KINDS'])); servers.keys().put(servers.account(k), 'made up'); servers.keys().put(cloud.ACCOUNT, 'made up'); print(servers.keys().get(servers.account(k)), *(container.Container(n).folder for n in (guard.NAME, files.NAME)), sep='|')`"" 2
+  # A made-up key and the three protected places, as after connecting a server, using a model, the built-in engine and reading a file.
+  $said = Invoke-AsThem "$app\runtime\python.exe" "-I -B -X utf8 -c `"import sys; sys.path.insert(0, r'$app\service'); import cloud, container, files, guard, servers; k = next(iter(servers.shared()['KINDS'])); servers.keys().put(servers.account(k), 'made up'); servers.keys().put(cloud.ACCOUNT, 'made up'); print(servers.keys().get(servers.account(k)), *(container.Container(n).folder for n in (*guard.BOXES, files.NAME)), sep='|')`"" 2
   $key, $places = $said -split '\|' -replace '\\AC$', ''
-  Is ($key -eq 'made up' -and @($places).Count -eq 2 -and !((Test-Path $places) -eq $false)) 'there is a key and a place for models and one for files' $said
+  Is ($key -eq 'made up' -and @($places).Count -eq 3 -and !((Test-Path $places) -eq $false)) 'there is a key, two places for models and one for files' $said
   $before = Starts
   $null = Start-AsThem "$app\DENBOX AI.exe"; Wait-Open $before 'the app that is open while it is uninstalled'
   $null = Invoke-AsThem $uninstall '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /data=delete' 3
   Is (Wait-For { !(Test-Path $app) -and !(Test-Path $data) } 60) 'app and chats are gone' "$($theirs.ExitCode) $(Get-ChildItem $data -Name -ErrorAction SilentlyContinue)"
-  Is (@($places).Count -eq 2 -and !((Test-Path $places) -eq $true)) 'so are the two places' ($places -join ', ')
+  Is (@($places).Count -eq 3 -and !((Test-Path $places) -eq $true)) 'so are the three places' ($places -join ', ')
   $said = Invoke-AsThem "$place\older\runtime\python.exe" "-I -B -X utf8 -c `"import sys; sys.path.insert(0, r'$place\older\service'); import cloud, servers; print([servers.keys().get(a) for a in [*(servers.account(k) for k in servers.shared()['KINDS']), cloud.ACCOUNT]])`"" 2
   Is ($said -match '^\[None(, None)*\]$') 'and the key' $said
 }
@@ -260,7 +277,7 @@ Step 'everything is to go, but the chats are in another place' {
 Step 'the installer once more' {   # only for information: from another folder and with other times. What is published was made in a run of its own, so it matters whether that gives the same file
   robocopy "$root\out\app" "$place\same" /E /NFL /NDL /NJH /NJS /NP | Out-Null
   Get-ChildItem "$place\same" -Recurse -File | ForEach-Object { $_.LastWriteTime = (Get-Date).AddDays(-3) }
-  & "$root\out\inno\ISCC.exe" /Qp "/DVersion=$version" "/DApp=$place\same" "/DOut=$place\again" "$PSScriptRoot\DENBOX.iss"; Is (!$LASTEXITCODE) 'it can be made again' "exit code $LASTEXITCODE"
+  & "$root\out\inno\ISCC.exe" /Qp "/DVersion=$version" "/DBuiltin=$root\out\builtin.iss" @(if (Test-Path "$dist\*-Setup-1.bin") { '/DSlice=1900000000' }) "/DOutName=$((Get-Item "$dist\*-Setup.exe").BaseName)" "/DApp=$place\same" "/DOut=$place\again" "$PSScriptRoot\DENBOX.iss"; Is (!$LASTEXITCODE) 'it can be made again' "exit code $LASTEXITCODE"
   $both = Get-FileHash "$dist\*Setup.exe", "$place\again\*Setup.exe" -Algorithm SHA256
   Write-Host "  info  the installer made a second time is $(if (@($both.Hash | Sort-Object -Unique).Count -eq 1) { 'the same file' } else { "ANOTHER file: $($both.Hash -join ', ')" })"
 }

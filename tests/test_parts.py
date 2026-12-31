@@ -22,6 +22,25 @@ class Parts(unittest.TestCase):
                 with (self.app / name).open('a', encoding='utf-8') as f: f.write('\n'.join(part.get('names', [])) + '\n')
 
         (self.app / R['FILE']).write_bytes(R['with_ours'](PIECE).encode())
+        self.engine()
+
+    def engine(self, **items):
+        """A tiny built-in engine, as complete as that of a release."""
+        to = self.app / 'builtin'; shutil.rmtree(to, True); P['B']['made_up'](to, 1); m = json.loads((to / 'manifest.json').read_text('utf-8'))
+        for n, f in dict(instructions='instructions.txt', abilities='abilities.json').items():
+            (to / f).write_text(n); m['items'][n] = dict(file=f, bytes=len(n), sha256=hashlib.sha256(n.encode()).hexdigest())
+        (to / 'manifest.json').write_text(json.dumps(m), 'utf-8'); return to
+
+    def test_a_release_has_its_built_in_engine(self):
+        self.assertEqual(P['withheld'](self.app), []); self.assertIn('Qwen3 4B Q4_K_M, the model of the built-in engine\n    Licence: Apache-2.0, Copyright 2025 Alibaba Cloud\n    Text: builtin/LICENSE\n', P['notices'](self.app))
+        to = self.app / 'builtin'; file = next(to.glob('*.gguf')); raw = file.read_bytes()
+        for wrong, said in ((raw[:-1], 'size'), (raw[:-1] + b'x', 'changed')): file.write_bytes(wrong); self.assertEqual(P['withheld'](self.app), ['the built-in engine is not whole: ' + said])
+        file.unlink(); self.assertEqual(P['withheld'](self.app), ['the built-in engine is not whole: missing'])
+        for n in ('instructions', 'abilities'):
+            self.engine(); m = json.loads((to / 'manifest.json').read_text('utf-8')); m['items'][n] = None; (to / 'manifest.json').write_text(json.dumps(m)); self.assertIn('are not there', P['withheld'](self.app)[0])
+        self.engine(); (to / 'LICENSE').write_text('Apache License'); self.assertEqual(P['withheld'](self.app), ['the licence text of Qwen3 4B is missing or changed'])
+        self.engine(); self.new('builtin/other.gguf'); self.assertEqual([p.split(': ')[1] for p in P['problems'](self.app)], ['builtin/other.gguf'])
+        shutil.rmtree(to); self.assertEqual((P['problems'](self.app), P['withheld'](self.app)), ([], ['the built-in engine is not in it'])); self.assertNotIn('built-in', P['notices'](self.app))   # a build for tests may be without it
 
     def test_the_piece_of_pypdf_is_our_own(self):
         file = self.app / R['FILE']
@@ -153,7 +172,7 @@ class Parts(unittest.TestCase):
             name = p.relative_to(ROOT).as_posix()
             if p.suffix not in ('.py', '.ps1', '.cs') or name.startswith(('out/', 'upstream/', '.git/')) or (name.startswith('engines/') and p.suffix == '.ps1'): continue
             for line in re.findall(start, p.read_text('utf-8-sig')): found[name] = found.get(name, 0) + 1; self.assertRegex(line, r"""["' ]-B["' ]""", name)
-        self.assertEqual((found['host/Service.cs'], found['tests/host/Checks.cs'], found['build.ps1'], found['engines/measure.py'], found['engines/fence.py']), (1, 3, 5, 1, 1))
+        self.assertEqual((found['host/Service.cs'], found['tests/host/Checks.cs'], found['build.ps1'], found['engines/measure.py'], found['engines/fence.py']), (1, 3, 7, 1, 1))
         self.assertGreater(found['check.ps1'], 6)
 
     def test_nothing_else_makes_files_to_give_out(self):
@@ -165,8 +184,8 @@ class Parts(unittest.TestCase):
             if p not in ours: self.assertNotRegex(p.read_text('utf-8-sig'), r'(?i)Compress-Archive|gh(\.exe)? release|contents: write|makeappx|signtool|\biscc\b|\bwix\b|makensis|dotnet publish|CreateFromDirectory', p.name)
         for p in ours: self.assertNotRegex(p.read_text('utf-8'), r'(?i)gh(\.exe)? release|https?://')   # nothing leaves this machine
         kept = {p.name: re.findall(r'(?s)upload-artifact.*?path: (.*?)\n +retention', p.read_text('utf-8')) for p in (ROOT / '.github/workflows').glob('*.yml')}
-        self.assertEqual({n: ' '.join(k).split() for n, k in kept.items()}, {'check.yml': ['out/evidence'], 'engine-answer.yml': ['out/engine-answer.txt'], 'commands.yml': ['out/engine-answer.txt', 'out/desk'], 'engine-fence.yml': ['out/engine-fence.txt'], 'engine-build.yml': ['|', 'out/engine.json', 'out/engine-log.txt'], 'engines.yml': ['|', 'out/engines/results/*.json', 'out/engines/results/*.txt'], 'window.yml': ['out/window'],
-            'package.yml': ['|', 'out/dist/*-Setup.exe', 'out/dist/*.zip', 'out/dist/SHA256SUMS.txt', 'out/package']})
+        self.assertEqual({n: ' '.join(k).split() for n, k in kept.items()}, {'check.yml': ['out/evidence'], 'engine-answer.yml': ['out/engine-answer.txt'], 'commands.yml': ['out/engine-answer.txt', 'out/desk'], 'engine-fence.yml': ['out/engine-fence.txt'], 'engine-second.yml': ['out/engine-second.txt'], 'engine-build.yml': ['|', 'out/engine.json', 'out/engine-log.txt'], 'engines.yml': ['|', 'out/engines/results/*.json', 'out/engines/results/*.txt'], 'window.yml': ['out/window'],
+            'package.yml': ['|', 'out/dist/*-Setup.exe', 'out/dist/*-Setup-*.bin', 'out/dist/*.zip', 'out/dist/*.zip.*', 'out/dist/SHA256SUMS.txt', 'out/package']})
         script = (ROOT / 'package.ps1').read_text('utf-8')
         self.assertLess(script.index('build.ps1 -Release'), script.index('package.py zip'))
         self.assertNotIn('-Test', script)
@@ -195,7 +214,7 @@ class Parts(unittest.TestCase):
         text = (ROOT / '.github/workflows/package.yml').read_text('utf-8')
         self.assertEqual(re.findall(r'^  (\w+):$', text.split('\npermissions:')[0].split('\non:\n')[1], re.M), ['workflow_dispatch'])
         self.assertIn("    if: github.ref == 'refs/heads/main'\n", text)
-        steps = [text.index(s) for s in ('fail-on-cache-miss: true', 'run: ./package.ps1 -Publish\n', 'run: ./installer/check.ps1\n', 'name: download\n', 'if: always()')]
+        steps = [text.index(s) for s in ('fail-on-cache-miss: true', 'run: ./package.ps1 -Publish ', 'run: ./installer/check.ps1\n', 'name: download\n', 'if: always()')]
         self.assertEqual(steps, sorted(steps))
         self.assertEqual((text.count('retention-days: 7\n'), text.count('retention-days:'), text.count('if: always()')), (2, 2, 1))   # the download is not kept after a failure
         self.assertNotRegex(text, r'(?i)continue-on-error|gh\.?(exe)? |api\.github')

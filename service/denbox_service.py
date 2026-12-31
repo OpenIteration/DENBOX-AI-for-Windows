@@ -7,7 +7,7 @@ request, and then only the model engine (guard.py) and, for a restore, a short t
 import json, os, pathlib, platform, queue, re, shutil, sqlite3, sys, threading, traceback
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # -I leaves this folder out
-import answers, attach, backends, backup, chatfiles, cloud, compcontrol, contract, danger, doctor, door, download, flight, folder, guard, hardware, health, hub, knowledge, linkedwin, memory, orders, places, private, restdesk, restwin, routes, scenewin, servers, skydive, spare, turnwin, windows as system
+import answers, attach, backends, backup, builtin, chatfiles, cloud, compcontrol, contract, danger, doctor, door, download, flight, folder, guard, hardware, health, hub, knowledge, linkedwin, memory, orders, places, private, restdesk, restwin, routes, scenewin, servers, skydive, spare, turnwin, windows as system
 
 DATA = ('backupMake', 'backupStop', 'backupRestore', 'restoreConfirm', 'restoreCancel', 'removeInfo', 'removeConfirm')
 CATALOGUE = ('recommend', 'search', 'details', 'source')   # what the page asks about models on Hugging Face
@@ -72,6 +72,7 @@ class Service:
         self.desk = attach.Desk(self.store, lambda do: self.later(do))
         self.answers = answers.Answers(self.store, self.words, lambda do: self.later(do), self.desk, self.shelf, lambda: self.fetch.listing(backends.listing()), self.record)
         self.fetch = download.Download(lambda do: self.later(do), self.answers.loaded)
+        self.builtin = self.answers.loaded.beside = builtin.Engine(busy=lambda: self.answers.loaded.coming)   # the built-in engine. Nothing is read or started before something asks it
         self.linked = linkedwin.Linked(self.store, lambda do: self.later(do), self.desk, self.answers, self.path.with_name('linked.py'))
         self.scenes = scenewin.Scenes(self.store, lambda do: self.later(do), self.answers, self.linked, self.path.with_name('scene_store.py'))
         self.comp = compcontrol.Control(self.store, lambda do: self.later(do), self.answers, self.linked)
@@ -98,6 +99,7 @@ class Service:
             self.fetch.rest()
             if self.comp.task: self.comp.task.stop('sleep')
             self.rest.stop()
+            self.builtin.leave()
             return self.answers.rest() + self.chat.asleep()
         if action == 'net': return [dict(net=self.meter.view())]
         if action == 'agent': return [self.votes(p) for p in (self.boxes(x) if x['op'] in ('restover', 'compover', 'compagain') else self.chat.act(x))]
@@ -571,6 +573,7 @@ class Service:
             self.desk.close()
             self.answers.close()
             self.chat.close()
+            self.builtin.close()   # its files are not held any more, and no check of them goes on
             self.shelf.close()   # after the answers, which may be looking something up
             self.keep()
             self.store.current = -1
