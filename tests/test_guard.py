@@ -109,6 +109,8 @@ class Said(unittest.TestCase):
         self.assertEqual(list(m.stream([], 9)), [engine.Step(*step)])
         self.assertEqual(json.loads(m.run.stdin.getvalue()), dict(answer=1, messages=[], limit=9, think=False, vary=0.0, goes_on=False))
         self.assertFalse(m.stop())   # none is being written
+        m = self.model(dict(end='')); list(m.stream([], 9, schema=dict(type='object')))
+        self.assertEqual(json.loads(m.run.stdin.getvalue())['schema'], dict(type='object'))
 
     def test_stop_leaves_the_model(self):
         step = ['Hello', False, 1, 9.5, 3, False, 0]
@@ -147,8 +149,8 @@ class Between(unittest.TestCase):
             def start(self): pass
             def close(self): self.closed = True
             def stop(self, answer): answer.set()
-            def stream(self, messages, limit, answer, think, vary, goes_on):
-                yield engine.Step(messages, False, 1, 1.0, 1)
+            def stream(self, messages, limit, answer, think, vary, goes_on, schema=None):
+                yield engine.Step(messages + (schema or ''), False, 1, 1.0, 1)
                 if messages == 'long':
                     if not answer.wait(10): raise AssertionError
                     raise engine.Stopped()
@@ -163,9 +165,9 @@ class Between(unittest.TestCase):
             tell(engine='e', model='m', context=1); until(2)
             tell(stop=1)   # for an answer that is not there
             tell(answer=1, messages='long', limit=1, think=False, vary=0.0, goes_on=False); until(3); tell(stop=1); until(4)
-            tell(answer=2, messages='short', limit=1, think=False, vary=0.0, goes_on=False); until(6)
+            tell(answer=2, messages='short', limit=1, think=False, vary=0.0, goes_on=False, schema=' form'); until(6)
             to.close(); t.join(10); self.assertFalse(t.is_alive())
-        self.assertEqual([x.get('step', [x])[0] for x in said], [dict(container='S'), dict(end=''), 'long', dict(end='', stopped=True), 'short', dict(end='')])
+        self.assertEqual([x.get('step', [x])[0] for x in said], [dict(container='S'), dict(end=''), 'long', dict(end='', stopped=True), 'short form', dict(end='')])
         self.assertEqual([m.closed for m in made], [True])
 
 

@@ -156,14 +156,14 @@ class Model:
         if not isinstance(why, str): raise engine.EngineError(engine.BROKEN)
         raise (engine.TooLong if v.get('long') is True else engine.EngineError)(' '.join(why.split())[:300])
 
-    def stream(self, messages, limit, think=False, vary=0.0, goes_on=False):
+    def stream(self, messages, limit, think=False, vary=0.0, goes_on=False, schema=None):
         """The answer, step by step, as engine.Model gives it."""
         self.number += 1
-        try: yield from self.steps(messages, limit, think, vary, goes_on)
+        try: yield from self.steps(messages, limit, think, vary, goes_on, schema)
         finally: self.answer = 0
 
-    def steps(self, messages, limit, think, vary=0.0, goes_on=False):
-        self.tell(answer=self.number, messages=messages, limit=limit, think=think, vary=vary, goes_on=goes_on)
+    def steps(self, messages, limit, think, vary=0.0, goes_on=False, schema=None):
+        self.tell(answer=self.number, messages=messages, limit=limit, think=think, vary=vary, goes_on=goes_on, **({} if schema is None else dict(schema=schema)))
         self.answer = self.number   # not before: a stop for an answer that the go-between does not know yet would be lost
         size = 0
         while 'step' in (v := self.hear()):

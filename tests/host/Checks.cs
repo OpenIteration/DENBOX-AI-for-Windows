@@ -16,11 +16,13 @@ static partial class Checks {
 
   [STAThread]
   static int Main(string[] a) {
+    Application.EnableVisualStyles();   // first, as in host/Program.cs
     Console.OutputEncoding = Encoding.UTF8;
     var folder = Path.Combine(Path.GetTempPath(), "denbox tést " + Guid.NewGuid().ToString("N")[..8]);
     if (a.Length == 0) { File.WriteAllText("opened.txt", "without a switch"); return 0; }   // it plays PerfLimiter, see Files()
     if (a[0] == "--hold") return Hold(a[1], a[2]);
     if (a[0] == "--answer") return Answer(a[1], a[2], a[3], a[4]);
+    if (a[0] == "--desk") return RealTasks(a[1], a[2], a[3]);
     if (a[0] == "--download") return Fetch(a[1], a[2], a[3], a[4]);
     if (a[0] == "--installer") {   // only what the installer relies on, for installer/check.ps1
       Uninstalling(Path.Combine(folder, "uninstalling"));
@@ -49,9 +51,16 @@ static partial class Checks {
     Window("a folder that is open to others", new Paths(Path.GetFullPath(a[0]), Path.Combine(folder, "open")), async (window, _) =>
       Is(await Loaded(window) && await Until(async () => (await window.View.CoreWebView2.ExecuteScriptAsync("notice.textContent")).Contains("may be able to open your chats")), "the person is told"));
     OneCopy.Open = false;
+    // These use UI Automation, which settles how a program draws if it had no window until then. In the app a window always comes first, so here, too; and the other scalings come after them.
+    Task.Run(Comp).GetAwaiter().GetResult();   // away from the thread for windows
+    Task.Run(() => Notepad(Path.Combine(folder, "notepad"))).GetAwaiter().GetResult();
+    Task.Run(Calculator).GetAwaiter().GetResult();
     Window("other scalings", new Paths(Path.GetFullPath(a[0]), Path.Combine(folder, "scales")), Scales);
     Window("the keys", new Paths(Path.GetFullPath(a[0]), Path.Combine(folder, "keys")), KeyPresses);
     Window("what the page shows on Windows", new Paths(Path.GetFullPath(a[0]), Path.Combine(folder, "shown")), AsShown);
+    MainWindow.Windows = () => new Pretend();
+    Window("Computer use in the window", new Paths(Path.GetFullPath(a[0]), Path.Combine(folder, "comp")), Panel);
+    MainWindow.Windows = () => new DesktopTarget();
     Window("a foreign page in the window", new Paths(Path.GetFullPath(a[0]), Path.Combine(folder, "foreign")), Foreign);
     Window("a service that crashes", new Paths(Path.GetFullPath(a[0]), Path.Combine(folder, "crash")), Crash, fails: true);
     Window("a page that crashes", new Paths(Path.GetFullPath(a[0]), Path.Combine(folder, "page")), PageCrash);
@@ -139,7 +148,6 @@ static partial class Checks {
     foreach (var name in new[] { "vcruntime140.dll", "vcruntime140_1.dll" }) File.WriteAllText(Path.Combine(other, name), "no version");
     Is(VisualC.Look(empty, other).Old, "a file without a good version is too old", VisualC.Look(empty, other).Wrong);
     // The message itself: "Try again" while it is still missing asks again, once the files are there it goes on; closing it ends the app.
-    Application.EnableVisualStyles();
     foreach (var (name, press, want) in new[] { ("try again", true, true), ("close", false, false) }) {
       var installed = Directory.CreateDirectory(Path.Combine(folder, name)).FullName; var asked = 0;
       using var done = new ManualResetEventSlim();

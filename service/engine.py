@@ -119,10 +119,11 @@ class Model:
         if kind == 'exceed_context_size_error': return TooLong(f'This is too long for the model: it can take in about {self.context * 2 // 3 // 100 * 100} words at once. Shorten the message or start a new chat.')
         return EngineError(f'The model engine refused the request: {text[:140] or "no reason given"}')
 
-    def stream(self, messages, limit, answer=None, vary=0.0, think=False, goes_on=False):
-        """The answer, step by step. `vary`: the temperature; with 0 the same question always gets the same answer. `goes_on`: this follows the last answer in the same chat, and nothing was deleted or changed. Then the engine also keeps what it has read behind a place where something was left out, as
+    def stream(self, messages, limit, answer=None, vary=0.0, think=False, goes_on=False, schema=None):
+        """The answer, step by step. `schema`: a JSON schema that the engine holds the answer to. `vary`: the temperature; with 0 the same question always gets the same answer. `goes_on`: this follows the last answer in the same chat, and nothing was deleted or changed. Then the engine also keeps what it has read behind a place where something was left out, as
         when the oldest messages go. Of its last answer it often keeps only the first words: it cuts what it writes into other tokens than the same text in a message, and reads the rest again. The kept part still has a trace of what was left out, so never after somebody deleted it. `answer`: a new threading.Event, with which stop() can end it. The last step has no text, only the final numbers. After an EngineError the server may still run or not; close() makes sure. Reasoning that was not asked for is left out."""
-        body = json.dumps(dict(messages=messages, max_tokens=int(limit), temperature=float(vary), stream=True, timings_per_token=True, return_progress=True, n_cache_reuse=KEEP if goes_on else 0, chat_template_kwargs=dict(enable_thinking=bool(think)))).encode()
+        body = json.dumps(dict(messages=messages, max_tokens=int(limit), temperature=float(vary), stream=True, timings_per_token=True, return_progress=True, n_cache_reuse=KEEP if goes_on else 0, chat_template_kwargs=dict(enable_thinking=bool(think)),
+                               **({} if schema is None else dict(response_format=dict(type='json_schema', json_schema=dict(schema=schema)))))).encode()
         c = http.client.HTTPConnection('127.0.0.1', self.port, timeout=600)   # straight to this PC: no proxy settings are used
         count, end, t, answer = 0, None, {}, answer or threading.Event()
         over = lambda: self.closed or answer.is_set()

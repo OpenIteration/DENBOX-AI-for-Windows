@@ -51,13 +51,14 @@ def parse(raw, limit):
 
 
 def body(x, sent=False):
-    """Checks one page message. `sent`: it comes from the host, which has added the path that the person picked.
+    """Checks one page message. `sent`: it comes from the host, which has added what only it knows, such as the path that the person picked, and which has messages of its own.
     Fields of actions that are not on Windows yet are not looked at."""
     action = x.get('action')
     if type(action) is not str: raise Fault('unknown_action')
     if action in RULES['unavailable']: return x
     fields = RULES['service'].get(action, RULES['host'].get(action))
     if action in RULES['picked']: fields = RULES['picked'][action] | ({} if not sent else dict(paths='texts') if action in RULES['several'] else dict(path='text'))
+    if sent: fields = RULES['native'].get(action, fields and fields | RULES['added'].get(action, {}))
     if fields is None: raise Fault('unknown_action')
     if set(x) - set(fields) - {'action'}: raise Fault('field')
     for name, kind in fields.items():

@@ -28,12 +28,15 @@ sealed class MainWindow : Form {
   internal bool Unsaved;   // the page has changes that are not saved, in a 3D scene
   internal Func<string, bool>? MayClose;   // the tests answer here whether the window may close
   static readonly string[] Editing = ["undo", "redo", "cut", "copy", "paste", "pasteAsPlainText", "pasteAndMatchStyle", "selectAll", "spellCheck"];
+  readonly CompControl comp;   // a task in the window of another program
+  internal static Func<ITarget> Windows = () => new DesktopTarget();   // the tests put made-up ones here
   internal string Limiter = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "PerfLimiter", "PerfLimiter.exe");   // where its installer puts it
   internal Action<string>? Opened;   // the tests hear here what would be opened, and then nothing is
   internal event Action<string>? Refused, Picked;   // for the tests: why a message or an address was not let through, and the file a person chose
 
   public MainWindow(Paths paths, Log log) {
     this.paths = paths; this.log = log;
+    comp = new(Windows(), contract, (action, body) => service!.Send(action, body), json => ToPage(json), log.Write) { Keys = StopKeys };
     service = Connect();
     Text = "DENBOX AI";
     try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch (ArgumentException) { }   // it does not take a path on another computer
@@ -47,7 +50,7 @@ sealed class MainWindow : Form {
 
   Service Connect() {
     var made = new Service(paths, contract, log);
-    made.Pages += pages => OnWindow(() => { if (made == service) foreach (var p in pages) if (Heard(p) && p.TryGetProperty("openFile", out var file)) OpenCopy(file.GetString()); else ToPage(p.GetRawText(), p.TryGetProperty("rooms", out _)); });
+    made.Pages += pages => OnWindow(() => { if (made == service) foreach (var p in pages) if (Heard(p) && p.TryGetProperty("openFile", out var file)) OpenCopy(file.GetString()); else if (!comp.FromService(p)) ToPage(p.GetRawText(), p.TryGetProperty("rooms", out _)); });
     made.Ended += why => OnWindow(() => { if (made == service) Ended(why); });
     return made;
   }
@@ -68,6 +71,9 @@ sealed class MainWindow : Form {
     if (restarts.Count == 3) { Fail(Stopped); return; }
     restarts.Add(Net48.Now);
     BackupRuns = false;
+    var task = comp.Session;
+    comp.Drop();
+    if (task != null) ToPage(JsonSerializer.Serialize(new { comp = new { session = task, state = "failed", result = new { met = "no", said = "A part of DENBOX AI stopped, so the task ended. Look at the window yourself." } } }));
     service.Dispose();   // also ends what it had started
     service = Connect();
     try {
@@ -201,6 +207,7 @@ sealed class MainWindow : Form {
       if (e.MenuItems.Count == 0) e.Handled = true;
     };
     core.ContentLoading += (_, _) => Unsaved = false;   // another page, or the same one anew
+    core.ContentLoading += (_, _) => comp.Drop();   // the service hears of it itself, when the page asks for the chats
     core.WebMessageReceived += FromPage;
     core.ProcessFailed += (_, e) => {
       log.Write("web view: " + e.ProcessFailedKind);
@@ -221,7 +228,8 @@ sealed class MainWindow : Form {
       try { text = e.TryGetWebMessageAsString(); } catch (ArgumentException) { throw new Fault("not_json"); }
       var (action, by, body) = contract.Page(text);
       // Written in full: a window has its own property named Owner.
-      if (by == Denbox.Owner.Service) service.Send(action, body);
+      if (action is "compControl" or "compPlan" or "compStop") comp.FromPage(action, body);
+      else if (by == Denbox.Owner.Service) service.Send(action, body);
       else if (by == Denbox.Owner.Picked) BeginInvoke(() => Pick(action, body));   // afterwards: WebView2 allows no waiting window inside its events
       else if (action == "copy") Copy(body.GetProperty("text").GetString()!);
       else if (action == "perflimiter") BeginInvoke(() => PerfLimiter(body.GetProperty("show").ValueEquals("app")));
@@ -382,9 +390,34 @@ sealed class MainWindow : Form {
   }
 
   protected override void WndProc(ref Message m) {
-    if (m.Msg == 0x218 && (long)m.WParam == 4) try { service.Sleep(); } catch (Fault) { }   // WM_POWERBROADCAST, PBT_APMSUSPEND
+    if (m.Msg == 0x218 && (long)m.WParam == 4) try { comp.Drop(); service.Sleep(); } catch (Fault) { }   // WM_POWERBROADCAST, PBT_APMSUSPEND
+    if (m.Msg == 0x2B1 && (long)m.WParam == 7) Try(() => comp.End("lock"));   // WM_WTSSESSION_CHANGE, WTS_SESSION_LOCK
+    if (m.Msg == 0x312 && (long)m.WParam == StopKey) Try(() => comp.End("stop"));   // WM_HOTKEY
     base.WndProc(ref m);
   }
+
+  // Stop also works while the other program has the keyboard. F10 with Ctrl and Alt writes no sign on any keyboard, and it is only taken while a task goes on.
+  const int StopKey = 1;
+  string StopKeys(bool on) {
+    if (on) return RegisterHotKey(Handle, StopKey, 0x4003, 0x79) ? "Ctrl+Alt+F10" : "";   // Alt and Ctrl, once for each press
+    UnregisterHotKey(Handle, StopKey);
+    return "";
+  }
+
+  protected override void OnHandleCreated(EventArgs e) {
+    base.OnHandleCreated(e);
+    WTSRegisterSessionNotification(Handle, 0);   // Windows then says when the PC is locked
+  }
+
+  protected override void OnHandleDestroyed(EventArgs e) {
+    WTSUnRegisterSessionNotification(Handle);
+    base.OnHandleDestroyed(e);
+  }
+
+  [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr window, int id, uint with, uint key);
+  [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr window, int id);
+  [DllImport("wtsapi32.dll")] static extern bool WTSRegisterSessionNotification(IntPtr window, int which);
+  [DllImport("wtsapi32.dll")] static extern bool WTSUnRegisterSessionNotification(IntPtr window);
 
   bool asking;   // the question is on screen; an installer or a second start asks to close again and again meanwhile
 
@@ -404,6 +437,7 @@ sealed class MainWindow : Form {
   }
 
   protected override void OnFormClosed(FormClosedEventArgs e) {
+    comp.Dispose();
     service.Dispose();   // the service saves what was typed last
     base.OnFormClosed(e);
   }

@@ -26,6 +26,7 @@ These are design reasons, not measurements. Start time and memory are measured b
 
 - **One contract.** `contracts/bridge.json` lists every action, its fields and all size limits. `host/Contract.cs` and
   `service/contract.py` read that file; `contracts/cases.json` tests both. A new action is added there first.
+- **Three messages for Computer use** pass through `host/CompControl.cs` before the service gets them, and what comes back of a step, `compResult`, is taken from the host only: [COMPCONTROL.md](COMPCONTROL.md).
 - **One answer per request.** Requests are numbered upwards, so a repeated line is refused. The next words of an
   answer come without a request, as lines of the type `step`. The contract has a version, 2 now; a host and a service of different versions refuse each
   other, and the person is told that the parts do not belong together.
@@ -175,6 +176,7 @@ own tests, and checks that nothing that ships imports a module of macOS or Unix.
 | An unreadable `history.db` that can be moved while the store still has it open | `store()` in `service/windows.py`. Proposed to the Mac project: [store-open-files.patch](proposals/store-open-files.patch) |
 | The macOS Keychain (`extend.py`) | `service/vault.py`, on the Credential Manager. `service/servers.py` keeps the keys for Ollama and LM Studio there, and `service/cloud.py` the token for Hugging Face |
 | `/bin/cp` for attachments above 50 MB (`store.py`) | Never reached: files can be up to 50 MB on Windows. Proposed to the Mac project: [store-large-files.patch](proposals/store-large-files.patch) |
+| The helper for other apps, on macOS Accessibility (`control.py`) | Not called. `host/DesktopTarget.cs` and `host/CompControl.cs` do that with UI Automation: [COMPCONTROL.md](COMPCONTROL.md) |
 | The macOS sandbox and process groups (`agent.py`) | Not called. The agent needs its own Windows design |
 
 Stored data keeps the words of the Mac app, also "Stayed on this Mac", because the store finds its own remarks by them.

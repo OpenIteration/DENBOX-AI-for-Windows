@@ -165,7 +165,7 @@ class Parts(unittest.TestCase):
             if p not in ours: self.assertNotRegex(p.read_text('utf-8-sig'), r'(?i)Compress-Archive|gh(\.exe)? release|contents: write|makeappx|signtool|\biscc\b|\bwix\b|makensis|dotnet publish|CreateFromDirectory', p.name)
         for p in ours: self.assertNotRegex(p.read_text('utf-8'), r'(?i)gh(\.exe)? release|https?://')   # nothing leaves this machine
         kept = {p.name: re.findall(r'(?s)upload-artifact.*?path: (.*?)\n +retention', p.read_text('utf-8')) for p in (ROOT / '.github/workflows').glob('*.yml')}
-        self.assertEqual({n: ' '.join(k).split() for n, k in kept.items()}, {'check.yml': ['out/evidence'], 'engine-answer.yml': ['out/engine-answer.txt'], 'engine-fence.yml': ['out/engine-fence.txt'], 'engine-build.yml': ['|', 'out/engine.json', 'out/engine-log.txt'], 'engines.yml': ['|', 'out/engines/results/*.json', 'out/engines/results/*.txt'], 'window.yml': ['out/window'],
+        self.assertEqual({n: ' '.join(k).split() for n, k in kept.items()}, {'check.yml': ['out/evidence'], 'engine-answer.yml': ['out/engine-answer.txt'], 'commands.yml': ['out/engine-answer.txt', 'out/desk'], 'engine-fence.yml': ['out/engine-fence.txt'], 'engine-build.yml': ['|', 'out/engine.json', 'out/engine-log.txt'], 'engines.yml': ['|', 'out/engines/results/*.json', 'out/engines/results/*.txt'], 'window.yml': ['out/window'],
             'package.yml': ['|', 'out/dist/*-Setup.exe', 'out/dist/*.zip', 'out/dist/SHA256SUMS.txt', 'out/package']})
         script = (ROOT / 'package.ps1').read_text('utf-8')
         self.assertLess(script.index('build.ps1 -Release'), script.index('package.py zip'))
@@ -226,7 +226,16 @@ class Parts(unittest.TestCase):
             seen += 1
             found += [f'{name}: {m[0]}' for m in says.finditer(p.read_text('utf-8-sig'))]
         self.assertGreater(seen, 90)
-        self.assertEqual(found, [])
+        # A file that has its own part there, with its licence and exactly the address that it names, is what this asks for.
+        taken = {n: p for p in P['PARTS'] for n in p['ships'] if n.startswith('service/') and '*' not in n}
+        for name, part in taken.items():
+            text = (ROOT / name).read_text('utf-8')
+            self.assertEqual(P['owner'](name), part['name'])
+            self.assertTrue(part['texts'] and part['licence'] in text.replace('Apache License 2.0', 'Apache-2.0'), name)
+            address, commit = part['source'].split('/tree/')
+            self.assertEqual((address in text, commit in text), (True, True), name)
+        self.assertEqual(set(taken), {'service/skydive.py'})
+        self.assertEqual([f for f in found if f.split(':')[0] not in taken], [])
         for line in ('# adapted from https://github.com/a/b', '// see https://stackoverflow.com/a/1', '# SPDX-License-Identifier: GPL-3.0'): self.assertRegex(line, says)
 
     def test_every_other_text_is_fetched_or_copied(self):

@@ -24,6 +24,9 @@
   "scene": {"op": "text", "id": "id?", "base": "id?", "data": "text?", "part": "id?"},
   "scenePart": {"part": "id", "at": "id", "data": "text", "last": "flag"},
   "sleep": {},
+  "compControl": {"op": "text", "session": "text?", "task": "text?", "model": "text?", "target": "text?"},
+  "compPlan": {"session": "text", "ask": "id", "answer": "text"},
+  "compStop": {"session": "text?", "why": "text?"},
   "typing": {"id": "id", "text": "text"},
     "unsent": {"text": "text"},
   "draft": {"id": "id", "text": "text"},
@@ -73,6 +76,13 @@
  "about_stageData": "A file that was dropped or pasted, as Base64. host/adapter.js sends a larger one in parts: at is the byte at which this one begins, last is false until the last one. The answer nextPart asks for the next part.",
  "about_scenePart": "What a message about a 3D scene has in data can be larger than one message. host/adapter.js then sends it first in parts, as Base64: part is a number for all of them, at the byte at which this one begins. Each answer, scenePart with part and whole, asks for the next one. The message itself follows with part in place of data. A large answer about a scene or a linked project comes the other way as steps with scenePart: key, at, data and last, parts of its text. The page sees neither.",
  "about_cloud": "The three answers to the question before each answer of a cloud model: send it, do not, or show it once more with the text of the attached files. mark stands for the text that was shown.",
+ "about_comp": "DENBOX CompControl, a task in one window of another program (docs/COMPCONTROL.md). compControl opens the panel, starts, pauses and goes on; compPlan is the person's answer to the question with this number; compStop ends the task. The host looks at each of them first and then sends it on. The service asks the host for one step at a time with a step of its own, compStep, which the page never gets.",
+ "about_added": "Fields that only the host can add to a message of the page, because only it knows them: the program and the window that the person chose. When the page sends one, the message is refused.",
+ "added": {"compControl": {"app": "text?", "title": "text?"}},
+ "about_native": "What only the host itself says to the service. The page cannot send these: for it they are unknown. compResult is what came of the one step with this session and number; text is what the window shows now.",
+ "native": {
+  "compResult": {"session": "text", "step": "id", "state": "text", "said": "text", "text": "text?"}
+ },
  "about_picked": "For these the host first opens a file window of Windows. Only then it adds the field path, a text, and sends the message to the service. The page can never name a path. Those in several may be more than one file: the field is paths, a list of texts.",
  "several": ["stage", "knowledgeAdd"],
  "picked": {

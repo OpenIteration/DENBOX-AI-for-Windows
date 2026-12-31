@@ -22,12 +22,15 @@ Nothing is released. Only the newest state of `main` gets corrections. Nothing i
   WebRTC, a way for pages to connect directly, does not pass the host. The app takes it out of the page. On GitHub's server nothing came through, neither from the page nor from an empty frame in it.
 - **Keys** for Ollama and LM Studio are kept by the Windows Credential Manager, and are in no backup or report.
 - **No cloud models in this version.** The app as it is built has no part that sends a question to a provider of cloud models, and it says so where the page offered them.
+- **Computer use** reads and works in the one window that you choose, and only during a task that you start. It asks before it presses or types, and the part that does it checks your yes itself, so neither the model nor the text of a
+  window can give one. Only the app's own model is used. Browsers, terminals, and programs for passwords, money or the system are left out, as far as their names are known. This is new, and was tried only on GitHub's Windows Server 2025: [docs/COMPCONTROL.md](docs/COMPCONTROL.md#what-was-tried).
 - **Model downloads** come from huggingface.co over HTTPS, and their SHA-256 is compared before they are used.
 
 The details, with what was tried and what was not, are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## What the app does not protect
 
+- **A wrong step in another program.** With Computer use a model can misread a window and propose something wrong, and what a program does after a press cannot always be taken back. Read the steps before you agree.
 - **Chats and backups are not encrypted** by the app. Whoever uses your Windows account, an administrator, or somebody with the disk in hand may read them. On a disk that keeps no rights, as most USB
   sticks, every user of the PC can. The app tells you when it finds that.
 - **Temporary chats** are not saved by the app, and take no files. Windows can still put memory into its page file or its file for hibernation, and after a crash WebView2 can leave a file with parts of its memory in the

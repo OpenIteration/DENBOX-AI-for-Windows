@@ -66,6 +66,7 @@ class Engine(unittest.TestCase):
             self.assertEqual(steps[-1], engine.Step('', False, 4, 20.0, 7, False))
             self.assertEqual([(s.text, s.thought) for s in self.ask(m, 'hello', think=True)][:2], [('hm', True), ('Grüße ', False)])
             self.assertTrue(self.ask(m, 'hello', limit=4)[-1].cut)
+            self.ask(m, 'hello', schema=dict(type='object'))
             self.assertEqual([s for s in self.ask(m, 'reads', vary=.9, goes_on=True) if s.total], [engine.Step('', False, 10, 0.0, 10, False, 100), engine.Step('', False, 10, 13.5, 64, False, 100)])   # the last one is the beginning of the answer
             with self.assertRaisesRegex(engine.EngineError, 'too long for the model.* 2700 words'): self.ask(m, 'long')
             server = m.server
@@ -77,6 +78,7 @@ class Engine(unittest.TestCase):
         self.assertIn('--load-mode none ', ' '.join(start['arguments']))   # the estimate of memory.py counts the weights once
         self.assertLessEqual({n.upper() for n in start['names']}, {n.upper() for n in engine.KEPT} | {'LLAMA_API_KEY', 'LC_CTYPE', '__CF_USER_TEXT_ENCODING'})   # the last two: Python and macOS themselves
         sent = [n['body'] for n in self.notes() if 'body' in n]; self.assertEqual([(b['temperature'], b['n_cache_reuse'], b['return_progress']) for b in (sent[0], sent[-2])], [(0.0, 0, True), (.9, engine.KEEP, True)])
+        self.assertEqual([b.get('response_format') for b in sent[2:4]], [None, dict(type='json_schema', json_schema=dict(schema=dict(type='object')))])
         self.assertIn('--batch-size 64 --ubatch-size 64 ', ' '.join(start['arguments']))   # after so many tokens the engine says how far it is, and hears Stop
         self.assertTrue(first['allowed']); self.assertEqual(first['body']['chat_template_kwargs'], dict(enable_thinking=False))
 

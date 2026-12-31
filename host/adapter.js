@@ -152,6 +152,13 @@
   // Nothing in an answer is drawn over what stands beside it, so no formula covers a question of the app. And a message from the person has the direction of its own script.
   style.insertRule('.assistant { clip-path: inset(-4px) }')
   style.insertRule('.bubble, #heading, #rooms button span { unicode-bidi: plaintext }')
+  for (const rule of [`#comppanel:not([hidden]) { display: grid; gap: 8px; max-height: min(52vh, 460px); overflow: auto; box-sizing: border-box; width: 100%; max-width: 760px; margin: 0 auto 8px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 13px; background: var(--card); font-size: 13px }`,
+    '#comppanel header { display: flex; align-items: center; gap: 10px; min-height: 0; padding: 0; border: 0 }', '#comppanel header span { flex: 1; color: var(--muted) }',
+    '#compform:not([hidden]) { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 10px; align-items: center }', '#compform > small { grid-column: 1 / -1 }',
+    '#comppanel :is(textarea, select) { width: 100%; min-width: 0; font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text) }',
+    '#comppanel .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center }', '#comppanel #compform .row { flex-wrap: nowrap }', '#compform .row > :not(select) { flex: none }', '#comppanel .row button { border: 1px solid var(--line) }',
+    '#comppanel [hidden] { display: none !important }', '#compask { border: 1.5px solid var(--accent); border-radius: 10px; padding: 10px; display: grid; gap: 6px }', '#comppanel :is(p, ul, ol) { margin: 0; overflow-wrap: anywhere }',
+    '#comppanel :is(ul, ol) { padding-left: 20px; max-height: 180px; overflow: auto }', '#comppanel #compask ul { padding: 0; list-style: none }']) style.insertRule(rule)
   // In a contrast theme Windows takes the page's own colours away, and with them what shows that something is on or chosen. These are the colours that the person has set for it.
   const ON = ':is([aria-pressed=true], [aria-selected=true], [aria-checked=true], [aria-current]:not([aria-current=false]), .selected, .room.active)'
   style.insertRule(`@media (forced-colors: active) {
@@ -253,8 +260,15 @@
   // Articles of the Mac app that would send a person on Windows to places that are not there.
   const OURS = {
     permissions: {words: 'permission allow access microphone camera screen recording accessibility administrator privacy',
-      text: ['DENBOX AI for Windows asks you to allow nothing: it uses no microphone, no camera, no screen recording and no accessibility access, and it needs no administrator. It reads a file of yours when you choose it or drop it.'],
+      text: ['DENBOX AI for Windows asks you to allow nothing: it uses no microphone, no camera and no screen recording, and it needs no administrator. It reads a file of yours when you choose it or drop it. For a task with Computer use it reads the one window that you choose, in the way screen readers do, until the task ends.'],
       steps: [], see: ['privacy']},
+    'computer-use': {title: 'Let a model work in a window of another program', words: 'computer use compcontrol control program window app click press type calculator notepad agent task',
+      text: ['Computer use lets a model work in one window of another program. It is the button below the message box, and this version of it has not been tried on the PCs of people yet.',
+        'The model sees the names of the controls and the text of that one window, never the rest of the screen. Only a model that DENBOX AI runs itself on this PC can be used, and only after it has passed a test there.',
+        'Browsers, terminals, File Explorer, other AI apps, and programs for passwords, money or the system cannot be chosen. A field for a password is never read or filled in.'],
+      steps: [{text: 'Choose [[Computer use]], write what is to be done, and choose the window.'}, {text: 'If the panel says that the model was not tested, choose [[Test this model]]. It works on made-up tasks and touches nothing on this PC.'},
+        {text: 'Choose [[Start]]. Before anything is pressed or typed you are asked. One yes can cover the plain steps of a plan; what sends, deletes, buys or saves always asks by itself.'},
+        {text: '[[Pause]], [[Take over]] and [[Stop]] stay in sight. The panel also names keys that stop it while the other program is in front.'}], see: ['privacy', 'permissions']},
     'engine-missing': {text: ['The engine is the part of DENBOX AI that runs a model. If it is missing, the app was not copied completely, or a file was removed, for example by a protection program.'],
       steps: [{text: 'Close DENBOX AI and install it again. Your chats are kept in another place and stay.'}, {text: 'If your protection program took a file away, look there first.'}]},
     'app-changed': {text: ['A file of the app is missing or was changed. DENBOX AI does not repair itself. Your chats are kept in another place.'],
@@ -267,7 +281,7 @@
       'Making pictures, videos and PDF files, and other files from an answer. Linked documents can be saved as Word, Excel, PowerPoint or a web page, and a 3D scene as a file of its own.',
       'Showing the page of a cited PDF. The file opens in your own program. Files in chats that came from the Mac app are kept and listed, but they cannot be opened, saved elsewhere or deleted one by one here.',
       'Looking at pictures. Only text in them is read.',
-      'The workspace for code, the coding agent, tasks for an agent in apps or on the web, and tasks that DENBOX does alone.',
+      'The workspace for code, the coding agent, tasks for an agent on the web, and tasks that DENBOX does alone. In another program, Computer use works in one window that you choose.',
       'Searching the web, reading web pages, and opening links in answers. The address of a link stands behind its words.',
       'Models in MLX format, and model files other than the three that Preferences, Model, names.',
       'Scheduled tasks, skills, plugins and connected tools.',
@@ -349,6 +363,7 @@
     window.commandKeys = filter => { drop('dialog[open] button', GONE); keys(filter) }
     window.workSearch = async () => {}   // the search on the web for tasks, which Windows does not have, is not asked about
     windowsHelp()
+    comp = compPanel(m => host.postMessage(JSON.stringify(m)))
   })
   new MutationObserver(() => {
     drop('.examples button', START)
@@ -375,7 +390,7 @@
     Diagnostics: 'Of this page Run Full Diagnostics and Export Diagnostic Report work on Windows so far.'
   }
   const ARTICLES = {
-    performance: LATER, voice: LATER, 'computer-use': LATER, tools: LATER, microphone: LATER, 'safe-mode': LATER, cloud: LATER,
+    performance: LATER, voice: LATER, tools: LATER, microphone: LATER, 'safe-mode': LATER, cloud: LATER,
     offline: 'Of what needs the internet, only finding and downloading a model exists on Windows so far.',
     'no-model': 'A model folder cannot be chosen on Windows yet.',
     'own-model': 'On Windows only the GGUF files that Preferences, Model, names can be used so far. A folder or an MLX model cannot.',
@@ -388,7 +403,7 @@
   }
   new MutationObserver(() => {
     if (!document.querySelector('dialog[open] .settings')) return   // before that, the page has no such place
-    const off = ONLY_MAC.includes(settingsPage), says = off ? LATER : settingsPage === 'Help' ? ARTICLES[helpAt] : PARTLY[settingsPage]
+    const off = ONLY_MAC.includes(settingsPage), says = settingsPage === 'Computer use' ? 'On Windows, Computer use is the button below the message box, and there is nothing to set. What stands here describes the Mac app.' : off ? LATER : settingsPage === 'Help' ? ARTICLES[helpAt] : PARTLY[settingsPage]
     if (!says) return
     if (!pane.querySelector(':scope > .later')) {
       const p = document.createElement('p'), title = pane.querySelector(':scope > h2')
@@ -403,6 +418,134 @@
     pane.querySelectorAll('.muted, p').forEach(e => { if (/^Checking .*…$/.test(e.textContent)) e.remove() })   // nothing is on its way
   }).observe(document, {childList: true, subtree: true})
   window.webkit = {messageHandlers: {bridge: {postMessage}}}
+  // DENBOX CompControl: a task in one window of another program (docs/COMPCONTROL.md). The Mac's own button for this stays hidden, because it opens what Windows does not have.
+  // Here are only the button and the panel. What may be done, and whether the person has said yes to it, is decided by the host and the service; the words of a window or a model are
+  // put in as text and never as part of the page.
+  const STATES = {ready: 'Ready', observing: 'Reading the window', planning: 'Planning', reviewing: 'Waiting for your answer', acting: 'Doing one step', verifying: 'Checking the result', paused: 'Paused', testing: 'Testing the model',
+    completed: 'Done', cancelled: 'Stopped', blocked: 'Ended', failed: 'Ended with an error'}
+  const compPanel = say => {
+    const made = (name, props = {}, ...inside) => { const n = Object.assign(document.createElement(name), props); n.append(...inside); return n }
+    const button = (text, does, props = {}) => made('button', {type: 'button', textContent: text, onclick: does, ...props})
+    let session = '', state = 'ready', once = '', view = {}, asked = 0, waits = false   // `once`: the model for the next task only; `waits`: Start was pressed, and the answer is not here yet
+    const task = made('textarea', {id: 'comptask', rows: 2, maxLength: 4000, dir: 'auto', placeholder: 'For example: multiply 24 by 7'})
+    const model = made('select', {id: 'compmodel'}), where = made('select', {id: 'compwindow'})
+    const about = made('small', {className: 'muted'}), why = made('p', {hidden: true}), keys = made('small', {className: 'muted', hidden: true})
+    const status = made('span', {role: 'status', textContent: STATES.ready}), now = made('p', {className: 'muted', hidden: true})
+    status.setAttribute('role', 'status')
+    why.setAttribute('role', 'alert')
+    const ask = made('div', {id: 'compask', hidden: true, tabIndex: -1}), steps = made('ol', {hidden: true}), result = made('div', {id: 'compresult', hidden: true})
+    ask.setAttribute('role', 'group')
+    result.setAttribute('role', 'status')
+    steps.setAttribute('aria-label', 'What was done')
+    const going = () => !!session || waits
+    const send = (op, more = {}) => say({action: 'compControl', op, ...more})
+    const look = () => send('open', {model: once})
+    const start = button('Start', () => { if (going()) return; waits = true; clear(); draw(); send('start', {task: task.value, model: once, target: where.value}) }, {className: 'primary'})
+    const test = button('Test this model', () => { if (going()) return; waits = true; clear(); draw(); send('test', {model: once}) }, {title: 'Twelve made-up tasks. Nothing on this PC is read or pressed. It can take some minutes.'})
+    const pause = button('Pause', () => send(state === 'paused' ? 'resume' : 'pause', {session}))
+    const over = button('Take over', () => send('takeover', {session}), {title: 'Pauses and brings the window to the front for you'})
+    const stop = button('Stop', () => say(session && state !== 'testing' ? {action: 'compStop', session} : {action: 'compStop'}))
+    const again = button('Look again', () => send('windows'), {title: 'Look again which windows are open'})
+    const close = button('Close', () => show(false))
+    const head = made('header', {}, made('b', {id: 'comptitle', textContent: 'DENBOX CompControl'}), status, close)
+    const form = made('div', {id: 'compform'}, made('label', {htmlFor: 'comptask', textContent: 'What is to be done'}), task,
+      made('label', {htmlFor: 'compwindow', textContent: 'Window'}), made('div', {className: 'row'}, where, again), made('label', {htmlFor: 'compmodel', textContent: 'Model'}), made('div', {className: 'row'}, model, about),
+      made('small', {className: 'muted', textContent: 'Input: typing. A task cannot be spoken on Windows yet. Browsers, terminals, and programs for passwords, money or the system are not listed.'}))
+    const panel = made('section', {id: 'comppanel', hidden: true}, head, form, now, why, ask, steps, result, made('div', {className: 'row', id: 'compacts'}, start, test, pause, over, stop), keys)
+    panel.setAttribute('role', 'region')
+    panel.setAttribute('aria-labelledby', 'comptitle')
+    const opener = button('Computer use', () => show(panel.hidden), {id: 'compuse', title: 'Let the model work in one window of another program. You agree first.'})
+    opener.setAttribute('aria-expanded', 'false')
+    opener.setAttribute('aria-controls', 'comppanel')
+    panel.addEventListener('keydown', e => { if (e.key === 'Escape' && !going()) { e.stopPropagation(); show(false) } })
+    task.oninput = () => draw()
+    where.onchange = () => draw()
+    model.onchange = () => { once = model.value; look() }
+    const clear = () => { why.hidden = steps.hidden = result.hidden = ask.hidden = now.hidden = true; asked = 0 }
+    const show = open => {
+      if (!open && going()) return   // Stop has to stay in sight
+      panel.hidden = !open
+      opener.setAttribute('aria-expanded', String(open))
+      if (open) { look(); task.focus() } else opener.focus()
+    }
+    const draw = () => {
+      const on = going(), testing = state === 'testing'
+      status.textContent = waits ? 'Starting' : STATES[state] || STATES.ready
+      form.hidden = on
+      close.hidden = on
+      start.hidden = on
+      start.disabled = !task.value.trim() || !where.value || !!view.why
+      test.hidden = on || !view.test
+      pause.hidden = over.hidden = !session || testing
+      pause.textContent = state === 'paused' ? 'Resume' : 'Pause'
+      stop.hidden = !on
+    }
+    const options = (list, items, had) => { list.replaceChildren(...items.map(([value, text]) => made('option', {value, textContent: text}))); if (items.some(i => i[0] === had)) list.value = had }
+    const tell = text => { why.textContent = text; why.hidden = !text }
+    const question = v => {
+      if (!v) { asked = 0; ask.hidden = true; return }
+      if (v.id === asked) return
+      asked = v.id
+      const inside = ask.contains(document.activeElement) || panel.contains(document.activeElement)
+      const answer = a => () => { if (asked !== v.id) return; question(null); say({action: 'compPlan', session, ask: v.id, answer: a}) }
+      const lines = made(v.lines.length > 1 ? 'ul' : 'p')
+      v.lines.length > 1 ? lines.append(...v.lines.map(l => made('li', {textContent: l, dir: 'auto'}))) : lines.textContent = v.lines[0]
+      ask.replaceChildren(made('b', {id: 'compasktitle', textContent: v.title}), lines, made('small', {className: 'muted', textContent: v.note}),
+        made('div', {className: 'row'}, button(v.yes, answer('yes')), ...(v.each ? [button(v.each, answer('each'))] : []), button(v.no, answer('no'))))
+      ask.setAttribute('aria-labelledby', 'compasktitle')
+      ask.hidden = false
+      if (inside) ask.focus()   // the question itself, not a button, so that a key that was meant for something else agrees to nothing
+      window.announceText?.(v.title + ' ' + v.lines.join(' '))
+    }
+    const ended = v => {
+      const list = (title, items) => items?.length ? [made('b', {textContent: title}), made('ul', {}, ...items.map(i => made('li', {textContent: i, dir: 'auto'})))] : []
+      const word = {yes: 'Done', unclear: 'It is not certain that this is done', no: state === 'cancelled' ? 'Stopped' : 'Not done'}[v.met]
+      result.replaceChildren(made('b', {textContent: word}), made('p', {textContent: v.said, dir: 'auto'}), ...(v.evidence ? [made('small', {className: 'muted', textContent: 'The model says why: ' + v.evidence, dir: 'auto'})] : []),
+        ...list('Checked in the window', v.checked), ...list('Not certain or not done', v.outstanding))
+      result.hidden = false
+    }
+    let place = ''   // the chat and the model that the panel shows
+    const take = v => {   // everything that the host and the service say about it
+      if (v.place !== undefined) { if (v.place !== place) { place = v.place; if (!panel.hidden && !going()) { once = ''; look() } } return }
+      if (v.opened !== undefined) { if (!going()) { show(true); if (v.opened) task.value = v.opened; draw() } return }
+      if (v.windows) {
+        options(where, [['', v.windows.length ? 'Choose a window' : 'No window that can be used is open'], ...v.windows.map(w => [w.key, w.title === w.app ? w.app : w.title + ' · ' + w.app])], '')
+        if (v.trouble) tell(v.trouble)
+        return draw()
+      }
+      if (v.refused !== undefined) { waits = false; tell(v.refused); if (v.test) view.test = true; return draw() }
+      if (v.stopKeys !== undefined) { keys.textContent = v.stopKeys && 'Stop from anywhere: ' + v.stopKeys; keys.hidden = !v.stopKeys; session = v.session; waits = false; return draw() }
+      if (v.open) {
+        view = v
+        options(model, [['', once ? 'The usual choice' : v.model.name || 'No model'], ...v.choices.filter(c => once || c.key !== v.model.key).map(c => [c.key, c.name + ', only for this task'])], once)
+        about.textContent = once ? '' : v.model.about
+        if (!v.session) { tell(v.why || ''); return draw() }
+      }
+      if (v.started) { session = v.session; waits = false }
+      if (!v.session || v.session !== session) return   // of a task that is over
+      state = v.state || state
+      now.textContent = v.said || (v.state === 'paused' ? 'Nothing is done until you choose Resume. Then the window is read again.' : v.task ? v.task + ' · ' + v.title : now.textContent)
+      now.hidden = !now.textContent
+      question(v.ask)
+      if (v.steps) { steps.replaceChildren(...v.steps.map(s => made('li', {textContent: s.step + ': ' + s.result, dir: 'auto'}))); steps.hidden = !v.steps.length }
+      if (['completed', 'cancelled', 'blocked', 'failed'].includes(state)) {
+        session = ''; waits = false; now.hidden = keys.hidden = true
+        if (v.result) { ended(v.result); if (v.result.met === 'yes') task.value = '' }   // otherwise the words stay, for another try
+        else tell(v.said || '')
+        if (!v.testing) { once = ''; look() }   // the model for one task was for this one
+        draw()
+        state = 'ready'
+        return
+      }
+      draw()
+    }
+    document.getElementById('talkbutton').before(opener)
+    document.getElementById('composerBox').before(panel)
+    draw()
+    return take
+  }
+  // end of DENBOX CompControl
+  let comp = null
   // How far a backup is, with a button to cancel it. The page of the Mac has only a short notice for this.
   let line = null, clock = 0
   const working = v => {
@@ -441,11 +584,13 @@
       receive({prepareFailed: preparing.map(p => p.token), error: 'This file was not ready when a part of DENBOX AI stopped. Attach it again.'})
     }
     if (e.data.reopen) location.reload()   // other chats are there now, so nothing of the old ones may stay on the page
+    else if ('comp' in e.data) comp?.(e.data.comp)
     else if ('working' in e.data) working(e.data.working)
     else if ('perflimiter' in e.data) { if (told) told.textContent = LIMITER[e.data.perflimiter]() }
     else {
       receive(e.data)
       if (e.data.prefs) zoom(e.data.prefs.zoom)
+      comp?.({place: JSON.stringify([typeof current === 'undefined' ? '' : current, typeof hubState === 'undefined' ? '' : hubState?.active?.key])})   // another chat or model: the panel asks again what is true there
       if (e.data.cloudAsk?.files) {   // the text of files stays here, unless the person asks to see it in the question
         const show = command('file-text', 'Show it with the text of my files', () => postMessage(JSON.stringify({action: 'cloudFiles', mark: e.data.cloudAsk.mark})))
         modal.insertBefore(show, modal.lastChild.previousSibling)
