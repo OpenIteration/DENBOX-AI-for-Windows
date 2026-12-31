@@ -8,6 +8,12 @@ New-Item $kept -ItemType Directory -Force | Out-Null
 & "$root\build.ps1" -Test
 $at = "$root\out\checks\Checks.exe"
 if (!(Test-Path $at)) { throw 'The checks were not built' }
+# The window that is played is a program of its own. build.ps1 has set the folders of .NET.
+Remove-Item "$root\out\boats", "$root\tests\host\boats\obj" -Recurse -Force -ErrorAction SilentlyContinue
+& "$root\out\sdk\dotnet.exe" restore "$root\tests\host\boats\Boats.csproj" --source "$root\out\cache\packages" -v q
+if ($LASTEXITCODE) { throw 'Restore failed: Boats' }
+& "$root\out\sdk\dotnet.exe" build "$root\tests\host\boats\Boats.csproj" -c Release --no-restore -nologo -v q -o "$root\out\boats"
+if ($LASTEXITCODE) { throw 'Build failed: Boats' }
 & "$root\out\app\runtime\python.exe" -X utf8 "$root\tests\test_gamewin.py"
 $python = $LASTEXITCODE
 & $at --game $kept $Interruptions 2>&1 | Tee-Object "$kept\said.txt" | Write-Host

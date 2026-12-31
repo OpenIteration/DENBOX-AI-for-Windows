@@ -103,7 +103,7 @@ static partial class Checks {
     public IntPtr Window;
     public int Id;
     public GameSeen(string name, int x) {
-      process = Process.Start(With(Net48.Start(Me, "--game-window", name, x.ToString(CultureInfo.InvariantCulture)), true))!;
+      process = Process.Start(With(Net48.Start(Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(Me)!)!, "boats", "Boats.exe"), "--game-window", name, x.ToString(CultureInfo.InvariantCulture)), true))!;
       new Thread(() => {
         while (process.StandardOutput.ReadLine() is { } line) {
           var w = line.Split(' ');
@@ -172,8 +172,10 @@ static partial class Checks {
     talk.Open();
     var world = made!;
     Is(Front(target), "the target comes to the front");
-    var row = talk.Ask("windows").GetProperty("windows").EnumerateArray().FirstOrDefault(w => w.GetProperty("window").GetInt64() == (uint)(long)target.Window);
+    var list = talk.Ask("windows");
+    var row = list.GetProperty("windows").EnumerateArray().FirstOrDefault(w => w.GetProperty("window").GetInt64() == (uint)(long)target.Window);
     Is(row.ValueKind == JsonValueKind.Object && row.GetProperty("title").ValueEquals("DENBOX target") && row.GetProperty("pid").GetInt32() == target.Id && row.GetProperty("role").ValueEquals(""), "it is in the list", row);
+    if (row.ValueKind != JsonValueKind.Object) throw new InvalidOperationException("not in the list: " + list);
     Said Bound(long more) => new() { ["window"] = (long)(uint)(long)target.Window, ["pid"] = target.Id, ["started"] = row.GetProperty("started").GetInt64() + more };
     Is(GameNo(talk.Ask("bind", Bound(1))) == "gone", "not with another start");
     var took = talk.Ask("bind", Bound(0));
