@@ -113,7 +113,7 @@
    "watch": {"fps": "i 1 60", "w": "i 32 320", "h": "i 32 320"},
    "look": {"x": "n 0 1", "y": "n 0 1", "w": "n 0 1", "h": "n 0 1", "most": "i 16 1600"},
    "ocr": {"regions": "R 8", "langs": "L 6 ?"},
-   "lease": {"lease": "t 64", "task": "t 64", "revision": "i 0 1000000000", "keys": "K 32", "long": "K 32 ?", "buttons": "W mouse_left|mouse_right|mouse_middle ?", "axes": "W mouse_x|mouse_y|wheel|pointer ?", "theirs": "K 32 ?", "their_mouse": "i 0 1 ?", "until_ns": "i 1 4611686018427387903", "hold_ms": "i 20 250", "rate": "i 1 60", "step": "i 0 200", "way": "w app|session ?"},
+   "lease": {"lease": "t 64", "task": "t 64", "revision": "i 0 1000000000", "keys": "K 100", "long": "K 100 ?", "buttons": "W mouse_left|mouse_right|mouse_middle ?", "axes": "W mouse_x|mouse_y|wheel|pointer ?", "theirs": "K 100 ?", "their_mouse": "i 0 1 ?", "until_ns": "i 1 4611686018427387903", "hold_ms": "i 20 250", "rate": "i 1 60", "step": "i 0 200", "way": "w app|session ?"},
    "act": {"lease": "t 64", "revision": "i 0 1000000000", "seq": "i 1 9007199254740991", "basis": "i 1 9007199254740991", "basis_ns": "i 1 4611686018427387903", "kind": "w down|keep|up|pulse|move|button|wheel|point", "key": "t 24 ?", "ms": "i 1 1500 ?", "dx": "i -200 200 ?", "dy": "i -200 200 ?", "x": "n 0 1 ?", "y": "n 0 1 ?"},
    "revoke": {"why": "t 80"},
    "known": {"at": "t 4000", "here": "t 4000"},
@@ -144,7 +144,7 @@
    "neutral": {"keys": "N", "left": "N", "stuck": "N", "asked_ns": "i 0 4611686018427387903", "done_ns": "i 0 4611686018427387903"},
    "revoke": {"keys": "N", "left": "N", "stuck": "N", "asked_ns": "i 0 4611686018427387903", "done_ns": "i 0 4611686018427387903", "why": "t 80", "over": "b", "lease": "t 64"},
    "known": {"known": "b", "own": "b", "caller": "t 5000"},
-   "barred": {"barred": "b", "launcher": "b", "guarded": "b"}
+   "barred": {"barred": "b", "launcher": "b", "guarded": "b", "other": "b", "game": "b"}
   },
   "events": {
    "taken": {"at": "i 0 4611686018427387903", "by": "w key|mouse", "name": "t 40"},
@@ -157,9 +157,9 @@
    "slept": {"at": "i 0 4611686018427387903"},
    "released": {"keys": "N", "left": "N", "stuck": "N", "asked_ns": "i 0 4611686018427387903", "done_ns": "i 0 4611686018427387903", "why": "t 80", "over": "b", "lease": "t 64"}
   },
-  "window": {"window": "i 1 4294967295", "pid": "i 2 99999999", "started": "i 1 9007199254740991", "app": "t 200", "bundle": "t 200", "title": "any 300", "bounds": "box", "full": "b", "minimised": "b", "role": "t 20"},
+  "window": {"window": "i 1 4294967295", "pid": "i 2 99999999", "started": "i 1 9007199254740991", "app": "t 200", "bundle": "t 200", "title": "any 300", "bounds": "box", "full": "b", "minimised": "b", "role": "t 20", "game": "b"},
   "line": {"text": "any 300", "x": "near", "y": "near", "w": "near", "h": "near", "sure": "n 0 1"},
-  "why": ["form", "stranger", "busy", "unbound", "gone", "barred", "launcher", "guarded", "front", "covered", "outside", "locked", "screen", "capture", "blind", "unread", "memory", "deaf", "backup", "second", "stuck", "again", "time", "shared", "person", "over", "revision", "order", "stale", "caret", "unsure", "secret", "key", "theirs", "held", "loose", "long", "chord", "rate", "step", "unsent"]
+  "why": ["form", "stranger", "busy", "unbound", "gone", "barred", "launcher", "ordinary", "guarded", "front", "covered", "outside", "locked", "screen", "capture", "blind", "unread", "memory", "deaf", "backup", "second", "stuck", "again", "time", "shared", "person", "over", "revision", "order", "stale", "caret", "unsure", "secret", "key", "theirs", "held", "loose", "long", "chord", "rate", "step", "unsent"]
  },
  "about_picked": "For these the host first opens a file window of Windows. Only then it adds the field path, a text, and sends the message to the service. The page can never name a path. Those in several may be more than one file: the field is paths, a list of texts.",
  "several": ["stage", "knowledgeAdd", "restPick"],

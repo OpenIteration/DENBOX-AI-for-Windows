@@ -110,7 +110,9 @@ class Link(unittest.TestCase):
         with self.assertRaises(ValueError): self.w.ask('windows', all=1)
         self.w.close(); self.assertEqual(self.host.steps[-1], ('gameClose', 1))
         with self.assertRaises(gamewire.Lost): self.w.neutral()   # a new link would hold nothing
-        self.w.windows(); self.assertEqual(self.host.steps[-2:], [('gameOpen', 2), ('gameStep', 2)])
+        with self.assertRaises(gamewire.Unsent): self.w.windows()   # closed is closed; whoever wants to go on takes a new one
+        self.w = gamewin.wire(self.host.door, self.events.append); self.addCleanup(self.w.close); self.w.windows(); self.assertEqual(self.host.steps[-2:], [('gameOpen', 2), ('gameStep', 2)])
+        self.w.restart(); self.w.windows(); self.assertEqual(self.host.steps[-3:], [('gameClose', 2), ('gameOpen', 3), ('gameStep', 3)]); self.assertEqual(len(self.events), 1)
 
     def test_signs_of_life_only_while_a_lease_runs(self):
         beats = lambda: sum(q['op'] == 'beat' for q in self.host.asked)
@@ -127,11 +129,11 @@ class Link(unittest.TestCase):
 
     def test_one_link_at_a_time(self):
         self.w.windows(); other = gamewin.wire(self.host.door, lambda e: None); self.addCleanup(other.close); other.windows()
-        wait(lambda: not self.w.alive()); self.host.tell(dict(event='stop', at=1), 1); time.sleep(.05); self.assertEqual(self.events, [])
+        wait(lambda: not self.w.alive()); self.host.tell(dict(event='stop', at=1), 1); time.sleep(.05); self.assertEqual(self.events, [dict(event='lost')])   # that it is over, and nothing of what came for it later
         self.w.close(); self.assertNotIn(('gameClose', 2), self.host.steps); self.assertTrue(other.alive())
 
     def test_the_host_is_gone(self):
-        self.w.windows(); self.host.door.over(); wait(lambda: not self.w.alive())
+        self.w.windows(); self.host.door.over(); wait(lambda: not self.w.alive()); self.assertEqual(wait(lambda: self.events), [dict(event='lost')])
         with self.assertRaises(gamewire.Lost): self.w.windows()
 
     def test_only_a_handle_is_a_ring(self):

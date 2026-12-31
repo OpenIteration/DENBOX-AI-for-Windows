@@ -38,10 +38,8 @@ readonly struct GameHeard(string kind, int place = -1, int counts = 0) {
 
 /// What may be pressed, for how long, and how it is let go. The same rules as in game/hands.swift of the Mac app.
 sealed class GameHands : IDisposable {
-  public const long Silent = 500 * GameClock.Ms, Stale = 400 * GameClock.Ms, Hung = 1000 * GameClock.Ms, Longest = 900_000 * GameClock.Ms;
+  public const long Silent = 500 * GameClock.Ms, Idle = 2000 * GameClock.Ms, Stale = 400 * GameClock.Ms, Hung = 1000 * GameClock.Ms, Longest = 900_000 * GameClock.Ms;
   const int LongPress = 1500, Nudge = 4;
-  /// After these a yes of the person is needed, which DENBOX shows by a higher revision.
-  static readonly string[] NewYes = ["taken", "stop", "front", "locked", "slept", "gone"];
 
   sealed class Held(long until, bool pulse, long since, int tries = 0) {
     public long Until = until;
@@ -57,6 +55,8 @@ sealed class GameHands : IDisposable {
   readonly Action<Said> tell;
   readonly Thread guardian;
   GameLease? lease;
+  /// The last lease that DENBOX gave back itself. Until the window is given up the person is noticed as during it: a key of theirs between two leases of one yes is a takeover too.
+  GameLease? watched;
   readonly Dictionary<int, Held> held = [];
   readonly List<int> order = [];
   readonly List<long> sent = [];
@@ -73,7 +73,7 @@ sealed class GameHands : IDisposable {
 
   /// Called with the lock held, just before the first key goes down: the second process looks from then on.
   public Action Rouse = () => { };
-  /// Called without the lock when a lease began (true) or ended.
+  /// Called without the lock when a lease began (true), or it or the time after it ended.
   public Action<bool> Changed = _ => { };
 
   /// `tell` is called with the lock held, so it may only put the event into a box.
@@ -84,6 +84,10 @@ sealed class GameHands : IDisposable {
   }
 
   public bool Live { get { lock (gate) return lease != null; } }
+  /// Whether a lease runs, or one of the same yes can follow.
+  public bool Minds { get { lock (gate) return lease != null || watched != null; } }
+  /// The window is given up, and with it whoever is noticed for it.
+  public void Unmind() { lock (gate) if (lease == null) watched = null; }
   public (string Lease, string[] Held) State { get { lock (gate) return (lease?.Id ?? "", [.. order.Select(GameKeys.Name)]); } }
   public void HeardHost() { lock (gate) word = GameClock.Now; }
   public void Saw(long seq, long ns) { lock (gate) { frames.Add((seq, ns)); if (frames.Count > 64) frames.RemoveAt(0); } }
@@ -105,7 +109,7 @@ sealed class GameHands : IDisposable {
       if (!l.Long.IsSubsetOf(l.Keys) || l.Keys.Overlaps(l.Theirs) || l.TheirMouse && (l.Axes.Count > 0 || l.Keys.Any(k => k >= GameKeys.Mouse))) return No("shared");
       if (theirTime != 0 && now < theirTime + 250 * GameClock.Ms) return No("person");
       l.Since = now;
-      (lease, last, caret, shiftRun) = (l, "", null, 0);
+      (lease, watched, last, caret, shiftRun) = (l, null, "", null, 0);
       used.Add(l.Id);
       if (used.Count > 256) used.RemoveAt(0);
       sent.Clear(); drift.Clear();
@@ -131,21 +135,24 @@ sealed class GameHands : IDisposable {
   }
 
   (bool Was, Said Said) Finish(string why, Said? then = null) {
-    var (asked, was) = (GameClock.Now, lease);
+    var (asked, was, own) = (GameClock.Now, lease, why is "revoke" or "closed");
+    var of = was ?? (own ? null : watched);
     lease = null;
     var r = LetGo([.. order]);
-    r["why"] = why; r["asked_ns"] = asked; r["over"] = true; r["lease"] = was?.Id ?? "";
-    if (was != null) {
+    r["why"] = why; r["asked_ns"] = asked; r["over"] = true; r["lease"] = of?.Id ?? "";
+    if (why != "revoke") watched = null; else if (was != null) watched = was;
+    if (of != null) {
       last = why;
-      if (NewYes.Contains(why)) {
-        if (!again.ContainsKey(was.Task)) tasks.Add(was.Task);
-        again[was.Task] = again.TryGetValue(was.Task, out var before) ? Math.Max(before, was.Revision) : was.Revision;
+      // DENBOX gave it back itself: it can take another one of the same yes. After every other end a new yes of the person is needed, which DENBOX shows by a higher revision.
+      if (!own) {
+        if (!again.ContainsKey(of.Task)) tasks.Add(of.Task);
+        again[of.Task] = again.TryGetValue(of.Task, out var before) ? Math.Max(before, of.Revision) : of.Revision;
         if (tasks.Count > 1024) { again.Remove(tasks[0]); tasks.RemoveAt(0); }
       }
     }
-    if (was != null || ((string[])r["keys"]).Length > 0) tell(Event("released", r));
-    if (then != null) tell(then);
-    return (was != null, r);
+    if (then != null) tell(then);   // first: it says best why it ended
+    if (of != null || ((string[])r["keys"]).Length > 0) tell(Event("released", r));
+    return (of != null, r);
   }
 
   static Said Event(string name, Said said) => new(said) { ["event"] = name };
@@ -228,7 +235,7 @@ sealed class GameHands : IDisposable {
     if (page.Dead) { over = Finish("backup").Was; return No("over"); }
     if (bar != "") {
       if (bar is "front" or "gone" or "locked") over = Finish(bar).Was;
-      return No(bar);
+      return bar == "soon" ? new() { ["refused"] = "covered", ["last"] = "a window is just coming up" } : No(bar);
     }
     if (!frames.Contains((a.Basis, a.BasisNs)) || a.BasisNs > now || now - a.BasisNs > Stale || a.BasisNs < l.Since) return No("stale");
     if (caret != null) return No(caret);
@@ -302,7 +309,7 @@ sealed class GameHands : IDisposable {
     if (h.Place is >= 0 and < GameKeys.Places) page.SetTheirs(h.Place, theirs.Contains(h.Place));
     if (kind is not ("up" or "repeat")) theirTime = now;
     if (kind == "down" && h.Place == GameKeys.F10 && theirs.Overlaps(GameKeys.Ctrls) && theirs.Overlaps(GameKeys.Alts)) return Finish("stop", new() { ["event"] = "stop", ["at"] = now }).Was;
-    if (lease is not { } l) return false;
+    if ((lease ?? watched) is not { } l) return false;
     var mouse = h.Place >= GameKeys.Mouse;
     string by, what;
     switch (kind) {
@@ -355,7 +362,7 @@ sealed class GameHands : IDisposable {
         next = lease?.Until ?? long.MaxValue;
         if (lease != null && page.Dead) ended = Finish("backup").Was;
         else if (lease != null && now >= lease.Until) ended = Finish("time").Was;
-        else if (lease != null && held.Count > 0 && now - word >= Silent) ended = Finish("silent").Was;
+        else if (lease != null && now - word >= (held.Count > 0 ? Silent : Idle)) ended = Finish("silent").Was;
         int[] due = [.. order.Where(p => held[p].Until <= now)];
         if (due.Length > 0) {
           var asked = due.Min(p => held[p].Until);
@@ -370,6 +377,7 @@ sealed class GameHands : IDisposable {
           next = Math.Min(next, Math.Min(now + 50 * GameClock.Ms, held.Values.Min(h => h.Until)));
           if (lease != null) next = Math.Min(next, word + Silent);
         }
+        else if (lease != null) next = Math.Min(next, word + Idle);
       }
       if (ended) Changed(false);
       if (next == long.MaxValue) { bell.WaitOne(); continue; }

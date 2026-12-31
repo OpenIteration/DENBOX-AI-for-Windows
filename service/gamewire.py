@@ -24,7 +24,7 @@ FORMS = {
     'watch': {'fps': 'i 1 60', 'w': 'i 32 320', 'h': 'i 32 320'},
     'look': {'x': 'n 0 1', 'y': 'n 0 1', 'w': 'n 0 1', 'h': 'n 0 1', 'most': 'i 16 1600'},
     'ocr': {'regions': 'R 8', 'langs': 'L 6 ?'},
-    'lease': {'lease': 't 64', 'task': 't 64', 'revision': 'i 0 1000000000', 'keys': 'K 32', 'long': 'K 32 ?', 'buttons': 'W mouse_left|mouse_right|mouse_middle ?', 'axes': 'W mouse_x|mouse_y|wheel|pointer ?', 'theirs': 'K 32 ?', 'their_mouse': 'i 0 1 ?',
+    'lease': {'lease': 't 64', 'task': 't 64', 'revision': 'i 0 1000000000', 'keys': 'K 100', 'long': 'K 100 ?', 'buttons': 'W mouse_left|mouse_right|mouse_middle ?', 'axes': 'W mouse_x|mouse_y|wheel|pointer ?', 'theirs': 'K 100 ?', 'their_mouse': 'i 0 1 ?',
               'until_ns': 'i 1 4611686018427387903', 'hold_ms': 'i 20 250', 'rate': 'i 1 60', 'step': 'i 0 200', 'way': 'w app|session ?'},
     'act': {'lease': 't 64', 'revision': 'i 0 1000000000', 'seq': 'i 1 9007199254740991', 'basis': 'i 1 9007199254740991', 'basis_ns': 'i 1 4611686018427387903', 'kind': 'w down|keep|up|pulse|move|button|wheel|point', 'key': 't 24 ?', 'ms': 'i 1 1500 ?',
             'dx': 'i -200 200 ?', 'dy': 'i -200 200 ?', 'x': 'n 0 1 ?', 'y': 'n 0 1 ?'},
@@ -42,14 +42,15 @@ ANSWERS = {
     'bind': {'ok': 'b', 'bounds': 'box', 'front': 'b'}, 'watch': {'ring': 't 200', 'slots': 'i 4 4', 'slot': 'i 64 400000', 'w': 'i 32 320', 'h': 'i 32 320'},
     'look': {'png': 'png', 'w': 'i 1 1600', 'h': 'i 1 9000', 'seq': 'i 1 %d' % BIG, 'captured_ns': 'i 1 %d' % TIME}, 'ocr': {'lines': 'lines', 'seq': 'i 1 %d' % BIG, 'captured_ns': 'i 1 %d' % TIME},
     'lease': {'ok': 'b', 'since_ns': 'i 1 %d' % TIME, 'held': 'N'}, 'act': {'sent_ns': 'i 1 %d' % TIME, 'until_ns': 'i 1 %d ?' % TIME}, 'neutral': FREED, 'revoke': OVER,
-    'known': {'known': 'b', 'own': 'b', 'caller': 't 5000'}, 'barred': {'barred': 'b', 'launcher': 'b', 'guarded': 'b'}}
+    'known': {'known': 'b', 'own': 'b', 'caller': 't 5000'}, 'barred': {'barred': 'b', 'launcher': 'b', 'guarded': 'b', 'other': 'b', 'game': 'b'}}
 AT = {'at': 'i 0 %d' % TIME}
 EVENTS = {'taken': dict(AT, by='w key|mouse', name='t 40'), 'stop': AT, 'front': dict(AT, **{'is': 'b'}), 'gone': AT, 'resized': dict(AT, w='i 1 320', h='i 1 320'), 'black': AT, 'frozen': AT, 'slept': AT, 'released': OVER}
-WINDOW = {'window': 'i 1 4294967295', 'pid': 'i 2 99999999', 'started': 'i 1 %d' % BIG, 'app': 't 200', 'bundle': 't 200', 'title': 'any 300', 'bounds': 'box', 'full': 'b', 'minimised': 'b', 'role': 't 20'}
+WINDOW = {'window': 'i 1 4294967295', 'pid': 'i 2 99999999', 'started': 'i 1 %d' % BIG, 'app': 't 200', 'bundle': 't 200', 'title': 'any 300', 'bounds': 'box', 'full': 'b', 'minimised': 'b', 'role': 't 20', 'game': 'b'}   # game: it says so itself, or lies where a shop for games puts them
 LINE = {'text': 'any 300', 'x': 'near', 'y': 'near', 'w': 'near', 'h': 'near', 'sure': 'n 0 1'}
 WHY = {
     'form': 'The helper did not understand the message.', 'stranger': 'DENBOX Game works only for the DENBOX AI app it came with.', 'busy': 'The helper still has too much to do.',
     'unbound': 'No game window was chosen.', 'gone': 'The game window is not there any more.', 'barred': 'That program is never controlled by DENBOX.', 'launcher': 'That is a program that starts or sells games. Choose the window of the game itself.',
+    'ordinary': 'That program is for something else than playing, so DENBOX does not press keys in it.',
     'guarded': 'This game brings a guard against automation, so DENBOX does not touch it.', 'front': 'The game window is not in front.', 'covered': 'Something lies over the game window.', 'outside': 'The pointer is not in the game window.', 'locked': 'The screen is locked.',
     'screen': 'macOS does not allow DENBOX Game to see the window yet (Screen Recording).', 'capture': 'The window could not be captured.', 'blind': 'There is no picture of the game yet.', 'unread': 'The system refused to read the picture.', 'memory': 'There is no memory for the pictures.',
     'deaf': 'DENBOX Game could not notice your own keys and mouse, so it presses nothing (Accessibility).', 'backup': 'The second process that lets go of the keys is not there, so nothing is pressed.', 'second': 'There is a lease already.', 'stuck': 'A key could not be let go yet.',
@@ -59,10 +60,25 @@ WHY = {
     'unsent': 'The event could not be made.'}
 KIND = re.compile(r'[a-z_]+')
 ENDS = {'taken', 'stop', 'gone', 'slept'}   # after these events there is no lease, whatever else was on its way
+# Programs that are for something else than playing: talk, letters, office, files, and everything of Apple but its chess. The same list stands in game/who.swift, which also looks at the kind that a program gives itself.
+OTHERS = [
+    r'^com\.apple\.(?!chess$)',
+    r'^(com\.microsoft\.(word|excel|powerpoint|outlook|onenote|teams|onedrive|to-?do|rdc|skype)|com\.skype|com\.tinyspeck|net\.whatsapp|ru\.keepcoder|org\.telegram|org\.whispersystems|com\.hnc\.discord|us\.zoom|com\.cisco|com\.webex|com\.facebook|com\.viber|jp\.naver\.line|com\.tencent\.(xin|qq|wework|meeting)|com\.wechat|im\.riot|io\.element|com\.readdle|com\.airmail|it\.bloop|com\.superhuman|com\.postbox|org\.mozilla|com\.google|com\.dropbox|com\.box\.|com\.amazon|com\.ebay|com\.paypal|com\.stripe|com\.shopify|com\.adobe|com\.figma|com\.bohemiancoding|com\.canva|com\.linear|com\.atlassian|com\.asana|com\.todoist|com\.culturedcode|com\.flexibits|com\.omnigroup|com\.evernote|notion|md\.obsidian|net\.shinyfrog|com\.agiletortoise|org\.libreoffice|org\.openoffice|com\.spotify|org\.videolan|com\.docusign|com\.intuit)',
+    r'^(mail|messages|facetime|notes|calendar|reminders|contacts|finder|textedit|preview|pages|numbers|keynote|photos|music|tv|books|news|maps|phone|(microsoft )?(word|excel|powerpoint|outlook|onenote|teams)|google (docs|sheets|slides|drive|chat|meet)|slack|whatsapp|telegram|signal|discord|skype|zoom( workplace|\.us)?|webex|messenger|wechat|line|viber|element|thunderbird|spark( mail)?|airmail|superhuman|proton ?mail|mimestream|fantastical|things( \d)?|todoist|omnifocus|evernote|notion( calendar| mail)?|obsidian|bear|drafts|libreoffice|openoffice|dropbox|onedrive|figma|sketch|canva|linear|jira|asana|trello|spotify|vlc|paypal|amazon|ebay)$']
+_OTHER = [re.compile(p, re.I) for p in OTHERS]
 
 
 class Lost(Exception):
     """The helper is not there any more. It has let go of everything, or its second process has."""
+
+
+class Unsent(Lost):
+    """The same, and this message never went out."""
+
+
+def other(bundle, name, game=False):
+    """Whether this program is for something else than playing. game: it says itself that it is one; then only its number, not a name like Bear, speaks against it."""
+    return any(p.search(str(bundle)) or not game and p.search(str(name).strip()) for p in _OTHER)
 
 
 def fits(value, rule, sent=False):
@@ -143,11 +159,12 @@ def never(text):
 
 
 class Wire:
-    """launch() starts the helper and gives the link to it. told(event) is called from the thread that reads, right after an event came: it must be quick and must ask nothing here."""
+    """launch() starts the helper and gives the link to it. told(event) is called from the thread that reads, right after an event came: it must be quick and must ask nothing here.
+    {'event': 'lost'} is told when the helper is gone and nobody here had asked for that. After it, and after close(), no other one is started: whoever wants one takes a new Wire, or restart()."""
     PATIENCE = dict(act=1, neutral=1, revoke=1, beat=2, lease=3, watch=12, ocr=60)
 
     def __init__(self, launch, told=None, beat=.15, clock=time.monotonic_ns):
-        self.launch, self.told, self.every, self.now = launch, told or (lambda e: None), beat, clock   # now(): the clock of every time here; Windows hands in time.perf_counter_ns
+        self.shut, self.lost, self.starting = False, False, threading.Lock(); self.launch, self.told, self.every, self.now = launch, told or (lambda e: None), beat, clock   # now(): the clock of every time here; Windows hands in time.perf_counter_ns
         self.lock, self.viewing, self.news, self.link = threading.RLock(), threading.Lock(), threading.Condition(), None
         self.n, self.waiting, self.answers, self.over = 0, {}, {}, True
         self.ring, self.box, self.stride, self.seen, self.revision, self.live, self.odd = None, None, 0, (0, 0), 0, None, 0
@@ -157,17 +174,40 @@ class Wire:
         return self.link is not None and not self.over
 
     def open(self):
-        with self.lock:
+        with self.starting:   # not the lock of the messages: closing waits for no start, and a helper that comes too late is sent away
             if self.alive():
                 return
+            if self.shut or self.lost:
+                raise Unsent('The helper for games is not running any more.')
             link = self.launch()
-            with self.news:
-                self.waiting, self.answers, self.over, self.link, self.live = {}, {}, False, link, None
+            with self.lock:
+                if self.shut:
+                    link.close()
+                    raise Lost('The helper for games was closed.')
+                with self.news:
+                    self.waiting, self.answers, self.over, self.link, self.live = {}, {}, False, link, None
             threading.Thread(target=self.read, args=(link,), daemon=True, name='game-read').start()
             threading.Thread(target=self.beat, args=(link,), daemon=True, name='game-beat').start()
 
     def close(self):
-        """Ends the helper. It lets go of everything first."""
+        """Ends the helper, for good. It lets go of everything first."""
+        self.shut = True
+        self.end()
+
+    def restart(self):
+        """Only before anything was allowed: macOS gives some permissions only to a program that starts anew."""
+        self.end()
+
+    def gone(self):
+        """The helper ended by itself, or answers no more: told once."""
+        with self.lock:
+            if self.shut or self.lost:
+                return
+            self.lost = True
+        with contextlib.suppress(Exception):
+            self.told(dict(event='lost'))
+
+    def end(self):
         with self.lock:
             link, self.link, self.live = self.link, None, None
             self.drop()
@@ -196,9 +236,12 @@ class Wire:
         except OSError:
             pass
         with self.news:
-            if self.link is link or self.link is None:
+            mine = self.link is link
+            if mine or self.link is None:
                 self.over, self.live = True, None
             self.news.notify_all()
+        if mine:   # else it was closed from here
+            self.gone()
         link.close()
 
     def take(self, line):
@@ -241,17 +284,18 @@ class Wire:
                     self.ask('beat')
             time.sleep(self.every)
 
-    def ask(self, op, **fields):
+    def ask(self, op, /, halt=None, **fields):
+        """halt(): looked at in the very moment before the message goes out; true sends nothing."""
         q = request(op, fields)
         line = json.dumps(dict(q, op=op), allow_nan=False).encode()
         if len(line) > WIDEST - 24:
             raise ValueError('The message is too long.')
+        if op not in ('act', 'neutral', 'revoke', 'beat', 'lease') and not self.alive():   # these never start a helper: there is nothing held in a new one
+            self.open()
         with self.lock:
-            if op not in ('act', 'neutral', 'revoke', 'beat'):   # these never start a helper: there is nothing held in a new one
-                self.open()
             link = self.link
-            if not self.alive():
-                raise Lost('The helper for games is not running.')
+            if not self.alive() or halt and halt():
+                raise Unsent('The helper for games is not running.')
             with self.news:
                 self.n += 1
                 n = self.n
@@ -273,7 +317,8 @@ class Wire:
                 return self.answers.pop(n)
             self.waiting.pop(n, None)
         if op in ('act', 'neutral', 'revoke', 'beat', 'lease'):   # who does not answer here may be holding a key: ending the connection lets go of it
-            self.close()
+            self.end()
+            self.gone()
         raise Lost('The helper for games did not answer.')
 
     # ---- what can be asked. Each gives the answer as a dict, or {'refused': code, 'why': sentence}.
@@ -348,9 +393,9 @@ class Wire:
             self.live, self.revision = lease, revision
         return v
 
-    def act(self, lease, seq, basis, basis_ns, kind, key=None, ms=None, dx=None, dy=None, x=None, y=None, revision=None):
+    def act(self, lease, seq, basis, basis_ns, kind, key=None, ms=None, dx=None, dy=None, x=None, y=None, revision=None, halt=None):
         """One act. basis and basis_ns: the picture it rests on, as frame() gave it. {'sent_ns': when it was posted}: no proof that the game took it."""
-        v = self.ask('act', lease=lease, revision=self.revision if revision is None else revision, seq=seq, basis=basis, basis_ns=basis_ns, kind=kind, key=key, ms=ms, dx=dx, dy=dy, x=x, y=y)
+        v = self.ask('act', lease=lease, revision=self.revision if revision is None else revision, seq=seq, basis=basis, basis_ns=basis_ns, kind=kind, key=key, ms=ms, dx=dx, dy=dy, x=x, y=y, halt=halt)
         if v.get('refused') == 'over':
             self.live = None
         return v

@@ -17,7 +17,7 @@ static class GameClock {
 /// for the keys that Windows calls extended, and 256 to 258 are the buttons of the mouse. The Windows key is not here, nor is any other that belongs to Windows itself.
 static class GameKeys {
   public const int Places = 259, Mouse = 256, Far = 128;
-  public const int Escape = 0x01, Tab = 0x0F, Return = 0x1C, Space = 0x39, Grave = 0x29, F1 = 0x3B, F4 = 0x3E, F10 = 0x44, RightShift = 0x36;
+  public const int Escape = 0x01, Tab = 0x0F, Return = 0x1C, Space = 0x39, F1 = 0x3B, F10 = 0x44, RightShift = 0x36;
   public static readonly int[] Shifts = [0x2A, RightShift], Ctrls = [0x1D, Far | 0x1D], Alts = [0x38, Far | 0x38], Wins = [Far | 0x5B, Far | 0x5C];
   public static readonly Dictionary<string, int> Codes = Table();
   static readonly Dictionary<int, string> names = Codes.ToDictionary(p => p.Value, p => p.Key);
@@ -26,7 +26,7 @@ static class GameKeys {
     var d = new Dictionary<string, int> {
       ["up"] = Far | 0x48, ["down"] = Far | 0x50, ["left"] = Far | 0x4B, ["right"] = Far | 0x4D, ["space"] = Space, ["return"] = Return, ["escape"] = Escape, ["tab"] = Tab, ["backspace"] = 0x0E,
       ["shift"] = 0x2A, ["right_shift"] = RightShift, ["ctrl"] = 0x1D, ["right_ctrl"] = Far | 0x1D, ["alt"] = 0x38, ["right_alt"] = Far | 0x38, ["comma"] = 0x33, ["period"] = 0x34, ["slash"] = 0x35,
-      ["semicolon"] = 0x27, ["quote"] = 0x28, ["minus"] = 0x0C, ["equals"] = 0x0D, ["left_bracket"] = 0x1A, ["right_bracket"] = 0x1B, ["backslash"] = 0x2B, ["grave"] = Grave,
+      ["semicolon"] = 0x27, ["quote"] = 0x28, ["minus"] = 0x0C, ["equals"] = 0x0D, ["left_bracket"] = 0x1A, ["right_bracket"] = 0x1B, ["backslash"] = 0x2B, ["grave"] = 0x29,
       ["mouse_left"] = Mouse, ["mouse_right"] = Mouse + 1, ["mouse_middle"] = Mouse + 2
     };
     foreach (var (row, first) in new[] { ("1234567890", 0x02), ("qwertyuiop", 0x10), ("asdfghjkl", 0x1E), ("zxcvbnm", 0x2C) }) for (var i = 0; i < row.Length; i++) d[row[i].ToString()] = first + i;
@@ -39,13 +39,15 @@ static class GameKeys {
   public static string Name(int place) => names.TryGetValue(place, out var n) ? n : "another key";
   public static bool Modifier(int place) => Shifts.Contains(place) || Ctrls.Contains(place) || Alts.Contains(place) || Wins.Contains(place);
 
-  /// Whether these keys held together are, or could be, an order to Windows instead of the game: anything with the Windows key; Ctrl with Alt, which is also AltGr and part of the stop key; Shift
-  /// with Ctrl or Alt, which can change the language of the keyboard; Alt with Tab, Escape, Space, Return, ` or F1 to F10, F4 above all, which closes the window; Ctrl with Escape, Space or F4.
+  /// A press of these does something in nearly every program, where a letter only writes: it agrees, closes, deletes, chooses or opens. They wait until nothing moves among the windows (GameCalm).
+  public static bool Does(int place) => place is Return or Escape or Tab or Space or 0x0E or (>= F1 and <= F10) or >= Mouse || Alts.Contains(place);
+
+  /// Whether these keys held together are, or could be, an order to Windows or to a program instead of the game: Ctrl, Alt or the Windows key with anything else, a button of the mouse too. Alone,
+  /// Ctrl and Alt are keys of the game. With both or with Shift they are also AltGr, part of the stop key, or the way to another language of the keyboard.
   public static bool IsOrder(HashSet<int> down) {
     bool Any(params int[] of) => of.Any(down.Contains);
     var (shift, ctrl, alt) = (Any(Shifts), Any(Ctrls), Any(Alts));
-    if (Any(Wins) || ctrl && alt || shift && (ctrl || alt)) return true;
-    return alt && (Any(Tab, Escape, Space, Return, Grave) || down.Any(p => p is >= F1 and <= F10)) || ctrl && Any(Escape, Space, F4);
+    return Any(Wins) || ctrl && alt || (ctrl || alt) && (shift || down.Any(p => !Modifier(p)));
   }
 }
 

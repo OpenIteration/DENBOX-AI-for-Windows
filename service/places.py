@@ -1,6 +1,6 @@
 """Which places on the disk may be used. A path is first read as it is written, then followed to where it really leads, and only that
 place counts: a junction or a link in a folder must not lead out of it. What is returned is ready for Windows, however long it is."""
-import contextlib, ntpath, os, re, secrets, sys, time
+import contextlib, functools, ntpath, os, re, secrets, sys, time
 
 DEVICE = re.compile(r'(con|prn|aux|nul|conin\$|conout\$|com[0-9¹²³]|lpt[0-9¹²³])( *\.| *$)', re.I)   # names that are a device in every folder
 
@@ -132,6 +132,13 @@ def patient(act, *names):
         except PermissionError:
             if n == 20: raise
             time.sleep(.1)
+
+
+class Patient:
+    """The module os for a file that is shared with the Mac app, where nothing holds a file that was just written: what is renamed or removed here waits for a virus scanner."""
+    def __getattr__(self, name):
+        act = getattr(os, name)
+        return functools.partial(patient, act) if name in ('rename', 'replace', 'unlink', 'remove', 'rmdir') else act
 
 
 def write(path, data, folder=None, picked=False):

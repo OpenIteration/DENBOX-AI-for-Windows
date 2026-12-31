@@ -6,7 +6,7 @@ reader in its container. A model that runs inside DENBOX AI is asked only for wo
 program and reads that window; it takes nothing but an index that DENBOX wrote."""
 import os, pathlib, queue, sys, threading, types
 
-import answers, attach, compcontrol, contract, engine, files, linkedwin, memory, places, restdesk
+import answers, attach, compcontrol, contract, engine, files, linkedwin, macparts, memory, places, restdesk   # macparts before restdesk: it puts in what is different here
 
 APPS = [dict(name='Notepad', bundle='notepad'), dict(name='The usual program for tables', bundle='usual')]
 NEEDS = ('choose', 'more', 'learn', 'show', 'make')   # not in a legal case

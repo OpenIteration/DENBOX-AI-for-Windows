@@ -62,7 +62,7 @@ static partial class Checks {
     long mark = 0;
     using var talk = new GameTalk((contract, say) => new GamePlay(contract, say, SharedMemory.GetCurrentProcess, page => { mark = page.Mark; return new GameWindow(page.Mark, what => stage.BeginInvoke(what), _ => false, log.Enqueue); }, log.Enqueue, () => Net48.Start(Me, "--game-release")));
     var passed = new ConcurrentQueue<(long At, int Place)>();
-    using var watcher = new GameEar(1, h => { if (h.Kind == "down") passed.Enqueue((GameClock.Now, h.Place)); }, () => { }, () => true);
+    using var watcher = new GameEar(1, h => { if (h.Kind == "down") passed.Enqueue((GameClock.Now, h.Place)); }, () => { }, _ => true);
     Is(watcher.Ready(), "keys of this PC can be heard");
     using var signs = new GameSigns();
     var clicks = 0;

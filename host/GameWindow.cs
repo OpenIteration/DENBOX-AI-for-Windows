@@ -26,7 +26,13 @@ sealed class GameSink(long mark) : IGameSink {
 
   bool Send(Input one) {
     Last = GetTickCount();
-    return SendInput(1, [one], Marshal.SizeOf<Input>()) == 1;
+    // Windows asks the hooks in the middle of this call and only then gives the event to the window in front. The shorter that way, the smaller the chance that another window comes to the front on it:
+    // so nothing else gets the processor meanwhile.
+    var me = GetCurrentThread();
+    var was = GetThreadPriority(me);
+    SetThreadPriority(me, 15);   // THREAD_PRIORITY_TIME_CRITICAL, for some millionths of a second
+    try { return SendInput(1, [one], Marshal.SizeOf<Input>()) == 1; }
+    finally { SetThreadPriority(me, was); }
   }
   bool SendMouse(uint flags, int x = 0, int y = 0, int data = 0) => Send(new() { Type = 0, Of = new() { Mouse = new() { X = x, Y = y, Data = unchecked((uint)data), Flags = flags, Extra = (nuint)mark } } });
 
@@ -78,17 +84,85 @@ sealed class GameSink(long mark) : IGameSink {
   [DllImport("user32.dll")] internal static extern int GetSystemMetrics(int which);
   [DllImport("user32.dll")] static extern bool GetCursorInfo(ref Pointer it);
   [DllImport("kernel32.dll")] static extern uint GetTickCount();
+  [DllImport("kernel32.dll")] internal static extern IntPtr GetCurrentThread();
+  [DllImport("kernel32.dll")] static extern int GetThreadPriority(IntPtr thread);
+  [DllImport("kernel32.dll")] internal static extern bool SetThreadPriority(IntPtr thread, int priority);
+}
+
+/// Whether nothing moves among the windows. Keys that do something in every program wait for that: the game has been in front without a break for a while, and no other window is just coming up. It
+/// knows no Windows, so the tests can turn its clock.
+sealed class GameCalm {
+  public const long Enough = 150 * GameClock.Ms;
+  readonly object gate = new();
+  long since, sign;
+  bool front;
+  /// What is in front now, as somebody has just seen it.
+  public void Front(bool ours, long now) { lock (gate) { if (ours && !front) since = now; front = ours; } }
+  /// Windows says that the front changed. Also to the game itself: then it was away.
+  public void Changed(bool ours, long now) { lock (gate) { since = now; front = ours; } }
+  /// A window is made, is shown, comes back or takes the mouse.
+  public void Sign(long now) { lock (gate) sign = now; }
+  public void Clear() { lock (gate) { front = false; sign = 0; } }
+  public bool Calm(long now) { lock (gate) return front && now - since >= Enough && (sign == 0 || now - sign >= Enough); }
+}
+
+/// Hears from Windows, while a window is approved, that another window appears or comes to the front. A new one is made and shown before it can be in front, so that is told some milliseconds earlier.
+/// Windows tells it afterwards and to a thread of ours; no program is touched for it.
+sealed class GameNews : IDisposable {
+  delegate void Seen(IntPtr hook, uint what, IntPtr window, int thing, int child, uint thread, uint time);
+  [StructLayout(LayoutKind.Sequential)] struct Post { public IntPtr Window; public uint Message; public IntPtr First, Second; public uint Time; public GameSink.Dot At; }   // MSG
+  readonly Seen onFront, onSign;
+  readonly ManualResetEventSlim there = new(false);
+  volatile bool over;
+  uint number;
+
+  /// `front`: the window that is in front now. `sign`: something of another window begins.
+  public GameNews(IntPtr game, Action<IntPtr> front, Action sign) {
+    var desktop = GetDesktopWindow();
+    onFront = (_, _, window, _, _, _, _) => front(window);
+    onSign = (_, what, window, thing, child, _, _) => {
+      if (what is not (0x14 or 0x20) && (thing != 0 || child != 0 || window == IntPtr.Zero || window == game)) return;   // OBJID_WINDOW: the window itself and nothing in it
+      if (what >= 0x8000 ? GetAncestor(window, 1) == desktop : what is 0x14 or 0x20 || GetAncestor(window, 2) != game) sign();   // GA_PARENT, GA_ROOT
+    };
+    new Thread(Listen) { IsBackground = true, Name = "game news", Priority = ThreadPriority.Highest }.Start();
+  }
+
+  void Listen() {
+    GameSink.SetThreadPriority(GameSink.GetCurrentThread(), 15);
+    // EVENT_SYSTEM_FOREGROUND from all. From others: CAPTURESTART, DIALOGSTART, SWITCHSTART, MINIMIZEEND, DESKTOPSWITCH; EVENT_OBJECT_CREATE, SHOW, UNCLOAKED. WINEVENT_SKIPOWNPROCESS: the line over the game is ours.
+    List<IntPtr> hooks = [SetWinEventHook(3, 3, IntPtr.Zero, onFront, 0, 0, 0)];
+    foreach (var what in new uint[] { 8, 0x10, 0x14, 0x17, 0x20, 0x8000, 0x8002, 0x8018 }) hooks.Add(SetWinEventHook(what, what, IntPtr.Zero, onSign, 0, 0, 2));
+    number = GetCurrentThreadId();
+    _ = PeekMessageW(out _, IntPtr.Zero, 0, 0, 0);   // from here on this thread has a line for messages, so Dispose can end it
+    there.Set();
+    while (!over && GetMessageW(out var m, IntPtr.Zero, 0, 0) > 0) DispatchMessageW(ref m);
+    foreach (var h in hooks) if (h != IntPtr.Zero) UnhookWinEvent(h);
+  }
+
+  public void Dispose() {
+    over = true;
+    if (there.Wait(1000)) PostThreadMessageW(number, 0x12, IntPtr.Zero, IntPtr.Zero);   // WM_QUIT
+  }
+
+  [DllImport("user32.dll")] static extern IntPtr SetWinEventHook(uint first, uint last, IntPtr module, Seen seen, uint process, uint thread, uint how);
+  [DllImport("user32.dll")] static extern bool UnhookWinEvent(IntPtr hook);
+  [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr window, uint which);
+  [DllImport("user32.dll")] static extern IntPtr GetDesktopWindow();
+  [DllImport("user32.dll")] static extern int GetMessageW(out Post message, IntPtr window, uint first, uint last);
+  [DllImport("user32.dll")] static extern bool PeekMessageW(out Post message, IntPtr window, uint first, uint last, uint how);
+  [DllImport("user32.dll")] static extern IntPtr DispatchMessageW(ref Post message);
+  [DllImport("user32.dll")] static extern bool PostThreadMessageW(uint thread, uint message, IntPtr first, IntPtr second);
+  [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
 }
 
 /// Hears the keyboard and the mouse while a lease runs, and changes nothing of the person's in them. Windows asks its hook on one thread, and it waits for the answer before anybody gets the key: so that
 /// thread only puts what it heard into a line, and another one thinks about it. One of these is good for one listening. Our own presses and movements pass here last before a window gets them, so one
-/// that comes after another window took the front is held back here. Letting go always passes.
+/// that comes after another window took the front is held back here, and so is a key that does something in every program while a window is just coming up. Letting go always passes.
 sealed class GameEar : IDisposable {
   [StructLayout(LayoutKind.Sequential)] struct Key { public uint Virtual, Scan, Flags, Time; public nuint Extra; }   // KBDLLHOOKSTRUCT
   [StructLayout(LayoutKind.Sequential)] struct Mouse { public GameSink.Dot At; public uint Data, Flags, Time; public nuint Extra; }   // MSLLHOOKSTRUCT
   [StructLayout(LayoutKind.Sequential)] struct Post { public IntPtr Window; public uint Message; public IntPtr First, Second; public uint Time; public GameSink.Dot At; }   // MSG
   delegate IntPtr Hook(int code, IntPtr message, IntPtr about);
-  delegate void Seen(IntPtr hook, uint what, IntPtr window, int thing, int child, uint thread, uint time);
 
   readonly nuint mark;
   readonly Action<GameHeard> heard;
@@ -96,21 +170,21 @@ sealed class GameEar : IDisposable {
   readonly ManualResetEventSlim there = new(false);
   readonly Thread hooks, mind;
   readonly Hook onKey, onMouse;   // kept here, or .NET would clear them away while Windows still calls them
-  readonly Seen onFront;
   readonly Action front;
-  readonly Func<bool> still;
+  readonly Func<int, bool> still;
   static long late;
-  /// How many of our own presses and movements were held back because another window had come to the front.
+  /// How many of our own presses and movements were held back here.
   internal static long Late => Interlocked.Read(ref late);
   uint number;
   volatile bool open, over;
   long keys, buttons;
 
-  /// `heard` for every event without our mark; `front` when another window came to the front; `still` whether the approved one is there, asked for each event of ours, so it must not wait.
-  public GameEar(long mark, Action<GameHeard> heard, Action front, Func<bool> still) {
+  /// `heard` for every event without our mark; `front` when one of ours was held back; `still` whether this place, or -1 for a movement, may go to the window in front, asked for each event of ours, so
+  /// it must not wait.
+  public GameEar(long mark, Action<GameHeard> heard, Action front, Func<int, bool> still) {
     if (mark is <= 0 or > int.MaxValue) throw new ArgumentOutOfRangeException(nameof(mark));   // a longer one comes back shortened from the mouse, and our own events would count as the person's
     this.mark = (nuint)mark; this.heard = heard; this.front = front; this.still = still;
-    onKey = OnKey; onMouse = OnMouse; onFront = (_, _, _, _, _, _, _) => front();
+    onKey = OnKey; onMouse = OnMouse;
     hooks = new Thread(Listen) { IsBackground = true, Name = "game ear", Priority = ThreadPriority.Highest };
     mind = new Thread(Think) { IsBackground = true, Name = "game person", Priority = ThreadPriority.Highest };
     hooks.Start(); mind.Start();
@@ -124,7 +198,8 @@ sealed class GameEar : IDisposable {
 
   void Listen() {
     var me = GetModuleHandleW(null);
-    IntPtr a = SetWindowsHookExW(13, onKey, me, 0), b = SetWindowsHookExW(14, onMouse, me, 0), c = SetWinEventHook(3, 3, IntPtr.Zero, onFront, 0, 0, 0);   // WH_KEYBOARD_LL, WH_MOUSE_LL, EVENT_SYSTEM_FOREGROUND
+    GameSink.SetThreadPriority(GameSink.GetCurrentThread(), 15);
+    IntPtr a = SetWindowsHookExW(13, onKey, me, 0), b = SetWindowsHookExW(14, onMouse, me, 0);   // WH_KEYBOARD_LL, WH_MOUSE_LL
     try {
       number = GetCurrentThreadId();
       _ = PeekMessageW(out _, IntPtr.Zero, 0, 0, 0);   // from here on this thread has a line for messages, so Dispose can end it
@@ -138,15 +213,14 @@ sealed class GameEar : IDisposable {
       there.Set();
       if (a != IntPtr.Zero) UnhookWindowsHookEx(a);
       if (b != IntPtr.Zero) UnhookWindowsHookEx(b);
-      if (c != IntPtr.Zero) UnhookWinEvent(c);
       line.CompleteAdding();
     }
   }
 
   /// One of our own events. The hooks of other programs come first, because they take time, and then the window in front is looked at: so nothing is left between that and the window but Windows itself.
-  IntPtr Pass(int code, IntPtr message, IntPtr about, bool up) {
+  IntPtr Pass(int code, IntPtr message, IntPtr about, bool up, int place) {
     var said = CallNextHookEx(IntPtr.Zero, code, message, about);
-    if (up || said != IntPtr.Zero || still()) return said;
+    if (up || said != IntPtr.Zero || still(place)) return said;
     Interlocked.Increment(ref late);
     front();
     return new(1);
@@ -159,7 +233,7 @@ sealed class GameEar : IDisposable {
   IntPtr OnKey(int code, IntPtr message, IntPtr about) {
     if (code == 0) {
       var k = Marshal.PtrToStructure<Key>(about);
-      if (k.Extra == mark) { Interlocked.Increment(ref keys); return Pass(code, message, about, (k.Flags & 0x80) != 0); }
+      if (k.Extra == mark) { Interlocked.Increment(ref keys); return Pass(code, message, about, (k.Flags & 0x80) != 0, PlaceOf(k.Virtual, k.Scan, k.Flags)); }
       else if (PlaceOf(k.Virtual, k.Scan, k.Flags) is >= 0 and var place) Put(new((k.Flags & 0x80) != 0 ? "up" : "down", place));   // LLKHF_UP
     }
     return CallNextHookEx(IntPtr.Zero, code, message, about);
@@ -184,7 +258,7 @@ sealed class GameEar : IDisposable {
       var (kind, place) = (int)message switch {
         0x200 => ("move", -1), 0x201 => ("down", 256), 0x202 => ("up", 256), 0x204 => ("down", 257), 0x205 => ("up", 257), 0x207 or 0x20B => ("down", 258), 0x208 or 0x20C => ("up", 258), 0x20A or 0x20E => ("wheel", -1), _ => ("", -1)
       };
-      if (m.Extra == mark) { if (place >= 0) Interlocked.Increment(ref buttons); return Pass(code, message, about, kind == "up"); }
+      if (m.Extra == mark) { if (place >= 0) Interlocked.Increment(ref buttons); return Pass(code, message, about, kind == "up", place); }
       else if (kind == "move") {
         // The pointer has not moved yet, so the difference is the movement, also in a game that puts it back to the middle each time.
         if (GetCursorPos(out var from)) { var n = Math.Abs(m.At.X - from.X) + Math.Abs(m.At.Y - from.Y); if (n > 0) Put(new("move", -1, n)); }
@@ -203,8 +277,6 @@ sealed class GameEar : IDisposable {
   [DllImport("user32.dll", SetLastError = true)] static extern IntPtr SetWindowsHookExW(int kind, Hook hook, IntPtr module, uint thread);
   [DllImport("user32.dll")] static extern bool UnhookWindowsHookEx(IntPtr hook);
   [DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr hook, int code, IntPtr message, IntPtr about);
-  [DllImport("user32.dll")] static extern IntPtr SetWinEventHook(uint first, uint last, IntPtr module, Seen seen, uint process, uint thread, uint how);
-  [DllImport("user32.dll")] static extern bool UnhookWinEvent(IntPtr hook);
   [DllImport("user32.dll")] static extern int GetMessageW(out Post message, IntPtr window, uint first, uint last);
   [DllImport("user32.dll")] static extern bool PeekMessageW(out Post message, IntPtr window, uint first, uint last, uint how);
   [DllImport("user32.dll")] static extern IntPtr DispatchMessageW(ref Post message);
@@ -222,8 +294,27 @@ static class GameWho {
     RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
   internal static readonly Regex Guards = new(@"easy.?anti.?cheat|battl.?eye|^beservice|vanguard|^vgc|^vgk|punkbuster|anti.?cheat|start_protected_game|xigncode|gameguard|nprotect|equ8|mhyprot|faceit|ace.?base", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
-  /// `Wrong`: nothing, or barred, launcher, guarded or administrator.
-  public sealed class About(string app, string file, long started, string wrong) {
+  /// Programs for something else than playing: talk, letters, office, plans, pictures, files, music. gamewire.py has the names that both systems share. All that belongs to Windows itself is known by its
+  /// folder and product.
+  static readonly Regex Others = new(@"\A(?:winword|excel|powerpnt|outlook|olk|hxoutlook|hxcalendarappimm|onenotem?|msaccess|mspub|visio|winproj|lync|(ms-?)?teams|onedrive|skype(app)?|slack|whatsapp(\..*)?|telegram|signal|discord(ptb|canary)?|zoom|cpthost|(cisco)?webex.*|ciscocollabhost|messenger|wechat|weixin|qq|line|viber|element|thunderbird|mailbird|emclient|protonmail.*|proton mail.*|spark|superhuman|evernote|notion.*|obsidian|todoist|linear|jira.*|trello|asana|figma|canva|sketchup|notepad|wordpad|mspaint|paintdotnet|calc(ulatorapp)?|snippingtool|screenclippinghost|microsoft\.photos|photosapp|acrord32|acrobat|foxit.*|sumatrapdf|soffice(\.bin)?|swriter|scalc|simpress|wps|et|wpp|photoshop|illustrator|indesign|lightroom.*|afterfx|adobe.*|gimp.*|inkscape|blender|autocad|acad|spotify|vlc|itunes|applemusic|wmplayer|dropbox|googledrivefs|box|winrar|7zfm|filezilla|winscp|totalcmd(64)?|obs(64)?|docusign.*|qbw|quickbooks.*|whatsapp desktop)\z",
+    RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+  static readonly Regex OthersSay = new(@"Microsoft.? (Office|365|Outlook|Teams|Word|Excel|PowerPoint|OneNote|OneDrive|Access|Project|Visio)|Microsoft.? Windows.? Operating System|LibreOffice|OpenOffice|\bAdobe\b|\bSlack\b|\bWhatsApp\b|\bTelegram\b|\bDiscord\b|\bZoom (Meetings|Workplace)\b|\bWebex\b|\bThunderbird\b|\bSpotify\b",
+    RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+  /// Where the known shops for games put them.
+  static readonly Regex Shelves = new(@"\\(steamapps\\common|Epic Games|GOG Games|GOG Galaxy\\Games|itch\\apps|XboxGames|EA Games|Origin Games|Ubisoft Game Launcher\\games)\\", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+  static readonly Regex Own = new(@"\A" + Regex.Escape(Environment.GetFolderPath(Environment.SpecialFolder.Windows)) + @"\\", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+  internal static bool Other(string program, string about) => Others.IsMatch(program) || OthersSay.IsMatch(about);
+  /// Whether it is a game by its own word, or lies where a shop for games puts them. Its title says nothing about that. Windows has no list of kinds as the Mac has; games of the Xbox app bring a file that says it.
+  internal static bool Game(string path) {
+    if (Shelves.IsMatch(path)) return true;
+    try { return Path.GetDirectoryName(path) is { Length: > 0 } folder && File.Exists(Path.Combine(folder, "MicrosoftGame.config")); }
+    catch (ArgumentException) { return false; }
+  }
+
+  /// `Wrong`: nothing, or barred, launcher, ordinary, guarded or administrator.
+  public sealed class About(string app, string file, long started, string wrong, bool game) {
+    public bool Game => game;
     public string App => app;
     public string File => file;
     public long Started => started;
@@ -241,7 +332,7 @@ static class GameWho {
       var (app, wrong) = Judge(path.ToString(), deep);
       // Windows gives no events of ours to a program with more rights, and its rights are never asked for. That it does not even say how many they are means the same.
       if (wrong == "" && (DesktopTarget.Level(handle) is not { } its || DesktopTarget.Level(GetCurrentProcess()) is not { } ours || its > ours)) wrong = "administrator";
-      return new(app, Path.GetFileName(path.ToString()), (began - 116444736000000000) / 10, wrong);
+      return new(app, Path.GetFileName(path.ToString()), (began - 116444736000000000) / 10, wrong, wrong == "" && Game(path.ToString()));
     }
     finally { CloseHandle(handle); }
   }
@@ -253,7 +344,7 @@ static class GameWho {
     try { var about = FileVersionInfo.GetVersionInfo(path); product = about.ProductName ?? ""; described = about.FileDescription ?? ""; }
     catch (Exception x) when (x is IOException or UnauthorizedAccessException or ArgumentException) { }
     var app = DesktopTarget.Clean(described.Trim() != "" ? described : product.Trim() != "" ? product : program, 100);
-    return (app, DesktopTarget.Barred(program, product + "\n" + described) != null ? "barred" : new[] { program, product, described }.Any(Launchers.IsMatch) ? "launcher" : deep && Guarded(path) ? "guarded" : "");
+    return (app, DesktopTarget.Barred(program, product + "\n" + described) != null ? "barred" : new[] { program, product, described }.Any(Launchers.IsMatch) ? "launcher" : Own.IsMatch(path) || Other(program, product + "\n" + described) ? "ordinary" : deep && Guarded(path) ? "guarded" : "");
   }
 
   /// Whether the game brings a guard against automation. It lies beside the program or in a folder above it, up to the folder that holds all games.
@@ -340,7 +431,9 @@ sealed class GameWindow : IGameWorld {
   GameCapture? capture;
   GameBanner? banner;
   Thread? lookout;
-  bool front, playing;
+  bool front, playing, shut;
+  readonly GameCalm calm = new();
+  GameNews? news;
   volatile bool closed;
   (long Keys, long Buttons) before, want;
   long wantAt;
@@ -381,10 +474,10 @@ sealed class GameWindow : IGameWorld {
       _ = GetWindowThreadProcessId(window, out var process);
       if (Frame(window) is not { } r || !IsIconic(window) && (r.Width < 160 || r.Height < 120)) continue;
       if (!known.TryGetValue((int)process, out var about)) known[(int)process] = about = GameWho.Of((int)process, false);
-      if (about == null || about.Started <= 0 || about.Wrong == "barred") continue;
+      if (about == null || about.Started <= 0 || about.Wrong is "barred" or "ordinary") continue;
       all.Add(new() {
         ["window"] = (long)unchecked((uint)(long)window), ["pid"] = (long)process, ["started"] = about.Started, ["app"] = about.App, ["bundle"] = GameMessages.Short(about.File, 200), ["title"] = DesktopTarget.Title(window), ["bounds"] = Sides(r),
-        ["full"] = screens.Any(s => Math.Abs(s.X - r.X) + Math.Abs(s.Y - r.Y) + Math.Abs(s.Width - r.Width) + Math.Abs(s.Height - r.Height) < 4), ["minimised"] = IsIconic(window), ["role"] = about.Wrong
+        ["full"] = screens.Any(s => Math.Abs(s.X - r.X) + Math.Abs(s.Y - r.Y) + Math.Abs(s.Width - r.Width) + Math.Abs(s.Height - r.Height) < 4), ["minimised"] = IsIconic(window), ["role"] = about.Wrong, ["game"] = about.Game
       });
     }
     return all;
@@ -409,7 +502,11 @@ sealed class GameWindow : IGameWorld {
     var b = new Bound(it, process, thread, handle);
     // Between the look and the handle the program could have ended and its number been given again.
     if (GameWho.Of(process, false)?.Started != started || !There(b) || Frame(it) is not { } r) { GameWho.CloseHandle(handle); return No("gone"); }
-    lock (gate) { bound = b; front = false; sink.Window = it; }
+    lock (gate) {
+      bound = b; front = false; sink.Window = it;
+      calm.Clear();
+      news = new(it, w => { calm.Changed(w == it, GameClock.Now); bell.Set(); }, () => calm.Sign(GameClock.Now));
+    }
     if (lookout == null) { lookout = new(Look) { IsBackground = true, Name = "game lookout", Priority = ThreadPriority.AboveNormal }; lookout.Start(); }
     else bell.Set();
     return ("", "", new() { ["ok"] = true, ["bounds"] = Sides(r), ["front"] = Ready(null) == "" });
@@ -418,18 +515,21 @@ sealed class GameWindow : IGameWorld {
   /// Nothing is approved any more.
   public void Leave() {
     Unwatch();
-    lock (gate) { if (bound is { } b) GameWho.CloseHandle(b.Handle); bound = null; front = false; sink.Window = IntPtr.Zero; }
+    lock (gate) { if (bound is { } b) GameWho.CloseHandle(b.Handle); bound = null; front = false; sink.Window = IntPtr.Zero; news?.Dispose(); news = null; }
   }
 
   static bool There(Bound b) => WaitForSingleObject(b.Handle, 0) == 0x102 && IsWindow(b.Window) && GetWindowThreadProcessId(b.Window, out var owner) != 0 && owner == b.Process;   // WAIT_TIMEOUT: the program still runs
 
-  /// Asked right before each act, and by the lookout without one: "" or gone, locked, front, outside or covered.
+  /// Asked right before each act, and by the lookout without one: "" or gone, locked, front, outside, covered, or soon while a window comes up.
   public string Ready(GameAct? act) {
     lock (gate) {
       if (bound is not { } b || !There(b)) return "gone";
       if (Locked()) return "locked";
-      if (GetForegroundWindow() != b.Window || IsIconic(b.Window)) return "front";
+      var there = GetForegroundWindow() == b.Window && !IsIconic(b.Window);
+      calm.Front(there, GameClock.Now);
+      if (!there) return "front";
       if (act == null) return "";
+      if (act.Kind is "down" or "pulse" or "button" && GameKeys.Codes.TryGetValue(act.Key, out var place) && GameKeys.Does(place) && !calm.Calm(GameClock.Now)) return "soon";
       var points = act.Kind == "point";
       var (at, shown) = GameSink.Now();
       if (!points && act.Kind is not ("button" or "wheel") && !(act.Kind == "move" && shown) && !act.Key.StartsWith("mouse_", StringComparison.Ordinal)) return "";
@@ -449,7 +549,7 @@ sealed class GameWindow : IGameWorld {
       if (closed) return false;
       if (ear is not { Open: true }) {
         ear?.Dispose();
-        ear = new(mark, h => hands.Heard(h), () => bell.Set(), () => sink.Window is var w && w != IntPtr.Zero && GetForegroundWindow() == w);
+        ear = new(mark, h => hands.Heard(h), () => bell.Set(), p => sink.Window is var w && w != IntPtr.Zero && (p < 0 || !GameKeys.Does(p) || calm.Calm(GameClock.Now)) && GetForegroundWindow() == w);
         before = sink.Sent;
         want = (0, 0);
       }
@@ -508,7 +608,8 @@ sealed class GameWindow : IGameWorld {
         var plain = new Throttling { Version = 1, Control = on ? 5u : 0, State = 0 };   // PROCESS_POWER_THROTTLING_EXECUTION_SPEED, IGNORE_TIMER_RESOLUTION: neither
         _ = SetProcessInformation(Process.GetCurrentProcess().Handle, 4, ref plain, Marshal.SizeOf<Throttling>());   // ProcessPowerThrottling. An older Windows does not know it, and does not need it
       }
-      if (!on) Quiet();
+      if (!hands.Minds || closed) Quiet();
+      else if (!on) { }   // the person is still noticed, because another lease of the same yes can follow
       else if (!Listens()) ThreadPool.QueueUserWorkItem(_ => hands.End("deaf"));
     }
     bell.Set();
@@ -548,14 +649,14 @@ sealed class GameWindow : IGameWorld {
       try { Round(); } catch (Exception e) when (e is ExternalException or InvalidOperationException or ArgumentException) { log("game lookout: " + e.GetType().Name); hands.End("gone"); }
       bool none;
       lock (gate) none = bound == null;
-      bell.WaitOne(hands.Live ? 50 : none ? 60_000 : 400);
+      bell.WaitOne(hands.Minds ? 50 : none ? 60_000 : 400);
     }
   }
 
   void Round() {
     Bound? b;
     lock (gate) b = bound;
-    var on = hands.Live;
+    var on = hands.Minds;
     if (b == null) return;
     eyes.Check();
     var why = Ready(null);
@@ -571,7 +672,10 @@ sealed class GameWindow : IGameWorld {
       Leave();
       return;
     }
-    if (why == "locked") { if (on) hands.End("locked"); }
+    // Told without a lease too: the yes may have been given already.
+    var fresh = why == "locked" && !shut;
+    shut = why == "locked";
+    if (shut) { if (on || fresh) hands.End("locked", new() { ["event"] = "slept", ["at"] = GameClock.Now }); }
     else if (changed || on && why != "") {
       Said said = new() { ["event"] = "front", ["is"] = why == "", ["at"] = GameClock.Now };
       if (why != "" && on) hands.End("front", said); else tell(said);
@@ -579,7 +683,7 @@ sealed class GameWindow : IGameWorld {
     if (!on) return;
     bool deaf;
     lock (gate) deaf = Deaf();
-    if (deaf && hands.Live) { hands.End("deaf"); return; }
+    if (deaf && hands.Minds) { hands.End("deaf"); return; }
     hands.Caret(Field(b));
   }
 
@@ -596,8 +700,8 @@ sealed class GameWindow : IGameWorld {
     return t.Caret != IntPtr.Zero ? "caret" : null;
   }
 
-  /// `why`: slept or locked. Windows says it to the window of DENBOX.
-  public void Away(string why) { if (hands.Live) hands.End(why, new() { ["event"] = "slept", ["at"] = GameClock.Now }); }
+  /// `why`: slept or locked. Windows says it to the window of DENBOX. Told whenever a game is chosen, with a lease or without: a yes that came before it is worth nothing after it.
+  public void Away(string why) { bool any; lock (gate) any = bound != null; if (any) hands.End(why, new() { ["event"] = "slept", ["at"] = GameClock.Now }); }
 
   public void Dispose() {
     if (closed) return;

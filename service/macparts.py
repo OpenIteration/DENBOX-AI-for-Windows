@@ -4,7 +4,7 @@ differences are put in there: every copy gets them, and no line of the modules i
 A name without a folder means this folder here, never the current one, which is the data folder."""
 import ctypes, os, pathlib, runpy, subprocess, threading
 
-import webfetch
+import places, webfetch
 
 HERE = pathlib.Path(__file__).resolve().parent
 _run = runpy.run_path
@@ -102,6 +102,7 @@ CHANGED = {
     'weather.py': sky,
     'webpage.py': lambda names: dict(request=lambda url, host, ip: fetched(names, url, host, ip)),
     'research.py': lambda names: dict(get=webfetch.asked(load(HERE / 'webpage.py'))),
+    'rest_files.py': lambda names: dict(os=places.Patient()),   # “Undo” takes away what was written a moment ago
     'turn.py': lambda names: dict(ROOM=4200),   # characters of one page for the model: the conversation has 4,096 tokens here, half of what it has on the Mac
 }
 

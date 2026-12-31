@@ -140,11 +140,12 @@ sealed class GamePlay : IDisposable {
     var was = Interlocked.Read(ref link);
     if (parts is not { } p || was == 0) return;
     p.Hands.End("revoke");
+    p.Hands.Unmind();
     Interlocked.Exchange(ref link, 0);
     bound = false;
     // The window and its pictures are given back in the line of the work, because a picture that is just being taken is waited for.
     // What a new link asks for stands behind it in the same line.
-    Later(work, () => { p.World.Leave(); p.Eyes.Close(); p.Hands.Forget(); });
+    Later(work, () => { p.World.Leave(); p.Eyes.Close(); p.Hands.Forget(); p.World.Playing(); });
   }
 
   static void Later(BlockingCollection<Action> jobs, Action job) { try { jobs.Add(job); } catch (InvalidOperationException) { } }
@@ -189,12 +190,12 @@ sealed class GamePlay : IDisposable {
     if (!p.Backup.Ready()) return No("backup");
     if (p.World.Ready(null) is { Length: > 0 } bar) return No(bar);
     if (p.World.Touched()) return No("person");
-    if (!p.World.Listens()) { p.World.Quiet(); return No("deaf"); }
+    if (!p.World.Listens()) { p.Hands.End("deaf"); p.World.Quiet(); return No("deaf"); }
     var r = p.Hands.Begin(new() {
       Id = Text(q, "lease"), Task = Text(q, "task"), Revision = (int)Whole(q, "revision"), Keys = Places(q, "keys", "buttons"), Long = Places(q, "long"), Axes = [.. Words(q, "axes")], Theirs = Places(q, "theirs"),
       TheirMouse = Whole(q, "their_mouse") == 1, Until = Whole(q, "until_ns"), Hold = Whole(q, "hold_ms") * GameClock.Ms, Rate = (int)Whole(q, "rate"), Step = (int)Whole(q, "step")
     }, p.World.Down());
-    if (!r.ContainsKey("ok")) p.World.Quiet();
+    if (!p.Hands.Minds) p.World.Quiet();
     return r;
   }
 
@@ -213,14 +214,15 @@ sealed class GamePlay : IDisposable {
         var (_, wrong) = Text(q, "path") is { Length: > 0 } path && File.Exists(path) ? GameWho.Judge(path, false) : ("", "");
         reply(new() {
           ["barred"] = wrong == "barred" || DesktopTarget.Barred(Path.GetFileNameWithoutExtension(Text(q, "bundle")), Text(q, "name")) != null, ["launcher"] = wrong == "launcher" || GameWho.Launchers.IsMatch(Text(q, "bundle")) || GameWho.Launchers.IsMatch(Text(q, "name")),
-          ["guarded"] = Text(q, "path") is { Length: > 0 } at && GameWho.Guarded(at)
+          ["guarded"] = Text(q, "path") is { Length: > 0 } at && GameWho.Guarded(at), ["other"] = wrong == "ordinary" || GameWho.Other(Path.GetFileNameWithoutExtension(Text(q, "bundle")), Text(q, "name")),
+          ["game"] = wrong == "" && GameWho.Game(Text(q, "path"))
         });
         return;
       }
       case "bind": {
         if (p.Hands.Live) { no("second"); return; }
         bound = false;
-        p.World.Leave(); p.Eyes.Close(); p.Hands.Forget();
+        p.World.Leave(); p.Eyes.Close(); p.Hands.Forget(); p.Hands.Unmind(); p.World.Playing();
         var (why, last, v) = p.World.Bind(Whole(q, "window"), (int)Whole(q, "pid"), Whole(q, "started"));
         if (why != "") { var refused = new Said { ["refused"] = why }; if (last != "") refused["last"] = last; reply(refused); return; }
         lock (gate) {   // the link can have ended meanwhile, and what it asked for is then given back again

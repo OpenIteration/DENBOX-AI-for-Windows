@@ -56,7 +56,7 @@ static partial class Checks {
     public GameEyes Eyes => eyes;
     public void Attach(GameHands hands, GameEyes eyes, Action<Said> tell) { this.hands = hands; this.eyes = eyes; this.tell = tell; }
     public Said Status() => new() { ["access"] = true, ["listen"] = true, ["screen"] = true, ["hotkey"] = true, ["locked"] = false, ["made"] = true };
-    public List<Said> Windows() => [new() { ["window"] = 7L, ["pid"] = 4242L, ["started"] = 5L, ["app"] = "Boats", ["bundle"] = "boats.exe", ["title"] = "Boats 茶 \"x\"", ["bounds"] = new[] { 0, 0, 960, 540 }, ["full"] = false, ["minimised"] = false, ["role"] = "" }];
+    public List<Said> Windows() => [new() { ["window"] = 7L, ["pid"] = 4242L, ["started"] = 5L, ["app"] = "Boats", ["bundle"] = "boats.exe", ["title"] = "Boats 茶 \"x\"", ["bounds"] = new[] { 0, 0, 960, 540 }, ["full"] = false, ["minimised"] = false, ["role"] = "", ["game"] = true }];
     public (string Why, string Last, Said Said) Bind(long window, int process, long started) => window != 7 || started != 5 ? ("gone", "", []) : process != 4242 ? ("barred", "runs as administrator", []) : ("", "", new() { ["ok"] = true, ["bounds"] = new[] { 0, 0, 960, 540 }, ["front"] = true });
     public void Leave() => Unwatch();
     public string Ready(GameAct? act) => Bar;
@@ -65,7 +65,7 @@ static partial class Checks {
     public HashSet<int> Down() => Held;
     public bool Touched() => Recent;
     public void Playing() => Plays = hands.Live;
-    public void Away(string why) { if (hands.Live) hands.End(why, new() { ["event"] = "slept", ["at"] = GameClock.Now }); }
+    public void Away(string why) { hands.End(why, new() { ["event"] = "slept", ["at"] = GameClock.Now }); }
     public string Watch(int fps) {
       var me = ++painter;
       new Thread(() => {
@@ -187,8 +187,8 @@ static partial class Checks {
     var all = GameKeys.Codes.Keys.ToArray();
     Is(all.All(k => contract.GameAsk($"{{\"id\":1,\"op\":\"act\",\"lease\":\"a\",\"revision\":0,\"seq\":1,\"basis\":1,\"basis_ns\":1,\"kind\":\"down\",\"key\":\"{k}\"}}").Op == "act") && all.Length == 85, "every key has its place", all.Length);
     HashSet<int> Of(string keys) => [.. keys.Split(' ').Select(k => k == "win" ? GameKeys.Wins[0] : GameKeys.Codes[k])];
-    foreach (var k in new[] { "win w", "ctrl alt", "right_ctrl alt x", "alt tab", "alt f4", "right_alt return", "alt space", "alt escape", "ctrl escape", "ctrl space", "shift alt", "ctrl right_shift" }) Is(GameKeys.IsOrder(Of(k)), "an order to Windows: " + k);
-    foreach (var k in new[] { "shift w d", "ctrl c", "alt w", "space w mouse_left", "tab", "f4", "shift f4", "escape" }) Is(!GameKeys.IsOrder(Of(k)), "none: " + k);
+    foreach (var k in new[] { "win w", "ctrl alt", "right_ctrl alt x", "alt tab", "alt f4", "right_alt return", "alt space", "alt escape", "ctrl escape", "ctrl space", "shift alt", "ctrl right_shift", "ctrl c", "ctrl w", "alt w", "right_alt 1", "ctrl mouse_left", "alt up" }) Is(GameKeys.IsOrder(Of(k)), "an order to Windows: " + k);
+    foreach (var k in new[] { "shift w d", "ctrl", "alt", "space w mouse_left", "tab", "f4", "shift f4", "escape" }) Is(!GameKeys.IsOrder(Of(k)), "none: " + k);
     foreach (var (key, scan, flags, want) in new (uint, uint, uint, int)[] { (0x57, 0x11, 0, 0x11), (0x26, 0x48, 1, 0xC8), (0x68, 0x48, 0, 0x48), (0xA1, 0x36, 1, 0x36), (0xA1, 0x36, 0, 0x36), (0xA2, 0x21D, 0, -1), (0xA5, 0x38, 1, 0xB8), (0x57, 0, 0x10, 0x11), (0x26, 0, 0x10, 0xC8), (0x2E, 0, 0x10, 0xD3), (0x68, 0, 0x10, 0x48), (0x5B, 0x5B, 1, 0xDB) })
       Is(GameEar.PlaceOf(key, scan, flags) == want, $"the place of key {key:x} with {scan:x}", GameEar.PlaceOf(key, scan, flags));
     foreach (var (seen, want, what) in new[] { (new Rectangle(7, 0, 466, 393), true, "a window with its edge"), (new Rectangle(0, 0, 480, 400), true, "one without"), (new Rectangle(7, 0, 686, 353), false, "a new width that reaches over the old edge"), (new Rectangle(7, 0, 300, 393), false, "an edge that is too wide") })
@@ -197,7 +197,23 @@ static partial class Checks {
     var off = 0;
     foreach (var wide in new[] { 1024, 1366, 1920, 2560, 3840, 5760 }) for (var x = 0; x < wide; x++) if ((long)GameSink.Share(x, wide) * wide / 65536 != x || GameSink.Share(x, wide) > 65535) off++;
     Is(off == 0, "every point of the screens is met", off);
-    foreach (var (path, want) in new[] { (@"C:\Windows\System32\cmd.exe", "barred"), (@"C:\Windows\regedit.exe", "barred"), (@"C:\nowhere\steam.exe", "launcher"), (@"C:\nowhere\EpicGamesLauncher.exe", "launcher"), (@"C:\nowhere\boats.exe", "") }) Is(GameWho.Judge(path, false).Wrong == want, "what is left alone: " + path, GameWho.Judge(path, false));
+    foreach (var (path, want) in new[] { (@"C:\Windows\System32\cmd.exe", "barred"), (@"C:\Windows\regedit.exe", "barred"), (@"C:\nowhere\steam.exe", "launcher"), (@"C:\nowhere\EpicGamesLauncher.exe", "launcher"), (@"C:\nowhere\boats.exe", ""),
+      (@"C:\Windows\System32\notepad.exe", "ordinary"), (@"C:\nowhere\WINWORD.EXE", "ordinary"), (@"C:\nowhere\Discord.exe", "ordinary"), (@"C:\nowhere\ms-teams.exe", "ordinary"), (@"C:\nowhere\Excelsior.exe", ""), (@"C:\nowhere\Lineage.exe", ""), (@"D:\Windows games\boats.exe", "") }) Is(GameWho.Judge(path, false).Wrong == want, "what is left alone: " + path, GameWho.Judge(path, false));
+    foreach (var (path, want) in new[] { (@"D:\SteamLibrary\steamapps\common\Boats\boats.exe", true), (@"C:\Program Files\Epic Games\Boats\boats.exe", true), (@"C:\XboxGames\Boats\Content\boats.exe", true), (@"C:\nowhere\steamapps boats.exe", false), (@"C:\Games\boats.exe", false), ("", false) }) Is(GameWho.Game(path) == want, "whether a shop for games put it there: " + path);
+    string[] does = ["return", "escape", "backspace", "tab", "space", "f1", "f10", "alt", "right_alt", "mouse_left", "mouse_right", "mouse_middle"];
+    Is(GameKeys.Codes.Where(k => GameKeys.Does(k.Value)).Select(k => k.Key).Except(does).All(k => k.Length == 2 && k[0] == 'f') && does.All(k => GameKeys.Does(GameKeys.Codes[k])), "the keys that do something in every program");
+    // The clock of this one is turned by hand.
+    var calm = new GameCalm();
+    const long ms = GameClock.Ms;
+    Is(!calm.Calm(0), "nothing is calm before a window is in front");
+    calm.Front(true, 1000 * ms); calm.Front(true, 1100 * ms);
+    Is(!calm.Calm(1149 * ms) && calm.Calm(1150 * ms), "it is after a while in front, and looking again does not begin it anew");
+    calm.Sign(1200 * ms);
+    Is(!calm.Calm(1349 * ms) && calm.Calm(1350 * ms), "another window that comes up breaks it for as long");
+    calm.Front(false, 1400 * ms);
+    Is(!calm.Calm(1400 * ms), "not in front, not calm");
+    calm.Front(true, 1500 * ms); calm.Changed(true, 1600 * ms);
+    Is(!calm.Calm(1700 * ms) && calm.Calm(1750 * ms), "a change that nobody saw while it lasted counts, too");
   }
 
   [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr MapViewOfFile(IntPtr memory, uint rights, uint high, uint low, UIntPtr size);
@@ -425,7 +441,8 @@ static partial class Checks {
     Is(GameNo(Act("a", 1, "down", ("key", "w"))) == "" && paper.All is [{ Place: 0x11, Down: true }], "a key goes down");
     Is(GameNo(Act("a", 1, "down", ("key", "w"))) == "held" && GameNo(Act("a", 1, "down", ("key", "s"))) == "key" && GameNo(Act("a", 2, "down", ("key", "shift"))) == "revision", "what does not fit is refused");
     Is(GameNo(Act("a", 1, "pulse", ("key", "alt"), ("ms", 200))) == "" && GameNo(Act("a", 1, "pulse", ("key", "tab"), ("ms", 60))) == "chord", "no order to Windows");
-    world.Bar = "covered"; Is(GameNo(Act("a", 1, "button", ("key", "mouse_left"))) == "covered", "no click on what lies over it"); world.Bar = "";
+    world.Bar = "covered"; Is(GameNo(Act("a", 1, "button", ("key", "mouse_left"))) == "covered", "no click on what lies over it");
+    world.Bar = "soon"; Is(Act("a", 1, "button", ("key", "mouse_left")) is var soon && GameNo(soon) == "covered" && soon.GetProperty("last").ValueEquals("a window is just coming up") && talk.Ask("status").GetProperty("lease").ValueEquals("a"), "nor while a window comes up, and the lease goes on"); world.Bar = "";
     world.Hands.Heard(new("down", GameKeys.Codes["j"]));
     Is(talk.Event("taken") is { } e && e.GetProperty("name").ValueEquals("another key") && talk.Event("released", 5, "taken") != null && paper.All.GroupBy(x => x.Place).All(g => g.Count(x => x.Down) == g.Count(x => !x.Down)), "a key of the person takes over, and is not named", talk.Event("taken"));
     Is(GameNo(Act("a", 1, "down", ("key", "w"))) == "over" && Lease("c", 1, ["w"]) == "again", "afterwards a new yes is needed");
@@ -434,12 +451,27 @@ static partial class Checks {
     talk.Quiet = true;
     Is(talk.Event("released", 5, "silent") != null, "a service that says nothing any more ends it");
     talk.Quiet = false;
+    Is(Lease("d2", 2, ["w"]) == "again", "after that end, too, a new yes is needed");
+    talk.Clear();
+    Is(Lease("h", 3, ["w"]) == "" && GameNo(talk.Ask("revoke", new() { ["why"] = "done" })) == "" && world.Hands.Minds && Lease("h2", 3, ["w"]) == "" && talk.Event("taken", 0) == null, "a lease that DENBOX gave back can be followed by another of the same yes");
+    talk.Ask("revoke", new() { ["why"] = "done" }); talk.Clear();
+    world.Hands.Heard(new("down", GameKeys.Codes["j"])); world.Hands.Heard(new("up", GameKeys.Codes["j"]));
+    string?[] order = talk.Event("released", 5, "taken") == null ? [] : talk.News.Select(x => x.What.GetProperty("event").GetString()).ToArray();
+    Is(order.SequenceEqual(["taken", "released"]) && !world.Hands.Minds, "a key between two of them takes over, too, and is told first", string.Join(" ", order));
+    Thread.Sleep(300);
+    Is(Lease("h3", 3, ["w"]) == "again", "and then a new yes is needed");
+    Is(Lease("i", 4, ["w"]) == "", "a lease in which nothing is held");
+    talk.Quiet = true;
+    var quietly = GameClock.Now;
+    Is(talk.Event("released", 5, "silent") != null, "silence ends that one as well");
+    Is(GameClock.Now - quietly is > 1500 * GameClock.Ms and < 4000 * GameClock.Ms, "after two seconds", (GameClock.Now - quietly) / GameClock.Ms);
+    talk.Quiet = false;
     var look = talk.Ask("look", new() { ["x"] = 0, ["y"] = 0, ["w"] = 1, ["h"] = .5, ["most"] = 400 });
     using (var image = Image.FromStream(new MemoryStream(Convert.FromBase64String(look.GetProperty("png").GetString()!)))) Is(image.Size == new Size(400, 112), "a closer look", image.Size);
     var read = talk.Ask("ocr", new() { ["regions"] = new[] { new[] { 0, 0, 1, .3 } }, ["langs"] = new[] { "en" } }, 60);
     // Windows' recognition comes with a language; a PC without English says so honestly.
     Is(GameNo(read) == "unread" || read.GetProperty("lines").EnumerateArray().Any(l => l.GetProperty("text").GetString()!.Contains("gate 4")), "text in the picture is read, or it is said that it cannot be", read);
-    Is(Lease("e", 3, ["w"]) == "" && GameNo(Act("e", 3, "down", ("key", "w"))) == "", "a lease for the next check");
+    Is(Lease("e", 5, ["w"]) == "" && GameNo(Act("e", 5, "down", ("key", "w"))) == "", "a lease for the next check");
     talk.Close();
     Is(Within(2, () => paper.All.Last() is { Place: 0x11, Down: false }) && GameNo(talk.Ask("status", null, 1)) == "no answer", "the end of the link lets go of every key, and then nobody answers");
     talk.Open();

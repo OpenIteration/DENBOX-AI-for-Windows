@@ -51,6 +51,7 @@ except Exception as e: sys.exit(3 if windows.full(e) else 1)
 sys.exit(bool(damaged or since))'''
 
 
+UNREAD = 'The backup could not be read and unpacked. Check free space, and that the file is still there.' + UNCHANGED
 CLOSED = 'The chats in this backup cannot be opened.' + UNCHANGED
 CRAMPED = 'There is not enough free space to try the chats of this backup. Free some space and try again.' + UNCHANGED
 
@@ -360,8 +361,14 @@ def unpack(path, store, step=lambda *a, **more: None):
         done = True
         return about
     except Refused: raise
-    except (sqlite3.Error, *BROKEN): raise Refused('This file is damaged, or it is not a backup of DENBOX AI.' + UNCHANGED) from None
-    except OSError: raise Refused('The backup could not be read and unpacked. Check free space, and that the file is still there.' + UNCHANGED) from None
+    except (sqlite3.Error, *BROKEN) as e:
+        # For the log, without any name: what it was and where.
+        at = e.__traceback__
+        while at.tb_next: at = at.tb_next
+        print('backup:', type(e).__name__, getattr(e, 'sqlite_errorname', ''), os.path.basename(at.tb_frame.f_code.co_filename), at.tb_lineno, file=sys.stderr, flush=True)
+        if isinstance(e, sqlite3.OperationalError) and hasattr(e, 'sqlite_errorcode') and not spare.damaged(e): raise Refused(UNREAD) from None   # Windows or the disk refused something. That says nothing about the backup
+        raise Refused('This file is damaged, or it is not a backup of DENBOX AI.' + UNCHANGED) from None
+    except OSError: raise Refused(UNREAD) from None
     finally:
         if not done: drop()
 
