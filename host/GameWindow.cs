@@ -143,11 +143,13 @@ sealed class GameEar : IDisposable {
     }
   }
 
-  bool TooLate() {
-    if (still()) return false;
+  /// One of our own events. The hooks of other programs come first, because they take time, and then the window in front is looked at: so nothing is left between that and the window but Windows itself.
+  IntPtr Pass(int code, IntPtr message, IntPtr about, bool up) {
+    var said = CallNextHookEx(IntPtr.Zero, code, message, about);
+    if (up || said != IntPtr.Zero || still()) return said;
     Interlocked.Increment(ref late);
     front();
-    return true;
+    return new(1);
   }
 
   void Think() { foreach (var h in line.GetConsumingEnumerable()) heard(h); }
@@ -157,7 +159,7 @@ sealed class GameEar : IDisposable {
   IntPtr OnKey(int code, IntPtr message, IntPtr about) {
     if (code == 0) {
       var k = Marshal.PtrToStructure<Key>(about);
-      if (k.Extra == mark) { Interlocked.Increment(ref keys); if ((k.Flags & 0x80) == 0 && TooLate()) return new(1); }
+      if (k.Extra == mark) { Interlocked.Increment(ref keys); return Pass(code, message, about, (k.Flags & 0x80) != 0); }
       else if (PlaceOf(k.Virtual, k.Scan, k.Flags) is >= 0 and var place) Put(new((k.Flags & 0x80) != 0 ? "up" : "down", place));   // LLKHF_UP
     }
     return CallNextHookEx(IntPtr.Zero, code, message, about);
@@ -182,7 +184,7 @@ sealed class GameEar : IDisposable {
       var (kind, place) = (int)message switch {
         0x200 => ("move", -1), 0x201 => ("down", 256), 0x202 => ("up", 256), 0x204 => ("down", 257), 0x205 => ("up", 257), 0x207 or 0x20B => ("down", 258), 0x208 or 0x20C => ("up", 258), 0x20A or 0x20E => ("wheel", -1), _ => ("", -1)
       };
-      if (m.Extra == mark) { if (place >= 0) Interlocked.Increment(ref buttons); if (kind != "up" && TooLate()) return new(1); }
+      if (m.Extra == mark) { if (place >= 0) Interlocked.Increment(ref buttons); return Pass(code, message, about, kind == "up"); }
       else if (kind == "move") {
         // The pointer has not moved yet, so the difference is the movement, also in a game that puts it back to the middle each time.
         if (GetCursorPos(out var from)) { var n = Math.Abs(m.At.X - from.X) + Math.Abs(m.At.Y - from.Y); if (n > 0) Put(new("move", -1, n)); }

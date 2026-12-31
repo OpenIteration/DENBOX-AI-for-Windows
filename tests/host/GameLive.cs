@@ -342,11 +342,13 @@ static partial class Checks {
     talk.Ask("revoke", new() { ["why"] = "done" });
 
     // ---- interruptions
-    Console.WriteLine($"{count} random interruptions, seed 7");
+    Console.WriteLine($"{count} random interruptions, seed 7, and 400 times another window in front");
     var dice = new Random(7);
     var asked = 0; var (times, wrong, loud) = (new Dictionary<string, List<double>>(), new List<string>(), 0);
-    for (var n = 0; n < count && wrong.Count < 40; n++) {
-      var kind = GameLiveKinds[n % GameLiveKinds.Length];
+    // After the mixed ones, one kind alone: another window that comes to the front while keys are pressed is the one case in which a press could reach a window that nobody approved.
+    const int Fronts = 400;
+    for (var n = 0; n < count + Fronts && wrong.Count < 40; n++) {
+      var kind = n < count ? GameLiveKinds[n % GameLiveKinds.Length] : "another window in front";
       if (kind == "service silent" && n / GameLiveKinds.Length % 3 != 0) kind = "their other key";
       var scene = kind == "service silent" ? "long press" : new[] { "chord", "steering", "drag", "long press" }[dice.Next(4)];
       void Wrong(string what) => wrong.Add($"{n} {kind}, {scene}: {what}");
@@ -429,7 +431,7 @@ static partial class Checks {
       slot = r.GetProperty("slot").GetInt32();
       at = MapViewOfFile(new IntPtr(long.Parse(r.GetProperty("ring").GetString()!.Substring(7), CultureInfo.InvariantCulture)), 4, 0, 0, UIntPtr.Zero);
     }
-    Is(wrong.Count == 0 && loud == count, $"{loud} interruptions, and no key stayed down", string.Join("\n        ", wrong.Take(20)));
+    Is(wrong.Count == 0 && loud == count + Fronts, $"{loud} interruptions, and no key stayed down", string.Join("\n        ", wrong.Take(20)));
     foreach (var (kind, t) in times.OrderBy(p => p.Key, StringComparer.Ordinal)) Console.WriteLine("        " + GameSpread(kind, t));
     if (times.Count > 0) Console.WriteLine("        " + GameSpread("every kind together", [.. times.SelectMany(p => p.Value)]));
     Console.WriteLine($"        another window in front: asked {asked} times more than once; presses and movements of ours held back at the last moment: {GameEar.Late}");
@@ -464,7 +466,7 @@ static partial class Checks {
 
     var strange = other.All.Where(x => x.Mark == mark).ToArray();
     // Windows gives every key that comes up to the window that is in front then. So the other window can hear that a key was let go, and nothing else.
-    Is(strange.All(x => x.What == "up"), "the window beside it got no key and no movement of ours", string.Join("; ", strange.Where(x => x.What != "up").Take(10).Select(x => $"{x.What} {x.Place}")));
+    Is(strange.All(x => x.What == "up"), "the window beside it got no key and no movement of ours", string.Join("; ", strange.Where(x => x.What != "up").Take(10).Select(x => $"{x.What} {x.Place}")) + $", {strange.Count(x => x.What != "up")} in all");
     Console.WriteLine($"        it heard {strange.Length} of our keys come up, after it had come to the front");
     foreach (var line in log.Distinct()) Console.WriteLine("        log: " + line);
   }
