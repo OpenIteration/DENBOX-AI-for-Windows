@@ -9,6 +9,7 @@ namespace Denbox.Tests;
 /// Games with everything real except the game and the person: two windows of our own, real pictures, real keys through the stream of Windows, real hooks. The person is played with SendInput without our
 /// mark, which is how the app sees another person or program. It takes the keyboard and the mouse of the whole PC, so it runs only on GitHub's own machine (tests/game.ps1):
 ///     Checks.exe --game <folder for results> <how many interruptions>
+///     Checks.exe --game-front there|new <how many times another window comes to the front>   (GameFront.cs)
 /// It cannot show: a real keyboard or mouse, a real game, one that has the screen to itself, a program that runs as administrator beside an app that does not, and a screen that is locked.
 static partial class Checks {
   static bool GameAllowed => Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true" && Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") == "github-hosted";
@@ -16,6 +17,7 @@ static partial class Checks {
   static int GameLive(string[] a) {
     if (!GameAllowed) { Console.WriteLine("This takes the keyboard and the mouse, so it runs only on GitHub's own machine."); return 2; }
     if (a[0] == "--game-window") { Application.Run(new GameField(a[1], int.Parse(a[2], CultureInfo.InvariantCulture))); return 0; }
+    if (a[0] == "--game-front") return GameFronts(a[1], int.Parse(a[2], CultureInfo.InvariantCulture));
     if (a[0] == "--game-player") return GamePlayer(new(long.Parse(a[1], CultureInfo.InvariantCulture)));
     // The banner needs a thread with windows, as in the app; the checks run beside it.
     using var stage = new Form();
@@ -31,9 +33,29 @@ static partial class Checks {
     return bad == 0 ? 0 : 1;
   }
 
-  /// A window that writes down every key and movement it gets, with the mark that the event carries. The game of these checks, and the program beside it that has nothing to do with it.
-  sealed class GameField : Form {
+  /// A window that writes down every key and movement it gets, with the mark that the event carries.
+  class GameNote : Form {
     [DllImport("user32.dll")] static extern IntPtr GetMessageExtraInfo();
+    protected static void Say(string line) { lock (Console.Out) { Console.WriteLine(line); Console.Out.Flush(); } }
+    public override bool PreProcessMessage(ref Message m) => false;   // Tab, Alt and the arrows are keys here and no orders to the window
+
+    protected override void WndProc(ref Message m) {
+      long l = (long)m.LParam;
+      var (what, place) = m.Msg switch {
+        0x100 or 0x104 => ("down", 0), 0x101 or 0x105 => ("up", 0), 0x201 => ("down", 256), 0x202 => ("up", 256), 0x204 => ("down", 257), 0x205 => ("up", 257), 0x207 => ("down", 258), 0x208 => ("up", 258), 0x200 => ("move", 0), 0x20A => ("wheel", (short)((long)m.WParam >> 16)), _ => ("", 0)
+      };
+      if (what != "") {
+        var key = m.Msg < 0x200;
+        if (key) { place = (int)(l >> 16 & 0x7F) | ((l >> 24 & 1) != 0 ? GameKeys.Far : 0); if ((place & 0x7F) == GameKeys.RightShift) place = GameKeys.RightShift; if (what == "down" && (l >> 30 & 1) != 0) what = "repeat"; }
+        Say($"{GameClock.Now} {what} {place} {GetMessageExtraInfo().ToInt64()} {(short)(l & 0xFFFF)} {(short)(l >> 16 & 0xFFFF)}");
+        if (key) return;
+      }
+      base.WndProc(ref m);
+    }
+  }
+
+  /// The game of these checks, and the program beside it that has nothing to do with it.
+  sealed class GameField : GameNote {
     [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(uint process);
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
     readonly TextBox field = new() { Left = 20, Top = 200, Width = 200, Visible = false };
@@ -41,6 +63,7 @@ static partial class Checks {
     string mode = "moving";
     int n;
     bool aims;
+    GameNote? fresh;
 
     public GameField(string name, int x) {
       Text = name;
@@ -57,8 +80,6 @@ static partial class Checks {
       };
     }
 
-    static void Say(string line) { lock (Console.Out) { Console.WriteLine(line); Console.Out.Flush(); } }
-
     void Do(string line) {
       var w = line.Split(' ');
       int Number(int at) => int.Parse(w[at], CultureInfo.InvariantCulture);
@@ -72,27 +93,17 @@ static partial class Checks {
         case "text": said = field.Text.Length.ToString(CultureInfo.InvariantCulture); break;
         case "allow": AllowSetForegroundWindow(0xFFFFFFFF); break;   // ASFW_ANY: the other window may come to the front now
         case "front": SetForegroundWindow(Handle); break;
+        case "new":   // a window that was not there before, and comes to the front at once
+          fresh = new GameNote { Text = "DENBOX new", StartPosition = FormStartPosition.Manual, Bounds = new(240, 200, 360, 200) };
+          fresh.Show(); SetForegroundWindow(fresh.Handle);
+          break;
+        case "done": Application.DoEvents(); fresh?.Close(); fresh = null; break;   // what came for it is written down first
         case "aim": aims = w[1] == "on"; if (aims) Cursor.Hide(); else Cursor.Show(); break;
       }
       Say("did " + w[0] + " " + said);
     }
 
     protected override void OnPaint(PaintEventArgs e) { if (mode == "black") e.Graphics.Clear(Color.Black); else GamePaint(e.Graphics, ClientSize, n, "Bring the parcel to gate 4"); }
-    public override bool PreProcessMessage(ref Message m) => false;   // Tab, Alt and the arrows are keys here and no orders to the window
-
-    protected override void WndProc(ref Message m) {
-      long l = (long)m.LParam;
-      var (what, place) = m.Msg switch {
-        0x100 or 0x104 => ("down", 0), 0x101 or 0x105 => ("up", 0), 0x201 => ("down", 256), 0x202 => ("up", 256), 0x204 => ("down", 257), 0x205 => ("up", 257), 0x207 => ("down", 258), 0x208 => ("up", 258), 0x200 => ("move", 0), 0x20A => ("wheel", (short)((long)m.WParam >> 16)), _ => ("", 0)
-      };
-      if (what != "") {
-        var key = m.Msg < 0x200;
-        if (key) { place = (int)(l >> 16 & 0x7F) | ((l >> 24 & 1) != 0 ? GameKeys.Far : 0); if ((place & 0x7F) == GameKeys.RightShift) place = GameKeys.RightShift; if (what == "down" && (l >> 30 & 1) != 0) what = "repeat"; }
-        Say($"{GameClock.Now} {what} {place} {GetMessageExtraInfo().ToInt64()} {(short)(l & 0xFFFF)} {(short)(l >> 16 & 0xFFFF)}");
-        if (key) return;
-      }
-      base.WndProc(ref m);
-    }
   }
 
   /// One of the two windows, seen from the checks.
@@ -116,11 +127,15 @@ static partial class Checks {
       }) { IsBackground = true }.Start();
       if (!there.Wait(20_000)) throw new InvalidOperationException("no window");
     }
-    public string Tell(string line) {
+    public string Tell(string line) { Order(line); return Answer(); }
+    /// The two halves of Tell, for something that is done meanwhile.
+    public void Order(string line) {
       while (did.TryDequeue(out _)) { }
       process.StandardInput.WriteLine(line); process.StandardInput.Flush();
+    }
+    public string Answer() {
       string? answer = null;
-      return SpinWait.SpinUntil(() => did.TryDequeue(out answer), 5000) ? answer!.Substring(answer!.LastIndexOf(' ') + 1) : throw new InvalidOperationException("no answer to " + line);
+      return SpinWait.SpinUntil(() => did.TryDequeue(out answer), 5000) ? answer!.Substring(answer!.LastIndexOf(' ') + 1) : throw new InvalidOperationException("no answer");
     }
     public (long At, string What, int Place, long Mark, int X, int Y)[] All { get { lock (all) return [.. all]; } }
     public void Dispose() { try { process.Kill(); } catch (InvalidOperationException) { } process.Dispose(); }
