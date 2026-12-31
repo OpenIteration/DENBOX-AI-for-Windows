@@ -459,6 +459,24 @@ class Sessions(Service):
         self.assertIn('not there any more', t.do(action='agent', op='compagain', id=5, turn=999)[0]['dev']['error'])
         self.ask(t, 'Computer use is growing in schools'); t.done()
 
+    def test_a_temporary_chat_leaves_no_words(self):
+        """Every way in which DENBOX AI answers a message itself. After each one the bytes of all files are read, as after a crash at that moment."""
+        t = self.talk(); word = 'Zimtstern'; holding, saved = (getattr(test_answers.Answers, k).__get__(self) for k in ('holding', 'saved')); none = lambda why: self.assertEqual(holding(word), [], why)
+        last = lambda page: next(p for p in page if 'rows' in p)['rows'][-1]; box = lambda row: json.loads(row[8])['win']
+        self.room = t.do(action='new', temp=True)[0]['current']; asks = lambda q: t.do(action='ask', q=q, room=self.room, files=[])
+        q = f'Computer use, type “{word}” into the Title of the card of Bo'; page = asks(q); none('a task in words')
+        self.assertEqual((last(page)[1], box(last(page))['text'], page[-1]['comp']['opened']), (q, q[14:], q[14:]), 'the page has the words')
+        c = Cards(); end = c.drive(self.begin(c, q[14:], t)); none('what came of it'); self.assertIn(word, str(c.did)); row = last(t.do(action='load')); self.assertTrue(row[2].startswith('**'), row); self.assertEqual(box(row)['over'], 1)
+        for op, over in (('compagain', 0), ('compover', 1)):
+            got = t.do(action='agent', op=op, id=4, turn=row[0]); none(op); self.assertEqual((box(last(got))['over'], box(last(got))['text']), (over, q[14:]))
+        c = Cards(); c.session = 's2'; asks(q); self.begin(c, q[14:], t); t.until(lambda p: 'compStep' in p); none('in the middle of it')
+        page = asks(f'Computer use, open {word}'); none('while another task is under way')
+        t.do(action='compStop', session=c.session); c.drive(t); none('stopped')
+        self.assertEqual(last(asks(f'Write {word} in Notepad'))[1], f'Write {word} in Notepad'); none('a program is named')
+        self.assertTrue(last(asks('Close my Secure Folder'))[2].startswith('The Secure Folder')); self.ask(t, f'one {word}'); t.done(); none('an ordinary question after them')
+        self.assertIn(word, test_answers.said(StandIn.asked[-1])[0], 'the model has them, too'); asks(q); t.end(); none('closed'); self.assertEqual(saved(), [])
+        t = self.talk(); none('after a new start'); t.do(action='ask', q=f'Computer use, open {word}', room=self.room, files=[]); self.assertTrue(holding(word), 'an ordinary chat is saved'); t.end()
+
 
 class Ability(Service):
     """The test in the service, and the record of it."""
