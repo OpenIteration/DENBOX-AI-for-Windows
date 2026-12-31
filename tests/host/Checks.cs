@@ -22,7 +22,7 @@ static partial class Checks {
     if (a.Length == 0) { File.WriteAllText("opened.txt", "without a switch"); return 0; }   // it plays PerfLimiter, see Files()
     if (a[0] == "--hold") return Hold(a[1], a[2]);
     if (a[0] == "--answer") return Answer(a[1], a[2], a[3], a[4]);
-    if (a[0] == "--desk") return Desk(a[1], a[2], a[3]);
+    if (a[0] == "--desk") return RealTasks(a[1], a[2], a[3]);
     if (a[0] == "--download") return Fetch(a[1], a[2], a[3], a[4]);
     if (a[0] == "--installer") {   // only what the installer relies on, for installer/check.ps1
       Uninstalling(Path.Combine(folder, "uninstalling"));

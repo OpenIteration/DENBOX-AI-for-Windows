@@ -8,7 +8,7 @@ namespace Denbox.Tests;
 /// engines/desk.ps1 starts this, only on GitHub's machine, as an ordinary user without a network:
 ///     Checks.exe --desk <app folder> <model> <folder for pictures>
 static partial class Checks {
-  static int Desk(string app, string model, string pictures) {
+  static int RealTasks(string app, string model, string pictures) {
     var paths = new Paths(Path.GetFullPath(app), Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "denbox tést"));
     Process? calculator = null, notepad = null;
     try {
