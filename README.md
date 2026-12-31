@@ -51,7 +51,7 @@ systems are in [docs/SUPPORT.md](docs/SUPPORT.md), and how the app is made is in
 
 Your chats are kept on your PC, and the answers of the app's own model are made there. The app goes online to get the model, after you press the button or send a message
 while there is none, and when you open the catalogue of models. Both are at huggingface.co, which then sees your internet address.
-It also goes online to look something up: it asks first and shows what goes out, unless you chose **Always** for that in Preferences, Privacy. The weather comes from open-meteo.com, which gets the name of the place, other things from Wikipedia, Crossref or the page you name.
+It also goes online to look something up: it asks first and shows what goes out, unless you chose **Always** for that in Preferences, Privacy. Also then it asks about words from your files and from earlier messages. The weather comes from open-meteo.com, which gets the name of the place, other things from Wikipedia, Crossref or the page you name.
 Flight mode stops all of it. A connected Ollama or LM Studio gets your question and may pass it on. Cloud models are not part of this version,
 so no question goes to a provider of one. The window is drawn by Microsoft Edge
 WebView2, a part of Windows that can send diagnostic data to Microsoft. More about this is in [SECURITY.md](SECURITY.md).

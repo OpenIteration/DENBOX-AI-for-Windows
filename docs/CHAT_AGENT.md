@@ -14,7 +14,9 @@ New in 0.4.0. There is one place to begin: the message box. You write as always.
 | Give these files better names | “Do the rest” opens in the message: you show one, and it makes named copies of the others. |
 | Explain how search engines work | A plain answer, as before. |
 
-“Don't go online” in a message is kept before anything goes out, also the look-up of a name. Temporary chats and legal cases are never looked up. Preferences, Privacy has **Ask first**, **Always** and **Never**.
+Before a search goes out, DENBOX AI asks about words that stand earlier in the chat and neither in your message nor in what the web brought, and about every word that is not yours once something private was in the chat. Usual words, short dates, translations and other spellings are not checked in this way. The same goes for the address of a link, except for the first five results of a search. Known kinds of keys, long random words and what you clearly call a password are not searched for; other languages and unusual wordings can be missed.
+
+“Don't go online” in a message is kept before anything goes out, also the look-up of a name. If a message may as well only speak of the internet (“find me a radio without internet”), DENBOX AI asks first, also with **Always**. English and German are understood best, and an unusual wording can be missed: **Never** is the sure way. Temporary chats and legal cases are never looked up. Preferences, Privacy has **Ask first**, **Always** and **Never**.
 
 **Without a connection** it says “There is no internet connection”, offers to answer without it, and goes on when the connection is back. The sign below the message box shows how fast DENBOX AI uses the internet and which address it is at. The plane beside it is flight mode, for DENBOX AI only.
 

@@ -22,13 +22,21 @@ The installer shows them first; the ZIP has them as `TERMS.txt`.
 
 These problems are in v0.4.0 only. The first two matter most if Preferences, Privacy has **Always** for looking things up. With **Ask first**, the default, you saw the words before the first search of a message.
 
-- **Files and documents in a chat.** After a further message, words from an attached file in the same chat could go into a search without the question that is asked for private things. For answers from Knowledge, and for files in chats that came from the Mac app, this could happen at once. Now everything of yours in the whole chat counts, however long ago.
-- **Access keys.** Something in a message that looks like an access key could go into a search. Now such a search is refused.
-- **“Do not go online.”** Several ways of saying this were not understood, in English and in German, and some questions that only speak of having no internet were taken for it. Both are better now. It is still a list of wordings: the sure way is **Never** in Preferences, Privacy.
+- **Files and documents in a chat.** After a further message, words from an attached file in the same chat could go into a search without the question that is asked for private things. For answers from Knowledge, and for files in chats that came from the Mac app, this could happen at once.
+  Now everything of yours in the whole chat counts, however long ago, also when the message with the file was deleted, is shown in another version, or came with an imported chat. And whatever is noted about a chat, a word of a search that stands earlier in it, and neither in your message nor in what the web brought, is asked about first. Usual words, short dates, translations and other spellings are not checked in this way.
+- **Access keys and passwords.** A key or a password in a message could go into a search. Now a search with a known kind of key, a long random word, or something that you clearly call a password, a PIN, a key or a recovery phrase is not made, also if only a part of it is in there.
+- **“Do not go online.”** Several ways of saying this were not understood, in English and in German, and some questions that only speak of having no internet were taken for it. Now there are three outcomes:
+  a command to DENBOX AI (“work offline”, “no web search please”) means that nothing is looked up, and the answer says so. What you say about yourself or a thing (“I never shop online”) is no command. Where it may be either (“find me a radio without internet”), DENBOX AI asks before it looks, also with **Always**.
+  It is still a list of wordings, so other languages and unusual ones can be missed: the sure way is **Never** in Preferences, Privacy.
 - **Temporary chats.** If you asked there for a task in another program, that message and what came of the task stood in the history on your disk until you left the chat. Now they stay in memory, as all other messages of a temporary chat.
 
-If you had **Always** on and private things in such a chat, words from them may have reached Wikipedia or Crossref. What was sent cannot be called back. If an access key was in such a message, make a new one where it came from.
+If you had **Always** on and private things in such a chat, words from them may have reached Wikipedia or Crossref. What was sent cannot be called back. If an access key or a password was in such a message, make a new one where it came from.
 For temporary chats there is nothing to do: the messages were removed when you left the chat, or at the next start.
+
+**What can still be missed:** a password or a PIN that nothing clearly calls one, also in another language or an unusual wording, a short random password, usual words, short dates, a word that the model translated, spelled or wrote in another way, and an unusual order to stay offline.
+In a check on the Mac with 48 new sentences, 11 such orders were still missed, for example “No surfing, please”. The file that decides this is the same here.
+
+With **Always**, DENBOX AI now asks at other moments, and in some chats more often: when a search holds words of earlier messages, and when your message may ask for no lookup. Chats in which v0.4.0 looked something up ask more often, because it did not note whether that was private. Some ordinary long numbers, such as an ISBN, are not searched for either.
 
 ## What it can do
 
@@ -153,7 +161,7 @@ DENBOX AI itself needs no administrator. Installing Microsoft's Redistributable,
 - The 3D workspace needs WebGL 2 from Microsoft Edge WebView2. It opened on GitHub's Windows Server, which has no graphics card. How fast it is there or on a PC was not measured.
 - Some texts still speak of things that only the Mac has.
 - On a PC that reaches the internet only through the proxy of a company, nothing can be looked up.
-- “Do not go online” is known by its wording, so an unusual one can be missed, and it holds for its own message only. **Never** in Preferences, Privacy is the sure way.
+- “Do not go online” is known by its wording, best in English and German, so an unusual one can be missed (see “Corrected”), and it holds for its own message only. **Never** in Preferences, Privacy is the sure way.
 - While something is looked up, a second message has to wait. DENBOX AI says so, and keeps what you wrote.
 - Ollama and LM Studio were tried with made-up servers only.
 - Restore only backups that you made yourself.

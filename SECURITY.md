@@ -14,12 +14,13 @@ There are previews only, and only the newest one gets corrections. Nothing is si
 
 These problems are in 0.4.0 only. Please update.
 
-- **Looking things up from a chat with your files.** Affected: Preferences, Privacy lets DENBOX AI always look things up, and there was an attached file or an answer from Knowledge in the same chat, also in a chat that came from the Mac app.
+- **Looking things up from a chat with your files.** Affected: Preferences, Privacy lets DENBOX AI always look things up, and there was an attached file or an answer from Knowledge in the same chat, also in a chat that came from the Mac app, or after the message with the file was deleted.
   Words from it could go out with a search to Wikipedia and Crossref without the question that is asked for private things. With **Ask first**, the default, you saw the words before the first search of a message. What was sent cannot be called back.
-- **Access keys in a message.** Affected: you wrote or pasted one into a message that was looked up. It could go out with the search. Make a new key where it came from.
-- **“Do not go online.”** Affected: you wrote this in a message, and DENBOX AI looked something up all the same. More wordings are understood now; **Never** in Preferences, Privacy is the sure way.
+- **Access keys in a message.** Affected: you wrote or pasted one into a message that was looked up. It could go out with the search, and so could a password that you wrote there. Make a new one where it came from. Known kinds of keys, long random words, and what you clearly call a password, a PIN or a key are not searched for now.
+- **“Do not go online.”** Affected: you wrote this in a message, and DENBOX AI looked something up all the same. More wordings are understood now, and where a message may only speak of the internet, DENBOX AI asks before it looks. Other languages and unusual wordings can still be missed; **Never** in Preferences, Privacy is the sure way.
 - **Temporary chats.** Affected: in a temporary chat you asked for a task in another program. That message, and what came of the task, stood in the history on your disk while the chat was open; other messages did not.
   They were removed when you left the chat, or at the next start if DENBOX AI had ended without that. There is nothing to do after the update, but whoever could read your disk meanwhile could read them.
+- **What can still be missed.** A password or a PIN that nothing clearly calls one, also in another language or an unusual wording, a short random password, usual words, short dates, a word that the model translated, spelled or wrote in another way, and an unusual order to stay offline.
 
 ## What the app is designed to do
 
