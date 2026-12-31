@@ -41,8 +41,9 @@ static partial class Checks {
 
     protected override void WndProc(ref Message m) {
       long l = (long)m.LParam;
+      // The second press of a double click is a message of its own (0x203, 0x206, 0x209).
       var (what, place) = m.Msg switch {
-        0x100 or 0x104 => ("down", 0), 0x101 or 0x105 => ("up", 0), 0x201 => ("down", 256), 0x202 => ("up", 256), 0x204 => ("down", 257), 0x205 => ("up", 257), 0x207 => ("down", 258), 0x208 => ("up", 258), 0x200 => ("move", 0), 0x20A => ("wheel", (short)((long)m.WParam >> 16)), _ => ("", 0)
+        0x100 or 0x104 => ("down", 0), 0x101 or 0x105 => ("up", 0), 0x201 or 0x203 => ("down", 256), 0x202 => ("up", 256), 0x204 or 0x206 => ("down", 257), 0x205 => ("up", 257), 0x207 or 0x209 => ("down", 258), 0x208 => ("up", 258), 0x200 => ("move", 0), 0x20A => ("wheel", (short)((long)m.WParam >> 16)), _ => ("", 0)
       };
       if (what != "") {
         var key = m.Msg < 0x200;

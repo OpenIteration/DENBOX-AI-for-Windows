@@ -127,7 +127,7 @@
     // The agent's questions and the Secure Folder have their fields in an object of their own; the bridge takes only plain ones.
     if (text.startsWith('{"action":"agent"')) {
       const {op, id, args} = JSON.parse(text), m = {action: 'agent', op, id}
-      for (const k of ['ask', 'ok', 'always', 'note', 'on', 'run', 'turn', 'n', 'to']) if (args?.[k] !== undefined && args[k] !== null) m[k] = args[k]
+      for (const k of ['ask', 'ok', 'always', 'note', 'on', 'run', 'turn', 'n', 'to', 'text']) if (args?.[k] !== undefined && args[k] !== null) m[k] = args[k]
       if (typeof args?.id === 'string') m.ref = args.id
       text = JSON.stringify(m)
     }

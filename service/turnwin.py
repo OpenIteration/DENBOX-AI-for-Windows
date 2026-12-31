@@ -4,12 +4,14 @@ what is different here: the one model of answers.py, the first thread of the ser
 One thing at a time: while a message is looked up, `Lookup` stands in answers.job, so no other answer begins, and Stop, sleep and the end reach it like an answer."""
 import base64, json, os, pathlib, queue, re, runpy, sqlite3, sys, threading, traceback, types
 
-import answers, contract, engine, files, flight, folder, guard, macparts, memory, offline, orders, places, vault
+import answers, backends, contract, engine, files, flight, folder, gamewin, gamewire, guard, macparts, memory, offline, orders, places, routes, vault
 
 # macparts changes how these are loaded
-AGENTS, ROOM, BROWSE, PUBLIC, SAID = (runpy.run_path(str(macparts.HERE / n)) for n in ('agent.py', 'turnroom.py', 'browse.py', 'publicweb.py', 'said.py'))
+AGENTS, ROOM, BROWSE, PUBLIC, SAID, GAMES = (runpy.run_path(str(macparts.HERE / n)) for n in ('agent.py', 'turnroom.py', 'browse.py', 'publicweb.py', 'said.py', 'gameroom.py'))
 TURN, GATE, WORK = ROOM['TURN'], ROOM['WORK']['GATE'], ROOM['WORK']
 SLOW = 8        # seconds that a stopped lookup may take to end before the PC sleeps or the app closes
+PLAYED = 'DENBOX AI closed while it was working in a game. It lets go of every key when that happens. I do not know how far the game got or whether it saved, so look at it first. Nothing goes on by itself.'
+NEEDS_OWN = 'For a game I need a model that runs in DENBOX AI itself, because pictures and words of the game stay on this PC. Choose a model file in Preferences, Model.'
 LOST = 'This could not be looked up. Send the message again.'
 
 
@@ -142,8 +144,8 @@ class Folder(folder.Folder):
 
 class Chat:
     """Between the service and the shared modules. Everything but Mind.said and the thread of a turn runs on the first thread."""
-    def __init__(self, store, later, answers_, desk, web=None, window=None, line=None, keys=None, show=None):
-        """The last five are for tests. show: draws a page of the browser window for the person."""
+    def __init__(self, store, later, answers_, desk, web=None, window=None, line=None, keys=None, show=None, play=None, player=None, wire=None, names=None):
+        """play: the way to a game window (gamewin.Door). The others after desk are for tests. show: draws a page of the browser window for the person."""
         self.store, self.later, self.answers, self.desk = store, later, answers_, desk
         self.closed, self.first, self.resting, self.offers, self.queued, self.over = False, threading.get_ident(), False, {}, None, queue.SimpleQueue()
         AGENTS['Agent'].start.__globals__['traceback'] = ROOM['Turns'].start.__globals__['traceback'] = QUIET
@@ -153,9 +155,12 @@ class Chat:
         self.safe = Folder(pathlib.Path('secure').resolve(), self, lambda reason: True) if keys is None else folder.Folder(pathlib.Path('secure').resolve(), keys, lambda reason: True)   # no question who is there: Windows has asked that when the person signed in, and the page says so
         web, window = web or (lambda: PUBLIC['Web']()), window or (lambda: BROWSE['Window'](lambda e: None, quiet=True))
         self.turns = ROOM['Turns'](self.agent, AGENTS, web, window, BROWSE, lambda: store.prefs, store.setting, self.link, model=self.mind, grounded=lambda: bool(flight.refused('D4')), folder=self.safe, **(dict(line=line) if line else {}))
+        names = names or gamewin.Names(play or gamewin.Door(), lambda: bool(self.games.live))
+        self.games = GAMES['Games'](self.agent, self.turns, GATE, vars(gamewire), wire or (lambda told: gamewin.wire(play, told) if play else None), names, player=player, playing=names.playing)   # a message about a game: one yes, one running line. It joins `turns` by itself
+        GAMES['Games'].start.__globals__['traceback'] = QUIET
         for run, turn in store.runs().items():   # what was under way when the app ended is told in its message
             row = store.db.execute("select id from turns where id=? and (response is null or response like 'Interrupted.%')", (turn,)).fetchone()
-            if row and (one := self.agent.one(run)): self.write(row[0], one['answer'] or 'DENBOX AI closed before this message was answered.', dict(run=run, mode=one['mode'], state='interrupted', steps=len(one['steps']), noted=AGENTS['noted'](one['mode'], 'interrupted', one['steps'], [])))
+            if row and (one := self.agent.one(run)): self.write(row[0], PLAYED if self.agent.journal.played(run) else one['answer'] or 'DENBOX AI closed before this message was answered.', dict(run=run, mode=one['mode'], state='interrupted', steps=len(one['steps']), noted=AGENTS['noted'](one['mode'], 'interrupted', one['steps'], [])))
 
     # the key store, opened only when the folder is used: folder.py calls these
     def get(self): return Keys().get()
@@ -249,6 +254,36 @@ class Chat:
         self.answers.job = Lookup(self, job.room, job.turn)
         return [self.store.packet(), *pages]
 
+    # ---- a message about a game
+    def wish(self, q):
+        """What this message wants of a game, if DENBOX has to do something for it (gameroom.py), or None: every other message, also one that asks something about a game."""
+        return None if self.store.prefs.get('comporder') == 'Off' or self.answers.temporary(self.store.current) else self.games.wish(q, self.store.current)
+
+    def model(self, pick):
+        """The model of the open chat: ((its file, the size of the conversation), its name, ''), or why there is none."""
+        a, no = self.answers, lambda why: (None, '', why)
+        v = a.models(); way = routes.decide(self.store.db, self.store.current, v, pick)
+        if way['why']: return no(way['why'])
+        try: entry = backends.chosen('text') if way['key'] == (v['active'] or {}).get('key', '') else a.record(way['key'])
+        except backends.EngineError as e: return no(str(e))
+        if 'path' not in entry: return no(NEEDS_OWN)
+        context, said = memory.plan(memory.look(entry['path']), a.loaded.holds())
+        if a.loaded.ready(entry['path']) and a.loaded.context > context: context = a.loaded.context   # it is there already
+        return ((entry['path'], context), way['name'], '') if context else no(said)
+
+    def plays(self, turn, wish, pick=None):
+        """The message `turn` goes on as one about a game. What cannot be is said there at once; else a card asks, and nothing is pressed before its yes. Pages."""
+        says = self.games.facts(wish)
+        if not says:
+            self.using, name, says = self.model(pick)
+            if not says:
+                try: _, pages = self.pages(lambda: self.games.start(turn, wish, {}, name))
+                except Problem as e: self.store.db.rollback(); says = str(e)
+                else:
+                    self.answers.job = Lookup(self, self.store.current, turn)
+                    return [self.store.packet(), *pages]
+        return self.write(turn, says, self.games.unbegun(wish, says))
+
     def ends_now(self):
         """A lookup is over: its answer is saved in the message."""
         try: run, answer, state = self.over.get_nowait()
@@ -309,7 +344,7 @@ class Chat:
                     note, left = folder.out(note)
                     if left: self.queued.append(dict(notice=folder.leftout(left)))
                 return self.agent.decide(x.get('ask'), x.get('ok') is True, x.get('always') is True, note)
-            if op in ROOM['OPS']: return self.turns.do(op, dict({k: x[k] for k in ('run', 'turn', 'n', 'to') if x.get(k) is not None}, **(dict(id=x['ref']) if x.get('ref') else {})))
+            if op in ROOM['OPS']: return self.turns.do(op, dict({k: x[k] for k in ('run', 'turn', 'n', 'to', 'text') if x.get(k) is not None}, **(dict(id=x['ref']) if x.get('ref') else {})))
             raise Problem('This is not available on Windows.')
         try: v, pages = self.pages(do)
         except (Problem, KeyError, ValueError, TypeError) as e: return self.reply(id, error=str(e) if isinstance(e, Problem) else 'That is not there any more.')

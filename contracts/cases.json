@@ -1,6 +1,9 @@
 {
  "about": "Shared by the C# and the Python tests. page: what the page sends. request: host to service, with the last number seen. answer: service to host. trips: one page message on its whole way, sent in this order to a new, empty store. game: lines about a game, ask to the host and said from it; the host does not say why it refuses one, so there only ok counts. %PAD% stands for pad times the letter a.",
  "page": [
+  {"name": "the person takes the controls of a game back", "text": "{\"action\":\"agent\",\"op\":\"gamemine\",\"id\":4}", "expect": "ok"},
+  {"name": "words that are written while a game is played", "text": "{\"action\":\"agent\",\"op\":\"gamesaid\",\"id\":5,\"text\":\"I’ve got this part\"}", "expect": "ok"},
+  {"name": "the words are no text", "text": "{\"action\":\"agent\",\"op\":\"gamesaid\",\"id\":5,\"text\":7}", "expect": "field"},
   {"name": "the panel for a task in a window", "text": "{\"action\":\"compControl\",\"op\":\"open\"}", "expect": "ok"},
   {"name": "a task in a window", "text": "{\"action\":\"compControl\",\"op\":\"start\",\"task\":\"Press Seven\",\"target\":\"w1\",\"model\":\"\"}", "expect": "ok"},
   {"name": "the page names the program of a task", "text": "{\"action\":\"compControl\",\"op\":\"start\",\"task\":\"x\",\"target\":\"w1\",\"app\":\"Calculator\"}", "expect": "field"},

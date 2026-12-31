@@ -225,8 +225,9 @@ sealed class MainWindow : Form {
     };
 
     core.SetVirtualHostNameToFolderMapping(Policy.Host, paths.Web, CoreWebView2HostResourceAccessKind.Deny);
-    using var reader = new StreamReader(typeof(MainWindow).Assembly.GetManifestResourceStream("adapter.js")!);
-    await core.AddScriptToExecuteOnDocumentCreatedAsync(reader.ReadToEnd().Replace("'PAGE'", $"'{Policy.Page}'"));
+    static string Part(string name) { using var reader = new StreamReader(typeof(MainWindow).Assembly.GetManifestResourceStream(name)!); return reader.ReadToEnd(); }
+    await core.AddScriptToExecuteOnDocumentCreatedAsync(Part("adapter.js").Replace("'PAGE'", $"'{Policy.Page}'"));
+    await core.AddScriptToExecuteOnDocumentCreatedAsync(Part("games.js").Replace("'PAGE'", $"'{Policy.Page}'"));
   }
 
   void FromPage(object? sender, CoreWebView2WebMessageReceivedEventArgs e) {

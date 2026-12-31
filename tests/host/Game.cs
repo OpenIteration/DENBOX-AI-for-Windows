@@ -440,7 +440,7 @@ static partial class Checks {
     Thread.Sleep(60);
     Is(GameNo(Act("a", 1, "down", ("key", "w"))) == "" && paper.All is [{ Place: 0x11, Down: true }], "a key goes down");
     Is(GameNo(Act("a", 1, "down", ("key", "w"))) == "held" && GameNo(Act("a", 1, "down", ("key", "s"))) == "key" && GameNo(Act("a", 2, "down", ("key", "shift"))) == "revision", "what does not fit is refused");
-    Is(GameNo(Act("a", 1, "pulse", ("key", "alt"), ("ms", 200))) == "" && GameNo(Act("a", 1, "pulse", ("key", "tab"), ("ms", 60))) == "chord", "no order to Windows");
+    Is(GameNo(Act("a", 1, "pulse", ("key", "alt"), ("ms", 200))) == "chord" && paper.All is [{ Place: 0x11, Down: true }], "no order to Windows: Alt with another key");
     world.Bar = "covered"; Is(GameNo(Act("a", 1, "button", ("key", "mouse_left"))) == "covered", "no click on what lies over it");
     world.Bar = "soon"; Is(Act("a", 1, "button", ("key", "mouse_left")) is var soon && GameNo(soon) == "covered" && soon.GetProperty("last").ValueEquals("a window is just coming up") && talk.Ask("status").GetProperty("lease").ValueEquals("a"), "nor while a window comes up, and the lease goes on"); world.Bar = "";
     world.Hands.Heard(new("down", GameKeys.Codes["j"]));

@@ -10,7 +10,7 @@ the window shows, never from what the model says:
   declined   the owner said no
 The record holds no typed text, only its length. It stays on this Mac.
 """
-import contextlib, hashlib, json, os, pathlib, posixpath, re, runpy, threading, time, unicodedata, urllib.parse
+import contextlib, hashlib, json, math, os, pathlib, posixpath, re, runpy, secrets, threading, time, unicodedata, urllib.parse
 
 P = pathlib.Path
 FOLDER = 'agent-journal'
@@ -186,6 +186,11 @@ class Journal:
                     out[v['key']].update({k: v.get(k) for k in ('state', 'evidence', 'took')})
         return list(out.values())
 
+    def played(self, run):
+        """Whether keys were allowed in a game for this task, which has no steps of its own."""
+        try: return '"what": "play"' in self.file(run).read_text(errors='replace')
+        except OSError: return False
+
     def open_end(self, run):
         """The last step, if nothing was written about its result."""
         steps = self.steps(run)
@@ -329,6 +334,185 @@ class Gate:
     def note(self, **line):
         if self.journal:
             self.journal.write(self.run, **line)
+
+
+# ---- a game. A permission of its own kind: one yes for one bounded session of playing, and good for nothing else
+GAMEKEYS = frozenset('a b c d e f g h i j k l m n o p q r s t u v w x y z 0 1 2 3 4 5 6 7 8 9 f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 pad_0 pad_1 pad_2 pad_3 pad_4 pad_5 pad_6 pad_7 pad_8 pad_9 up down left right space return escape tab backspace shift right_shift ctrl right_ctrl alt right_alt '
+                 'comma period slash semicolon quote minus equals left_bracket right_bracket backslash grave'.split())   # the names of gamewire.py (tests/test_play.py compares them). The command key is not among them
+AXES, CLICKS = ('mouse_x', 'mouse_y', 'wheel', 'pointer'), ('mouse_left', 'mouse_right', 'mouse_middle')
+CEILING = dict(minutes=15, hold_ms=250, rate=60, step=200, tries=10)   # nothing that is asked for, or said yes to, goes beyond these
+# What proves that such an end was reached: a sign of the first kind, and one of the second that agrees with it. Kinds of the verifier of gameplay.py; what a model, a guide or a page says is none of them.
+PROOF = dict(result=[['result'], ['objective', 'calm', 'parked', 'counter', 'board']], checkpoint=[['checkpoint', 'objective'], ['zone', 'counter', 'checkpoint', 'parked', 'objective']], zone=[['zone'], ['parked', 'objective', 'calm']], landed=[['landed'], ['calm', 'counter', 'zone', 'result']], solved=[['result'], ['board', 'calm', 'objective', 'counter']])
+SLEPT = 3   # seconds that the clock on the wall may run ahead of ours before it counts as sleep
+
+
+class Play:
+    """One yes for one session in one game: this program, this start of it, this window, these keys and axes, these skills, so many minutes and tries, and what may be saved. It gives leases to the native helper, and only those: it has no
+    permit() and no effect(), so it can never press a button in an ordinary app, and a Gate can never give a lease. Every end, for whatever reason, is for good: going on takes a new yes. Letting go of the keys is never refused, and never waits for this."""
+    BOUND = ('window', 'pid', 'started', 'app')
+    ENDS = ('verified', 'failed', 'unknown', 'stopped')
+
+    def __init__(self, stop, journal=None, run=0, clock=time.monotonic, engine='Game', wall=None):
+        self.stop, self.journal, self.run, self.clock, self.engine = stop, journal, run, clock, engine; self.wall, self.ahead = wall or clock, 0; self.held, self.holding = {}, threading.Lock()   # holding: only for the keys that may be down, and never while something is written down
+        self.scope = self.lease = self.over = None; self.shut = False; self.n = self.revision = 0; self.tried = {}; self.lock = threading.RLock()
+
+    @staticmethod
+    def plan(target, keys=(), axes=(), buttons=(), skills=(), minutes=10, tries=3, saves='no', long_keys=(), hold_ms=250, rate=60, step=0, theirs=(), their_mouse=False, kept=(), ends_at='result', words='', proof=None):
+        """The scope as it stands on the card. Refuses what is not a plain key, axis or button, and cuts nothing off in silence. theirs, their_mouse: what the person goes on using themselves; it is never pressed for them. kept: the same by the names of the controls,
+        whose keys may only be known later. ends_at, words: where it ends, and what the person said the screen shows then; proof: what counts as that, from the table above."""
+        whole = lambda v: type(v) is int and v > 0
+        if not isinstance(target, dict) or not all(whole(target.get(k)) for k in ('window', 'pid', 'started')) or not isinstance(target.get('app'), str) or not target['app'].strip(): raise Refused('The game window is not known for sure, so nothing can be pressed in it.')
+        if any(isinstance(v, (str, bytes)) for v in (keys, axes, buttons, long_keys, theirs, skills, kept)): raise Refused('The controls have to be named one by one.')
+        keys, axes, buttons, long_keys, theirs, skills, kept = (list(dict.fromkeys(map(str, v))) for v in (keys, axes, buttons, long_keys, theirs, skills, kept)); their_mouse = bool(their_mouse) or 'camera' in kept
+        if bad := [k for k in keys + long_keys + theirs if k not in GAMEKEYS] + [a for a in axes if a not in AXES] + [b for b in buttons if b not in CLICKS] + [k for k in kept if not re.fullmatch('[a-z_]{1,30}', k)]: raise Refused('This is not a control that can be allowed: %s.' % ', '.join(bad))
+        if bad := [k for k in long_keys if k not in keys]: raise Refused('Only a key that is allowed can be held for longer: %s.' % ', '.join(bad))
+        if both := [k for k in keys if k in theirs] + (axes + buttons if their_mouse else []): raise Refused('This stays with you, so it cannot be allowed: %s.' % ', '.join(both))
+        if not keys + axes + buttons or not all(s.strip() for s in skills) or not skills: raise Refused('Nothing to press, or nothing to do, was named.')
+        if type(minutes) not in (int, float) or not 0 < minutes <= CEILING['minutes']: raise Refused('More than allowed: minutes.')
+        for name, v in (('tries', tries), ('hold_ms', hold_ms), ('rate', rate), ('step', step)):
+            if type(v) is not int or not (name != 'step' or bool(axes)) <= v <= CEILING[name]: raise Refused('More than allowed: %s.' % name)
+        if ends_at not in PROOF or not isinstance(words, str) or len(words) > 80 or proof not in (None, PROOF[ends_at]): raise Refused('It is not clear where it ends.' if ends_at not in PROOF else 'That is not a permission of this kind.')
+        if saves not in ('no', 'game itself'): raise Refused('What happens to saves is not clear.')   # saving or loading by hand is never part of a yes
+        return dict(target={k: target[k] for k in Play.BOUND}, keys=keys, axes=axes, buttons=buttons, long_keys=long_keys, skills=skills, minutes=minutes, tries=tries, saves=saves, hold_ms=hold_ms, rate=rate, step=step, theirs=theirs, their_mouse=their_mouse, kept=kept, ends_at=ends_at, words=words, proof=json.loads(json.dumps(PROOF[ends_at])))
+
+    @staticmethod
+    def mark(scope): return hashlib.sha256(json.dumps(scope, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+    def allow(self, scope, shown):
+        """After the person pressed the button of the card. shown: mark() of what stood on it."""
+        with self.lock:
+            if self.scope or self.over: raise Refused('This permission was used already. Ask again.')
+            if self.stop.is_set(): raise Refused('Stopped.')
+            if shown != self.mark(scope): raise Refused('That is not what the card showed. Ask again.')
+            try: same = self.plan(**scope) == scope
+            except TypeError: same = False
+            if not same: raise Refused('That is not a permission of this kind.')   # it did not come from plan(), so its bounds were never checked
+            self.note(what='play', state='allowed', scope=scope); self.scope, self.until = json.loads(json.dumps(scope)), self.clock() + scope['minutes'] * 60; self.ahead = self.wall() - self.clock(); self.revision = 1
+
+    def why(self):
+        """Why nothing may be pressed now, or ''."""
+        if self.stop.is_set(): return 'Stopped.'
+        if self.over: return self.over
+        if not self.scope: return 'There is no yes for this game.'
+        gap = self.wall() - self.clock(); self.ahead = min(self.ahead, gap)   # set back: from there on
+        if gap - self.ahead > SLEPT: self.over = self.over or 'The computer was asleep, so a new yes is needed.'; return self.over
+        return 'The time that you allowed is over.' if self.clock() >= self.until else ''
+
+    def refuse(self, why, skill=''): self.quiet(what='play', state='refused', skill=skill, evidence=why); raise Refused(why)
+
+    def counted(self, skill, obstacle):
+        """Why this skill may not begin, or ''."""
+        s = self.scope
+        if skill not in s['skills']: return 'That was not on the card: %s.' % skill
+        return 'That was tried %d time%s, as often as you allowed.' % (s['tries'], 's' * (s['tries'] != 1)) if self.spent(skill, obstacle) else ''
+
+    def spent(self, skill, obstacle=''): return bool(self.scope) and self.tried.get(obstacle or 'skill ' + skill, 0) >= self.scope['tries']   # a place that was not named is the skill itself
+
+    def tries(self, skill, obstacle):
+        place = obstacle or 'skill ' + skill; self.tried[place] = self.tried.get(place, 0) + 1; return place
+
+    def ended(self, place, state, passed):
+        """What the end of a try means for its place: got through, it counts from the beginning, unless the place has a name of its own; broken off by something else, it was no try."""
+        if place and state == 'stopped': self.tried[place] = max(0, self.tried.get(place, 0) - 1)
+        elif place and passed and place.startswith('skill '): self.tried.pop(place, None)
+
+    # ---- the keys that may be down. Without the lock of the rest: letting go waits for nothing
+    @property
+    def down(self): return list(self.held)
+
+    def goes(self, key, at=0):
+        """Before a key goes out: from here on it may be down. at: the clock of the helper. Gives whether it was so already, for went()."""
+        with self.holding: was = key in self.held; self.held[key] = at; return was
+
+    def went(self, key, was, answer):
+        """After it. Only a plain refusal takes it off again; a word of the helper that it came up may have been here already, and holds."""
+        if not was and answer.get('refused') not in (None, 'unsent', 'lost'):
+            with self.holding: self.held.pop(key, None)
+
+    def came(self, answer, whole=True):
+        """What the helper said about letting go. whole: it was asked for all of them, so what it does not name is up. No answer changes nothing."""
+        if not isinstance(answer, dict) or 'keys' not in answer: return
+        stuck, done = answer.get('stuck') or [], answer.get('done_ns') or math.inf   # word of an earlier time says nothing about a key that went down after it
+        with self.holding:
+            for k in list(self.held):
+                if k not in stuck and self.held[k] <= done and (whole or k in answer['keys'] or k in (answer.get('left') or ())): del self.held[k]
+            for k in stuck: self.held.setdefault(k, 0)
+
+    def proved(self, evidence):
+        """Whether this shows the end that was agreed: signs of the kinds in the yes, each with what was seen and where it is written down, and two different ones that agree. The words that the person named are enough alone."""
+        s = self.scope
+        if not s or not isinstance(evidence, (list, tuple)) or not evidence or not all(isinstance(e, dict) and isinstance(e.get('kind'), str) and 'value' in e and isinstance(e.get('ref'), str) and e['ref'].strip() for e in evidence): return False
+        same = lambda t: ' '.join(str(t).casefold().split()); kinds = [e['kind'] for e in evidence]
+        if kinds == ['text']: return bool(s['words'].strip()) and same(evidence[0]['value']) == same(s['words'])
+        first, second = s['proof']; return set(kinds) <= {*first, *second} and any(a in first and b in second and a != b for a in kinds for b in kinds)
+
+    def begin(self, skill, now, keys=(), axes=(), buttons=(), obstacle='', long_keys=(), theirs=(), known=None):
+        """A lease: what the helper gets. now: the window as the helper sees it at this moment. skill: the one thing it is for; '' if several follow each other under it, each opened with part(). theirs: keys that turned out to stay with the person, beside those of the card; this can only take away. known: the key of each control, as far as it was found out. Raises Refused, and then nothing may be pressed."""
+        with self.lock:
+            why, s = self.why(), self.scope or {}
+            if not why and (not isinstance(now, dict) or any(now.get(k) != s['target'][k] for k in self.BOUND)): self.end('The game or its window is not the one that you allowed.'); why = self.over
+            if not why and self.lease: why = 'Another part is still at the controls.'
+            if not why and self.down: why = 'A key could still be down: %s.' % ', '.join(self.down)
+            mine = {k: (known or {}).get(k) for k in s.get('kept', ()) if k != 'camera'}
+            if not why and (blind := [k for k, key in mine.items() if key not in GAMEKEYS]): why = 'I do not know which key is yours for this: %s.' % ', '.join(blind)
+            if not why: theirs = [*mine.values(), *theirs]
+            if not why and skill: why = self.counted(skill, obstacle)
+            more = [] if why else [k for k in keys if k not in s['keys']] + [a for a in axes if a not in s['axes']] + [b for b in buttons if b not in s['buttons']] + [k for k in long_keys if k not in s['long_keys'] or k not in keys]
+            if not why and (bad := [k for k in theirs if k not in GAMEKEYS or k in keys]): why = 'This stays with you, so it cannot be pressed: %s.' % ', '.join(map(str, bad))
+            if more: why = 'These controls were not on the card: %s.' % ', '.join(map(str, more))
+            if why: self.refuse(why, skill)
+            self.n += 1; lease = dict(id='P%d-%d-%s' % (self.run, self.n, secrets.token_hex(4)), task=str(self.run), revision=self.revision, keys=list(keys), axes=list(axes), buttons=list(buttons), long_keys=list(long_keys), window=s['target']['window'], pid=s['target']['pid'],
+                                      started=s['target']['started'], hold_ms=s['hold_ms'], rate=s['rate'], step=s['step'] if axes else 0, seconds=max(0, self.until - self.clock()), theirs=list(dict.fromkeys([*s['theirs'], *theirs])), their_mouse=s['their_mouse'])
+            self.note(what='play', state='begun', key=lease['id'], skill=skill, keys=lease['keys'], axes=lease['axes'], buttons=lease['buttons'])   # not written down: not begun
+            self.lease = dict(json.loads(json.dumps(lease)), skill=skill, place=self.tries(skill, obstacle) if skill else '')
+            if why := self.why(): self.done(lease, 'stopped', why); raise Refused(why)   # it ended while it was being written down
+            return lease
+
+    def holds(self, lease): mine = self.lease; return bool(mine) and mine['id'] == lease.get('id') and lease.get('revision') == self.revision and not self.why()   # without the lock: it is asked before every key
+
+    def part(self, lease, skill, obstacle=''):
+        """One skill begins under a lease that is for several. Not on the card, tried too often or not written down: Refused, and then nothing may be pressed for it."""
+        with self.lock:
+            why = self.why() or ('' if self.holds(lease) else 'These controls were given back.') or self.counted(skill, obstacle)
+            if why: self.refuse(why, skill)
+            self.parted(lease, 'unknown'); self.note(what='play', state='part', key=lease['id'], skill=skill); self.lease.update(part=skill, at=self.tries(skill, obstacle))   # the one before it is over in any case
+
+    def parted(self, lease, state, evidence='', passed=False):
+        """That skill is over, as the verifier says. passed: it got to its own end, which proves nothing about the game. False: there was none."""
+        with self.lock:
+            if not self.lease or self.lease['id'] != lease.get('id') or not self.lease.get('part'): return False
+            self.ended(self.lease.pop('at', ''), state, passed); self.quiet(what='play', state=state if state in self.ENDS else 'unknown', key=lease['id'], skill=self.lease.pop('part'), evidence=str(evidence)[:300]); return True
+
+    def done(self, lease, state, evidence=''):
+        """The end of a lease. state: verified, failed, unknown or stopped, as the verifier says."""
+        with self.lock:
+            if not self.lease or self.lease['id'] != lease.get('id'): return False
+            self.parted(lease, state, evidence); self.ended(self.lease['place'], state, False); skill, self.lease = self.lease['skill'], None; self.quiet(what='play', state=state if state in self.ENDS else 'unknown', key=lease['id'], skill=skill, evidence=str(evidence)[:300]); return True
+
+    def turn(self):
+        """What the person said changed the task: every lease and every answer from before is void."""
+        with self.lock:
+            if self.lease: self.done(self.lease, 'stopped', 'The task was changed.')
+            self.revision += 1; return self.revision
+
+    def end(self, why):
+        """For good. After a takeover, a fault, or a restart of the app a new yes is needed."""
+        why = str(why).strip() or 'This session is over.'
+        if not self.over: self.over = why   # at once: a lease that is being written down in another thread at this moment is void too
+        with self.lock:
+            if self.shut: return
+            self.shut = True; self.revision += 1
+            if self.lease: self.done(self.lease, 'stopped', self.over)
+            self.quiet(what='play', state='over', evidence=self.over)
+
+    def note(self, **line):
+        if not self.journal: raise Refused('There is no record of this session, so nothing was pressed.')
+        try: self.journal.write(self.run, engine=self.engine, **line)
+        except (OSError, ValueError, TypeError): raise Refused('The record of this session cannot be written, so nothing was pressed.')
+
+    def quiet(self, **line):
+        """For what ends: a record that cannot be written must not keep a key down."""
+        with contextlib.suppress(Exception): self.note(**line)
 
 
 # ---- a task that works by itself (work.py). One yes at its start covers these harmless kinds of step; everything else is asked about each time
@@ -787,9 +971,9 @@ class Leave:
         page['links'] = [(t, a) for t, a in page['links'] if web.same_site(web.host(a), page['host'])]   # a page cannot send the task to another site; only a search or the owner can
         for t, a in page['links']: self.knows(a, 'page', t)
 
-    def read_all(self, web, addresses):
+    def read_all(self, web, addresses, seen=None):
         """Several pages at the same time: {address: page or the error}. Every address is judged as in read(). Those that need no question are one step of the record, with each address
-        in it; a question is still asked for one address at a time."""
+        in it; a question is still asked for one address at a time. seen(page): called for each page as soon as it is there, only to show it."""
         out, free = {}, []
         for a in dict.fromkeys(addresses):
             if 'read' in self.covered and a in self.addresses and not self.doubt(a) and not self.secret() and ('read', a, web.host(a)) not in self.refused: free.append(a)
@@ -806,6 +990,7 @@ class Leave:
             def one(a):
                 try: got[a] = web.read(a, self.gate.stop.is_set, lambda to: self.onward(a, to))
                 except Exception as e: got[a] = e
+                if seen and not self.gate.stop.is_set(): seen(got[a])
             crew = [threading.Thread(target=one, args=(a,), daemon=True) for a in free]
             for t in crew: t.start()
             for t in crew:

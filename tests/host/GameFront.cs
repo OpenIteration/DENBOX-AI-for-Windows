@@ -25,13 +25,13 @@ static partial class Checks {
     public GameSigns() {
       var desktop = GetDesktopWindow();
       seen = (_, what, window, thing, child, _, time) => {
-        if (what >= 0x8000 && (thing != 0 || child != 0 || window == IntPtr.Zero || GetAncestor(window, 1) != desktop)) return;   // OBJID_WINDOW; GA_PARENT: a window of its own, no part of one
+        if (what == 0x8004 ? window != desktop : what >= 0x8000 && (thing != 0 || child != 0 || window == IntPtr.Zero || GetAncestor(window, 1) != desktop)) return;   // OBJID_WINDOW; GA_PARENT: a window of its own, no part of one. What lies over what is told of the desktop
         var late = unchecked((int)(GetTickCount() - time));
         lock (all) { all.Add((GameClock.Now, what, window, late)); if (all.Count > 20_000) all.RemoveRange(0, 10_000); }
       };
       var there = new ManualResetEventSlim(false);
       new Thread(() => {
-        var hooks = new[] { (3u, 3u), (8u, 8u), (0x8000u, 0x8000u), (0x8002u, 0x8002u) }.Select(p => SetWinEventHook(p.Item1, p.Item2, IntPtr.Zero, seen, 0, 0, 0)).ToArray();   // foreground, capture start, create, show
+        var hooks = new[] { (3u, 3u), (8u, 8u), (0x8000u, 0x8000u), (0x8002u, 0x8002u), (0x8004u, 0x8004u) }.Select(p => SetWinEventHook(p.Item1, p.Item2, IntPtr.Zero, seen, 0, 0, 0)).ToArray();   // foreground, capture start, create, show, reorder
         loop = new(); there.Set(); Application.Run(loop);
         foreach (var h in hooks) UnhookWinEvent(h);
       }) { IsBackground = true, Priority = ThreadPriority.Highest }.Start();
@@ -116,7 +116,11 @@ static partial class Checks {
     var dice = new Random(11);
     var (changes, withdrawn, wrong) = (0, 0, new List<string>());
     var pressed = new Dictionary<string, int>();
-    List<double> told = [], created = [], shown = [];
+    List<double> told = [], created = [], shown = [], order = [];
+    int Got(GameSeen of, string kind) => of.All.Count(x => x.What == "down" && x.Mark == mark && Kind(x.Place) == kind);
+    string[] kinds = ["keys that write", "keys that do something", "clicks"];
+    Thread.Sleep(300);
+    var earlier = kinds.ToDictionary(k => k, k => Got(target, k));   // what came before the count begins
     var began = GameClock.Now;
     for (var n = 0; n < count && wrong.Count < 20; n++) {
       if (!Front(target)) { wrong.Add($"{n}: the target did not come back"); continue; }
@@ -154,6 +158,7 @@ static partial class Checks {
         told.Add(front.Late);
         if (heard.FirstOrDefault(x => x.What == 0x8000 && x.Window == front.Window) is { At: > 0 } c) created.Add((front.At - c.At) / (double)GameClock.Ms);
         if (heard.FirstOrDefault(x => x.What == 0x8002 && x.Window == front.Window) is { At: > 0 } s) shown.Add((front.At - s.At) / (double)GameClock.Ms);
+        if (heard.FirstOrDefault(x => x.What == 0x8004 && x.At <= front.At) is { At: > 0 } o) order.Add((front.At - o.At) / (double)GameClock.Ms);
       }
       if (fresh) other.Tell("done");
       talk.Clear();
@@ -164,15 +169,16 @@ static partial class Checks {
     Is(wrong.Count == 0 && changes > 0, $"{changes} changes of the window in front, in {(GameClock.Now - began) / (60_000.0 * GameClock.Ms):0.0} minutes", string.Join("\n        ", wrong));
     Console.WriteLine($"        {withdrawn} more tries, in which Windows had taken the leave back; clicks to get the front: {clicks}");
     foreach (var (k, m) in refused.OrderBy(p => p.Key, StringComparer.Ordinal)) Console.WriteLine($"        asked: {k}: {m}");
-    int Got(GameSeen of, string kind) => of.All.Count(x => x.What == "down" && x.Mark == mark && Kind(x.Place) == kind);
-    foreach (var k in new[] { "keys that write", "keys that do something", "clicks" }) {
+    foreach (var k in kinds) {
       var all = pressed.TryGetValue(k, out var p) ? p : 0;
-      Console.WriteLine($"        {k}: {all} passed the ear, {Got(target, k)} reached the target, {all - Got(target, k) - Got(other, k)} were held back, {Got(other, k)} REACHED THE OTHER WINDOW");
+      var here = Got(target, k) - earlier[k];
+      Console.WriteLine($"        {k}: {all} passed the ear, {here} reached the target, {all - here - Got(other, k)} reached neither, {Got(other, k)} REACHED THE OTHER WINDOW");
     }
     Console.WriteLine($"        presses and movements that our own ear held back: {GameEar.Late}");
     if (told.Count > 0) Console.WriteLine("        " + GameSpread("how late a change of the front is heard, by the clock of Windows", told));
     if (created.Count > 0) Console.WriteLine("        " + GameSpread("a new window is told before it is in front", created));
     if (shown.Count > 0) Console.WriteLine("        " + GameSpread("a window that appears is told before it is in front", shown));
+    if (order.Count > 0) Console.WriteLine("        " + GameSpread("that windows change their order is told before", order));
     var strange = other.All.Where(x => x.Mark == mark && x.What != "up").ToArray();
     Is(strange.Length == 0, "the other window got no press of ours", string.Join("; ", strange.Take(20).Select(x => $"{x.What} {GameKeys.Name(x.Place)}")) + $", {strange.Length} in all");
     if (fresh) GameArrivals(signs, target);

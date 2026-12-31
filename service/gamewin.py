@@ -4,7 +4,7 @@
 - A line for the host is written at once by whoever asks, and a line from it is handed over by the thread that reads. Neither waits behind an answer in a chat.
 - The pictures come through memory without a name and without a file. The host puts a handle into this process that can only read, and nobody else gets one.
 - When the service ends, the host lets go of every key; when the host ends, its second process does."""
-import contextlib, ctypes, queue, re, threading, time
+import contextlib, ctypes, json, os, pathlib, queue, re, threading, time
 
 import contract, gamewire
 
@@ -89,3 +89,55 @@ def look_into(handle, size, kernel=None):
 def wire(door, told=None):
     """gamewire's Wire to the host of this PC. Every time is in nanoseconds of QueryPerformanceCounter, which is what the host counts in."""
     return gamewire.Wire(door.launch, told, clock=time.perf_counter_ns)
+
+
+# ---- which games there are, so that “Play Celeste for me” is told from “Play Despacito”. Only names are read, and nothing is kept
+
+def shops():
+    """Where Steam and the Epic Games Store write down what they have installed."""
+    steam = ''
+    with contextlib.suppress(ImportError, OSError):
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r'Software\Valve\Steam') as k: steam = str(winreg.QueryValueEx(k, 'SteamPath')[0])
+    return steam and pathlib.Path(steam), pathlib.Path(os.environ.get('ProgramData') or 'C:/ProgramData') / 'Epic/EpicGamesLauncher/Data/Manifests'
+
+
+def installed(steam, epic):
+    """The names of the installed games of both. Another one is known while its window is open."""
+    def words(f, key):
+        try: return [v.replace('\\\\', '\\') for v in re.findall(r'"%s"\s+"([^"\n]{1,300})"' % key, f.read_text('utf-8', 'replace')[:1 << 20], re.I)]
+        except OSError: return []
+    def listed(folder, form):
+        try: return sorted(folder.glob(form))[:2000]
+        except OSError: return []
+    out = []
+    if steam:
+        for home in dict.fromkeys([str(steam), *words(steam / 'steamapps/libraryfolders.vdf', 'path')]):
+            for f in listed(pathlib.Path(home) / 'steamapps', 'appmanifest_*.acf'): out += words(f, 'name')[:1]
+    for f in listed(epic, '*.item'):
+        try: v = json.loads(f.read_text('utf-8')); v = v.get('bIsApplication') and v.get('DisplayName')
+        except (OSError, ValueError, AttributeError): continue
+        if isinstance(v, str): out.append(v[:300])
+    return [n for n in dict.fromkeys(out) if not re.search(r'steamworks|redistributable|\bproton\b|steam linux runtime|soundtrack', n, re.I)]
+
+
+class Names:
+    """What gameroom.py asks for: names() gives the games that are here and the other programs that are open, playing() the games that were open at that look."""
+    LONGEST = 2   # seconds for the window list. A message must not wait long for it
+
+    def __init__(self, door, busy=lambda: False, places=shops): self.door, self.busy, self.places, self.open, self.had = door, busy, places, [], ([], [])
+
+    def __call__(self):
+        if self.busy(): return self.had   # the way to the host is in use: a second link would end the first, and with it the game
+        seen = self.windows(); self.open = list(dict.fromkeys(w['app'] for w in seen if w['game'] and w['app']))
+        self.had = list(dict.fromkeys(self.open + installed(*self.places()))), list(dict.fromkeys(w['app'] for w in seen if not w['game'] and w['app']))
+        return self.had
+
+    def playing(self): return self.open
+
+    def windows(self):
+        w = wire(self.door); w.PATIENCE = dict(w.PATIENCE, windows=self.LONGEST)
+        try: v = w.windows()
+        except gamewire.Lost: return []
+        finally: w.close()
+        return v if isinstance(v, list) else []

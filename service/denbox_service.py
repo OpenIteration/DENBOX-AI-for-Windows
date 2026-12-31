@@ -77,7 +77,7 @@ class Service:
         self.scenes = scenewin.Scenes(self.store, lambda do: self.later(do), self.answers, self.linked, self.path.with_name('scene_store.py'))
         self.comp = compcontrol.Control(self.store, lambda do: self.later(do), self.answers, self.linked)
         self.rest = restwin.Rest(self.store, lambda do: self.later(do), self.answers, self.linked, self.comp)
-        self.chat = self.answers.chat = turnwin.Chat(self.store, lambda do: self.later(do), self.answers, self.desk)
+        self.chat = self.answers.chat = turnwin.Chat(self.store, lambda do: self.later(do), self.answers, self.desk, play=self.play)
         flight.meter = self.meter = flight.Meter(lambda v: self.later and self.later(lambda: [dict(net=v)]))
         self.chat.task, self.comp.finished = self.window, self.windowed
         self.typed, self.fresh = {}, False   # text in the message box that has not been saved yet, per chat; whether it came after the last try
@@ -188,6 +188,7 @@ class Service:
         alone = x.get('q').strip() and not any(x.get(k) for k in ('files', 'waited', 'replace', 'skill', 'made')) and x.get('room') in (None, self.store.current) and not self.answers.job
         if not alone or x.get('plain'): return note + self.question(x)
         if (task := skydive.opening(x['q'])) is not None: return note + self.window(self.asked(x['q']), task)   # words that ask for a task in another program
+        if wish := self.chat.wish(x['q']): return note + self.chat.plays(self.asked(x['q']), wish, x.get('model'))   # play, coach, watch me, take this part: before any program is thought of
         if orders.meant(x['q']) and orders.certain(x['q']): return note + self.window(self.asked(x['q']), x['q'].strip())   # a program is named, and the work can only be done there
         if own := self.chat.itself(x['q']):
             text, pages = own

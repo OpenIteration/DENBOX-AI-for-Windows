@@ -96,6 +96,47 @@ def sky(names):
     return dict(region=region)
 
 
+def rooms(names):
+    """What the newer turnroom.py of the Mac has for messages about a game (gameroom.py): who makes the model, the two requests of the page, and the end. This goes when that file is here."""
+    Turns, noted = names['Turns'], names['noted']
+    if hasattr(Turns, 'worker'): return {}
+    OPS = ('gamemine', 'gamesaid')
+
+    class Room(Turns):
+        games = None
+        def worker(self, env): return self.model
+        def do(self, op, a): return (self.games.do(op, a) if self.games else False) if op in OPS else super().do(op, a)
+        def close(self):
+            if self.games: self.games.close()
+            super().close()
+
+    def note(state, steps):
+        game = next((s['game'] for s in steps or [] if s.get('game')), '')
+        return [dict(text='In a game: ' + game, names=[])] if game else noted(state, steps)
+    return dict(Turns=Room, OPS=names['OPS'] + OPS, noted=note)
+
+
+JUMP = 'If another window jumps to the front at the very moment of a press, that one press can still land there. Close other programs and switch notifications off first.'
+
+
+def games(names):
+    """The card in the words of Windows, with the one thing that cannot be ruled out here: Windows gives a press to the window that is in front when it arrives, and not to one program as the Mac does.
+    And no questions of the system: Windows has none for this."""
+    Over = names['Over']
+
+    class Session(names['Session']):
+        def card(self, w, make):
+            scope, v = super().card(w, make); play = self.G['Play']
+            flags = v['flags'] + ([JUMP] if scope else [])
+            return scope, dict(v, flags=flags, note=v['note'].replace('Control-Option-Command-Period', 'Ctrl+Alt+F10'), digest=play.mark(dict(scope=scope, rows=v['rows'], flags=flags)))   # the yes is for this line too
+
+        def allowed(self):
+            v = self.begin()
+            if v.get('refused'): raise Over('blocked', v['why'])
+            if not all(v.get(k) for k in (('screen',) if self.wish['kind'] in ('coach', 'watch') else ('screen', 'access', 'listen'))): raise Over('blocked', 'This PC does not let DENBOX AI see a game and press keys in it.')
+    return dict(Session=Session, KEYS_SAID=names['KEYS_SAID'].replace('Return', 'Enter').replace('Control', 'Ctrl'))
+
+
 EXE = next((str(f) for f in [HERE.parent / 'DENBOX AI.exe'] if f.is_file()), '')   # the program that shows pages; '' where only the service is there, as in the tests
 CHANGED = {
     'browse.py': browser,
@@ -103,6 +144,8 @@ CHANGED = {
     'webpage.py': lambda names: dict(request=lambda url, host, ip: fetched(names, url, host, ip)),
     'research.py': lambda names: dict(get=webfetch.asked(load(HERE / 'webpage.py'))),
     'rest_files.py': lambda names: dict(os=places.Patient()),   # “Undo” takes away what was written a moment ago
+    'turnroom.py': rooms,
+    'gameroom.py': games,
     'turn.py': lambda names: dict(ROOM=4200),   # characters of one page for the model: the conversation has 4,096 tokens here, half of what it has on the Mac
 }
 
