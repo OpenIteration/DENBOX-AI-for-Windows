@@ -447,7 +447,9 @@ class Control:
         said = WHY[task.ending] if task.stopped else task.why or result.get('answer') or 'The task ended without a result.'
         left = [r for r in (result.get('missing', ''), *('%s: %s' % (r['step'], r['result']) for r in doubt)) if r]
         done = ['%s: %s' % (r['step'], r['result']) for r in steps if r['state'] == 'verified']
-        page = self.page(task, result=dict(met=met, said=skydive.aloud(said, 400) or said[:400], evidence=result.get('evidence', '')[:300], checked=done, outstanding=left))
+        # A key of a calculator cannot be checked by itself. When the window shows the result, the list is what each step showed, not a list of doubts.
+        head = 'What the window showed after each step' if met == 'yes' and not result.get('missing') and all(r['state'] == 'unknown' for r in doubt) else 'Not certain or not done'
+        page = self.page(task, result=dict(met=met, head=head, said=skydive.aloud(said, 400) or said[:400], evidence=result.get('evidence', '')[:300], checked=done, outstanding=left))
         word = dict(yes='Done.', unclear='It is not certain that this is done.').get(met) or ('Stopped.' if task.stopped else 'Not done.')
-        kept = '**%s** %s' % (word, page['comp']['result']['said']) + ''.join('\n- ' + l for l in ['', *left] if l).replace('\n- ', '\n\nNot certain or not done:\n- ', 1)
+        kept = '**%s** %s' % (word, page['comp']['result']['said']) + ''.join('\n- ' + l for l in ['', *left] if l).replace('\n- ', '\n\n%s:\n- ' % head, 1)
         return [page, *self.finished(self.turn, kept)]

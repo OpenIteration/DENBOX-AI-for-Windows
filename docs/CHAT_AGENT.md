@@ -71,4 +71,11 @@ In `%LOCALAPPDATA%\DENBOX AI\data`:
 
 ## What was tried
 
-WHAT_WAS_TRIED
+All of it on GitHub's Windows Server 2025, a rented machine without a graphics card:
+
+- **On the public web with Qwen3 4B in the real window**, run 52929600122: “how is the weather in san mateo” asked first and gave the figures of Open-Meteo after 20 seconds. “What is the newest version of Python on https://www.python.org/downloads/ right now?” asked first, read the page in the separate window
+  and named the finished version with its source, after about 5 minutes. So a page can take minutes on a slow processor. In the run before, 52924886959, the model named a pre-release instead, because it was the first line of a list. Since then such lines are left out unless you ask for them, and the answer says so.
+- **The window for pages** with made-up pages, run 52929452994: it reads, presses, keeps no file, says when a page is missing, and asks no site that is not allowed, neither by a redirect nor by a script (`tests/host/Pages.cs`).
+- **Watching, forms, the Secure Folder, flight mode and a lost connection**, the same run: with stand-ins for the model, the network and the window (`tests/test_turnwin.py`). No real form was sent and nothing was bought.
+
+Not tried: Windows 11, a PC that people use, a real form, a watch that runs for an hour, and a PC that goes to sleep while it watches.

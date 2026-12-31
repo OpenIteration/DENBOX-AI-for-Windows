@@ -9,7 +9,7 @@ A private AI workspace that runs language models on your own PC. This is the Win
 **Status: an early preview, still being built.** Before you use any of it, please know:
 
 - **Tested only on GitHub's Windows Server 2025 on x64.** There the checks of this repository build the app, test it, use the real window and ask a real model.
-- **The shared files are those of the Mac app 0.23.0.** With them the main checks passed on that server: run CHECK_RUN, with documents and a 3D scene in the real window. The speed and memory figures, and the answers of the three models, are from earlier builds with the files of 0.17.1.
+- **The shared files are those of the Mac app 0.23.0.** With them the main checks passed on that server: run 52929452994, with documents and a 3D scene in the real window. The speed and memory figures, and the answers of the three models, are from earlier builds with the files of 0.17.1.
 - **Nobody has tried it on a real PC.** Not on Windows 11, and not on Windows 10.
 - **Nothing is signed.** Windows warns before running it, and **Smart App Control blocks it**: with Smart App Control on, it cannot run.
 - **It needs Microsoft's Visual C++ Redistributable**, which many PCs have. DENBOX AI does not come with it; if it is missing, the app says so and names Microsoft's page.
@@ -32,8 +32,8 @@ A private AI workspace that runs language models on your own PC. This is the Win
 | 3D workspace: a scene with a time axis and movements, saved in its chat | Built. Tested on a Mac with stand-ins only, and never seen on Windows |
 | Knowledge: answers from your own documents, with file and page below them. It finds documents by their words, not yet by meaning | Tested there with a stand-in for the model. In the window only earlier. No real model has answered from a document there yet |
 | Answers from Ollama or LM Studio, if you run one on the same PC and connect it | Built. Tried with made-up servers only |
-| From an ordinary message, after a yes: the weather, a page you name, looking again later, forms ([how](docs/CHAT_AGENT.md)) | New in v0.4.0. README_LOOKUPS |
-| Named copies of files by one example ([how](docs/DO_THE_REST.md)) | New in v0.4.0. README_REST |
+| From an ordinary message, after a yes: the weather, a page you name, looking again later, forms ([how](docs/CHAT_AGENT.md)) | New in v0.4.0. On that server Qwen3 4B gave the real weather and read a real page of python.org. Watching and forms were tried with stand-ins and made-up pages only |
+| Named copies of files by one example ([how](docs/DO_THE_REST.md)) | New in v0.4.0. Tested there with eight made-up receipts, real copies and undo. The file windows were not tried by hand |
 | A task in one window of another program, after your yes to the steps ([how](docs/COMPCONTROL.md)) | Since v0.3.0, now from a message. A real model worked in the calculator and in Notepad there. Only the largest of the three models is good enough for it as a rule; [what was tried](docs/COMPCONTROL.md#what-was-tried) |
 | Answers from a cloud model through Hugging Face, with your own account, after your yes to the exact text each time | Written, but not yet part of the app as it is built, which says so. Tried on a Mac and in a check on Windows with a made-up provider only, never with a real account |
 

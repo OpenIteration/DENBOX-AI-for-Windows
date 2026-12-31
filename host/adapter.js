@@ -548,7 +548,7 @@
       const list = (title, items) => items?.length ? [made('b', {textContent: title}), made('ul', {}, ...items.map(i => made('li', {textContent: i, dir: 'auto'})))] : []
       const word = {yes: 'Done', unclear: 'It is not certain that this is done', no: state === 'cancelled' ? 'Stopped' : 'Not done'}[v.met]
       result.replaceChildren(made('b', {textContent: word}), made('p', {textContent: v.said, dir: 'auto'}), ...(v.evidence ? [made('small', {className: 'muted', textContent: 'The model says why: ' + v.evidence, dir: 'auto'})] : []),
-        ...list('Checked in the window', v.checked), ...list('Not certain or not done', v.outstanding))
+        ...list('Checked in the window', v.checked), ...list(v.head, v.outstanding))
       result.hidden = false
     }
     let place = ''   // the chat and the model that the panel shows

@@ -41,4 +41,4 @@ The record of a batch (`rest/` in the data folder, readable only for you) holds 
 
 ## Tests
 
-`python tests/test_rest.py` goes through eight made-up receipts with the real reader and real files, also without Windows. REST_TRIED
+`python tests/test_rest.py` goes through eight made-up receipts with the real reader and real files, also without Windows. It passed on GitHub's Windows Server 2025 too (run 52929452994). Nobody has used the file windows by hand yet, and the index was opened in no real program there.

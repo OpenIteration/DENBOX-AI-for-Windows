@@ -81,7 +81,9 @@ two larger models the test and lets Qwen3 4B work in the real calculator and Not
 
 ## What was tried
 
-DESK_RUN
+**With 0.4.0**, run 52929600122: started from ordinary messages in the real window, Qwen3 4B passed the test in the panel. In the calculator it worked out 24 times 7 and 96 divided by 8, and the calculator showed 168 and 12. For 350 plus 275 it made no whole
+plan again, nothing was pressed, and the message said so. It typed three words into Notepad after a yes. It asked after 5 to 30 seconds. Stop and Ctrl+Alt+F10 ended a task before anything was pressed. The test itself was given twice more to each of the two larger models: Qwen3 1.7B failed both, Qwen3 4B passed one
+and failed the other at its ninth task. So the 4B model passes often, not always, and the panel lets you take the test again.
 
 The runs below are those of 0.3.0. On GitHub's Windows Server 2025, a rented machine without a graphics card, as an ordinary user and without a network:
 

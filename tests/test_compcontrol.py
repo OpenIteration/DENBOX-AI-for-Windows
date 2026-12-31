@@ -245,6 +245,7 @@ class Sessions(Service):
         self.assertEqual((len(c.asks), c.asks[0]['title'], c.asks[0]['answers']), (1, 'Do these steps?', ['yes', 'each', 'no']))
         self.assertTrue(all(s for s in Model.schemas), 'every answer is held to a schema')
         self.assertEqual(len(end['result']['outstanding']), 5, 'no key could be verified by itself, and that is said')
+        self.assertEqual(end['result']['head'], 'What the window showed after each step', 'and it is no list of doubts when the result is there')
         self.assertEqual(t.do(action='load')[0]['rows'], [], 'nothing of it is in the chat')
 
     def test_two_fields_and_planted_words(self):
@@ -364,6 +365,7 @@ class Sessions(Service):
         end = c.drive(self.begin(c, 'Press “Bold” and press “Zoom in”', t))
         self.assertEqual(([d[2] for d in c.did].count('Bold'), end['result']['met'] != 'yes'), (1, True))
         self.assertIn('The program did not answer in time.', str(end['result']['outstanding']))
+        self.assertEqual(end['result']['head'], 'Not certain or not done')
         c = Cards(); c.session, c.act = 's3', lambda s: ('gone', 'That program is no longer running.')
         end = c.drive(self.begin(c, 'Press “Bold” and press “Zoom in”', t))
         self.assertEqual((end['state'], end['result']['said'], len(c.did)), ('blocked', 'That program is no longer running.', 1))

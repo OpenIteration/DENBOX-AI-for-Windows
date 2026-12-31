@@ -62,7 +62,7 @@ button('Pause').onclick(); ok(last('compControl').op === 'pause' && last('compCo
 HOST({session: 's', state: 'paused', ask: null, steps: [{step: 'Press “2”', state: 'verified', result: 'It is now on.'}]})
 button('Resume').onclick(); ok(last('compControl').op === 'resume', 'and Resume'); button('Take over').onclick(); ok(last('compControl').op === 'takeover', 'and Take over')
 button('Stop').onclick(); ok(same(last('compStop'), {action: 'compStop', session: 's'}), 'and Stop')
-HOST({session: 's', state: 'cancelled', ask: null, steps: [], result: {met: 'no', said: 'You stopped the task.', evidence: '', checked: ['Press “2”: It is now on.'], outstanding: ['<i>y</i>']}})
+HOST({session: 's', state: 'cancelled', ask: null, steps: [], result: {met: 'no', said: 'You stopped the task.', evidence: '', checked: ['Press “2”: It is now on.'], head: 'Not certain or not done', outstanding: ['<i>y</i>']}})
 ok(said('Stopped') && said('Checked in the window') && said('Not certain or not done') && button('Start') && $('comptask').value !== '' && !button('Stop'), 'the end says what was checked and what is open, and the words stay')
 ok(last('compControl').op === 'open' && last('compControl').model === '', 'the model for one task was for that one')
 open({why: '', test: true}); button('Test this model').onclick(); ok(last('compControl').op === 'test' && button('Stop'), 'a test can be stopped')
