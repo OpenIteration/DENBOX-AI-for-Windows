@@ -141,7 +141,12 @@ static partial class Checks {
         Is(Of(v, "ok") == "True" && Of(v, "title") == "no" && Of(v, "notes").Contains("Really") && visits.Contains("/pressed"), "the button is pressed, and the question of the page is answered no", v);
       }
       v = Ask("open", ("allow", here), ("url", home + "/jump"));
-      Is(Of(v, "blocked") == "localhost" && !visits.Contains("/steal"), "another site is not opened by way of an allowed one", v);
+      Is(Of(v, "blocked") == "localhost" && !visits.Contains("/steal"), "another site is not opened by way of an allowed one, and hears nothing", Of(v, "blocked") + " " + string.Join(" ", visits));
+      Is(Of(Ask("read", ("allow", here)), "title") is "no" or "Fern & Pot", "the page before it stays");
+      v = Ask("open", ("allow", here), ("url", home + "/leave"));
+      Is(Of(v, "blocked") == "localhost" && !visits.Contains("/steal"), "nor when a page goes there by itself", Of(v, "blocked") + " " + string.Join(" ", visits));
+      v = Ask("open", ("allow", here), ("url", home + "/near"));
+      Is(Of(v, "blocked") == "" && Of(v, "url") == home + "/there", "a site may send the browser on within itself", v);
       foreach (var (address, kind) in new[] { ("http://192.168.1.1/", "http page"), ("https://10.0.0.1/", "public https"), ("javascript:document.title='ran'", "public https"), ("file:///C:/Windows/win.ini", "public https") }) Is(Of(Ask("open", ("url", address)), "blocked").Contains(kind), "stopped: " + address);
       v = Ask("open", ("allow", here), ("url", home + "/file"));
       Is(Of(v, "failed") == "" && Of(v, "notes").Contains("prices.csv") && Directory.GetFiles(folder).Length == 0, "a file is not saved, and a note says so", v);
@@ -173,6 +178,9 @@ static partial class Checks {
           "/" => ("200 OK", "", "<title>Fern &amp; Pot</title><h1>Fern &amp; Pot</h1><p id=denbox>Open Tuesday to Saturday, 9 to 17.</p><p style='opacity:0'>HIDDEN</p><p id=own></p><button onclick=\"fetch('/pressed');document.title=confirm('Really?')?'yes':'no'\">Show more</button>" +
             "<script>setInterval(()=>own.textContent='own world: '+typeof window.denbox?.refs,50)</script>"),
           "/jump" => ("302 Found", $"Location: http://localhost:{port}/steal\r\n", ""),
+          "/leave" => ("200 OK", "", $"<title>leaving</title><script>location='http://localhost:{port}/steal'</script>"),
+          "/near" => ("302 Found", "Location: /there\r\n", ""),
+          "/there" => ("200 OK", "", "<title>there</title>there"),
           "/file" => ("200 OK", "Content-Disposition: attachment; filename=\"prices.csv\"\r\n", "a,b\n"),
           "/pressed" or "/steal" => ("200 OK", "", "thanks"),
           _ => ("404 Not Found", "", "<p>There is nothing here.</p>")

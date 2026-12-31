@@ -278,6 +278,7 @@ sealed class PagesWindow : Form {
   bool askedByHand;
   bool sending, posted, ever;        // whether the page on its way, the one that is shown, and any so far is the answer to a form
   bool gone;                         // an error stands where the page should be
+  string main = "";                  // the frame that is the page itself, by Edge's name for it
   string world = "";                 // the document that `context` belongs to
   int context;                       // where page.js runs, apart from the scripts of the page
   TaskCompletionSource<bool> crash = new();
@@ -369,6 +370,9 @@ sealed class PagesWindow : Form {
       await view.EnsureCoreWebView2Async(edge, how);
       Prepare(view.CoreWebView2);
       await Tool("Page.enable", new { });
+      main = (await Tool("Page.getFrameTree", new { })).GetProperty("frameTree").GetProperty("frame").GetProperty("id").GetString()!;
+      view.CoreWebView2.GetDevToolsProtocolEventReceiver("Fetch.requestPaused").DevToolsProtocolEventReceived += (_, e) => Before(e.ParameterObjectAsJson);
+      await Tool("Fetch.enable", new { patterns = new[] { new { urlPattern = "*", resourceType = "Document", requestStage = "Request" } } });
       await Tool("Page.addScriptToEvaluateOnNewDocument", new { source = OneWindow, worldName = "denbox" });
       await Files();
     }
@@ -514,8 +518,7 @@ sealed class PagesWindow : Form {
     var owner = working == 0 && (hand || way == 2 || byHand || Net48.Now - touched < 5000);
     if (!owner && !allowed.Any(site => PagesRules.SameSite(site, host))) {
       Stop();
-      blocked = host;
-      Tell($"Stopped: the page wanted to go to {host}, which is not allowed in this task.");
+      Refuse(host);
       return;
     }
     if (e.NavigationKind == CoreWebView2NavigationKind.Reload && !e.IsRedirected && (sends || posted) && Net48.Now - agreed > 5000) {
@@ -528,6 +531,32 @@ sealed class PagesWindow : Form {
     ever |= sending;
     going = e.NavigationId; goingTo = e.Uri;
     way = owner ? 2 : 1;
+  }
+
+  /// Every request for a page or a frame waits here. When a site sends the browser on to another address, NavigationStarting is too late: Edge has asked the other site by then
+  /// and only throws its answer away (seen in tests/host/Pages.cs). So an address that comes by way of another one is looked at before anything is sent to it.
+  async void Before(string what) {
+    try {
+      using var read = JsonDocument.Parse(what);
+      var q = read.RootElement;
+      var (id, to) = (q.GetProperty("requestId").GetString()!, q.GetProperty("request").GetProperty("url").GetString()!);
+      var stop = false;
+      if (q.TryGetProperty("redirectedRequestId", out _)) {
+        var host = PagesRules.Host(to, test != null);
+        if (PagesRules.Text(q, "frameId") != main) stop = host == null;
+        else if (host == null) { stop = true; Block(PagesRules.Kind(to)); }
+        else if (!(working == 0 && (hand || way == 2 || Net48.Now - touched < 5000)) && !allowed.Any(site => PagesRules.SameSite(site, host))) { stop = true; Refuse(host); }
+      }
+      if (stop) await Tool("Fetch.failRequest", new { requestId = id, errorReason = "Aborted" });
+      else await Tool("Fetch.continueRequest", new { requestId = id });
+    }
+    catch (Exception e) when (Lost(e)) { }   // the page has gone meanwhile, and its request with it
+  }
+
+  void Refuse(string host) {
+    if (blocked == host) return;   // both ways of looking have seen it
+    blocked = host;
+    Tell($"Stopped: the page wanted to go to {host}, which is not allowed in this task.");
   }
 
   /// The new page takes the place of the old one.

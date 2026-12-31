@@ -108,6 +108,9 @@ static partial class Checks {
     Is(Policy.Resource("data:font/woff2;base64," + new string('A', 200000)), "a long font inside the page");
     foreach (var s in new[] { "http://app.denbox.example/x", "https://example.com/x", "https://app.denbox.example:8443/x", "file:///C:/x", "ws://127.0.0.1/" }) Is(!Policy.Resource(s), "no file from: " + s);
     Is(Policy.Resource("https://app.denbox.example/page.js"), "the page's own files");
+    foreach (var s in new[] { "https://www.python.org/downloads/", "http://example.com/a?b=c#d", "https://example.com:443/" }) Is(Policy.Link(s), "a source to open: " + s);
+    foreach (var s in new[] { null, "", "example.com", "file:///C:/Windows/notepad.exe", "C:\\Windows\\notepad.exe", "\\\\server\\share\\a.exe", "javascript:alert(1)", "ms-settings:", "https://a:b@example.com/", "https://example.com:8443/", "http://127.0.0.1/", "http://localhost/", "https://[::1]/",
+      "https://example.com/\" --x", "https://example.com/\r\nx", " https://example.com/\t", "https://example.com/" + new string('a', 2000) }) Is(!Policy.Link(s), "never opened: " + (s is { Length: > 60 } ? "a very long one" : s));
   }
 
   /// The parts of host/Net48.cs that newer .NET brings itself.

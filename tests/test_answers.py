@@ -48,9 +48,10 @@ class StandIn:
             time.sleep(.1)
             yield engine.Step(word, False, n, 20.0, 5)
         if 'broken' in q: raise engine.EngineError(engine.BROKEN)
+        further = 0   # new words each time: one that goes round in circles is ended by the app (said.py), and then the next question that waits gets its turn
         while 'endless' in q:
             if self.halt.wait(.02): raise engine.Stopped()
-            yield engine.Step('on ', False, 4, 20.0, 5)
+            further += 1; yield engine.Step(f'on {further} ' if 'circles' not in q else 'on ', False, 4, 20.0, 5)
         yield engine.Step('', False, 3, 20.0, 5, 'cut' in q)
 
 
@@ -320,7 +321,7 @@ class Answers(unittest.TestCase):
         with unittest.mock.patch.object(denbox_service.download, 'AWAKE', .8):
             t.do(action='load'); t.until(lambda p: 'rows' in p) if not StandIn.asked else None; self.until(lambda: StandIn.open == 1)
             t.do(action='sleep'); self.assertEqual((StandIn.open, StandIn.loads), (0, 1))
-            time.sleep(.3); self.assertEqual((StandIn.open, len(StandIn.asked)), (0, 1))
+            time.sleep(.3); self.assertEqual((StandIn.open, len(StandIn.asked)), (0, 1), [a[-1]['content'] for a in StandIn.asked])
             self.until(lambda: len(StandIn.asked) == 2); self.assertEqual(StandIn.asked[1][-1]['content'], 'endless two')
         t.end()
 

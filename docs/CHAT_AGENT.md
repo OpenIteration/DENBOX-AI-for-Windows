@@ -65,7 +65,7 @@ In `%LOCALAPPDATA%\DENBOX AI\data`:
 
 - Without a search service of your own, only Wikipedia, Crossref and addresses that you or a page name can be used. They do not know shops, opening hours, prices and news. The weather has its own service.
 - The conversation has 4,096 tokens here, half of what it has on the Mac, and the models are small. Long pages are read in part, and it says so.
-- A PC that reaches the internet only through the proxy of a company gets no pages. The weather and the encyclopedia do work there.
+- A PC that reaches the internet only through the proxy of a company gets neither pages nor the weather.
 - It cannot look at a window to explain an error, and it cannot be spoken to. Your own browser with your sign-ins stays closed to it.
 - Files are never saved from the window for pages.
 
