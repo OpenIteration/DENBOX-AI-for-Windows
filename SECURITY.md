@@ -23,7 +23,7 @@ Nothing is released. Only the newest state of `main` gets corrections. Nothing i
 - **Keys** for Ollama and LM Studio are kept by the Windows Credential Manager, and are in no backup or report.
 - **No cloud models in this version.** The app as it is built has no part that sends a question to a provider of cloud models, and it says so where the page offered them.
 - **Computer use** reads and works in the one window that you choose, and only during a task that you start. It asks before it presses or types, and the part that does it checks your yes itself, so neither the model nor the text of a
-  window can give one. Only the app's own model is used. Browsers, terminals, and programs for passwords, money or the system are left out, as far as their names are known. This is new and has never run on Windows: [docs/COMPCONTROL.md](docs/COMPCONTROL.md).
+  window can give one. Only the app's own model is used. Browsers, terminals, and programs for passwords, money or the system are left out, as far as their names are known. This is new, and was tried only on GitHub's Windows Server 2025: [docs/COMPCONTROL.md](docs/COMPCONTROL.md#what-was-tried).
 - **Model downloads** come from huggingface.co over HTTPS, and their SHA-256 is compared before they are used.
 
 The details, with what was tried and what was not, are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).

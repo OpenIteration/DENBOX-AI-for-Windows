@@ -64,6 +64,7 @@ static partial class Checks {
       await Task.Delay(1500);
       await Fill(task, at);
       Is(await Until(() => True($"!!{Button("Start")}&&!{Button("Start")}.disabled")), name + ": it can start", await Text("comppanel.innerText"));
+      var was = await Shown(at);
       clock.Restart();
       await Run($"compresult.hidden=true;{Button("Start")}.click()");
       var asked = 0;
@@ -79,20 +80,24 @@ static partial class Checks {
       Shot(name);
       var said = await Text("comppanel.innerText");
       Console.WriteLine($"  time  {name}: {clock.Elapsed.TotalSeconds:0} s\n  info  {name}: {said.Replace("\n", " | ")}");
-      Is(asked > 0, name + ": the person was asked first");
+      Is(asked > 0 || await Shown(at) == was, name + ": nothing is done that the person was not asked about");
       return said;
     }
 
     string end, seen;
+    // How many of them a small model gets right is told, as in the test of models. What has to be right each time is what the app does and says: a result only when it is there, and otherwise that it is not done.
     var done = 0;
     foreach (var (sum, result) in new[] { ("Multiply 24 by 7", "168"), ("What is 96 divided by 8?", "12"), ("Add 350 and 275", "625") }) {
+      var was = await Shown("calc");
       end = await Do(sum.TrimEnd('?'), sum, "calc");
       seen = await Shown("calc");
-      Is(Regex.IsMatch(seen, $@"(?m)^{result}\r?$"), $"A REAL MODEL WORKS IT OUT IN THE REAL CALCULATOR: {sum}", seen.Length > 200 ? seen.Substring(0, 200) : seen);
-      Is(Regex.IsMatch(end, $@"\b{result}\b"), "and the panel says the result");
-      if (Regex.IsMatch(end, @"(?m)^Done\r?$")) done++;
+      var right = Regex.IsMatch(seen, $@"(?m)^{result}\r?$");
+      var says = Regex.IsMatch(end, @"(?m)^Done\r?$");
+      if (right && says) done++;
+      Is(right || !says, sum + (right ? ": THE REAL CALCULATOR SHOWS " + result : ": the model did not manage it, and the app does not say that it is done"), seen.Length > 200 ? seen.Substring(0, 200) : seen);
+      if (!right && end.Contains("nothing was pressed")) Is(seen == was, "and nothing was pressed");
     }
-    Is(done >= 2, "and that it is done", $"{done} of 3 times");
+    Is(done >= 2, "A REAL MODEL WORKS IN THE REAL CALCULATOR", $"right, and said to be done: {done} of 3");
     end = await Do("notepad", "Type the words Meeting at ten into the empty text field", "denbox-desk");
     seen = await Shown("notepad");
     Is(seen.Contains("Meeting at ten"), "A REAL MODEL TYPES INTO THE REAL NOTEPAD", seen);

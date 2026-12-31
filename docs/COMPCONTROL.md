@@ -2,8 +2,8 @@
 
 **Computer use**, below the message box, opens a small panel: write what is to be done, choose the window and the model, press Start. A model of DENBOX AI works in that one window, step by step, and you agree first.
 
-**It has never run on Windows.** The parts in Python and the panel were tested on a Mac with made-up windows and a stand-in for the model. The part in C# was written there too, where nothing could compile it. It is in no
-published version. What the Mac app can do, and how it did with a real model, is in the Mac project's own `docs/COMPCONTROL.md`; those results say nothing about Windows.
+**It was tried only on GitHub's Windows Server 2025, and on no PC that people use.** What happened there is under [What was tried](#what-was-tried). What the Mac app can do, and how it did with a real model, is in the Mac
+project's own `docs/COMPCONTROL.md`; those results say nothing about Windows.
 
 ## Using it
 
@@ -18,7 +18,8 @@ published version. What the Mac app can do, and how it did with a real model, is
 
 Only a model that DENBOX AI runs itself, and only when it passed the test on this PC. The record belongs to exactly this model, its file, the engine and its settings, the rules, the test and the PC. The size of the context is not
 part of it. A model without the record says so and does not start, and no other one is loaded instead. Models in the cloud, in Ollama or in LM Studio cannot be used here: what a window shows does not leave the app.
-No model has taken this test on Windows yet, so nobody knows whether one of the three passes it.
+The tasks are new each time, so a model can pass once and fail another time. On GitHub's Windows Server 2025, Qwen3 4B passed 7 of 8 tests and Qwen3 1.7B none of 6; Qwen3 0.6B was not tried. So Computer use needs a PC with room
+for Qwen3 4B, which is about 12 GB of memory. One answer of that model took 5 to 11 seconds there, on 4 processor threads.
 
 ## How one step is done
 
@@ -28,6 +29,7 @@ No model has taken this test on Windows yet, so nobody knows whether one of the 
    refused. Nothing is put right by guessing.
 4. `service/compcontrol.py` asks the person. The host sees the question and the answer itself and keeps what the yes covers. A step without a yes that names the same control, kind, window and text is refused there, whatever the service or the page says.
 5. The host reads the control again: the same program with the same start, the same window, control, kind, name and content, switched on, visible, and not behind a dialog. If anything differs, nothing is done.
+   The plain text box with several lines of older programs cannot be filled through UI Automation. There, and only there, the text goes to the box by message, as from an input method.
 6. The step is sent once. Stop, Pause and a program that hangs cannot be overtaken: one switch decides whether it was sent or called off.
 7. The window is read again. The result is **verified**, **failed** or **uncertain**, and an uncertain step is not repeated by itself.
 
@@ -45,7 +47,7 @@ settings and system tools, remote control, passwords, finance, other AI apps, an
 |---|---|
 | The JSON command with a verb, the grid from 0 to 1000, plan, one step at a time and the second look, the bounded context | **Adapted** in `service/skydive.py`, as on the Mac |
 | Session, pause, stop, model client | **DENBOX's own**: `service/compcontrol.py`, `host/CompControl.cs`, the engine in its container |
-| `actions/windows_executor.py`: mouse and keys by `SendInput`, pictures of the screen, opening programs | **Not taken.** Controls are named and used through UI Automation |
+| `actions/windows_executor.py`: mouse and keys by `SendInput`, pictures of the screen, opening programs | **Not taken.** Controls are named and used through UI Automation, and an older text box is filled by message |
 | `windows/miniskydive_win.py`: a window of its own | **Not taken.** The panel is in the page |
 | Shell tool, servers, history of screens, drawing on the screen, acting on half-heard words, Android, Linux, the games | **Left out** |
 
@@ -73,7 +75,21 @@ settings and system tools, remote control, passwords, finance, other AI apps, an
 ## Building and trying it
 
 `./build.ps1` builds it like the rest, see [CONTRIBUTING.md](../CONTRIBUTING.md). Without Windows, `python tests/test_compcontrol.py` runs whole sessions with made-up windows, and the panel with Node.
-On Windows, `check.ps1` also runs `tests/host/Comp.cs`: the rules of the host with made-up windows, Notepad with a file of the test, and the panel in the real window.
+On Windows, `check.ps1` also runs `tests/host/Comp.cs`: the rules of the host with made-up windows, Notepad with a file of the test, the calculator, and the panel in the real window. The workflow `commands`, only by hand, gives the
+two larger models the test and lets Qwen3 4B work in the real calculator and Notepad (`tests/host/Desk.cs`).
 
-The first tries on Windows should be: does it compile; does Notepad take a text and Calculator a sum; does a program that hangs leave the window of DENBOX AI alone; do Stop, Ctrl+Alt+F10, locking and sleep end a task in the middle of a
-step; does a real model pass the test, and how long does one step take on a processor; Narrator, a contrast theme, and two screens with different scalings.
+## What was tried
+
+On GitHub's Windows Server 2025, a rented machine without a graphics card, as an ordinary user and without a network:
+
+- **The test of models**, runs 52869178250, 52871591613 and 52873418855: the numbers are under [Which model](#which-model). The app starts no task with a model that failed; the test can be taken again.
+- **Real tasks with Qwen3 4B in the real window**, the last two of these runs: the model was chosen as a file and passed the test in the panel. In the calculator it worked out 24 times 7 twice and 96 divided by 8 once. For 350 plus 275 it made no whole
+  plan, so nothing was pressed, and the panel said so. It typed three words into Notepad twice, and nothing was saved. Each time it asked first. One sum took 36 to 67 seconds, the text 30 to 45.
+- **Stop** and **Ctrl+Alt+F10**, the latter while Notepad was in front, ended a task while the model was planning, after 0.6 to 1.1 seconds, and nothing was pressed.
+- **The rules of the host**, run 52873493355: no step after Stop or without the right yes, a control with another name is left alone, a window that was closed ends the task, and a program that hangs (made up) leaves the window of DENBOX AI alone.
+
+In the first of the two runs the calculator showed the right sum and the panel still said “Not done”, because the record of a step did not say what the window showed after it. Now it does. The sentence at the end comes from the model and can be
+clumsy: once it was only “Running History”, a word of the calculator. So look at the window itself.
+
+**Not tried:** Windows 11 or 10 and a PC that people use; the calculator and Notepad of Windows 11, which are built in another way; large or crowded windows; a program that really hangs (a made-up one was); locking and sleep during a
+task; Narrator, a contrast theme, and two screens with different scalings.
