@@ -125,6 +125,7 @@ function drawAgent(){
 let agentSaid=''
 function agentSay(){
  let v=agentUI.live,far=v&&AWAY.includes(v.mode),w=v?.waiting,now=!v?'':w?'ask'+w.ask:v.paused?'paused':'on';if(now===agentSaid)return;let was=agentSaid;agentSaid=now
+ if(v?.mode==='Chat'&&$('agentchat')?.parentElement.id==='t'+v.turn)return   // a message says it itself (chatLive in turn.js)
  if(w)announceText('The agent asks: '+(w.title||{command:'Run this command?',tool:'Use this tool? '+w.tool+', from '+w.label}[w.kind]||(w.new?'Create this file? ':'Change this file? ')+w.path)+(w.facts||[]).map(f=>' '+f.join(': ')+'.').join(''));else if(far&&v.paused)announceText((v.byhand?'You used the window yourself. ':'')+'The agent is paused.');else if(far&&was==='paused')announceText('The agent goes on.')
 }
 function drawLive(){agentGuard();agentSay();liveInto($('agentlive'),$('agentlog'));chatLive();agentBar()}

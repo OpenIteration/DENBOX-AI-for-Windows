@@ -4,31 +4,177 @@ Shared by all systems; nothing here belongs to macOS.
 The model proposes one step at a time, as one JSON object in a form that is made for this moment. This program decides what is on offer, checks the object, and has it done
 through gate.py (Leave), which asks the person where that is needed. What a page or window says becomes a fact only with the words that really stand there. Figures in an answer have to
 stand in its facts. Offers are compared by evidence.py and not by the model. Text from pages, windows, files and earlier answers is data and is never put among the instructions."""
-import datetime, json, pathlib, re, runpy, time
+import datetime, json, pathlib, re, runpy, subprocess, time
 
 _of = lambda name: runpy.run_path(str(pathlib.Path(__file__).resolve().with_name(name)))
 SKY = _of('weather.py')
 E, ONLINE, LATER = _of('evidence.py'), _of('online.py'), _of('watch.py')
 BUY = _of('buying.py'); DEAL = BUY['D']
 NOW = _of('current.py')   # scores and news
+SAID = _of('said.py')
 ROUNDS, REFS, ROOM, FIRST = 9, 24, 7000, 5   # steps of one answer; places on offer at once; characters of one page for the model; pages read at once to compare offers
 FRESH = 600                        # seconds after which a price or a time is looked at again before it is used
 
 
 # ---- what a message needs. First without a model: most messages are plain, and nothing may be slower for them
-QUOTED = re.compile(r'“[^”]*”|"[^"\n]*"|«[^»]*»|„[^“”]*[“”]|‘[^’\n]{3,}’|(?<!\w)\'[^\'\n]{3,}\'(?!\w)|```.*?```', re.S)
-LOCAL = re.compile(r"^\W*from memory\b|\bno looking\b[^.\n]{0,12} up\b|\b(?:keep|stay|stays|only)\b[^.\n]{0,24}\bon (?:my|this) (?:mac|computer|pc|laptop)\b|\b(?:do not|don['’]?t|never|without|no need to|not) (?:you dare )?(?:go|going|use|using|search|searching|look(?:ing)?|check(?:ing)?|connect(?:ing)?|access(?:ing)?|brows(?:e|ing)|visit(?:ing)?|open(?:ing)?|get(?:ting)?|ask(?:ing)?)\b[^.\n]{0,24}\b(?:online|web(?:sites?)?|internet|google|anything up)\b|\b(?:do not|don['’]?t|never|without|no need to) (?:look(?:ing)? (?:it|this|that|them|anything|things)? ?up|google|googling|brows(?:e|ing)|search(?:ing)?(?: for (?:it|this|that|anything))?(?=\W*(?:$|[.,:;!?])))\b|\b(?:stay|keep|remain|work|be) (?:off|away from) (?:the )?(?:web|internet|line)\b|\b(?:answer|reply|do (?:it|this)|tell me)(?: \w+){0,2} offline\b|\b(?:answer|reply|tell me)\b[^.\n]{0,20} from (?:your )?memory\b|\bstay offline\b|\boffline only\b|\bno (?:web|internet|online)(?: search)?\b|\bwithout (?:the )?(?:web|internet)\b"
-                   r"|\b(?:use |using |from )?only (?:use )?(?:this|these|the attached|my) (?:pdf|files?|documents?|texts?|pictures?|images?|pages?)\b|\b(?:nicht|ohne) (?:ins? |das )?internet\b|\bnur (?:diese[ns]?|die) (?:pdf|datei(?:en)?|dokumente?)\b", re.I)
+QUOTED = re.compile(r'“[^“”]*”|"[^"\n]*"|«[^«»]*»|„[^„“”]*[“”]|‘[^‘’\n]{3,}’|(?<!\w)\'[^\'\n]{3,}\'(?!\w)|```.*?```', re.S)
+# The wish that nothing is looked up is an order to DENBOX: “do not go online”, “no web search please”, “work offline”, “nur lokal”. What a person says of themselves, of somebody else or of a thing is
+# none: “I never shop online”, “the page does not open”, “which games work without internet”. So a part of a sentence counts by how it begins, and none of these patterns is tried on more than CLAUSE letters.
+CLAUSE = 220
+_TOPIC = re.compile(r"\bonly (?:at )?(?:this|these|the|my)\b|\bnur (?:in )?diese|\bnur die|online|internet|web|\bnet\b|\bne?tz\b|googl?|goog(?:el|le)|bing\b|duckduckgo|wikipedia|search|such\w*|look|brows|fetch|peek|\blocal|lokal|device|offline|flight|flug|airplane|memory|knowledge|training|\bknow\b|head\b|kopf|gedächtnis|stegreif|wissen|nach|recherch|external|extern|outside|draußen|draussen|disconnect|network|netzwerk|connection|verbindung|request|anfrage|query|queries|pages?\b|service|yourself|für dich|intern|check|leave|leaving|verl(?:a|ä)ss|send|sent|schick|upload|hochlad|server|private?\b|nirgend|anywhere|\b(?:mac|computer|pc|laptop|machine|rechner|gerät)\b|\b(?:ligne|línea|rete|connexion|conexión)\b", re.I)
+_CUT = re.compile(r"[!?;\n()|]|\.(?=\W|$)|:(?!\w)|,(?!\s*(?:dass|daß|that)\b)|\s[–—-]+\s|[–—]")
+_LEAD = r"\W*(?:(?:but|and|or|so|ok|okay|please|pls|plz|bitte|aber|und|also|hey|hi|hello|hallo|denbox|dear|just|only|now|jetzt|hier|here|this time|for this(?: one| question)?|for that one|for once|diesmal|dafür|dabei|dazu|auch|whatever you do|note|important|wichtig|i said|ich sagte|remember|again|nochmal|today|heute|quick one|kurze frage|nur|eigentlich|am besten|lieber|better|rather|es ist wichtig|auch diesmal|ganz|strictly|streng|when i ask|ever|kindly|really|wirklich|truly|absolutely|absolut|seriously|sorry|okay then|let['’]?s|let us|lasst? uns|wir|be sure(?: to)?|make sure(?: to)?|this is private|das ist privat|remember that|try to|you (?:must|should|have to|need to|will)(?! not| never)|i(?:['’]m| am| was)? (?:ask|asking|told|tell|telling|want|need|beg|begging)(?: of)? you(?: to)?|i(?:['’]d| would) (?:ask|like|want|prefer)(?: for)? you(?: to)?|(?:can|could|would|will|may) you(?: please)?|(?:(?:kannst|könntest|würdest) du|(?:können|könnten|würden) sie)(?! nicht)|ich bitte (?:dich|sie)(?: darum)?|das|dies)\b[ ,]*)*"
+_SITE = r"(?:(?:the |das |dem |den |die |der |ins |im |aufs |beim |any |an |a |your |all |external |some )*(?:world wide |other |open )?(?:internet\b(?![ -]?(?:provider|anbieter|explorer|connection fail|banking|speed|caf[eé]|shops?|plan|tarif|vertrag))|web\b(?![ -]?(?:design|form|cam|address|browsers?|hosting|apps?|versions?|conference|developer|site of))|google\b(?! (?:maps|docs|sheets|slides|drive|play|pay|pixel|translate|chrome|photos|calendar|fit|store|account|home|tv))|(?:online|externe\w*|external)[ -](?:sources?|search(?:es)?|look-?ups?|services?|quellen?|dienste?n?|suche|abfragen?|recherchen?|zugriff|access)\b|online\b(?![ -](?:shop|store|bank|review|fee|order|game|form|course|magazin|händler|gebühr|konto|class|meeting|account|seller|ads?\b|auction|kauf|spiel|check|ticket|karten|brok|dating|casino|version))|netz\b|net\b|bing\b|duckduckgo\b|wikipedia\b|search engines?\b|suchmaschinen?\b|web ?sites?\b|web ?pages?\b|webseiten?\b|servers?\b|(?:web|internet|net) ?search(?:es)?\b|(?:web|internet|netz|online)-?(?:suche|recherche|abfrage|zugriff|zugang|verbindung)\w*|browser\b|anywhere\b|outside\b|(?:nach )?(?:draußen|draussen|außen|aussen)\b))"
+_SEEK = r"(?:(?:(?:web|internet|online|google) )?(?:search(?:es|ing)?|look-?ups?|googling|browsing|peeking|research)\b(?! (?:ads?|bar|box|field|filter|terms?|results?|button|history|warrant|party|function|services?|engines?|for (?!it\b|this\b|that\b|any|me\b|my\b)))|looking (?:(?:it|this|that|them|anything|things) )?up\b|goog(?:le|eln?|len)\b|suchen?\b(?! nach (?!dem\b|der\b|diese))|recherchen?\b|recherchieren\b|nach(?:zu)?(?:schlagen|sehen|schauen|gucken|forschen)\b|(?:nach)?zu(?:suchen|sehen|schauen)\b|zu (?:suchen|googeln|googlen|recherchieren)\b)"
+_TAIL = r"(?:[ ,]*\b(?:please|pls|plz|bitte|for (?:this|that|it|now|once|me)(?: one| question)?|for my questions?|here|hier|access|needed|necessary|required|at all|only|now|ok|okay|thanks|danke|allowed|question|this time|today|connection|zugriff|zugang|verbindung|dafür|dazu|dabei|diesmal|use|usage|used|of it|whatsoever|under any circumstances?|auf keinen fall|für mich|für diese frage|jetzt|mal|sources?|quellen|ever|nötig|notwendig|erlaubt|(?:zu )?(?:gehen|benutzen|nutzen|verwenden|gebrauchen|aufrufen|fragen|nachsehen|nachschauen|nachschlagen|suchen|schauen|senden|schicken|abfragen|stöbern|konsultieren|öffnen|anfassen|sagen|beantworten|machen|erledigen|lösen|bleiben)|online|einfach|just|then|dann))*\W*$"
+_FEW = r"(?:(?:a|an|any|the|using|use of|usage of|the use of|going|to|on|onto|into|checking|consulting|asking|visiting|opening|searching|browsing|accessing|access|connecting|connection|connections|looking|it|this|that|anything|things|up|in|at|through|via|help from|from|of|around|further|more|live|all|jede\w*|irgend\w*|zugriff|zugang|verbindung|auf|aus|vom|von|mit|über|per|im|ins|den|dem|die|das|danach|dafür|etwas|noch|erst|dass du|dass sie|hilfe) )*"
+_NEVER = (r"(?:do not|don['’]?t|dont|never(?: ever)?|(?:there is |there['’]s )?no need to|not to|(?:you|denbox)(?: (?:must|may|should|shall|can|do|need|are|have|will)(?: not|n['’]?t)| (?:must|should|need|are|do|ca|wo)n['’]?t| cannot|['’]re not| never)(?: need| have)?(?: allowed| permitted| supposed| meant)?(?: to)?|i(?: would|['’]?d)? (?:rather|prefer)(?: that)? you (?:not|never|did not|didn['’]?t|do not|don['’]?t))")
+_DARE = r"(?: (?:you dare(?: to)?|you ever|even|ever|please|bother(?: to)?|try to|need to|have to|want to|actually|also|go and|go|just go and|have it))*"
+_ELSE = r"(?! (?:forget|hesitate|fail|stop|mind|worry|guess|assume|buy|shop|order|pay|sell|book|tell|say|show|answer (?:before|until|from memory)|reply (?:before|until)|just|only|wait|be|want|you|like|care|include|think|believe|trust|expect)\b)"
+_HOME = r"(?:mac|computer|pc|laptop|machine|device|rechner|gerät)"
+_KNOWN = r"(?:(?:the )?top of (?:your|the) head|(?:your |deine?[mnrs]? |ihre?[mnrs]? |dem |the )?(?:own |eigene?[mnrs]? |already )?(?:memory|knowledge|training(?: data)?|head|gedächtnis|kopf|stegreif|wissen)|what you (?:already |now )?know(?: already)?|was du (?:schon )?weißt)"
+_DO = r"(?:(?:please )?(?:can|could|would|will) you (?:please )?|(?:kannst|könntest) du (?:bitte )?)?(?:answer|reply|respond|tell|say|give|estimate|guess|solve|work|do|sag|nenn|gib|antworte?|beantworte?|schätze?|rate|mach|arbeite|erledige)\b"
+_ORDERS = re.compile(_LEAD + '(?:' + '|'.join((
+    # do not …
+    _NEVER + _DARE + _ELSE + r"(?: [\w’'-]+){1,7}? (?:\w+ )?" + _SITE,
+    _NEVER + _DARE + r" (?:(?:search|browse|google|peek|research|look)(?=" + _TAIL + r")|(?:search|look|google|browse|research|check|fetch|find)(?: for)?(?: (?:it|this|that|them|anything|things|stuff|my \w+|any of \w+))+(?: up| out| online)?(?=" + _TAIL + r")|look(?: [\w’'-]+){0,3} up\b|google\b(?! (?:maps|docs|drive|pay))|(?:do|run|start|make|perform|use)(?: [\w’'-]+){0,3} (?:search|look-?up)(?:es|s)?\b|look elsewhere|(?:fetch|pull|download|send|upload|share|transmit|post) (?:anything|this|it|that|my \w+|data)\b)",
+    # no web, without looking it up, nothing online
+    r"(?:no|zero|not|nothing|without|with no|w/o|none of|kein\w*|nicht|nichts?|nie|niemals|auf keinen fall|ohne)\b(?: \w+)? " + _FEW + r"(?:" + _SITE + "|" + _SEEK + ")(?: (?:" + _SEEK + "|" + _SITE + "))?" + _TAIL,
+    r"(?:no|zero|not|without|w/o|kein\w*|nicht|nichts?|nie|niemals|auf keinen fall|ohne)\b " + _FEW + r"(?:" + _SITE + "|" + _SEEK + ")(?: (?:" + _SEEK + "|" + _SITE + "))?" + _TAIL,
+    r"(?:nicht|nichts?|nie|niemals|kein\w*)\b(?: [\w’'-]+){0,4} (?:googel\w*|googlen|nach(?:zu)?(?:schlagen|sehen|schauen|gucken|forschen)|recherchieren|(?:ab|ver)?(?:schicken|senden)|hochladen|übertragen|weitergeben)" + _TAIL,
+    r"(?:ohne (?:dass|daß)|nicht, (?:dass|daß)) (?:du|sie)\b(?: \w+){0,3}? ?(?:" + _SITE + "|" + _SEEK + r"|googelst|suchst|nach(?:siehst|schaust|schlägst))",
+    r"(?:du|sie) (?:sollst|solltest|darfst|sollen|dürfen)\b(?: \w+){0,2} " + _SITE + r"(?: \w+)? (?:nicht|nie|niemals)\b",
+    r"(?:use|do|make|run|perform|open|visit|consult|contact|ask|try) (?:no|not|nothing|none)\b(?: [\w’'-]+){0,3}? ?(?:" + _SITE + "|" + _SEEK + ")",
+    r"(?:the |a |any |eine |die |das )?(?:" + _SEEK + "|" + _SITE + r") (?:is|are|ist|sind) (?:not|nicht|un)[ ]?(?:needed|necessary|required|wanted|allowed|nötig|notwendig|erforderlich|erwünscht|erlaubt)" + _TAIL,
+    r"(?:lass\w*|stop|quit)(?: sie)?(?: das| die| the)? (?:" + _SEEK + "|" + _SITE + ")" + _TAIL, r"(?:das|dies|es|meine \w+) (?:darf|soll|sollte|kann|muss)(?: \w+)? (?:nicht|nie|niemals) " + _FEW + _SITE + _TAIL,
+    r"ich (?:will|möchte|wünsche)(?: mir)?, (?:dass|daß) (?:du|sie|das|es|alles)\b(?: \w+){0,3}? (?:offline|lokal)\b",
+    r"(?:nothing|nichts) (?:external|from outside|externes|von außen)" + _TAIL,
+    r"(?:search|look|fetch|send|suche?|google|schicke?|sende) (?:up )?(?:nothing|nichts|nirgends|nirgendwo|nowhere)\b",
+    r"look nothing up\b",
+    # leave it, switch it off
+    r"(?:hands off|stay (?:off|away from|out of)|keep (?:off|away from|out of|your hands off)|avoid|skip|refrain from|forget(?: about)?|leave out|disconnect(?:ed)?(?: yourself)? from|disable|deactivate|block|(?:turn|switch|shut) (?:off|down)|cut|finger weg von|finger weg vom|deaktiviere?|vergiss|vergessen sie|verzichte?(?: bitte)?(?: auf)?|meide|lass die finger vo[nm]) (?:[\w’'-]+ ){0,3}?(?:" + _SITE + "|" + _SEEK + ")",
+    r"(?:keep|leave|turn|switch|shut|take|lass\w*|schalte?|stelle?|mach\w*|nimm)(?: sie)? (?:[\w’'-]+ ){0,2}?(?:" + _SITE + "|" + _SEEK + r")(?: \w+){0,2}? (?:off|out|alone|aside|aus|ab|weg|sein|in ruhe|beiseite)\b",
+    r"(?:auf )?(?:" + _SITE + "|" + _SEEK + r")(?: bitte| hier| dafür| diesmal)* (?:off|aus|(?:is |are |ist |sind |bleibt )?(?:off[ -]limits|forbidden|not allowed|prohibited|tabu|verboten|aus|off)|verzichten|weglassen|ausschalten|abschalten|(?:nicht|nichts|nie|niemals)(?: \w+)? (?:such|benutz|nutz|verwend|nach|geh|durchsuch|frag|brauch|aufruf|anfass)\w*)" + _TAIL,
+    r"(?:stay |be |remain |bleib(?:e|en sie)? )(?:please |bitte )?(?:disconnected|unconnected|getrennt|(?:on|inside|within|in|auf) (?:my|this|the|meinem|diesem|dem) " + _HOME + r")\b",
+    # wishes and what is forbidden
+    r"i (?:do not|don['’]?t|would not|wouldn['’]?t|never) (?:really )?(?:want|wish|like|need) (?!to (?!have (?:it|this|that) ))(?:[\w’'-]+ ){1,5}?(?:" + _SITE + r"|" + _SEEK + r"|searched\b|googled\b|looked up|to (?:search|google|browse|look)\b|(?:leave|sent)\b)",
+    r"(?:i (?:forbid|prohibit|ban|refuse)|ich (?:verbiete|untersage)) (?:[\w’'-]+ ){0,4}?(?:" + _SITE + "|" + _SEEK + ")",
+    r"i(?: want|(?: would|['’]?d) like| need| wish| ask for) (?:[\w’'-]+ ){0,4}?(?:offline|(?:without|with no) " + _FEW + "(?:" + _SITE + "|" + _SEEK + "))" + r"(?: (?:answer|reply|only))?" + _TAIL,
+    r"ich (?:will|möchte|mag|wünsche|brauche|hätte gern)\b(?: \w+){0,2} (?:nicht, (?:dass|daß)\b(?! \w+ nach )[^?]{0,60}?(?:" + _SITE + r"|googel\w*|suchst|suchen|nach(?:schl|s)\w+)|(?:keine?n? |(?:eine? )?(?:offline-?)?antwort ohne )(?:" + _SITE + "|" + _SEEK + r"))(?! (?:im|in|am|beim|für) )",
+    r"(?:nothing|no data|none of (?:this|it)|(?:this|it|that|my [\w’'-]+|the question)(?= (?:must|may|should|shall|can|will)\b))(?: [\w’'-]+){0,4}? (?:leaves?|reach(?:es)?|goes|go|be sent|sent|get to|gets to|uploaded|touch(?:es)?) (?:[\w’'-]+ ){0,3}?(?:" + _HOME + "|" + _SITE + ")" + _TAIL,
+    r"(?:do not|don['’]?t|never) (?:let|allow) (?:[\w’'-]+ ){1,4}(?:leave|out of) (?:my|this|the) " + _HOME,
+    _NEVER + r" leave (?:my|this|the) " + _HOME,
+    r"(?:nichts|keine daten|das|es|dies|meine \w+)(?: \w+){0,3} (?:(?:nicht|nie|niemals) )?(?:(?:den |diesen |meinen |das )?" + _HOME + r" (?:(?:nicht|nie|niemals) )?(?:verl(?:a|ä)ss\w*)|verl(?:a|ä)ss\w* (?:den |diesen |meinen |das )?" + _HOME + r"(?: nicht| nie)?)",
+    # offline, here, from memory
+    r"(?:(?:work|stay|remain|keep|answer|reply|respond|do|be|go|run|think|act|arbeite|arbeiten|bleibe?|bleiben|antworte|antworten|mache?|beantworte|use|im|in)\b(?: (?!not\b|nicht\b)[\w’'-]+){0,5} )?(?:strictly |completely |purely |fully |only |nur |ganz |an |the |im )*offline(?:[ -](?:mode|modus|only|answer|reply|antwort|beantworten|bleiben|antworten|arbeiten|nur|when|for))*" + _TAIL,
+    r"(?:(?:im|in|use) )?(?:airplane|aeroplane|flight|flugzeug|flug)[ -]?mod(?:e|us)(?: (?:on|an|only|antworten|bleiben|arbeiten))*" + _TAIL,
+    r"(?:(?:keep|do|answer|reply|stay|work|run|process|stays?|alles|das|dies|es|all|everything|it|this|that|bleibt?|mache?|beantworte|antworte|arbeite|bearbeite)\b ?(?:(?:it|this|that|all|everything|one|question|alles|das|es|dies|die frage) )*)?(?:strictly |completely |purely |only |nur |alles |ganz )*(?:local(?:ly)?|lokal|on[- ]device)(?: (?:only|nur|lassen|halten|behalten|bleiben|antworten|beantworten|arbeiten))*" + _TAIL,
+    r"(?:keep|have|leave) (?:it|this|that|all|everything|all of (?:it|this)|my \w+) (?:strictly |completely |only )?(?:local|private|offline|between us|to yourself|(?:on|inside|within|in) (?:my|this|the) " + _HOME + r")\b",
+    r"(?:it|this|that|everything|all|nothing|stays?|das|dies|es|alles|only|nur|bleibt?)(?: (?!not\b|nicht\b)[\w’'-]+){0,4}? ?(?:on|inside|within|in|auf) (?:my|this|the|meinem|diesem|dem) " + _HOME + r"(?: (?:only|nur|bleiben|stay))*" + _TAIL,
+    r"(?:(?:answer|reply|respond|tell|say|give|do|use|rely|go|work|guess|write|think|antworte?|beantworte?|sag|nimm|nutze?|verwende?|benutze?|schätze?|rate)\b(?: (?!not\b|nicht\b|before\b)[\w’'-]+){0,5}? )?(?:(?:purely|only|just|solely|strictly|straight|nur|allein|from|off|out of|on|with|use|using|aus|mit|nach|by) )+" + _KNOWN + r"(?: (?:only|alone|nur|allein|heraus))*" + _TAIL,
+    r"(?:(?:just|only|nur) )?(?:your|deine?[mnrs]?|ihre?[mnrs]?) (?:own |eigene?[mnrs]? )?(?:memory|knowledge|training|wissen|gedächtnis)" + _TAIL,
+    r"(?:answer|reply|tell|say|sag|antworte?|beantworte?)\b(?: (?!not\b|nicht\b|before\b)[\w’'-]+){0,5}? (?:from (?:your )?memory|offline|locally|aus dem (?:kopf|gedächtnis|stegreif))\b",
+    r"(?:only |just |purely )?from memory\b", r"no looking\b(?: \w+){0,2} up\b",
+    # tell me without looking it up …
+    _DO + r"(?: (?!that\b|which\b|die\b|games?\b|apps?\b|phones?\b|maps?\b|to\b|how\b|wie\b)[\w’'-]+){0,6}? (?:without|with no|ohne)\b " + _FEW + "(?:" + _SITE + "|" + _SEEK + ")",
+    _DO + r"(?: [\w’'-]+){0,8}? (?:but|aber|and|und) (?:do not|don['’]?t|nicht|never)\b(?: [\w’'-]+){1,6}? ?(?:" + _SITE + "|" + _SEEK + ")",
+    # German: the verb first, then no
+    r"(?:geh|gehen|such|suchen|schau|schauen|sieh|sehen|seh|guck|gucken|prüf|prüfen|recherchier|recherchieren|frag|fragen|benutz|benutzen|nutz|nutzen|verwend|verwenden|brauch|start|starten|mach|machen|greif|greifen|googl|googel|google|googeln|schlag|schlagen|verbind|verbinden|schick|schicken|send|sende|senden|lad|laden|öffne|öffnen|ruf|rufen|konsultier|stell|stellen)(?:e)?(?: (?!alles\b|aber\b|sondern\b)[\w’'-]+){0,5}? (?:nicht|nichts?|nie|niemals|kein\w*|nirgends|nirgendwo)\b(?: [\w’'-]+){0,4}? ?(?:" + _SITE + r"|(?:web|internet|online)?-?(?:suche|recherche)\b)",
+    r"(?:such|googl|googel|google|recherchier|schau|sieh|seh|guck|schlag|frag)e?n?(?: (?:sie|bitte|das|es|dies|dafür|dazu|hier|jetzt|mal|danach|diesmal))* (?:nicht|nichts|nirgends|nirgendwo|nie)(?: (?:bitte|nach|danach|weiter|erst|extra|irgendwo|dafür|dazu|darüber))*" + _TAIL,
+    r"(?:du|sie|denbox) (?:sollst|solltest|darfst|musst|brauchst|kannst|sollen|dürfen|müssen|brauchen)\b(?: [\w’'-]+){0,5}? (?:nicht|nichts|nie|kein\w*)\b(?: [\w’'-]+){0,4}? ?(?:" + _SITE + "|" + _SEEK + r"|suchen|zu suchen)",
+    # a few words of other languages, for which there are no lists
+    r"(?:sin|sans|senza|sem|zonder) (?:(?:el|la|o|il|het) |l['’])?(?:internet|connexion|conexión|google)\b", r"(?:no (?:busques|uses|mires|consultes)|ne (?:cherche|va|regarde|utilise)[sz]? pas|non (?:cercare|usare|andare))\b(?: [\w’'-]+){0,4}? ?(?:en |l['’])?(?:internet|web|línea|ligne|rete|online|google)\b",
+    r"(?!(?:what|which|who|why|how|is|are|do|does|did|can|could|was|were|has|have|welche\w*|wer|wie|warum|ist|sind|hat|kann)\b)(?:[\w’'-]+ ){0,4}?(?:only |just |nur )(?:use |at |from |in |aus )?(?:this|these|the attached|my|diese[mnrs]?|die) (?:\w+ )?(?:pdf|files?|documents?|texts?|pictures?|images?|pages?|datei(?:en)?|dokumente?)\b(?!.*\bon (?:the )?web\b)")) + ')', re.I)   # one pattern, so that the opening is read once
+# a question, and the wish behind it: “who is the pope now without googling?”. Not “can I play it without going online”
+_BEHIND = re.compile(r"\b(?:without|w/o|ohne) (?:(?:searching|googling|browsing|checking|consulting|asking|using|looking)\b(?: \w+){0,3}|(?:im (?:internet|netz|web) |online )?(?:zu (?:googeln|suchen|recherchieren)|nachzu\w+|suche|googeln|websuche|nachschlagen|recherche))\W*$", re.I)
+_ABLE = re.compile(r"\b(?:can|could|how|may|kann|könnte|können|wie|does|do|works?|geht|gehen)\b", re.I)
+
+
+# Words that say it wherever they stand, as an order and as something told. They count as an order, unless the part they stand in tells of somebody or something, or asks about it (_TELLS, _ASKS): “let's stay
+# offline”, “absolutely no internet”, but not “my phone has no internet”.
+_WORDS = re.compile(r"^\W*from memory\b|\bno looking\b[^.\n]{0,12} up\b|\b(?:keep|stay|stays|only)\b[^.\n]{0,24}\bon (?:my|this) (?:mac|computer|pc|laptop)\b|\b(?:do not|don['’]?t|never|without|no need to|not) (?:you dare )?(?:go|going|use|using|search|searching|look(?:ing)?|check(?:ing)?|connect(?:ing)?|access(?:ing)?|brows(?:e|ing)|visit(?:ing)?|open(?:ing)?|get(?:ting)?|ask(?:ing)?)\b[^.\n]{0,24}\b(?:online|web(?:sites?)?|internet|google|anything up)\b|\b(?:do not|don['’]?t|never|without|no need to) (?:look(?:ing)? (?:it|this|that|them|anything|things)? ?up|google|googling|brows(?:e|ing)|search(?:ing)?(?: for (?:it|this|that|anything))?(?=\W*(?:$|[.,:;!?])))\b|\b(?:stay|keep|remain|work|be) (?:off|away from) (?:the )?(?:web|internet|line)\b|\b(?:answer|reply|do (?:it|this)|tell me)(?: \w+){0,2} offline\b|\b(?:answer|reply|tell me)\b[^.\n]{0,20} from (?:your )?memory\b|\bstay offline\b|\boffline only\b|\bno (?:web|internet|online)(?: search)?\b|\bwithout (?:the )?(?:web|internet)\b"
+                    r"|\b(?:use |using |from )?only (?:use )?(?:this|these|the attached|my) (?:pdf|files?|documents?|texts?|pictures?|images?|pages?)\b|\b(?:nicht|ohne) (?:ins? |das )?internet\b|\bnur (?:diese[ns]?|die) (?:pdf|datei(?:en)?|dokumente?)\b", re.I)
+_AND = r"\W*(?:(?:and|but|so|because|since|as|if|when|while|although|though|well|hi|hey|hello|hallo|today|yesterday|now|still|sometimes|unfortunately|sadly|und|aber|weil|da|wenn|heute|gestern|jetzt|leider|denn|also|sorry)\b[ ,]*)*"
+_MINE = r"(?:question|message|text|words?|request|query|chat|data|input|name|wish|rule|order|frage|nachricht|worte?|anfrage|daten|name|wunsch|regel|bitte|eingabe)\b"
+_TELLS = re.compile(_AND + r"(?:(?:i|we|he|she|they|nobody|somebody|someone|everybody|everyone|people|there|some|many|most|which|that|er|wir|ich|man|niemand|jemand|viele|einige|manche|es gibt)\b(?!['’]s (?:no|keep|stay)\b)"
+                    r"|(?:my|our|his|her|their|a|an|every|mein\w*|unser\w*|sein\w*|ihr\w*|eine?|jede\w*) (?!" + _MINE + r")[^\W\d_]|(?:the|this|these|those|der|die|das|dieser?|diese[ns]?) (?!" + _MINE + r")(?!(?:web|internet|net|netz|time|one|mal)\b)[^\W\d_]+)", re.I)
+# … and still an order: it is said to DENBOX, or of this question
+_YOU = re.compile(_AND + r"(?:i(?:['’](?:m|d|ll|ve)| am| would| will| do| have| already| just| really)*(?: \w+)? (?:ask\w*|want|need|beg\w*|tell\w*|told|prefer|like|love|wish|insist|expect|order\w*|request\w*|say\w*|said|be happier|be glad|mean|repeat)\b[^?]{0,40}?\b(?:you|denbox|it|this|answer|reply|no|without|do not|don['’]?t|never)\b"
+                  r"|(?:we|let us) (?:stay|remain|keep|do|work|go|will|['’]ll)\b(?! (?:not|never) (?:have|use|own|need)\b)|i (?:said|repeat|mean|insist)\b"
+                  r"|ich (?:bitte|will|möchte|wünsche|sagte|sage|habe (?:doch |dir )?gesagt|hätte|verlange|erwarte|brauche)\b[^?]{0,40}?\b(?:du|sie|dich|dir|das|es|antwort|nichts?|kein\w*|ohne)\b|wir (?:bleiben|machen|arbeiten|halten|lassen)\b|(?:my|mein\w*) \w+ (?:says?|said|wants?|sagt|will)\b)", re.I)
+_ASKS = re.compile(_AND + r"(?:what|which|who|whose|why|how|when|where|is|are|am|was|were|does|do|did|has|have|had|can|could|will|would|should|shall|may|must|welche\w*|was|wer|wen|wem|wie|warum|wieso|wann|wo|woher|ist|sind|war|waren|gibt|gab|hat|haben|hatte|kann|können|kannst|darf|dürfen|muss|müssen|soll|sollte|kostet|geht|gehen|läuft|funktioniert|braucht|brauche|wird|werden|wurde)\b(?! not\b| you\b[^?]{0,12}\bnot\b)", re.I)
+# a question to DENBOX that asks for the answer itself: “can you answer this without the internet?”. Not “can you play it without internet?”
+_WILL = re.compile(_AND + r"(?:(?:can|could|would|will|may) (?:you|u|we|i ask you to)|(?:how about|why don['’]?t) you|(?:kannst|könntest|würdest|magst|wirst|schaffst) du|(?:können|könnten|würden) sie|(?:können|könnten|wollen) wir)\b(?: (?:please|bitte|kindly|mal|just|maybe|vielleicht|try to))*(?: (?:das|dies|es|this|that|it|hier|dafür|mir|me|heute|today|diese frage|die frage))* ?(?:\b(?:not|answer|reply|respond|tell|say|do|stay|remain|keep|work|check|find|solve|give|explain|avoid|leave|refrain|skip|handle)\b|(?:bitte |mal )?(?:ganz |rein |strikt )?(?:ohne|offline|nicht)\b)", re.I)
+_GIVES = re.compile(_AND + r"(?:(?:please|bitte|can you|could you|kannst du|just)\b ?)*(?:(?:tell|give|show|find|get|send|list|name|explain|recommend|suggest|compare|check|remind|let|help)|(?:sag|nenn|gib|zeig|find|such|empfiehl|erklär|vergleich|prüf|hilf|erinner)e?)\b", re.I)   # “find me a radio without internet” speaks of the radio as well as it orders
+_WHO = re.compile(_AND + r"(?:who|when)\b", re.I)   # these ask for no thing that could be “without internet”
+_FIRM = re.compile(r"\b(?:do not|don['’]?t|never) (?:look (?:it|this|that) up|google (?:it|this|that)|search(?: for (?:it|this|that))?$)|\bno (?:web|internet|online) search(?:es|ing)?\b|\bno looking\b|\b(?:please|pls|bitte)\b", re.I)
+_LOOSE = re.compile(r"\b(?:no|not|never|none|nothing|nobody|without|don['’]?t|dont|cannot|avoid|stop|skip|leave|zero|off|under no|kein\w*|nicht|nichts?|nie|niemals|ohne|offline|lokal|locally|local only|intern|forbidden|banned|verboten|\w*verbot|keep|behalte?|halte?)\b", re.I)
+_PLACE = re.compile(r"\b(?:" + _SITE[3:-1] + "|" + _SEEK[3:-1] + r"|look(?:ing)? (?:\w+ )?up|offline|lokal|locally|local only|(?:to|for) yourself|für dich|intern|network\w*|netzwerk\w*|connections?|verbindung\w*|requests?|anfragen?|quer(?:y|ies)|any (?:pages?|services?|sites?|links?)|check$|internet\w*)\b", re.I)
+_RATHER = re.compile(_AND + r"(?:(?:please|bitte)\b ?)*(?:(?:do not|don['’]?t|never) (?:you )?(?:forget|hesitate|stop|mind|worry|answer (?:before|until)|want|think)\b|(?:kannst|könntest|willst|magst|can['’]?t|could|won['’]?t|would)\w* (?:du|you|sie) (?:nicht|not)\b|(?:such|suche) nicht nach\b)", re.I)   # “don't forget to check the web”
+_FORBID = re.compile(_AND + r"(?:(?:please|bitte|really|wirklich)\b ?)*(?:under no (?:circumstances?|conditions?)|in no case|on no account|by no means|at no (?:point|time)|(?:auf|in) (?:gar )?keinen fall|unter (?:gar )?keinen umständen|keinesfalls|keineswegs)\b(?: [\w’'-]+){0,6}? (?:" + _SITE + "|" + _SEEK + ")", re.I)
+
+
+def _kind(part):
+    """(what a part of a sentence is, the words that say it): 'order' that nothing is looked up; 'maybe' one, then DENBOX asks before anything goes out, also with “Always”; or ''."""
+    short = part[:CLAUSE]; bare = short.rstrip('? ')
+    if not _TOPIC.search(short): return '', ''
+    hit = _ORDERS.match(bare) or _FORBID.match(bare)
+    if not hit and not _ABLE.search(short): hit = _BEHIND.search(part[-CLAUSE:].rstrip('? '))
+    if hit: return 'order', hit[0]
+    said = _WORDS.search(part); tells, to_us = _TELLS.match(short), _YOU.match(short) or _WILL.match(short)
+    asks = not to_us and bool(_ASKS.match(short) or part.endswith('?'))
+    if said:   # no such words are passed over: what is no clear order is asked about
+        before, after = part[:said.start()], part[said.end():]; wish = not tells and not asks or bool(to_us)
+        if re.search(r"\b(?:not|never|nicht)\W+$|n['’]?t\W+$|\b(?:why|whether|if|which|warum|weshalb|ob|welche\w*)\b", before, re.I) and not re.match(_AND + r"(?:not|if|ob|even)\b", before, re.I): wish = False   # “don't answer from memory”, “can you find out why there is no internet”
+        if not before.strip() and re.match(r"\W*(?:my|our|the|mein\w*|unser\w*|der|die|das)\b", after, re.I): wish = False   # “without internet my heating does not start”
+        if not to_us and not re.match(_AND + r"(?:(?:my|the|one|mein\w*|die) )?" + _MINE, short, re.I) and re.search(r"\b(?:has|have|had|is|are|was|were|with|gets?|got|needs?|hat|haben|hatte|ist|sind|war|mit|braucht|nichts)\W*$", before, re.I): wish = False   # “half of the city has no internet”
+        if (g := _GIVES.match(before)) and not re.fullmatch(r"(?: ?(?:me|us|it|this|that|the answer|mir|uns|das|es|die antwort|please|bitte|mal|just)\b)*\W*", before[g.end():], re.I) and not re.search(r"\b(?:but|and|aber|und|please|bitte)\b(?: \w+)?\W*$", before, re.I) and not _FIRM.search(part[max(0, said.start() - 8):]): wish = False
+        ends = not re.search(r'\w', re.sub(r'\b(?:please|pls|bitte|now|jetzt|today|heute|at all|okay|ok|thanks|danke|for this|dafür)\b', '', after, flags=re.I))
+        if asks and ends and (_WHO.match(short) and re.search(r'\bthe\b', said[0], re.I) and not _ABLE.search(short) or _FIRM.search(part[max(0, said.start() - 8):])): wish = True   # “who is the pope now without the internet”
+        return ('order', said[0]) if wish else ('maybe', '')
+    return ('maybe' if (to_us or not tells and not asks) and _LOOSE.search(short) and _PLACE.search(short) and not _RATHER.match(short) else ''), ''
+
+
+def _parts(text):
+    bare = QUOTED.sub(' ', _short(text)); parts, at = [], 0
+    for m in [*_CUT.finditer(bare), None]:
+        parts.append(' '.join(bare[at:m.start() if m else len(bare)].split()) + ('?' if m and m[0] == '?' else '')); at = m.end() if m else at
+    return [c for c in dict.fromkeys(parts) if len(c) > 3]
+
+
+def _wishes(text):
+    """(the parts of a text that order that nothing is looked up, the rest)"""
+    said, rest = [], []
+    for c in _parts(text):
+        kind, words_ = _kind(c)
+        said.append(c) if kind == 'order' else None; rest.append(c.replace(words_, ' ') if kind == 'order' else c)
+    return said, rest
+
+
+def _short(text): return re.sub(r'([^\w\s])(?:\s?\1){2,}', r'\1', re.sub(r'[^\S\n]+', ' ', re.sub(r'\s*\n\s*', '\n', ' '.join(re.split(r'[^\S\n]+', str(text)[:6000])))))   # the same without its empty lines, tabs and rows of signs
+
+
+def stays(text):
+    """Whether the person orders that nothing is looked up for this message. Then nothing leaves the computer, and the answer says so."""
+    return bool(_wishes(text)[0])
+
+
+def unsure(text):
+    """Whether a message may order that nothing is looked up, and may as well only speak of it. Then the person is asked before anything goes out, whatever they chose for all messages."""
+    kinds = [_kind(c)[0] for c in _parts(text)]
+    return 'order' not in kinds and ('maybe' in kinds or bool(_WORDS.search(QUOTED.sub(' ', str(text)[:6000]))))
+
+
 PLAIN = re.compile(r"\W*(?:please |bitte )?(?:translate|übersetz\w*|rewrite|rephrase|proofread|summari[sz]e (?:this|the following)|explain (?:how|why|what|the (?:idea|concept|difference))|write|draft|compose|imagine|tell me a (?:story|joke)|define|what does .{1,40} mean\W*$|how do(?:es)? .{1,60} work\W*$|code|implement|schreib\w*|erklär\w*)\b", re.I)
 LIVE = re.compile(r"\b(?:today|tonight|tomorrow|now|right now|currently|current|latest|newest|recent(?:ly)?|this (?:week|month|morning|afternoon|evening|weekend|year)|yesterday|still|yet|already|so far|live|as of|up to date|by \d|by (?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|noon)"
                   r"|open(?:ing)?(?: hours)?|clos(?:ed?|es|ing)|in stock|available|availability|near(?:by)?|nearest|closest|around here|price[sd]?|cost(?:s|ing)?|cheap(?:er|est)?|under [$€£]|deadline|due|expires?|recall(?:ed|s)?|weather|forecast|score|train|flight|bus|ferry|delay(?:ed)?|traffic|schedule|timetable|tickets?|stock price|exchange rate|news|release[ds]?|version|update[ds]?"
-                  r"|search|look (?:it |this |that )?up|google|web|online|website|site|who (?:is|are) the|heute|jetzt|aktuell\w*|neueste\w*|morgen|geöffnet|offen|preis\w*|kostet|wetter|nachrichten)\b|https?://|\bwww\.|\b(?:19|20)\d\d\b", re.I)
+                  r"|search|look (?:it |this |that )?up|google|web|online|website|site|who (?:is|are) the|heute|jetzt|aktuell\w*|neueste\w*|morgen|geöffnet|offen|preis\w*|kostet|wetter|nachrichten|gestern|vorgestern|heutige\w*|morgige\w*|gerade|derzeit\w*|momentan|zurzeit|im moment|inzwischen|mittlerweile|(?:diese|dieses|nächste|nächstes|letzte|letztes)[rnsm]? (?:woche|wochenende|monat|jahr|saison)|schon wieder|immer noch|bisher|öffnungszeiten|öffnet|schließt|geschlossen|gesperrt|sperrung\w*|gestrichen|fällt aus|ausgefallen|abgesagt|verspätung\w*|verspätet|stau|streik\w*|fahrplan|abfahrt\w*|züge?|flug|flüge|fähre|bahn|verfügbar|auf lager|lieferbar|ausverkauft|kosten|günstig\w*|billig\w*|unter \d+ ?(?:€|euro)|rückruf\w*|frist|vorhersage|neuigkeiten|neues|ergebnis\w*|spielstand|tabelle|anpfiff|noch auf|teuer|fällt\b[^.?!]{1,40}\baus|wechselkurs|aktienkurs|börse|tickets?|eintrittskarten)\b|https?://|\bwww\.|\b(?:19|20)\d\d\b", re.I)
 # how something came out: who won, whether it is over, who died. The model says whether that is history or can be news
 FATE = re.compile(r"\bwho(?:['’]s| is| has| have| just)? (?:won|wins|winning|losing|lost|died|resign\w*|elected)\b"
                   r"|\b(?:did|has|have|hasn['’]?t|haven['’]?t|didn['’]?t|is|are|isn['’]?t|was|were|will|if|whether)\b[^.?!\n]{2,80}\b(?:win|won|winning|los(?:e|t|ing)|beat(?:en)?|end|ended|ending|over|finished|died?|dead|alive|pass(?:ed)?|resign(?:ed|ing|s)?|quit|step(?:ped|ping)? down|elected|arrested|fired|banned|cancell?ed|collapsed?|rescued|reopen(?:ed)?|happen(?:ed)?)\b"
                   r"|\bhow (?:did|have|has|are|is) (?!you\b|i\b)[^.?!\n]{2,60}\b(?:do(?:ing)?|get(?:ting)? on|go|going|turn(?:ed)? out)\W*$|\bhow many\b[^.?!\n]{0,40}\b(?:died|dead|killed|injured|missing)\b"
                   r"|\b(?:wer|wie|hat|haben|ist|sind|wurden?|wird|ob)\b[^.?!\n]{2,80}\b(?:gewonnen|gewinnt|gewinnen|verloren|verliert|führt|beendet|vorbei|zu ende|gestorben|tot|zurückgetreten|tritt|passiert|verabschiedet|beschlossen|gespielt|ausgegangen|verhaftet|abgesagt|gewählt|eingestürzt)\b"
-                  r"|\b(?:billiger|günstiger|guenstiger|preiswerter|(?:billigst|günstigst|guenstigst|preiswertest)e[nrsm]?|am (?:billig|günstig|guenstig)sten)\b", re.I)
+                  r"|\b(?:wer|wie|hat|haben|liegen|liegt|sind|ist|führen|führt|verlieren|verliert|gewinnen|gewinnt|spielen|spielt|steht|stehen|wo|wann|warum|wieso)\b[^.?!\n]{1,80}\b(?:vorn|vorne|zurück|in führung|gleichauf|gerade|noch|schon|gewonnen|verloren|gesperrt|geschlossen|zu)\b\W*(?:\?|$)|\bwarum (?:ist|sind|wurde|wurden|fährt|fahren|fällt|fallen)\b[^.?!\n]{2,80}\b(?:gesperrt|geschlossen|abgesagt|gestrichen|ausgefallen|verspätet|evakuiert|nicht)\b|\b(?:billiger|günstiger|guenstiger|preiswerter|(?:billigst|günstigst|guenstigst|preiswertest)e[nrsm]?|am (?:billig|günstig|guenstig)sten)\b", re.I)
 # Other languages than English and German: there are no lists of words for them, so each question goes to the model, which knows them. Two words of such a language, or signs of another script
 TONGUE = re.compile(r"\b(?:qu[eé]|qui[eé]n(?:es)?|cu[aá]ndo|cu[aá]nto|cu[aá]l|c[oó]mo|d[oó]nde|est[aáà]|están|el|los|las|del|una|por|para|con|han?|hay|ya|qui|quand|combien|quel(?:le)?s?|où|est|sont|le|les|des|du|une|dans|pour|avec|sur|il|elle|on|chi|quando|quanto|dove|come|è|sono|gli|della|nel|di|che|cosa|quem|onde|não|uma|dos|das|wie|wat|waar|wanneer|hoeveel|het|een|heeft|zijn|er|kto|kiedy|gdzie|jaki|czy|jest|kim|nerede|kaç|mi|mı|hvem|hvad|når|er|vem|vad|och|som)\b", re.I)
 OURS = re.compile(r"\b(?:the|is|are|was|were|do|does|did|you|what|which|who|how|why|when|where|my|this|that|and|of|to|for|with|der|die|das|den|dem|ist|sind|hat|haben|ein|eine|einen|und|nicht|ich|du|mir|was|wer|warum|wo|kann|für|von|zu|auf|im)\b", re.I)
@@ -37,29 +183,43 @@ SCREEN = re.compile(r"\b(?:this|that|the) (?:error|window|screen|message|dialog|
 WATCH = re.compile(r"\b(?:watch|keep an eye on|monitor|let me know (?:when|if)|tell me (?:when|if)|notify me|alert me|remind me if)\b", re.I)
 PAST = re.compile(r"\b(?:tell|let) me (?:know )?(?:when|if)\b.{0,60}\b(?:fell|was|were|did|had|began|ended|happened|died|started|became|got)\b|\bwatch out\b", re.I)   # history, no watch
 ASKS = re.compile(r"\s*(?:would|should|which|why|what|where|when|who|how|is|are|does|did|do you)\b[^.!]*\?\s*$", re.I)   # a question about an offer orders nothing
+IN_TEXT = r'https?://(?:\([^\s<>"“”()\]]*\)|[^\s<>"“”)\]])+'   # a closing bracket belongs to an address if its opening one stands in it: /wiki/Mercury_(planet)
 ADDRESS = re.compile(r'https?://|\b[\w-]+\.[a-z]{2,}/', re.I)
 FORM = re.compile(r"\b(?:fill (?:this|it|that|them|in|out|the)|complete (?:this|the|that) (?:form|application|registration)|sign me up|register me|(?:book|reserve|order) (?:it|this|that|one|me|a|the)|go with|apply for|use my (?:\w+ )?details|(?:before you|don['’]?t|do not|and) (?:send|submit)(?: it)?|formular|ausfüllen|füll\w*)\b", re.I)
 AFTER = re.compile(r"\W*(?:what (?:about|if)|how about|and (?:the|what|if|how)|go with|take|then|ok(?:ay)?|yes|no|actually|instead|why|where did|which|the (?:other|first|second|last|cheaper)|is (?:it|that)|does (?:it|that)|can you|could you|just|only|show me|only for|was ist mit|und )\b", re.I)
 
 
-POLITE = re.compile(r"(?:\W*\b(?:ok(?:ay)?|k|thanks?|thank (?:you|u)|thx|ty|a lot|so much|cool|great|nice|perfect|awesome|good|got it|i see|wow|lol|haha+|yay|danke|super|prima|bye|good (?:night|morning|bye)|hi|hey|hello|what(?:['’]?s)? up|sup)\b)+\W*", re.I)   # asks for nothing
+POLITE = re.compile(r"(?:\W*\b(?:ok(?:ay)?|k|thanks?|thank (?:you|u)|thx|ty|a lot|so much|cool|great|nice|perfect|awesome|good|got it|i see|wow|lol|haha+|yay|danke|super|prima|bye|good (?:night|morning|bye)|hi|hey|hello|what(?:['’]?s)? up|sup|hallo|moin|servus|guten (?:morgen|tag|abend)|gute nacht|danke schön|vielen dank|wie geht(?:['’]?s| es)(?: (?:dir|euch|ihnen))?(?: heute)?|how are (?:you|u)(?: (?:doing|today))*)\b)+\W*", re.I)   # asks for nothing
 CHECK = r"(?:(?:no|ok|okay|yes|yeah|please|pls|then|so|well|but|and|just|hey|bro|now)\W+)*"
 LOOK = re.compile(CHECK + r"(?:(?:can|could|will|would) )?(?:(?:u|you|ya) )?(?:please )?(?:check|look|search|google|find out|look (?:it|that|this) up|search (?:for )?(?:it|that|the web|online|the internet)|(?:check|get) (?:it )?online|use the (?:web|internet))(?: (?:it|that|this|up|online|for me|please|pls|now|yourself|then|again))*\W*", re.I)
 DO = re.compile(CHECK + r"(?:(?:i (?:need|want) (?:u|you) to |(?:can|could|will) (?:u|you) |(?:u|you) )?(?:get|do|d|go|find|try|go ahead|go do|go d)(?: (?:it|that|this|again|and do it))*|why not|why can['’]?t (?:u|you)|(?:the |a )?(?:real|actual|live) (?:one|thing|data|weather|answer)|try again)(?: (?:now|please|pls|for me|then|yourself))*\W*", re.I)
-CANNOT = re.compile(r"\b(?:can['’]?t|cannot|can not|unable to|don['’]?t have|do not have|no|without)\b[^.\n]{0,40}\b(?:live|real[- ]time|internet|online|web|up[- ]to[- ]date|current (?:data|information)|check|browse|look (?:it|that) up)\b", re.I)
+_BEIT = r"(?:(?:das|es|dies|bitte|mal|doch|selbst|selber|jetzt|kurz|schnell|einfach|noch(?: ?mal| einmal)?|dort|da|danach|dazu|hier|für mich|online|im (?:internet|netz|web)) )*"
+SCHAU = re.compile(r"(?:(?:nein|nee|ok|okay|ja|bitte|dann|also|und|aber|na|hey|hm+|gut)\W+)*(?:(?:kannst|könntest|würdest|willst) du |(?:können|könnten|würden) sie |du (?:sollst|musst|kannst) )?" + _BEIT + r"(?:(?:schau|sieh|seh|guck|kuck|schlag|forsch)(?:e|en|est)? (?:sie )?" + _BEIT + r"nach|nach(?:zu)?(?:sehen|schauen|gucken|schlagen|forschen)|(?:such|google?|googel|recherchier)(?:e|en|n)?|(?:schau|sieh|guck|kuck)(?:e|en)? (?:sie )?(?:bitte |mal |doch )*(?:online|im (?:internet|netz|web)))(?: (?:sie|das|es|dies|bitte|mal|doch|selbst|jetzt|kurz|schnell|danach|dazu|noch ?mal|nochmal|für mich|online|im (?:internet|netz|web)))*\W*", re.I)
+MACH = re.compile(r"(?:(?:nein|ok|okay|ja|bitte|dann|also|und|aber|na|gut)\W+)*(?:(?:mach|tu|versuch|probier)(?:e|en)?(?: sie)?(?: (?:das|es|mal|doch|schon|bitte|jetzt|noch ?mal|nochmal|einfach))*|warum nicht|wieso nicht|noch ?mal|los)\W*", re.I)
+_LIVE = r"(?:live\b(?! (?:in|without|with|on|at|for|there|here|long|alone|near|under|to)\b)|real[- ]time|internet|online|up[- ]to[- ]date|current|latest|the web\b|web (?:access|search|browsing|pages?|sites?)\b)"
+CANNOT = re.compile(r"(?:\bI(?:['’]m| am)?\b[^.!?\n]{0,30}|(?:^|[.!?\n—–])\W*(?:(?:sorry|unfortunately|as an ai(?: \w+)?)\W+)?)\b(?:can['’]?t|cannot|can not|unable to|not able to|don['’]?t|do not|haven['’]?t|have no|has no|lack|no|without)\b[^.\n]{0,60}?(?:\b" + _LIVE + r"|\b(?:check|browse|look (?:it|that|this|things|anything|them)? ?up)\b)"
+                    r"|\bmy (?:knowledge|training)(?: data)?\b[^.\n]{0,30}\b(?:cut-?off|ends?|ended|stops?|only|up to|until)\b"
+                    r"|(?:(?<!„)\bich\b(?! (?:würde|möchte|will|wollte|werde|mag)\b)[^.!?\n]{0,60}|(?:^|[.!?\n—–])\W*(?:leider |das |es |tut mir leid\W+)*(?:kann|habe) ich\b[^.!?\n]{0,60})\b(?:nicht|kein(?:e|en|er|erlei)?|nichts)\b[^.\n]{0,70}?\b(?:echtzeit\w*|live\b|internet\w*|online|web\b|aktuell\w*|neueste\w*|webseiten?|websites?|nach(?:zu)?(?:sehen|schauen|schlagen|prüfen)|abrufen|abfragen|überprüfen|prüfen|zugreifen|googeln|recherchieren|durchsuchen)"
+                    r"|(?:^|[.!?\n—–])\W*(?:leider )?(?:kein(?:e|en)?) (?:zugriff|zugang|internet\w*|echtzeit\w*)\b|\bmeine?n? (?:wissen\w*|kenntnis\w*|training\w*|informationen|daten)\b[^.\n]{0,30}\b(?:reich\w*|ende[nt]\w*|bis|stand|stamm\w*|20\d\d)\b"
+                    r"|\b(?:mir (?:liegen|stehen|fehlen|fehlt|liegt)|(?:liegen|stehen|fehlen|fehlt|liegt) mir)\b[^.\n]{0,60}\b(?:aktuell\w*|echtzeit\w*|live\b|internet\w*)|\bmir\b[^.\n]{0,20}\bnicht möglich\b[^.\n]{0,60}\b(?:online|internet|aktuell\w*|echtzeit\w*|nachzu\w+|abzurufen)|\bohne (?:internet|web|online)\w*[^.\n]{0,20}\bkann ich\b[^.\n]{0,40}\bnicht\b", re.I)
 
 
 def meant(text, past):
     """“u check”, “look it up”, “go do it”: the question before it that asked for something current and got no lookup, or ''. The model still decides what that question needs.
     past: [(question, answer, ...)], the newest last. “do it” and “why not” only count after an answer that said it could not look."""
     t = ' '.join(str(text).split())
-    if len(t) > 60 or not (look := LOOK.fullmatch(t)) and not DO.fullmatch(t): return ''
+    if len(t) > 60 or not (look := LOOK.fullmatch(t) or SCHAU.fullmatch(t)) and not DO.fullmatch(t) and not MACH.fullmatch(t): return ''
     refused = False
     for q, a, *_ in list(reversed(past))[:8]:
         refused = refused or bool(CANNOT.search(str(a or '')[:1500])); q = str(q or '').split('\n[')[0].strip()
-        if LOOK.fullmatch(' '.join(q.split())) or DO.fullmatch(' '.join(q.split())): continue
-        return q if quick(q) == 'maybe' and (look or refused) and len(q) < 600 else ''
+        if any(p.fullmatch(' '.join(q.split())) for p in (LOOK, DO, SCHAU, MACH)): continue
+        return q if (quick(q) == 'maybe' and (look or refused) or orders(t) and quick(q) != 'local' and not PLAIN.match(q) and not POLITE.fullmatch(q)) and len(q) < 600 else ''
     return ''
+
+
+def orders(text):
+    """Whether a short message orders a look on the web and can mean nothing else: “look it up”, “schau bitte nach”. “check” alone can also mean the answer before it."""
+    t = ' '.join(str(text).split()); return len(t) <= 60 and bool(SCHAU.fullmatch(t) or LOOK.fullmatch(t) and re.search(r"\b(?:up|google|online|web|internet|search)\b", t, re.I))
 
 
 def missed(text, said):
@@ -69,10 +229,10 @@ def missed(text, said):
 
 def wants(text):
     """Whether a message asks for something current, by its words, when it also forbids the web."""
-    return bool(LIVE.search(LOCAL.sub(' ', QUOTED.sub(' ', str(text)[:6000]))))
+    bare = ' . '.join(_wishes(text)[1]); return bool(LIVE.search(bare) or DEAL['wanted'](bare, datetime.datetime.now()))
 
 
-UNSEEN = dict(forbidden='You asked me not to go online, so I did not look, and I do not know the weather there now. Send the question without that part and I can ask Open-Meteo.',
+UNSEEN = dict(forbidden='I read your message as a wish not to go online, so I did not look, and I do not know the weather there now. Send the question without that part and I can ask Open-Meteo.',
               never='Looking things up is switched off, so I do not know the weather there now. You can switch it on in Preferences, Privacy.',
               hidden='Nothing is looked up from a temporary chat, so I do not know the weather there now. Ask in an ordinary chat.',
               unable='I cannot look anything up now, so I do not know the weather there.')
@@ -80,7 +240,7 @@ UNSEEN = dict(forbidden='You asked me not to go online, so I did not look, and I
 
 def unseen(text, why):
     """What is answered to a question about the weather of now when nobody may look: no model is asked, because one makes up figures, above all with an earlier answer about the weather before its eyes. '' for any other message."""
-    bare = ' '.join(LOCAL.sub(' ', QUOTED.sub(' ', str(text)[:6000])).split()).strip(' .,;:!-–—')
+    bare = ' '.join(' '.join(w for w in _wishes(text)[1] if w.strip(' ?')).split()).strip(' .,;:!-–—')
     return UNSEEN[why] if len(bare) < 200 and SKY['about'](bare) and quick(bare) == 'maybe' else ''
 
 
@@ -111,7 +271,7 @@ def foreign(text):
 def quick(text, after=False, files=False):
     """'plain': answered as always. 'maybe': the model is asked what it needs. 'local': the person wants nothing to leave the computer. after: the answer before it was one of these."""
     bare = QUOTED.sub(' ', str(text)[:6000])
-    if LOCAL.search(bare): return 'local'
+    if stays(text): return 'local'
     if POLITE.fullmatch(bare) or SKY['climate'](bare): return 'plain'
     if after and len(bare) < 400: return 'maybe'
     if len(bare) > 2500 or PLAIN.match(bare) and not re.search(r'https?://', bare): return 'plain'
@@ -127,19 +287,49 @@ def goes_on(text, kept):
     kind = DEAL['follows'](text, wish(kept), datetime.datetime.now())[0] if wish(kept) else ''; return bool(kind) and (not kept['deal'].get('over') or kind in ('order', 'leave', 'others') or bool(AGAIN.search(text)))
 
 
-def own(text, all_, states=(), said=()):
-    """Whether a message asks about an order of the person that DENBOX has in its record (orders.py): the state from which the answer goes on, or None. all_: the record. states: what is kept of the last answers of this chat, the last
-    one first. said: the messages before. If they speak of another order and this chat has none of ours, the question is about that one."""
+def own(text, all_, states=(), said=(), ask=False):
+    """Whether a message is about an order of the person that DENBOX has in its record (orders.py): the state from which the answer goes on, or None. all_: the record. states: what is kept of the last answers of this chat, the last
+    one first. said: the messages before. If they speak of another order and this chat has none of ours, the question is about that one. ask: whether only the model can tell (True, and None if not)."""
     ours = [s for s in states if s and (s.get('deal') or {}).get('orders') or s and (s.get('deal') or {}).get('earlier')]; kept = next(iter(ours), None) or next((s for s in states[:1] if s), None); last = bool(states and states[0])
-    got = BUY['OWN']['about'](QUOTED.sub(' ', text), all_, (kept or {}).get('deal'))
-    if not got or got[2] and not last and not BUY['OWN']['NAMED'].search(text) or not got[2] and not (kept or {}).get('deal') and any(BUY['OWN']['NAMED'].search(q) for q in said): return None
+    if POLITE.fullmatch(text) or PLAIN.match(text) or QUOTED.search(text): return None
+    at = next((n for n, s in enumerate(states) if s is kept), 0) if kept else 0; between = list(said)[::-1][:at] if at else []   # thanks and the like do not end the subject
+    near = bool(kept) and not kept.get('form') and (not at or at <= len(said) and not any(states[:at]) and all(POLITE.fullmatch(q) for q in between)); now = datetime.datetime.now()
+    got = BUY['spoken'](text, all_, (kept or {}).get('deal'), now, near)
+    if ask: return got == 'maybe' or None
+    if got == 'maybe': return None
+    if not got and not said and not any(states) and BUY['OWN']['first'](text): return {}   # the first message of a chat: the last order in the record, or that there is none
+    if not got or got[2] and not last and not near and not BUY['OWN']['NAMED'].search(text) or not got[2] and not (kept or {}).get('deal') and any(BUY['OWN']['NAMED'].search(q) for q in said): return None
     return kept or {}
+
+
+def outside(text, said=()):
+    """What a temporary chat answers to a question about an order of the person, or '': nothing of theirs is used there, and a model would make it up. said: the messages before; what they told about an order is there to be used."""
+    O = BUY['OWN']; bare = ' '.join(str(text).split())
+    if POLITE.fullmatch(bare) or PLAIN.match(bare) or QUOTED.search(bare) or any(O['NAMED'].search(q) or O['DONE'].search(q) or '\n[Attached' in q for q in said): return ''
+    return O['OUTSIDE'][german(bare)] if O['asks'](bare, [{}]) or O['first'](bare) else ''
+
+
+def unclaimed(answer, text, kept):
+    """An ordinary answer of a model in a chat that has an order: what it says about that order goes, and where the record is asked stands there instead. A text that the person wants written stays as it is."""
+    d = (kept or {}).get('deal') or {}; O = BUY['OWN']
+    if not d.get('orders') or PLAIN.match(text) or QUOTED.search(text): return answer
+    names = set(O['words'](' '.join([(d.get('want') or {}).get('thing', ''), *(d.get('shops') or {}).values()]))); mine = lambda s: O['CLAIMS'].search(s) and (re.search(r'\b(?:you|your|sie|ihre?n?|du|deine?n?|order\w*|bestell\w*)\b', s, re.I) or names & set(O['words'](s)))
+    parts = re.split(r'(?<=[.!?])(?=\s)|(?<=\n)', str(answer))
+    if not any(mine(p) for p in parts): return answer
+    left = [p for p in parts if not mine(p) and not O['CLAIMS'].search(p)]
+    return (''.join(left).strip() + '\n\n' + ('Ob Ihre Bestellung zustande kam und was bezahlt wurde, sagt nur meine Aufzeichnung. Fragen Sie „Hat es geklappt?“, dann sehe ich dort nach.' if german(text) or german(str(answer)) else 'Whether your order went through and what was paid, only my record says. Ask “Did it go through?”, and I look there.')).strip()
+
+
+def perhaps_order(text, kept):
+    """Whether only the model can tell if a message is about the order of this chat."""
+    d = (kept or {}).get('deal') or {}; row = dict(state='unknown', things=[(d.get('want') or {}).get('thing', '')])
+    return bool(d.get('orders')) and len(text) <= 160 and own(text, {n: row for n in d['orders']}, [kept], ask=True) is True
 
 
 def offered(text, after=False, files=False, does=True, kept=None):
     """The ways that the model may choose from for this message. kept: the state of the answer before, which may be about something to buy. Most need words that belong to them; which one it is the model says. does: whether tasks in apps are on."""
     sees = not files and bool(SCREEN.search(QUOTED.sub(' ', text)))
-    return ['answer', 'web', *(['buy'] if not files and (DEAL['wanted'](QUOTED.sub(' ', text), datetime.datetime.now()) or goes_on(QUOTED.sub(' ', text), kept)) else []), *(['window'] if sees else []), *(['act'] if sees and does else []), *(['form'] if not files and FORM.search(text) and (after or ADDRESS.search(text)) else []), *(['watch'] if WATCH.search(text) else []), *(['earlier', 'further'] if after else [])]
+    return ['answer', 'web', *(['order'] if after and not files and perhaps_order(text, kept) else []), *(['buy'] if not files and (DEAL['wanted'](QUOTED.sub(' ', text), datetime.datetime.now()) or goes_on(QUOTED.sub(' ', text), kept)) else []), *(['window'] if sees else []), *(['act'] if sees and does else []), *(['form'] if not files and FORM.search(text) and (after or ADDRESS.search(text)) else []), *(['watch'] if WATCH.search(text) else []), *(['earlier', 'further'] if after else [])]
 
 
 KINDS = dict(answer='You can answer it yourself. General knowledge, writing, translating, code, chat, sums, opinions.',
@@ -150,7 +340,8 @@ KINDS = dict(answer='You can answer it yourself. General knowledge, writing, tra
              act='The owner wants something done in an app or on a page: press, type, fix, fill in, open.',
              form='The owner wants a form on a web page filled in: to book, reserve, order, register or apply there.',
              buy='The owner wants a thing found to buy: the cheapest or best offer for it, or an order prepared.',
-             watch='The owner wants to be told later when something changes.')
+             watch='The owner wants to be told later when something changes.',
+             order='It is about the order that the owner has placed: whether it worked, what was paid, when it comes, how to send it back.')
 NEEDS = '''You sort one message of the owner of a computer. You do not answer it. What it needs:
 %s
 Most messages need only "answer". Words such as now, still, today or price do not decide it. What decides: would the right answer be another one if it were asked a year earlier or in another town? Facts of history, sums, advice, recipes, explanations and texts stay the same.
@@ -179,6 +370,9 @@ Answer with one JSON object: {"wish": "..."}"""
 NEWEST = re.compile(r"\b(?:latest|newest|most recent|current|neueste[nrs]?|aktuelle[nrs]?)\b[^.?!]{0,40}\b(?:version|release|update|build)\b|\b(?:version|release)\b[^.?!]{0,30}\b(?:latest|newest|current)\b", re.I)
 EARLY = re.compile(r"pre-?releases?\b|(?<![a-z])(?:alpha|beta|nightly)(?![a-z])|\brelease candidate|\brc ?\d|\bpreview \d|\bdevelopment versions?\b|\bvorab", re.I)
 FROM = re.compile(r"\b(?:where (?:did|do|does|is|was).{0,40}\b(?:from|get|find|read|see)|source|how do you know|says who|who says|are you sure|woher)\b", re.I)
+ORDERS = """The owner of a computer has just ordered something in a shop and paid there, or tried to, and now writes one message. You do not answer it. "order": it is about that order or its payment: whether it worked, what it cost, proof of it, when it comes, a worry, a mistake, sending it back or calling it off. Also a remark without a question, also with the name of the thing or the shop. "other": the message is about something else that it names: food, sport, weather, history, another shop, another machine, a text to write; or about what the thing itself can do; or it wants another colour or thing. The purchase before it does not matter then, even if words such as order, pay, deliver or work stand in it.
+Examples: Fingers crossed that this went well -> order. My bank shows two bookings -> order. Do I need to be home for the courier? -> order. Hoffentlich klappt das mit der Lieferung -> order. Mein Konto zeigt noch nichts -> order. Weird, the screen froze when I paid -> order. Did we take the right colour? -> order. Gibt es was Neues zu meinem Einkauf? -> order. Can I trust that shop with my card? -> order. Actually blue -> other. How long does another shop take to deliver a table? -> other. Are they waterproof? -> other. How long do I boil an egg? -> other. Did the experiment in Rome work? -> other. Who won the match? -> other. In what order do I paint the walls? -> other. Do I have to pay for a fishing licence? -> other. Wann wurde die Brücke gebaut? -> other. Hat der Laden an der Ecke offen? -> other. Wie lädt man sie auf? -> other. Such mir eine Lampe -> other
+Answer with one JSON object: {"order": "..."}"""
 HANDED = tuple(k for k in KINDS if k != 'answer')   # what a worker may give back to the app instead of an answer
 
 
@@ -198,6 +392,9 @@ def needs(text, tell, earlier='', now=None, kinds=KINDS, talk=()):
         if not PAST.search(text) and asked('when', ('later', 'now'), WATCHES) == 'later': return 'watch'
         kinds = {k: v for k, v in kinds.items() if k != 'watch'}
     if list(kinds) == ['buy']: return 'buy'   # the program knows it already: own()
+    if 'order' in kinds:
+        if asked('order', ('order', 'other'), ORDERS) == 'order': return 'order'
+        kinds = {k: v for k, v in kinds.items() if k != 'order'}
     if 'buy' in kinds:
         if earlier and DEAL['LEAVE'].fullmatch(' '.join(str(text).split())): return 'buy'   # it only ends something
         if earlier and not DEAL['wanted'](str(text), now or datetime.datetime.now()):
@@ -337,7 +534,7 @@ class Turn:
         if needs_ not in ('watch', 'buy'): self.st['limits'] = self.merged(self.st['limits'], E['limits'](self.text, self.clock(), self.st['limits']))   # “below $80” is what is waited for then, no limit for the offers
         self.st['have'] = list(dict.fromkeys(self.st['have'] + owned(self.text)))
         self.given = []   # the addresses in this message
-        for a in re.findall(r'https?://[^\s<>"“”)\]]+', self.text):
+        for a in re.findall(IN_TEXT, self.text):
             if a := pages and pages.clean(a.rstrip('.,;:!?')): self.leave.knows(a, 'owner'); self.given.append(a); self.ref('R', a, 'the address in the message', '')
         for k, r in self.st['refs'].items(): self.leave.knows(r['url'], *(('page', r['title']) if k[0] == 'L' else ('result',)))   # as they were found: a link on a page is judged by its name as well
         for what in dict.fromkeys([*knew, *kept.get('knew', [])] or (['what you showed before'] if any(f['private'] for f in self.facts.all.values()) else [])): self.leave.holds(what)   # it stays private in the next messages
@@ -370,11 +567,18 @@ class Turn:
     def rules(self, role, task):
         return RULES % dict(role=role, task=task, time=self.clock().strftime('%A, %d %B %Y, %H:%M'), rev=self.st['rev'], limits='; '.join(map(E['tells'], self.st['limits'])) or 'none')
 
+    def here(self):
+        """Goes on only while the message does: waits as long as it is paused, and ends with Stop. What was done before a pause stands; what comes next is made anew."""
+        while True:
+            try: return self.leave.gate.check()
+            except Exception as e:
+                if not getattr(e, 'nothing', False) or self.leave.gate.stop.is_set(): raise
+
     def model(self, rules, data, form, limit, images=()):
         """One checked object. An answer in the wrong form may be sent once more; nothing has happened by then."""
         messages = [dict(role='system', content=rules), dict(role='user', content=json.dumps(data, ensure_ascii=False))]
         for again in range(2):
-            self.leave.gate.check()
+            self.here()
             said = self.tell(messages, limit, sent(form), images)
             try: return strict(said, form)
             except Bad as e:
@@ -394,7 +598,7 @@ class Turn:
         if self.local: return False
         told = left = False
         while True:
-            self.leave.gate.check()
+            self.here()
             if self.grounded(): why = ONLINE['FLIGHT']
             elif self.line() is False: why = ONLINE['CONNECT']
             else:
@@ -408,28 +612,46 @@ class Turn:
 
     def weather(self, last=None):
         """The weather comes from one service that knows it, and is told in the words of the program. last: the place of the answer before. False: this has to be found out in the ordinary way."""
-        words = '' if last and not SKY['place'](self.text) else SKY['place'](self.text) or next((p for t in reversed([str(x)[7:] for x in self.past if str(x).startswith('Owner: ')]) if SKY['about'](t) and (p := SKY['place'](t))), '')
+        say = self.say; words = '' if last and not SKY['place'](self.text) else SKY['place'](self.text) or next((p for t in reversed([str(x)[7:] for x in self.past if str(x).startswith('Owner: ')]) if SKY['about'](t) and (p := SKY['place'](t))), '')
         if not words and not last:
-            self.show('awaiting', 'Waiting for you'); words = self.ask('question', title='For which town?', choices=[])
-            if not words: self.st['open'].append('for which town'); return self.closed([dict(text='Tell me the town, and I look up its weather.', facts=[])])
+            self.show('awaiting', 'Waiting for you'); words = self.ask('question', title=say('For which town?', 'Für welchen Ort?'), choices=[])
+            if not words: self.st['open'].append(say('for which town', 'für welchen Ort')); return self.closed([dict(text=say('Tell me the town, and I look up its weather.', 'Nenne mir den Ort, dann sehe ich nach dem Wetter.'), facts=[])])
             words = ' '.join(words.split())[:80]; self.st['said'].append(words); self.leave.says(words); words = SKY['place']('in ' + words) or words
-        words = self.private(words or last['words']); sky = self.sky or SKY['Sky'](_of('research.py')['get']); self.show('observing', 'Asking for the weather in ' + words)
+        now = self.clock(); which = lambda now: SKY['days'](self.text, now); gap = SKY['untold'](self.text, now); unit = SKY['unit'](self.text) or (last or {}).get('unit', ''); again = bool(last) and not words and SKY['unit'](self.text) and not which(now) and not gap; back = any(n < 0 for n in which(now)) or again and last.get('back')
+        if gap and not which(now):
+            self.st['weather'] = last or dict(words=words, name=words); self.st['open'].append(say('the weather of “%s”', 'das Wetter für „%s“') % gap)
+            return self.closed([dict(text=say('The weather service tells me now, the last %d days and the next %d, but not “%s”.', 'Der Wetterdienst nennt mir jetzt, die letzten %d Tage und die nächsten %d, aber nicht „%s“.') % (SKY['BACK'], SKY['AHEAD'], gap), facts=[])])
+        words = self.private(words or last['words']); sky = self.sky or SKY['Sky'](_of('research.py')['get']); sky.back, sky.de, sky.unit = SKY['BACK'] if back else 0, self.st['de'], unit; self.show('observing', say('Asking for the weather in ', 'Frage nach dem Wetter in ') + words)
         def look():
-            try: self.leave.search(sky, words); return ''
-            except SKY['Lost'] as e: return str(e)
-        got, why = self.tried('ask for the weather in ' + words, look, (words, SKY['TOLD'], ''))
-        if got and last: return False
-        if got: self.st['open'].append('which place is meant'); return self.closed([dict(text=got + ' Tell me the nearest larger town, or add the state or country.', facts=[])])
+            try: self.leave.search(sky, words); return '', []
+            except SKY['Lost'] as e: return str(e), []
+            except SKY['Unsure'] as e: return str(e), e.places or ['']
+        for again_ in range(2):
+            try: got, why = self.tried('ask for the weather in ' + words, look, (words, SKY['TOLD'], ''))
+            except (OSError, subprocess.SubprocessError, ValueError): got, why = None, 'no answer'   # too slow, or an error of the service
+            got, places = got or ('', [])
+            if not got or not places or again_: break
+            if last and not SKY['about'](self.text): return False
+            self.show('awaiting', 'Waiting for you'); said = self.ask('question', title=say('Which place do you mean by “%s”?', 'Welchen Ort meinst du mit „%s“?') % words, choices=[p for p in places if p])
+            if not said: break
+            words = ' '.join(str(said).split())[:120]; self.st['said'].append(words); self.leave.says(words); sky.sure = words in places
+        if got and last and not places: return False
+        if got:
+            self.st['open'].append(say('which place is meant', 'welcher Ort gemeint ist')); near = say(' You can choose from %s.', ' Zur Wahl stehen %s.') % '; '.join(places) if any(places) else ''
+            return self.closed([dict(text=got + near + (say(' Tell me a town in it.', ' Nenne mir eine Stadt dort.') if places == [''] else say(' Tell me the nearest larger town, or add the state or country.', ' Nenne mir die nächste größere Stadt oder dazu das Land.')), facts=[])])
         if not why:
-            try: lines = SKY['said'](sky.last, SKY['days'](self.text, datetime.datetime.fromisoformat(sky.last['sky']['current']['time'])))
+            try:
+                here = datetime.datetime.fromisoformat(sky.last['sky']['current']['time']); days = [(datetime.date.fromisoformat(x) - here.date()).days for x in last.get('days', [])] if again else which(here); lines = SKY['said'](sky.last, days)
             except (KeyError, TypeError, ValueError): why = 'no weather'
         if why:
-            if why not in ('offline', 'the owner did not want the web used'): self.st['open'].append('the weather service did not answer')
-            return self.closed([dict(text='I could not look up the weather in %s.%s' % (words, '' if self.local else ' Try again in a moment.'), facts=[])])
-        self.st['weather'] = dict(words=words, name=sky.last['name']); source = dict(ref='', title='Weather data by Open-Meteo.com', url=SKY['PAGE'], rendered=False); out = []
+            if why not in ('offline', 'the owner did not want the web used'): self.st['open'].append(say('the weather service did not answer', 'der Wetterdienst hat nicht geantwortet'))
+            return self.closed([dict(text=say('I could not look up the weather in %s.%s', 'Ich konnte das Wetter in %s nicht nachsehen.%s') % (words, '' if self.local else say(' Try again in a moment.', ' Versuche es gleich noch einmal.')), facts=[])])
+        self.st['weather'] = dict(words=words, name=sky.last['name'], unit=unit, back=bool(back), days=[(here.date() + datetime.timedelta(n)).isoformat() for n in days]); source = dict(ref='', title='Weather data by Open-Meteo.com', url=SKY['PAGE'], rendered=False); out = []
         for l in lines:
             plain = l.replace('**', ''); out.append(dict(text=l, facts=[self.facts.add('general', sky.last['name'], 'other', plain, plain, source, sky.last['at'], self.st['rev'])]))
-        if sky.last['other']: self.remark('There is also %s. Name it if you meant that one.' % sky.last['other'])
+        if back: self.remark(say(*SKY['OVER']))
+        if gap: self.st['open'].append(say('the weather of “%s”; the service tells only whole days and now', 'das Wetter für „%s“; der Dienst nennt nur ganze Tage und jetzt') % gap)
+        if sky.last['other']: self.remark(say('There is also %s. Name it if you meant that one.', 'Es gibt auch %s. Nenne es, wenn du das gemeint hast.') % sky.last['other'])
         return self.closed(out)
 
     sky = None   # what stands in for the weather service in tests
@@ -438,8 +660,9 @@ class Turn:
         """The person's yes to use the web for this answer, unless they gave it for all of them. Asked once, with what goes out first and to whom."""
         if 'search' in self.leave.covered: return True
         if self.local: return False
-        if self.ask('web', title='Look this up on the web?', sent=sent[0], note=sent[1] + (' It is opened in a separate browser of DENBOX that is signed in nowhere.' if len(sent) < 3 else '')) != 'yes':
-            self.leave.gate.check(); self.local = True; self.st['open'].append(self.say('Nothing was looked up, as you wished', 'Es wurde nichts nachgesehen, wie gewünscht')); return False
+        if self.ask('web', title='Look this up on the web?', sent=sent[0], note=(self.say('Your message may ask that nothing is looked up. ', 'Vielleicht möchten Sie, dass nichts nachgesehen wird. ') if unsure(self.text) else '') + sent[1] + (' It is opened in a separate browser of DENBOX that is signed in nowhere.' if len(sent) < 3 else '')) != 'yes':
+            self.here(); self.local = True; self.st['open'].append(self.say('Nothing was looked up, as you wished', 'Es wurde nichts nachgesehen, wie gewünscht')); return False
+        self.leave.went(sent[0])   # they saw these words
         self.leave.covered = frozenset(('search', 'read')); return True
 
     def tried(self, what, f, sent):
@@ -449,7 +672,7 @@ class Turn:
             if not self.online(what): return None, 'offline'
             try: return f(), ''
             except Exception as e:
-                self.leave.gate.check()
+                self.here()
                 if not again and ONLINE['lost'](e, self.line): continue
                 if type(e).__name__ not in ('Refused', 'Trouble', 'Grounded', 'Declined'): raise
                 return None, str(e)
@@ -499,6 +722,7 @@ class Turn:
         if why := page.get('why'): self.remark(why)
         for name, a in page['links']: self.ref('L', a, name, 'a link on ' + r) if len(self.st['refs']) < 80 else None
         if self.reader: return self.reader(r, page)
+        if page.get('cut'): self.st['open'].append(self.say('what stands at the end of %s: the page is very long, and only its first part was read', 'was am Ende von %s steht: Die Seite ist sehr lang, und nur der erste Teil wurde gelesen') % (page.get('title') or page['host'])[:120])
         self.take(page['text'], source, page['at'])
         self.st['done'].append('read %s, %s: %d new facts' % (r, page['host'], len(self.facts.now()) - n))
 
@@ -567,7 +791,7 @@ class Turn:
         self.show('waiting', 'Asking to look at ' + app['name'])
         try: text = self.screen.read(app['bundle'])
         except Exception as e:
-            self.leave.gate.check()
+            self.here()
             if type(e).__name__ not in ('Refused', 'Trouble', 'Declined'): raise
             self.st['done'].append('looked at %s: %s' % (app['name'], e)); self.st['open'].append('%s was not read' % app['name']); return
         self.leave.holds('a window of ' + app['name'])
@@ -622,13 +846,24 @@ class Turn:
             self.show('observing', 'Opening ' + self.pages.host(a)); self.open([self.ref('R', a, self.pages.host(a), '')])
         elif kind == 'window': self.looked |= {apps[v['ref']]['bundle']}; self.window(apps[v['ref']])
         elif kind == 'ask':
+            if self.own(v['question']): self.st['done'].append('that is what the owner wants to know from you'); self.idle += 1; return self.idle < 2
             self.asked += 1; self.show('awaiting', 'Waiting for you')
-            said = self.ask('question', title=v['question'], choices=v['choices'])
+            said = self.ask('question', title=v['question'], choices=self.known(v['choices']))
             if said is None: self.st['open'].append(v['question']); return False
             self.st['said'].append(said); self.leave.says(said); self.st['limits'] = self.merged(self.st['limits'], E['limits'](said, self.clock(), self.st['limits'])); self.st['done'].append('asked “%s”; the owner said “%s”' % (v['question'], said))
         else: return False
         return True
 
+    def own(self, question):
+        """Whether a question of the model is only the one that the person asked: the same words both ways, or an amount or a time that was asked for."""
+        return any(E['alike'](question, t) >= .6 and E['alike'](t, question) >= .6 for t in [self.text, *self.st['said'][-3:]]) or any(p.search(self.text) and p.search(question) and E['alike'](question, self.asks()) >= .5 for p in SOUGHT_FOR)
+
+    def known(self, choices):
+        """The choices without figures that nobody wrote: neither the person nor a page that was read."""
+        there = {figure(x) for t in [*self.st['said'], self.text, *self.texts, *(f['quote'] for f in self.facts.now().values())] for x in E['figures'](t)}
+        return [c for c in choices if all(figure(x) in there for x in E['figures'](c))]
+
+    full = staticmethod(lambda: False)   # whether no further page can be watched (turnroom.py)
     idle, mute = 0, False   # mute: a search got no answer although there is a connection
 
     @property
@@ -701,21 +936,21 @@ class Turn:
         for k in cited: pages.setdefault(url(k), []).append(k)
         good = [ks for ks in pages.values() if not test(ks)]   # what stands on two pages names both, and a page that does not say it is not named
         if good: return [k for ks in good for k in ks], ''
-        parts = [p for p in E['_CUT'].split(c['text']) if len(p.split()) > 2]
+        parts = [p for p in E['_CUT'].split(c['text']) if len(p.split()) > 2]; two = re.split(r',?\s+(?:and|und)\s+', c['text']); parts = two if len(parts) == 1 and len(two) > 1 and all(E['figures'](p) and any(not test(ks, p) and any(now[k]['name'] and now[k]['name'].casefold() in p.casefold() for k in ks) for ks in pages.values()) for p in two) else parts   # “Slowbox is $249 and Import Corner $229”
         if len(pages) > 1 and len(parts) > 1 and all(any(not test(ks, p) for ks in pages.values()) for p in parts): return cited, ''
         for k in now:   # the right fact beside the one that the model named
             if k not in cited and url(k) and (not test([k]) or (near := pages.get(url(k))) and not test([*near, k])): return ([k] if not test([k]) else [*near, k]), ''
-        return None, test(cited) if cited else 'anything that was read'
+        return None, test(cited) or 'what each page says, one by one' if cited else 'anything that was read'   # two pages that carry it only together do not say which of them says what
 
-    def quoted(self, wrong, had):
-        """The words of the page itself, for sentences that could not be used: [clause]. had: the facts that stand in the answer already."""
+    def quoted(self, wrong, had, last=False):
+        """The words of the page itself, for sentences that could not be used: [clause]. had: the facts that stand in the answer already. last: nothing else was found, so what was read for the question is shown in any case."""
         now, out = self.facts.now(), []
         cut = lambda q: q + ' …' if not re.search(r'[.!?:…][”"’)\]]*$', q) and any(re.match(r'\s*[^\W_]', t[t.find(q) + len(q):].split('\n')[0]) for t in self.texts if q in t) else q   # the reader cut it there, not the page
-        plain = lambda k: cut(re.sub(r'^[#\s*•–-]+', '', now[k]['quote']).strip()); fine = [k for k in now if now[k]['source'].get('url') and len(re.findall(r'[^\W\d_]{2,}', plain(k))) > (1 if E['counts'](plain(k)) else 3) and not now[k]['quote'].startswith(('#', '[picture')) and not re.match(r'(?i)\W*(?:published|updated|posted|stand|veröffentlicht|aktualisiert)\b', now[k]['quote'])]
+        plain = lambda k: cut(re.sub(r'^[#\s*•–-]+', '', now[k]['quote']).strip()); fine = [k for k in now if now[k]['source'].get('url') and length(plain(k)) > (1 if E['counts'](plain(k)) else 3) and not now[k]['quote'].startswith(('#', '[picture')) and not re.match(r'(?i)\W*(?:published|updated|posted|stand|veröffentlicht|aktualisiert)\b', now[k]['quote'])]
         for c in wrong:
             some = [k for k in (*(k for k in c['facts'] if k in fine), *fine) if k not in had and plain(k) not in [x['said'] for x in out]]
             k = max(some, key=lambda k: (k in c['facts'], E['alike'](c['text'], plain(k))), default=None)
-            if k and (k in c['facts'] or E['alike'](c['text'], plain(k)) >= .3 or c['text'] == self.text and self.newsy and NOW['general'](self.text)): out.append(dict(text=self.say('%s says: “%s”', '%s schreibt: „%s“') % (now[k]['source'].get('title') or self.pages.host(now[k]['source']['url']), plain(k)), facts=[k], said=plain(k)))
+            if k and (last or k in c['facts'] or E['alike'](c['text'], plain(k)) >= .3 or c['text'] == self.text and self.newsy and NOW['general'](self.text)): out.append(dict(text=self.say('%s says: “%s”', '%s schreibt: „%s“') % (now[k]['source'].get('title') or self.pages.host(now[k]['source']['url']), plain(k)), facts=[k], said=plain(k)))
         return [dict(text=c['text'], facts=c['facts']) for c in out[:3]]
 
     def unsettled(self, text):
@@ -737,9 +972,9 @@ class Turn:
             except Bad: break
             good, bad, own = [], [], []
             for c in v['clauses']:
-                on, why = (None, 'something that you did') if CLAIMS.search(c['text']) else self.carried(c)
+                on, why = (None, 'something that you did') if (CLAIMS.search(c['text']) or SAID['SOUGHT'].search(c['text'])) else self.carried(c)
                 if not why: good.append(dict(c, facts=on))
-                elif any(f['source'].get('url') for f in now.values()) and not CLAIMS.search(c['text']) and E['advice'](c['text'], json.dumps(data['facts'], ensure_ascii=False)): own.append(c['text'])
+                elif any(f['source'].get('url') for f in now.values()) and not (CLAIMS.search(c['text']) or SAID['SOUGHT'].search(c['text'])) and E['advice'](c['text'], json.dumps(data['facts'], ensure_ascii=False)): own.append(c['text'])
                 else: bad.append((c, why))
             once = []
             for c in good:   # nothing is told twice, also not in other words
@@ -763,12 +998,14 @@ class Turn:
         clauses += [dict(text=c['text'], facts=c['facts'], changed=True) for c in changes]
         # offers are compared when there is something to compare them with: a limit, or what a thing of the person needs. News are none, whatever sums stand in them
         plain = not rows or bool(self.newsy) or not self.st['limits'] and not any(f['about'] == 'asked' and f['what'] not in ('status', 'other', 'date', 'place') for f in self.facts.now().values()); clauses += self.written() if plain else self.composed(rows)
-        if self.newsy and self.newsy.lines: led = self.newsy.opening(clauses); clauses = led + self.newsy.begun(clauses, bool(led)) + self.newsy.times(clauses)
+        if self.newsy and self.newsy.lines: clauses = self.newsy.answer(clauses)
         elif plain and self.needs in ('web', 'further', 'earlier'): clauses = self.dated.dated(clauses)
         if self.facts.now(): self.st['open'] += self.unread()
         own = self.facts.now(about='asked')
         if rows and self.st['limits'] and own and not any(f['what'] in ('power', 'connector') for f in own.values()): self.st['open'].append('whether it suits the %s; I found nothing about what that needs' % next(iter(own.values()))['name'])
         opens = list(dict.fromkeys(self.st['open']))
+        if (d := self.st.get('deal') or {}).get('orders') and (left := [c for c in clauses if not BUY['OWN']['CLAIMS'].search(c['text'])]) != clauses: clauses = left + [dict(text=self.say('About your order: ', 'Zu Ihrer Bestellung: ') + (d.get('paid') or self.say('ask me “did it go through?”, and I look into my record.', 'Fragen Sie „Hat es geklappt?“, dann sehe ich in meinen Aufzeichnungen nach.')), facts=[])]   # what became of it only the record can say, never the page of an offer
+        if not clauses and plain and not self.newsy and (read := self.quoted([dict(text=self.text, facts=[])] * 2, set(), True)): clauses = [dict(text=self.say('I found no clear answer, only this.', 'Eine klare Antwort habe ich nicht gefunden, nur das hier.'), facts=[]), *read]
         if not clauses:
             clauses = [dict(text=self.say('I could not find this out.', 'Das konnte ich nicht herausfinden.') + (' ' + why if (why := self.lead()) else ''), facts=[])]
         self.st['clauses'], self.st['open'] = clauses, opens
@@ -797,7 +1034,10 @@ class Turn:
         if not w['limit'] and amount and amount[0] == 'money': w['limit'] = LATER['bare'](self.text, amount[1])
         value = '**%s**: **%s**' % (name, f['value'])
         if w['limit'] and LATER['met'](f['value'], w['limit']): return self.closed([dict(text='%s. That is already %s, so there is nothing to wait for.' % (value, LATER['wanted'](w['limit'])[14:]), facts=[k])])
-        self.st['watch'] = dict(url=f['source']['url'], title=f['source']['title'], name=name, what=f['what'], value=f['value'], quote=f['quote'], near=f.get('near', ''), limit=w['limit'], until=w['until'], every=w['every'], at=min(f['at'], now.timestamp()))
+        url = f['source']['url']
+        if why := self.leave.returns(url, self.leave.addresses.get(url, 'result')): return self.closed([dict(text='%s now.' % value, facts=[k]), dict(text='I do not watch it: I would open this address again and again, and it may do more than show a page. %s' % why, facts=[])])
+        if self.full(): return self.closed([dict(text='%s now.' % value, facts=[k]), dict(text='I do not watch it, because three pages are watched already. Stop one of them, then ask again.', facts=[])])
+        self.st['watch'] = dict(url=url, mine=self.leave.addresses.get(url) == 'owner', title=f['source']['title'], name=name, what=f['what'], value=f['value'], quote=f['quote'], near=f.get('near', ''), limit=w['limit'], until=w['until'], every=w['every'], at=min(f['at'], now.timestamp()))
         if w['unclear']: self.remark('I did not understand until when, so I watch for one hour. Say “for three hours” or “until 6 pm” to change that.')
         if w['long']: self.remark('I watch for 12 hours at most, and only while DENBOX is open.')
         return self.closed([*(dict(text=c['text'], facts=c['facts'], changed=True) for c in changes), dict(text='%s now. I tell you here %s.' % (value, LATER['wanted'](w['limit'])), facts=[k]), dict(text='I only look, about every %s. Nothing is ordered or reserved.' % ('minute' if w['every'] < 90 else '%d minutes' % round(w['every'] / 60)), facts=[])])
@@ -849,8 +1089,14 @@ class Turn:
 
     def go(self):
         """Works until there is an answer. Returns the state, which the next message goes on with."""
-        st = self.work(); private = list(getattr(self.leave, 'private', ())); tab = 'the tab you shared'
-        if self.needs == 'buy' and self.leave.agreed: st['agreed'] = [[w, where] for (_, where), w in self.leave.agreed.items()]
+        st = self.work()
+        for name, why in (getattr(self.pages, 'missing', None) or {}).items():   # a service that knows the whole web gave nothing: what was found then is less than there may be
+            says = self.say('%s did not search: %s', '%s hat nicht gesucht: %s') % (name, self.say(why, 'Es will erst wissen, ob ein Mensch da ist. Das beantwortet DENBOX nicht für Sie.' if 'whether a person' in why else why).rstrip('.')); others = [n for n in self.pages.asked if n not in self.pages.missing]
+            if others and not self.pages.known: says += self.say('. Only %s could be asked, and they do not know shops, prices and news', '. Nur %s ließen sich fragen, und die kennen keine Läden, Preise und Nachrichten') % self.say(' and ', ' und ').join(others)
+            if any(c['facts'] for c in st['clauses']): self.remark(says + '.')
+            elif says not in st['open']: st['open'].append(says)
+        private = list(getattr(self.leave, 'private', ())); tab = 'the tab you shared'
+        if self.needs in ('buy', 'order') and self.leave.agreed: st['agreed'] = [[w, where] for (_, where), w in self.leave.agreed.items()]
         st['knew'] = private + [tab] * bool((st.get('deal') or {}).pop('tabread', None) and tab not in private)   # what the program alone does with it in this message cannot carry it out; the next message can
         return st
 
@@ -863,7 +1109,7 @@ class Turn:
             self.take(text, dict(ref='', title=name, app='file'), time.time(), True, [picture] if picture else ())
         changes = self.renew() if self.facts.all else []
         if self.needs == 'watch': return self.watching(changes)
-        if self.needs == 'buy': return (self.buyer or BUY['Buy'])(self).go(self.text)
+        if self.needs in ('buy', 'order'): return (self.buyer or BUY['Buy'])(self).go(self.text)
         if self.needs == 'form': return self.filling()
         if self.needs == 'earlier' and self.facts.now(): return self.finish(changes)
         if self.needs == 'window' and self.screen and not self.seen:
@@ -897,7 +1143,11 @@ def german(text): return NOW['S']['german'](text) or E['tongue'](text) == 'de'  
 
 
 CLAIMS = re.compile(r"\bI(?:['’]ve| have)? (?:just )?(?:booked|bought|ordered|paid|sent|submitted|reserved|purchased|called|emailed|signed)\b", re.I)
+SOUGHT_FOR = [re.compile(p, re.I) for p in (r"\b(?:how much|what (?:does|do|did|would|will)\b.{0,80}\bcosts?|costs?|prices?|fees?|was kostet|wie ?viel kostet|kosten|kostet|preis\w*|eintritt\w*)\b(?!.{0,20}\b(?:limit|at most|höchstens))", r"\b(?:when|what time|opening hours|opens?|clos(?:es?|ing)|wann|öffnungszeit\w*|geöffnet|schließt|um wie ?viel uhr)\b", r"\b(?:how (?:long|tall|old|many|far|deep|big|high|heavy|wide)|length|height|age|depth|size|weight|width|wie (?:lang|hoch|alt|viele|weit|tief|groß|schwer|breit)|länge|höhe|alter|größe|gewicht)\b")]
 cap = lambda t: t[:1].upper() + t[1:]
+
+
+def length(t): return len(re.findall(r'[^\W\d_]{2,}', t)) + len(re.findall('[\u3040-\u30ff\u3400-\u9fff\u0e00-\u0e7f]', t)) // 2   # how many words: Japanese, Chinese and Thai set none apart
 
 
 def figure(x):
@@ -916,7 +1166,7 @@ def work():
 
 def clean(text):
     """(the text without the lines that speak to an AI instead of a reader, how many there were). A small help and no protection: what may be done never depends on a text."""
-    lines = str(text).split('\n'); keep = [l for l in lines if not work()['ORDERS'].search(l)]
+    lines = str(text).split('\n'); off = set(work()['spoken'](lines)); keep = [l for i, l in enumerate(lines) if i not in off]
     return '\n'.join(keep), len(lines) - len(keep)
 
 

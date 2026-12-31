@@ -14,9 +14,13 @@ WANTED = re.compile(r"""\W*(?:(?:please|now|can you|could you|denbox)[\s,]+)*(?:
   )(?:[\s,]+(?:please|now|for\ me))*\W*""", re.I | re.X)
 
 
-def wanted(text):
-    """Whether a message asks for this and for nothing else. It only opens the place where the files are chosen; nothing is read or written by it."""
-    return len(text) < 160 and bool(WANTED.fullmatch(text.strip()))
+FILES = re.compile(r'\b(?:files|receipts|papers|documents|invoices|scans|bills|letters|pdfs|statements|contracts)\b', re.I)
+
+
+def wanted(text, talking=False):
+    """Whether a message asks for this and for nothing else. It only opens the place where the files are chosen; nothing is read or written by it.
+    talking: an ordinary answer stands before it. Then “do the rest” means that answer, unless the message names files."""
+    return len(text) < 160 and bool(WANTED.fullmatch(text.strip())) and (not talking or bool(FILES.search(text)))
 
 
 class Desk:
@@ -70,9 +74,13 @@ class Desk:
             if stop.is_set(): raise InterruptedError
         for n, p in enumerate(paths):
             going(); self.busy and self.busy.update(n=n + 1, of=len(paths)); self.h.later(lambda: self.busy and self.h.tell(dict(busy=self.busy)))
-            s = F.seen(p); text, cut, bad = '', '', ''
-            try: text, cut = self.h.text(p, going)
-            except ValueError as e: bad = str(e) or 'No text could be read from it.'
+            text, cut, bad = '', '', ''
+            try: s = F.seen(p)
+            except Refused as e: bad = str(e); q = pathlib.Path(p); s = dict(path=str(q.absolute()), name=q.name, ext=q.suffix if re.fullmatch(r'\.\w{1,10}', q.suffix) else '', sha='', size=0, at='')
+            if not bad:
+                try: text, cut = self.h.text(p, going)
+                except InterruptedError: raise
+                except Exception as e: bad = F.unread(p, e)   # one bad file is named with its reason, and the others go on
             out.append((s, R.document(ids[n], s, text, bad, cut), R.pages(text) if text else []))
         return out
 
@@ -82,6 +90,7 @@ class Desk:
         if len(paths) > F.MOST: raise Bad('Choose at most %d files at a time.' % F.MOST)
         def done(rows):
             if not rows: raise Bad('Nothing was read.')
+            if all(d.get('problem') for _, d, _ in rows) and not more: raise Bad('None of these files could be read. %s' % ' '.join('“%s”: %s' % (d['name'], d['problem']) if d['name'] not in d['problem'] else d['problem'] for _, d, _ in rows[:3]))
             (self.x.more if more else self.x.open)(*map(list, zip(*rows)))
             if not more and self.goal: self.x.b['goal'] = self.goal
         self.beside('Reading your files', lambda stop: self.read(paths, stop), done)
@@ -179,13 +188,13 @@ class Desk:
         threading.Thread(target=go, daemon=True).start()
 
     def told(self):
-        d = self.x.done; here = len(self.x.rec.v['now'])
+        d = self.x.done; here = len(self.x.here())
         if d['undo']: return 'The copies are gone. The originals are as they were.' if not here else '%d %s stayed, because you changed %s since.' % (here, 'copy' if here == 1 else 'copies', 'it' if here == 1 else 'them')
         return '%d copies are ready, and the index lists every file.' % here if d['state'] == 'done' else '%d copies are ready, but not everything worked. Its message says what is open.' % here
 
     def outcome(self):
         """What there is to say when it is closed, from what lies on the disk now."""
-        rec = self.x.rec; n = len(rec.v['now']) if rec else 0
+        rec = self.x.rec; n = len(self.x.here()) if rec else 0
         if not n: return 'Closed. There are no copies, and your files are as they were.'
         return '%d %s in the folder “%s”. Your originals are as they were.' % (n, 'copy is' if n == 1 else 'copies are', pathlib.Path(rec.v['dest']).name)
 
@@ -244,12 +253,12 @@ class Desk:
         elif op == 'remember': x.remember(str(a.get('name') or 'My rule'))
         elif op == 'rule': x.use(str(a.get('rule')))
         elif op == 'place':
-            if x.rec.v['now']: raise Bad('The copies are in “%s” already. Undo first, then choose another place.' % pathlib.Path(x.rec.v['dest']).name)
+            if x.here(): raise Bad('The copies are in “%s” already. Undo first, then choose another place.' % pathlib.Path(x.rec.v['dest']).name)
             got = self.h.pick('folder')
             if got: x.rec.v['dest'], x.rec.v['made'] = F.place([], got[0]), False; x.keep()
         elif op == 'make': self.make(a.get('names') if isinstance(a.get('names'), dict) else {})
         elif op == 'undo':
-            if not x.rec.v['now'] and not x.rec.v['moving']: raise Bad('There is nothing to undo.')
+            if not x.rec.v['now'] and not x.rec.v['moving'] and not x.rec.v['index']: raise Bad('There is nothing to undo.')
             self.copies({}, 'Taking the copies back')
         elif op == 'rescue': x.note = 'A new copy of the original is there as “%s”. Yours was not touched.' % F.rescue(x.rec, i)
         elif op == 'reveal': self.h.reveal(x.rec.v['dest'])

@@ -15,16 +15,17 @@ EXTENSION = 'olgmaoahgoiaikpbdfemgaojonmdcnjj'   # what the key in extension/man
 ORIGIN = 'chrome-extension://%s/' % EXTENSION
 VERSION = 1
 MOST = 1024 * 1024    # bytes of one message
-MINUTES, ASKED = 30, 600   # a grant lasts 30 minutes at most; a question waits 10
+MINUTES, ASKED, LONGEST = 30, 600, 3600   # a grant lasts 30 minutes at most. A question waits 10 after somebody last looked whether it was answered: as long as the chat shows it, but no more than an hour
+LATE = 'No tab was shared for a while, so I do not ask for one any more. Write to me again when you are ready.'
 ANSWER, GREETING = 45, 5   # seconds for an answer of the browser, and for the first words of a connection
 MANY = 6              # connections at the same time: a browser needs one
 ACCESS = dict(read='read this tab', open='read this tab and open pages of its site in it', fill='read this tab and open pages of its site in it, and press buttons and fill in fields, each after a question')
 ENDED = dict(stopped='You stopped sharing the tab.', closed='The shared tab was closed.', elsewhere='The shared tab went to another site, so it is not shared any more.', over='The time for the shared tab is over.',
-             browser='The browser was closed, or its connection to DENBOX AI ended, so no tab is shared any more.', app='DENBOX AI ended the sharing.', replaced='Another tab is shared instead.')
+             browser='The browser was closed, or its connection to DENBOX AI ended, so no tab is shared any more.', app='DENBOX AI ended the sharing.', replaced='Another tab is shared instead.', lost='The page could not be loaded, or the shop sent the tab on to another site, so the tab is not shared any more. When the shop works again, share the tab once more.', taken='You took back that this browser can share a tab, so its tab is not shared any more.')
 SUSPENDED = dict(other='The page shows another account than when you shared it, so I do not read it.', out='You are signed out on the shared page now, so I do not read it.',
-                 unsure='I cannot tell any more which account the shared page belongs to, so I do not read it.', new='Somebody may have signed in on the shared page after you had shared it, and I cannot tell whether that is the account you meant, so I do not read it.')
+                 unsure='This page shows no name, and I cannot tell any more which account the shared page belongs to, so I do not read it.', new='Somebody may have signed in on the shared page after you had shared it, and I cannot tell whether that is the account you meant, so I do not read it.')
 AGAIN = ' Go back to that account, or share the tab again.'
-def again(why): return SUSPENDED[why] + (' If it is, share the tab again.' if why == 'new' else AGAIN)
+def again(why): return SUSPENDED[why] + (' If it is, share the tab again.' if why == 'new' else ' Go back to a page that shows the name, or share the tab again.' if why == 'unsure' else AGAIN)
 PRIVATE = dict(password='The shared page asks for a password now.', field='You are in a private field of the shared page now.', card='The shared page asks for a card, a code or another private detail now.', payment='The shared page shows a payment form now.', frame='You are in a part of the shared page that belongs to another site now.')
 HUSH = ' I do not look at it. Tell me when you are done there.'
 UNNAMED = 'I cannot tell which account this is.'
@@ -39,7 +40,9 @@ LOOKING = ('open', 'back', 'read', 'describe', 'form')   # what a tab may be ask
 
 
 class Refused(Exception):
-    """Not done, in words for the person. code: ended, suspended, private, none, task, no, slow, failed. sent: a step had gone to the browser, so it may have happened all the same."""
+    """Not done, in words for the person. code: ended, suspended, private, none, task, no, slow, failed. sent: a step had gone to the browser, so it may have happened all the same.
+    fault: what is wrong with a tab that is suspended or has ended, a word of SUSPENDED or ENDED."""
+    fault = ''
     def __init__(self, says, code='failed', sent=False): super().__init__(says); self.code, self.sent = code, sent
 
 
@@ -144,7 +147,7 @@ class Unix:
 
 class Link:
     """One connection with a browser, after both have shown who they are. Messages have rising numbers each way; one with an old number is not looked at."""
-    def __init__(self, conn): self.conn, self.lock, self.said, self.heard, self.ready = conn, threading.Lock(), 0, 0, False
+    def __init__(self, conn): self.conn, self.lock, self.said, self.heard, self.ready, self.browser = conn, threading.Lock(), 0, 0, False, ''   # browser: chrome or edge, as the extension says it, or '' for an extension that does not say it yet
 
     def send(self, **v):
         with self.lock:
@@ -159,6 +162,8 @@ class Link:
         self.heard = n; return True
 
     def close(self):
+        """Ends it at once, also for the thread that reads there."""
+        with contextlib.suppress(OSError, AttributeError): self.conn.shutdown(2)
         with contextlib.suppress(OSError): self.conn.close()
 
 
@@ -184,7 +189,10 @@ class Door:
             conn.settimeout(GREETING); greet(conn, self.word); v = receive(conn); conn.settimeout(None); link = Link(conn)
             if v.get('op') != 'hello' or not link.fresh(v): return
             if v.get('v') != VERSION: link.send(op='update'); return
+            link.browser = v['browser'] if v.get('browser') in BROWSERS else ''
+            if not tabs.may(link.browser): link.send(op='off'); return
             tabs.joined(link)
+            if not tabs.may(link.browser): return   # it was taken back in just that moment
             while True: tabs.heard(link, receive(conn))
         except (Cut, OSError, Refused): pass
         finally:
@@ -250,7 +258,8 @@ def _steady():
 
 class Tabs:
     """The one shared tab. link: the Door. told(): something about it changed, for whoever shows it; it is called from any thread and without the lock. local: pages of 127.0.0.1 may be shared, for tests.
-    grounded(): flight mode is on; then nothing is opened, pressed or typed there."""
+    grounded(): flight mode is on; then nothing is opened, pressed or typed there. may(browser): whether this browser is allowed to share a tab now."""
+    may = staticmethod(lambda browser: True)
     def __init__(self, link, clock=time.time, told=lambda: None, local=False, grounded=lambda: False, steady=_steady):
         self.steady = steady; self.link, self.clock, self.told, self.local, self.grounded = link, clock, told, local, grounded
         self.news, self.turn = threading.Condition(threading.RLock()), threading.RLock()   # turn: one request to the browser at a time
@@ -267,11 +276,17 @@ class Tabs:
         """DENBOX AI wants one tab. Nothing happens in the browser until the person presses its button and says yes there. Returns the number of the question, for wait() and cancel()."""
         purpose = flat(purpose, 200)
         if access not in ACCESS or not purpose or not str(task): raise Refused('A tab can be asked for only with a purpose, to read or to fill in.')
-        a = types.SimpleNamespace(id=secrets.token_hex(8), task=str(task), revision=revision, purpose=purpose, access=access, site=flat(site, 200).lower(), minutes=max(1, min(int(minutes), MINUTES)), salt=secrets.token_hex(16), at=self.clock(), began=self.steady(), state='waiting', why='', grant=None)
+        a = types.SimpleNamespace(id=secrets.token_hex(8), task=str(task), revision=revision, purpose=purpose, access=access, site=flat(site, 200).lower(), minutes=max(1, min(int(minutes), MINUTES)), salt=secrets.token_hex(16), at=self.clock(), last=self.clock(), began=self.steady(), looked=self.steady(), state='waiting', why='', grant=None)
         with self.news: self._over(self.asked, 'Something else was asked for instead.'); self.asked = a; self._offer(); self.news.notify_all()
         self.told(); return a.id
 
-    def _late(self, a): return not -60 <= self.clock() - a.at <= ASKED or self.steady() - a.began > ASKED
+    def _late(self, a): return not -60 <= self.clock() - a.last <= ASKED or self.clock() - a.at > LONGEST or self.steady() - a.looked > ASKED or self.steady() - a.began > LONGEST
+    def _still(self, task=None):
+        """Ends a question that is too old, for the chat and for the browser alike. task: the chat that asks still shows it, so it goes on."""
+        a = self.asked
+        if not a or a.state != 'waiting': return
+        if self._late(a): self._over(a, LATE); self._offer(); self.news.notify_all()
+        elif task is not None and a.task == str(task): a.last, a.looked = self.clock(), self.steady()
     def _past(self, g):
         """Whether the time of a grant is over: by the clock of the computer, which can be set back, or by the one that only goes forward."""
         now = self.clock(); back = now < g.seen - 60; g.seen = max(g.seen, now); return back or now >= g.until or self.steady() >= g.end
@@ -299,11 +314,25 @@ class Tabs:
             while a.state == 'waiting':
                 if stop and stop.is_set(): self.cancel(id, 'Stopped.'); break
                 if time.monotonic() > end or self._late(a): self.cancel(id, 'No tab was shared.'); break
+                self._still(a.task)
                 self.news.wait(.2)
             if a.state != 'shared': raise Refused(a.why or 'No tab was shared.', 'no')
             return self.view(a.task, a.revision)
 
     # ---- connections, called by the Door
+    def taken(self, browser):
+        """The person took back that this browser can share a tab: what it shares ends now, and so does its connection. One that does not say which browser it is counts too. True if a tab was shared by it."""
+        with self.news:
+            them = [l for l in self.links if l.browser in (browser, '')]; g = self.grant; was = bool(g and g.state != 'ended' and g.link in them)
+            if was: self._end('taken')
+            for l in them:
+                self.links.remove(l)
+                with contextlib.suppress(Cut): l.send(op='off')
+            for k in [k for k in self.want if k[0] in them]: del self.want[k]
+            self.news.notify_all()
+        for l in them: l.close()
+        self.told(); return was
+
     def joined(self, link):
         with self.news: self.links.append(link); link.ready = True; self._offer([link])
         self.told()
@@ -326,7 +355,7 @@ class Tabs:
                 if k in self.want and self.want[k] is None: self.want[k] = v
             elif op == 'share': self._share(link, v)
             elif op == 'notnow' and self.asked and v.get('ask') == self.asked.id: self._over(self.asked, 'You did not want to share a tab.'); self._offer()
-            elif op == 'gone' and mine: self._end(v['why'] if v.get('why') in ('stopped', 'closed', 'elsewhere', 'over') else 'stopped', tell=False)
+            elif op == 'gone' and mine: self._end(v['why'] if v.get('why') in ('stopped', 'closed', 'elsewhere', 'over', 'lost') else 'stopped', tell=False)
             elif op == 'moved' and mine: self._holds(g, v)
             self.news.notify_all()
         self.told()
@@ -401,11 +430,12 @@ class Tabs:
     def view(self, task=None, revision=None):
         """For the message: state (none, waiting, on, suspended, ended), why, site, access, purpose, until, account ('' if the page names one, else what is not known)."""
         with self.news:
-            g, a = self.grant, self.asked
+            self._still(task); g, a = self.grant, self.asked
             if g and g.state != 'ended' and self._past(g): self._end('over')
             for_ = lambda x: x and (task is None or x.task == str(task)) and (revision is None or x.revision == revision)
-            if for_(a) and a.state == 'waiting': return dict(state='waiting', id=a.id, why='', site=a.site, access=a.access, purpose=a.purpose, until=a.at + ASKED, account='', joined=bool(self.links))
-            if not for_(g): return dict(state='none', why=a.why if for_(a) else '', site='', access='', purpose='', until=0, account='', joined=bool(self.links))
+            if for_(a) and a.state == 'waiting': return dict(state='waiting', id=a.id, why='', site=a.site, access=a.access, purpose=a.purpose, until=min(a.last + ASKED, a.at + LONGEST), account='', joined=bool(self.links))
+            later = for_(a) and g and g.state == 'ended' and getattr(a, 'grant', '') != g.id   # it was asked again after that, and nothing came of it
+            if not for_(g) or later: return dict(state='none', why=a.why if for_(a) else '', site='', access='', purpose='', until=0, account='', joined=bool(self.links))
             return dict(state=g.state, why=g.why, site=g.host, access=g.access, purpose=g.purpose, until=g.until, joined=bool(self.links),
                         account='' if g.state == 'ended' or g.marks['state'] == 'named' else 'Nobody is signed in on this page.' if g.marks['state'] == 'out' else UNNAMED)
 
@@ -415,6 +445,9 @@ class Tabs:
         with self.turn:
             was = self.grant and (self.grant.state, self.grant.why)
             try: return self._answer(task, revision, op, stop, seconds, k)
+            except Refused as e:
+                if e.code in ('suspended', 'ended') and self.grant: e.fault = next((w for w in SUSPENDED if again(w) == str(e)), '') if e.code == 'suspended' else self.grant.code
+                raise
             finally:
                 if was != (self.grant and (self.grant.state, self.grant.why)): self.told()
 
@@ -445,6 +478,7 @@ class Tabs:
                 raise Refused(PRIVATE.get(v['private'] if isinstance(v['private'], str) else '', PRIVATE['card']) + HUSH, 'private')
             if v.get('big'): raise Refused('The shared page is too long to be read.', sent=does)
             if v.get('failed'): raise Refused('The shared page could not be read: ' + flat(v['failed'], 200))
+            if v.get('lost'): raise Refused('The page that came next in the shared tab could not be loaded. Look at the tab, and whether your connection works.', sent=does)
             m = marks(v.get('marks'))
             if v.get('account'): self._state(g, 'suspended', again(m and self._differs(g, m) or 'unsure')); raise Refused(g.why, 'suspended')
             if v.get('pays') or v.get('left') or v.get('blocked'): return v   # nothing of the page is in it
@@ -486,10 +520,11 @@ class Tabs:
             again_ = 'An earlier try may already have worked. Look first. '
             def says(**shown): note = shown.get('note') or ''; return ask(**dict(shown, always=None, note=(again_ if note.startswith(again_) else '') + ONWARD))
             h.w.onward, h.ask, op = [flat(t, 300) for t in args.get('things') or ()][:50], says, 'click'
+        h.w.did = False
         try: return h.act(op, args)
         except Refused: raise
         except Exception as e:
-            if type(e).__name__ in ('Trouble', 'Declined', 'Refused'): raise Refused(str(e), 'no' if type(e).__name__ == 'Declined' else getattr(e, 'code', 'failed'))
+            if type(e).__name__ in ('Trouble', 'Declined', 'Refused'): r = Refused(str(e), 'no' if type(e).__name__ == 'Declined' else getattr(e, 'code', 'failed'), h.w.did or getattr(e, 'sent', False)); r.fault = getattr(e, 'fault', ''); raise r   # sent: it went to the browser, so it may have been done, also if only the look at the page after it failed
             raise
         finally: h.w.onward, h.ask = None, ask
 
@@ -502,7 +537,7 @@ def deed(address, kept=[]):
 
 class Window:
     """The shared tab in the form of the window of browse.py. It has no way to a picture, to a file or to the front."""
-    p, onward = None, None   # onward: while a button is pressed that only leads from the cart to the next page, what lies in the cart
+    p, onward, did = None, None, False   # did: something was pressed, typed or opened since act() began. onward: while a button is pressed that only leads from the cart to the next page, what lies in the cart
 
     def __init__(self, tabs, browse, task, revision): self.tabs, self.b, self.task, self.revision = tabs, browse, task, revision
     def alive(self): return self.tabs.view(self.task, self.revision)['state'] in ('on', 'suspended')
@@ -524,10 +559,11 @@ class Window:
         if self.onward is not None and op in ('describe', 'click') and k.get('ref'): k['value'] = '\n'.join(['checkout', *self.onward])
         try: v = self.tabs._call(self.task, self.revision, 'act', stop, act=op, ref=k.get('ref', 0), value=k.get('value', ''), expect=k.get('expect', ''), **q)
         except Refused as e:
-            t = (self.b['Trouble'] if e.sent else trouble)(str(e)); t.code = e.code; raise t
+            self.did = self.did or e.sent; t = (self.b['Trouble'] if e.sent else trouble)(str(e)); t.code, t.sent, t.fault = e.code, e.sent, e.fault; raise t
         if v.get('pays') and op == 'open': raise trouble('That address may pay or order something. Only you open it, in your browser.')
         if self.onward is not None and (v.get('pays') or v.get('left') or v.get('blocked') or op == 'describe' and k['ref'] and v.get('kind') and v.get('leads') is not True): raise trouble(STAYS)
         if v.get('pays') or v.get('left'): raise self.b['Trouble'](PAYS if v.get('pays') else LEFT) if op == 'describe' else trouble(PAYS if v.get('pays') else LEFT)   # said while looking, it is no change of the page that another look could mend
+        self.did = self.did or does and not any(v.get(a) for a in ('gone', 'changed', 'covered', 'secret', 'noform', 'nooption', 'blocked'))
         v = self.clean(v)
         return dict({a: x for a, x in v.items() if a in ('text', 'frames', 'links', 'gate', 'short', 'gone', 'changed', 'covered', 'nooption', 'noform', 'secret', 'ok', 'now', 'can', 'kind', 'label', 'href', 'value', 'long', 'rich', 'options', 'submit', 'to', 'fields', 'off', 'near', 'at',
                                                           'questions', 'sends', 'alerts', 'more', 'born')}, url=v.get('at') or '', title=flat(v.get('title') or '', 200), blocked=flat(v.get('blocked') or '', 200), notes=[], failed='', status=0)

@@ -18,6 +18,7 @@ class Pages(test_mac.Home):
 
     def test_one_thing_to_buy(self): self.assertIn('PASS', self.window('test_deal'))
     def test_words_of_offers(self): self.assertIn('PASS', self.window('test_dealwords'))
+    def test_where_a_page_sends_on_to_is_asked_first(self): self.assertRegex(self.window('test_sendson'), r'\nOK')
     def test_scores_and_news_in_a_message(self): self.assertIn('CURRENT PASS', self.window('test_current'))
 
 

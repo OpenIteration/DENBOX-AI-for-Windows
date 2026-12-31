@@ -5,17 +5,30 @@ lets DENBOX in, then the pages that a search finds, side by side. Pages that con
 import datetime, pathlib, re, runpy, unicodedata
 _of = lambda name: runpy.run_path(str(pathlib.Path(__file__).resolve().with_name(name)))
 L, S, _E = _of('live.py'), _of('sources.py'), _of('evidence.py'); STAMP, ALIKE = _E['stamp'], _E['alike']
-AGAIN = re.compile(r"\b(?:now|score|still|over|winning|leading|won|win|lost|lose|finished|final|update|left|jetzt|steht|vorbei|noch)\b", re.I)
+AGAIN = re.compile(r"\b(?:now|score|still|over|winning|leading|won|win|lost|lose|finished|final|update|left|jetzt|steht|vorbei|noch|ausgegangen|gewonnen|verloren|führt|führen|gewinnt|vorne?|ahead|who(?:['’]s| is) (?:up|down)|ging\b.*\baus|results?|ergebnis|spielstand|endstand)\b", re.I)
+SURE = re.compile(r"\b(?:(?:are|r) (?:you|u) (?:\w+ )?(?:sure|certain)|how (?:do|did|can) you know(?= (?:that|this|it)\b|\W*$)|^\W*(?:really|wirklich|echt)(?=\W*$)|where did you (?:get|read|see|find) (?:that|this|it)|(?:what(?:['’]s| is) )?(?:your|the) source|is (?:that|this|it) (?:right|true|correct)|(?:bist du|sind sie) (?:\w+ )?sicher|woher (?:weißt|hast|wissen) (?:du|sie) (?:das|es)|(?:was ist )?(?:deine|die) quelle|stimmt das)\b", re.I)   # about the answer before
+BY = re.compile(r"\b(?:by how (?:much|many)|how (?:close|clear|narrow)|(?:was|is) (?:it|that|the game) (?:a )?(?:\w+ )?(?:close|tight)|(?:war|ist) (?:es|das) (?:\w+ )?(?:knapp|eng|deutlich)|(?:mit|um) wie viel\w*|wie (?:hoch|knapp|deutlich))\b", re.I)   # how far apart they are
 RUNNING = re.compile(r"\b(?:winning|leading|ahead|losing|right now|now|playing|on now|führt|führen|gewinnt|jetzt|gerade|wie steht)\b|\bwho(?:['’]s| is) (?:up|down)\b", re.I)
 PAST = re.compile(r"\b(?:last (?:game|match|night)|did|won|lost|beat|was|were|final score|yesterday|gestern|letzte[ns]? spiel|gewonnen|verloren)\b", re.I)
 NEXT = re.compile(r"\b(?:next (?:game|match)|when (?:do|does|is|are|will)|what time|nächste[ns]? spiel|wann)\b", re.I)
+BACK = re.compile(r"\b(?:when (?:did|was|were)|what time (?:did|was|were)|wann (?:hat|haben|hatten?|war|waren|wurden?|ging\w*|gewann\w*|verlor\w*|spielten?)\b(?!.*\bnächste)|zuletzt)\b", re.I)   # “When did they last win?” asks for a game that was
+PARTS = re.compile(r'\s+(?:and|und|but|aber|or|oder)\s+(?=(?:who|what|when|where|why|how|did|do|does|is|are|was|were|will|has|have|wer|was|wann|wo|warum|wie|hat|haben|ist|sind|spiel\w*|kommt|gibt)\b)|[;?!]\s+', re.I)
+_TITLE = r"(?:championships?|titles?|trophy|trophies|rings?|crown|double|treble|meisterschaft\w*|titel|series|serie|season|league|premier league|bundesliga|liga|champions league|europa league|world series|super bowl|stanley cup|pennant|(?:nba |nhl )?finals|division|conference|playoffs)"
+BESIDE = [re.compile(p, re.I) for p in (   # what the score or the time of one game does not answer
+    r"\b(?:tickets?|seats?|sold out|eintrittskarten|karten|ausverkauft|(?:tv |which |what )?channel|sender|broadcast\w*|stream\w*|on tv|televis\w+|fernsehen|übertrag\w*|watch|injur\w+|verletzt\w*|line-?ups?|aufstellung|roster|referees?|umpires?|schiedsrichter\w*|attendance|zuschauer\w*|stadium|stadion|arena|venue|coach|trainer|why|warum|wieso|weshalb|highlights|record|streak|standings|tabelle|odds)\b",
+    r"\b(?:how many (?:games|matches|times|wins|losses|titles)|wie viele (?:spiele|siege|niederlagen|titel)|wie oft|how often|how long|what time did\b.*\bend|wer hat (?:das|die) (?:\w+ )?tore?)\b|^\W*(?:(?:and|und)\W+)?(?:where|wo)\b",
+    r"\b(?:when|how many|has|have|ever)\b.*\b(?:win|won)\b.*\bcup\b(?!\W*(?:game|match|tie|final)\b)",
+    r"\b(?:win|won|wins|winning|lead|leading|gewonnen|gewinnen|gewann\w*)\b(?: (?:the|a|an|their|its|another|any|this|last|first|die|den|das|einen?|ihre\w*|letzte\w*)\b){1,3}(?: [\w'’]+)?? %s\b(?!\W*(?:\w+ )?(?:game|match|spiel|final|finale|tie|opener|partie)\b)" % _TITLE,
+    r"\b(?:die|den|das|einen?|ihre\w*|letzte\w*) (?:\w+ )?%s (?:gewonnen|gewinnen|geholt)\b" % _TITLE)]
+_ASKED = re.compile(r"\b(?:scores?|who (?:won|wins|is winning|lost)|win|won|lose|lost|beat|play(?:ing|s)?|result|final|when|what time|winning|leading|over|ergebnis|spielstand|wann|gewonnen|gewinnt|verloren|spielt|spielen|steht|ausgegangen)\b", re.I)
+_SAME = re.compile(r"\b(?:did|won|lost|beat|was|were|scores?|results?|final|by how|gewonnen|verloren|ergebnis|spielstand|endstand|ausgegangen|war|hat|haben)\b", re.I); _NEWDAY = re.compile(r"\b(?:last|latest|now|currently|still|left|today|tonight|jetzt|noch|gerade|heute|letzte\w*|zuletzt)\b", re.I)
 AFTER = re.compile(r'\b(?:what|anything|something|was|noch etwas)\b[^?.!]{0,60}?\b(?:(?<!named )(?<!look )(?<!looks )(?<!looking )(?<!called )after|since(?! when\b)|following|seit(?! wann\b| lang)|'
                    r'nach(?=\s+(?:de[mnr]|(?:ein|dies|jen|jed|sein|ihr|unser|mein|dein)e[mnr]|\d|(?:mon|diens|donners|frei|sams|sonn)tag|mittwoch|sonnabend|gestern|vorgestern|weihnacht\w*|ostern|pfingsten|neujahr|silvester|mitternacht|(?:beginn|ende|abschluss|bekanntwerden)\b|\w+(?:ende|beginn|schluss|ausbruch)\b|(?:januar|februar|märz|april|mai|juni|juli|august|september|oktober|november|dezember)\b)))\b(?=\s+\w)', re.I)   # “What happened after the announcement?” “Fähre nach Seeburg” only says where to
 NEWER = re.compile(r"\b(?:any(?:thing|one)? (?:newer|more recent|more current|updates?|later)|(?:newer|more recent) (?:news|reports?|informations?|sources?|pages?|than)|(?:etwas|was|irgendwas) (?:neueres|aktuelleres)|(?:neuere|aktuellere)[nrs]?|updates?\W*$)\b|\bupdates?\W*$", re.I)
 OLD = 2   # days after which a report is no news of these days
 PLAIN = re.compile(r"(?i)\b(?:what|whats|is|are|was|were|has|have|the|a|an|in|on|of|to|me|tell|show|give|any|some|please|today|todays|now|right|this|morning|evening|tonight|world|new|happened|happening|going|latest|about|from|s|"
                    r"was|ist|sind|war|gibt|es|neues|neue|heute|gestern|die|der|das|den|des|aktuellen?|neu(?:e?ste|e?sten|en)|wichtigsten?|zeig|mir|uns|los|passiert|bitte|jetzt|gerade|in|im|von|vom|tag|tages|welt)\b")
-MORE = {*'much long left remaining there still changed change any anything happening status they theirs them viel lange bleibt ubrig zeit neues inzwischen mittlerweile'.split()}   # words of a question that goes on with the same game
+MORE = {*'much long left remaining there still changed change any anything happening status they theirs them viel lange bleibt ubrig zeit neues inzwischen mittlerweile liegt liegen vorn vorne hinten ging'.split()}   # words of a question that goes on with the same game
 FIRST = 4   # results of a search that are read for one score
 
 
@@ -30,16 +43,39 @@ def bare(text, v, now):
     return not [w for w in re.findall(r"[^\W\d_]{2,}", re.sub(r"['’](?:s|re|ve|d|ll|t)\b", '', f)) if (w not in L['_STOP'] or w == 'war' and not S['german'](text)) and w not in MORE]
 
 
+def when(text):
+    """'past', 'next' or '': which game a question means."""
+    return 'past' if BACK.search(text) else 'next' if NEXT.search(text) else 'past' if PAST.search(re.sub(r'(?i)\bwas (?=ist|sind|macht|machen|steht)', '', text)) else ''
+
+
+def _played(text, last):
+    """Whether “how did … play” asks for a player and not for a team."""
+    m = re.search(r"(?i)\bhow (?:did|does|is|has) (?:the )?([^\W\d_][\w'’.-]*(?: [\w'’.-]+)?) (?:play|perform|do|doing|played)\b", text); return bool(m) and m[1].casefold() not in ('they', 'it', 'he', 'she') and not any(L['fold'](w) in L['FORMS'] for w in (m[1], m[1].split()[-1]))
+
+
 def game(text, last=None, now=None):
+    """What a message asks for, if it asks for the score or the time of a game: see _game(). What else it asks for, such as tickets or a second question, is named in `also`, and a question for nothing but that goes the ordinary way."""
+    parts = [p.strip(' ?.!') for p in PARTS.split(str(text)) if p.strip(' ?.!')]; odd = [p for p in parts if any(x.search(p) for x in BESIDE) or _played(p, last)]; rest = [p for p in parts if p not in odd]
+    if odd and not any(_ASKED.search(p) for p in rest): return None
+    v = _game(text, last, now)
+    if v is None: return None
+    first, *more = [(when(p), p) for p in rest if when(p)] or [('', '')]; then = next((p for w, p in more if w != first[0]), ''); m = re.search(r'(?i)\b(?:when|wann)\b.*\b(?:last|zuletzt)\b.*?\b(win|won|beat|gewonnen|lose|lost|verloren)\b', first[1])
+    return dict(v, also=[*v['also'], *odd], how='' if not m else 'lost' if m[1].casefold() in ('lose', 'lost', 'verloren') else 'won', then=[when(then), then] if then else None)   # how: “When did they last win?”; then: “… and when do they play next?”
+
+
+def _game(text, last=None, now=None):
     """What a message asks for, if it asks for a game: the answer of live.wanted(), or None. last: that of the answer before, which “and now?” or “what about the Lakers?” goes on with.
     A question about teams that are all unknown here goes the ordinary way through the web."""
     now = aware(now or datetime.datetime.now()); v = L['wanted'](text, now); known = [w for w in map(L['fold'], v['teams']) if w in L['FORMS']]
-    same = lambda: dict(last, **{k: v[k] for k in ('day', 'span', 'nth', 'also', 'beside', 'part')}, **({'cup': v['cup']} if v['cup'] else {}))
+    on = (last or {}).get('on') or {}; free = not (v['day'] or v['span'] or v['nth']) and on and not _NEWDAY.search(text) and not NEXT.search(text) and not RUNNING.search(text)
+    kept = dict(day=datetime.date.fromisoformat(on['day']) if on.get('day') else None, span=on.get('span'), nth=on.get('nth', 0)) if free else {}   # “By how much?” is asked about the same day
+    same = lambda: dict(last, **{**{k: v[k] for k in ('day', 'span', 'nth', 'also', 'beside', 'part')}, **(kept if _SAME.search(text) else {})}, **({'cup': v['cup']} if v['cup'] else {}))
     if L['about'](text):
         if known and (any(w not in L['TOWNS'] for w in known) or len(known) > 1 or v['league'] or v['cup'] or re.search(r'(?i)\b(?:game|match|scores?|playing|quarter|inning|spiel\w*)\b', text)): return v
         return same() if not v['teams'] and last and len(text) < 120 and bare(text, v, now) else None
+    if last and len(text) < 120 and (m := SURE.search(text) or BY.search(text)) and bare(text[:m.start()] + ' ' + text[m.end():], v, now) and not v['teams']: return dict(same(), **kept)
     if last and len(text) < 120 and bare(text, v, now):
-        if v['teams']: return v if known and re.match(r'(?i)\W*(?:and|what about|how about|und|was ist mit)\b', text) else None
+        if v['teams']: return dict(v, **kept) if known and re.match(r'(?i)\W*(?:and|what about|how about|und|was ist mit)\b', text) else None
         if AGAIN.search(text) or any(v[k] for k in ('day', 'span', 'nth', 'part')): return same()
     return None
 
@@ -53,6 +89,10 @@ def news(text):
 _NOWISH = re.compile(r"\b(?:now|still|yet|again|any ?more|any longer|currently|current(?! (?:in|of|through|is|flows?)\b)|latest|newest|newer|recent|recently|today|tonight|tomorrow|these days|at the moment|so far|upcoming|this (?:week|weekend|month|year|season|morning|evening)|next (?:week|month|year|season)|jetzt|gerade(?! (?:zahl|linie))|noch|wieder|schon|aktuell\w*|derzeit\w*|zurzeit|zur zeit|momentan|mittlerweile|inzwischen|heute|gestern|neuest\w*|neueres|neuere|dies\w+ (?:woche|monat|jahr)|nachst\w+ (?:woche|monat|jahr))\b")
 _STATE = re.compile(r"\b(?:open|opens|closed?|closes|shut|running|runs?|operating|working|available|allowed|permitted|legal|illegal|banned|valid|in force|cancell?ed|delayed|stopped|halted|blocked|broken|repaired|strikes?|protests?|prices?|costs?|expensive|cheap\w*|fees?|fares?|tickets?|wages?|salary|rent|tax(?:es)?|rates?|inflation|unemployment|wait(?:ing)?|queue|delay|line|level|tide|pollution|population|inhabitants|people live|employees|members|followers|users|customers|staff|stock|vacanc\w+|jobs|scheme|policy|refunds?|opening|hours|"
                     r"geoffnet|offen|offnet|schlies+t|geschlossen|gesperrt|zu(?=\W*$)|fahrt|fahren|verkehrt|lauft|verfugbar|erlaubt|verboten|darf|durfen|gultig|ausgefallen|abgesagt|verspatet|kaputt|repariert|\w*streik\w*|preise?|kostet|kosten|kostenlos|teuer|gebuhr\w*|eintritt|karten|tickets?|lohn|gehalt|miete|steuer\w*|zins\w*|inflation|arbeitslos\w*|wartezeit|warteschlange|pegel|wasserstand|einwohner|mitglieder|mitarbeiter|kunden|stau)\b|\bfall(?:t|en) .*\baus\b")
+_EVENT = r"(?:\w*fires?|blazes?|\w*floods?|flooding|storms?|hurricanes?|typhoons?|tornado(?:es)?|\w*quakes?|eruptions?|landslides?|avalanches?|smoke|smog|snow|outbreaks?|epidemics?|pandemics?|infections?|cases|incidence|\w*spills?|leaks?|death toll|casualties|victims|walk-?outs?|war|fighting|siege|bans?|blackouts?|outages?|traffic|late|suspended|" \
+         r"feuer\w*|\w*brande?s?|\w*brandgefahr|hochwasser\w*|\w*flut\w*|\w*sturm|orkan|erdbeben|lawinen?\w*|rauch|schnee\w*|\w*ausbruch|inzidenz|infektion\w*|opferzahl|krieg|sperrung|gesperrt|dicht|stromausfall|verspatet\w*)"   # what happens somewhere and is over some day
+_THISONE = re.compile(r"\b(?:the|this|these|those|der|die|das|dem|den|des|diese\w*) (?:[\w-]+ ){0,2}?%s\b" % _EVENT); _SOME = re.compile(r"\b%s\b" % _EVENT)
+_LEVEL = re.compile(r"^how (?:high|deep|low) (?:is|are) the (?:\w+ )?(?:river|water|rhine|elbe|danube|thames|lake|tide)\b.*\b(?:in|at|near)\b|^wie (?:hoch|tief) (?:ist|steht|sind) (?:der|die|das) (?:rhein|elbe|donau|main|oder|mosel|neckar|weser|fluss|wasser)\b|^(?:who (?:was|is) the last|wer (?:war|ist) d\w+ letzte) (?!\w+ to\b)|^how (?:hot|cold) is (?!.*\b(?:sun|moon|earth|core|lava|space|venus|mars|mercury|pluto|fire|star)\b)")
 _OFFICE = re.compile(r"\b(?:apply|register|renew|visas?|passports?|book|buy|get (?:to|from|in|into|tickets?)|contact|reach|cancel|pay|tax|tickets?|appointments?|licen[cs]e|permits?|claim|subscribe|return|vote|refund|complain|activate|deliver\w*|enroll?|sign up|join|report|beantrag\w*|\w*meld\w*|kundig\w*|buche?n?|kaufe?n?|bezahl\w*|komme (?:ich|man)|erreich\w*|verlanger\w*|reklamier\w*|\w*ausweis\w*|visum|pass|\w*ticket\w*|termine?|antrag|wahle?n?)\b")
 _ORIGIN = re.compile(r"\b(?:who|when|where|wer|wann|wo|(?:what|which|in welchem) (?:year|century|jahr|jahrhundert))\b.*\b(?:born|died|buried|invent(?:ed|or)?|discover(?:ed)?|wrote|written|paint(?:ed)?|compos(?:ed|er)|founded|built|directed|designed|sculpted|coined|first|signed|independen\w+|entwickelt|geboren|starb|gestorben|begraben|erfand\w*|erfunden|entdeckt\w*|schrieb\w*|geschrieben|malte\w*|gemalt|komponiert\w*|grundete\w*|gegrundet|baute\w*|gebaut|erbaut|entworfen|gedreht|erste[rn]?|unabhangig)\b")
 _NATURE = r"planets?|continents?|oceans?|rivers?|mountains?|lakes?|deserts?|islands?|animals?|birds?|mammals?|elements?|metals?|bones?|organs?|planeten?|planet|kontinente?|ozeane?|fluss?e?|berge?|seen|wusten?|inseln?|tiere?|elemente?|metalle?|knochen|organe?"
@@ -94,7 +134,8 @@ def lasting(asked, quotes=(), year=9999, whole=True):
     years = [int(y) for y in re.findall(r'(?<![\d.,$€£])(1\d{3}|20\d\d|(?<=jahr )\d{3}|(?<=jahre )\d{3}|(?<=ad )\d{3}|\d{3}(?= (?:ad|bc|n\. chr|v\. chr)))(?![\d%]|[.,]\d)', said)]; old = [y for y in years if y < year - 2]
     if re.search(r'\b(?:was|were|did|happened|passierte|geschah|year|century|wann|wurden?|war|waren|jahr|jahrhundert)\b', q) and (old and len(old) == len(years) or re.search(r'\b(?:1\d{3}|20\d\d)\b', q) and all(int(y) < year - 2 for y in re.findall(r'\b(?:1\d{3}|20\d\d)\b', q))): return True   # what happened long ago, by the page's own words
     if _ORIGIN.search(q): return True
-    if _FRESH.search(said): return False
+    if _FRESH.search(said) or _LEVEL.search(q): return False
+    if _THISONE.search(e := re.sub(r'\bwar\b', '', q) if de else q) or _SOME.search(e) and (re.search(r'\b(?:in|am|bei|um|an der)\b', e) if de else named): return False   # “How big is the fire in Los Angeles?”
     if any(p.search(q) for p in _LASTING[:7]) and not _RULES.search(q) and not re.search(r'[$€£]\s?\d|\d\s?(?:€|euros?|dollars?|percent|prozent)\b', said): return True   # what a word means
     if _STATE.search(q) and not re.match(r'(?:how (?:do|can|to|should) |wie \w+ (?:ich|man)\b)', q): return False
     if re.match(r'how (?:do|can|to|should|could)|wie \w+ (?:ich|man|wir)\b', q): return not _OFFICE.search(q) and (de or not named)
@@ -106,7 +147,7 @@ def lasting(asked, quotes=(), year=9999, whole=True):
     return False
 
 
-def general(text): return len(re.findall(r'\w+', PLAIN.sub(' ', S['NEWS'].sub(' ', text)))) == 0   # the news as such, not those about one thing
+def general(text): return len(re.findall(r'\w+', PLAIN.sub(lambda m: m[0] if m[0].casefold() == 'war' and not S['german'](text) and not re.search(r'(?i)\bwas war\b', text) else ' ', S['NEWS'].sub(' ', text)))) == 0   # the news as such, not those about one thing
 
 
 class Score:
@@ -114,7 +155,7 @@ class Score:
     def __init__(self, t, asked): self.t, self.asked, self.read, self.closed, self.had, self.own = t, asked, [], [], {}, set(); self.de = S['german'](t.text)   # read: [(name of the site, address, page, answer)], in the order in which they were asked for
 
     now = property(lambda s: aware(s.t.clock()))
-    want = property(lambda s: 'next' if NEXT.search(s.t.text) else 'past' if PAST.search(s.t.text) and not (s.asked['day'] and s.asked['day'] >= s.now.date()) else '')
+    want = property(lambda s: '' if (w := next((w for p in PARTS.split(s.t.text) if (w := when(p))), '')) == 'past' and s.asked['day'] and s.asked['day'] >= s.now.date() else w)
 
     def say(self, en, de): return de if self.de else en
 
@@ -170,7 +211,7 @@ class Score:
 
     def go(self):
         """The state of the turn."""
-        t = self.t; keep = dict(self.asked, day=None, span=None, nth=0, also=[], beside=[], part=''); t.st['game'] = keep; sent = (self.words(), 'These words go to %s, and pages that it finds are opened.' % t.pages.where)
+        t = self.t; a = self.asked; keep = dict(a, day=None, span=None, nth=0, also=[], beside=[], part='', how='', then=None, on=dict(day=a['day'].isoformat() if a['day'] else None, span=a.get('span'), nth=a.get('nth') or 0) if a['day'] or a.get('span') or a.get('nth') else None); t.st['game'] = keep; sent = (self.words(), 'These words go to %s, and pages that it finds are opened.' % t.pages.where)
         for name, step in (('look for the score', self.places), ('search for the score', self.search)):
             if self.enough(): break
             _, why = t.tried(name, step, sent)
@@ -188,7 +229,9 @@ class Score:
     def value(self, g): return L['_brief'](g) + (', ' + L['_named'](datetime.date.fromisoformat(g['day']), self.now.date()) if g['day'] and g['state'] in ('final', 'off') else '')
 
     def fact(self, row, g=None):
-        name, url, page, v = row; g = g or v['game']; quotes = ' / '.join(dict.fromkeys(g['quotes']))[:600]
+        name, url, page, v = row; g = g or v['game']; day = g['day'] or L['running'](g) and self.now.date().isoformat()
+        if day: self.t.st.setdefault('days', {})[url] = dict(state='dated', reported=dict(day=day, time='', zone='', at=''), updated=None)   # for an answer that is written from this one later
+        quotes = ' / '.join(dict.fromkeys(g['quotes']))[:600]
         return self.t.facts.add('general', ' and '.join(g['teams']), 'status', self.value(g), quotes, dict(ref='', title=page['title'][:120], url=url, rendered=page.get('rendered', False)), page['at'], self.t.st['rev'])
 
     def tell(self, g): return L['told'](dict(state='found', game=g, why=''), self.now, self.de)
@@ -221,11 +264,24 @@ class Score:
         over = next((r for r in self.read if run and r[3]['state'] == 'unclear' and (x := r[3]['game']) and x['state'] == 'final' and not x['aside'] and x['missing'] == ['its day'] and L['alike'](x, g)), None)   # a final score without its day beside a game that runs: it can be the end of this one, or an older game
         if not run and not doubt and not other and RUNNING.search(t.text) and self.want != 'next': out.append(dict(text=say('No game of theirs is running on the pages I read.', 'Auf den gelesenen Seiten läuft gerade kein Spiel von ihnen.'), facts=[]))
         if run and self.want == 'past': out.append(dict(text=say('This game is not over yet.', 'Dieses Spiel ist noch nicht vorbei.'), facts=[]))
+        for x in self.namesakes(g): out.append(dict(text=say('More than one team is called “%s”. ', 'Mehrere Mannschaften heißen „%s“. ') % self.asked['teams'][0] * (len(out) == 0) + self.tell(x[1]), facts=[self.fact(*x)]))
         out.append(dict(text=self.tell(g), facts=[k]))
+        if BY.search(t.text) and g['points'] and g['state'] in ('final', 'live', 'half-time'):
+            n = abs(g['points'][0] - g['points'][1]); goals = g['league'] not in ('nba', 'nfl', 'mlb'); one = ('goal', 'Tor', 'Tore') if goals else ('run', 'Run', 'Runs') if g['league'] == 'mlb' else ('point', 'Punkt', 'Punkte')
+            out.append(dict(text=say('The difference is %d %s.' % (n, one[0] + 's' * (n != 1)), 'Der Unterschied: %d %s.' % (n, one[1 + (n != 1)])), facts=[k]))
+        if SURE.search(t.text) and not run: out.append(dict(text=say('I looked again now, at %s. This is what %s shows.', 'Ich habe jetzt, um %s, noch einmal nachgesehen. So steht es auf %s.') % (datetime.datetime.fromtimestamp(row[2]['at']).strftime('%H:%M Uhr') if self.de else STAMP(row[2]['at']), row[0]), facts=[k]))
         if over:
             t.st['open'].append(say('whether this game is over by now', 'ob dieses Spiel inzwischen vorbei ist'))
             out.append(dict(text=say('%s shows a final score of these two without its day: %s. That can be the end of this game or an older one.', '%s zeigt einen Endstand dieser beiden ohne den Tag: %s. Das kann das Ende dieses Spiels sein oder ein älteres.') % (over[0], L['_brief'](over[3]['game'], self.de)), facts=[self.fact(over)]))
         if self.late(g): out.append(dict(text=say('They may have played again since then.', 'Sie können seitdem wieder gespielt haben.'), facts=[])); t.st['open'].append(say('whether this was their last game', 'ob das ihr letztes Spiel war'))
+        if (how := self.asked.get('how')) and g['state'] == 'final' and self.ended(g) != how:   # “When did they last win?”, and the last game was lost
+            x = max(((r, x) for r in self.read for x in r[3]['others'] if x['state'] == 'final' and x['day'] and not x['missing'] and not x['aside'] and self.ended(x) == how), key=lambda y: y[1]['day'], default=None)
+            if x: out.append(dict(text=(say('The last one they won on the pages I read: ', 'Das letzte gewonnene auf den gelesenen Seiten: ') if how == 'won' else say('The last one they lost on the pages I read: ', 'Das letzte verlorene auf den gelesenen Seiten: ')) + self.tell(x[1]), facts=[self.fact(*x)]))
+            else: t.st['open'].append(say('when they last %s' % how, 'wann sie zuletzt %s haben' % ('gewonnen' if how == 'won' else 'verloren')))
+        if then := self.asked.get('then'):   # “… and when do they play next?”
+            got = [(r, v2['game']) for r in self.read for v2 in [L['score'](r[2]['text'], dict(self.asked, day=None, span=None, nth=0), now, S['zone'](r[1]), r[2]['title'], r[1], then[0], self.de)] if v2['state'] == 'found' and L['fits'](v2['game'], then[0]) and v2['game']['day']]
+            if got: r, x = min(got, key=lambda y: L['rank'](y[1], then[0], now)); out.append(dict(text=self.tell(x), facts=[self.fact(r, x)]))
+            else: t.st['open'].append(say('“%s”, which the pages I read do not say', '„%s“, das sagen die gelesenen Seiten nicht') % then[1])
         if second: out.append(dict(text=say('They played each other twice that day. The other game: ', 'Sie haben an diesem Tag zweimal gegeneinander gespielt. Das andere Spiel: ') + self.tell(second), facts=[self.fact(row, second)]))
         if other: r, x = other; out.insert(len(out) if re.search(r'(?i)\blast (?:game|match)\b|\bletzte', t.text) else 0, dict(text=say('A game of theirs is running now and not over yet: ', 'Gerade läuft ein Spiel von ihnen, das noch nicht vorbei ist: ') + self.tell(x), facts=[self.fact(r, x)]))
         if doubt:
@@ -238,6 +294,15 @@ class Score:
         if v['words']: out.append(dict(text=v['words'], facts=[self.fact(r) for r in some if r is not row][:2]))
         return t.closed(out)
 
+    def namesakes(self, g):
+        """[(row, game)] of other teams with the name that was asked for, on the pages that were read: the Jets of New York and those of Winnipeg."""
+        mine = self.theirs(); out = []
+        if len(mine) < 2 or self.asked['league'] or len(self.asked['teams']) > 1: return out
+        for r in self.found():
+            x = r[3]['game']; near = lambda a, b: a['day'] == b['day'] or L['running'](a) or L['running'](b); have = [g, *(y for _, y in out)]
+            if mine & {i for p in x['ids'] for i in p} and all(near(x, y) and not mine & {i for p in x['ids'] for i in p} & {i for p in y['ids'] for i in p} for y in have): out.append((r, x))
+        return out
+
     def late(self, g):
         """Whether the game that was found as the last one is so old that another can have come since. A list of all their games, or the place of the league itself, would show that one."""
         if self.want != 'past' or g['state'] != 'final' or not g['day'] or any(self.asked.get(k) for k in ('day', 'span', 'nth', 'cup', 'also', 'beside')) or len(self.asked['teams']) > 1 or not re.search(r'(?i)\b(?:last|latest|recent|letzte\w*)\b', self.t.text): return False
@@ -245,6 +310,12 @@ class Score:
             if x['day'] and g['day'] < x['day'] < self.now.date().isoformat() and x['state'] == 'final' and x['missing'] in ([], ['the points']) and not x['aside'] and {i for p in x['ids'] for i in p} & self.theirs(): return True
         full = any(x['of'] and {*x['of']} & {i for p in g['ids'] for i in p} & self.theirs() for r in self.read for x in [r[3]['game'], *r[3]['others']] if x) or any(r[1] in self.own for r in self.read)
         return not full and (self.now.date() - datetime.date.fromisoformat(g['day'])).days > (4 if g['league'] in ('nba', 'nhl', 'mlb') else 8)
+
+    def ended(self, g):
+        """'won', 'lost' or 'level' for the team that is asked for."""
+        n = next((n for n, i in enumerate(g['ids']) if self.theirs() & {*i}), None); x, y = g['points'] or (0, 0)
+        if n is not None and x == y and (w := re.match(r'(.+) won .*\bpenalties$', g['note'])): return 'won' if w[1] == g['teams'][n] else 'lost'
+        return '' if n is None else 'level' if x == y else 'won' if (x > y) == (n == 0) else 'lost'
 
     def theirs(self): return {*L['FORMS'].get(L['fold'](self.asked['teams'][0]), ())}
 
@@ -269,11 +340,17 @@ class Score:
         return [dict(text=say('I found no page that shows this game with its score and its state.', 'Ich habe keine Seite gefunden, die dieses Spiel mit Spielstand und Stand der Dinge zeigt.'), facts=[])]
 
 
+_STAMP = re.compile(r'\b(?:first|last|zuletzt|erstmals)?\s*(?:published|updated|posted|reported|changed|modified|edited|stand|veroffentlicht|aktualisiert|gemeldet|geandert|date|datum|on|at|am|um|uhr|and|und|vom|von|from|is|was|ist|wurde)\b')
+_WRITTEN = re.compile(r'\b(?:report|article|update|news|story|page|information|bericht|meldung|artikel|seite|nachricht)\w*\b(?:.{0,60}\b(?:published|updated|posted|written|dated|veroffentlicht|aktualisiert|datiert)(?: (?:on|am|vom|auf den))?|(?: \w+){0,4} (?:from|vom))\W*$')
+_TERMS = re.compile(r'\b(?:refunds?|money back|(?:free|days?|day) returns?|returns? (?:within|accepted|policy|for|of)|free (?:shipping|delivery|pick-?up)|shipping|in stock|out of stock|sold by|sold out|add to cart|warranty|member price|sales tax|restocking|ruckgabe|versand|versandkosten\w*|lieferung|lieferbar|auf lager|garantie|mitgliedspreis|widerruf\w*|warenkorb|verkauf durch)\b|[$€£]\s?\d|\d\s?(?:[$€£]|euros?\b|dollars?\b)')
+_CART = re.compile(r'\b(?:add to (?:cart|bag|basket)|buy now|in den (?:warenkorb|einkaufswagen)|jetzt kaufen)\b')
+
+
 class News:
     say = lambda s, en, de: s.t.say(en, de)
     day = lambda s, d: L['_named'](d, s.now.date(), s.t.st['de'])   # a day as a person says it
     """What is known of the times of each page that was read for news. t: the Turn."""
-    def __init__(self, t): self.t, self.lines, self.titles, self.fresh, self.before = t, {}, {}, set(), dict(t.st.get('news', {}))   # before: what the answer before stood on
+    def __init__(self, t): self.t, self.lines, self.titles, self.fresh, self.facing, self.before = t, {}, {}, set(), set(), dict(t.st.get('news', {}))   # before: what the answer before stood on. facing: the pages that say opposite things, each named with its day in the first sentence
 
     now = property(lambda s: aware(s.t.clock()))
 
@@ -307,20 +384,57 @@ class News:
         _, why = t.tried('look at the news', look, ('Pages with news: ' + ', '.join(n for n, _, _ in S['PLACES'][topic]), 'These sites see your internet address.'))
         if why: t.st['open'].append(why.rstrip('.'))
 
+    def answer(self, clauses):
+        """The whole of an answer about the news: what contradicts itself, how old it is, what it says, and when each report is from."""
+        first, clauses, rest = self.apart(self.trimmed(clauses)); led = self.opening(clauses); out = led + self.begun(clauses, bool(led)); return first + out + self.times(out) + rest
+
+    def trimmed(self, clauses):
+        """Without what is no sentence of an answer: “Published 4 June 2025” by itself, because the program says the day, and a heading that says what another sentence says."""
+        if re.search(r'\b(?:when|wann|date|datum|published|veroffentlicht)\b', L['fold'](self.t.text)): return clauses
+        today = self.now.date(); own = {w['day'] for c in clauses for k in c['facts'] if (v := self.known(self.t.facts.all[k]['source'].get('url', ''))) for w in (v['reported'], v['updated']) if w}; out = []
+        def stamp(x):
+            f = L['fold'](x); m = L['DATE'].search(f)
+            return bool(m) and (not re.search(r'\w', _STAMP.sub(' ', L['TIME'].sub(' ', L['DATE'].sub(' ', f)))) or bool(_WRITTEN.search(f[:m.start()])) and not re.search(r'\w', L['TIME'].sub(' ', _STAMP.sub(' ', f[m.end():]))) and str(L['_date'](m, today)) in own)   # “The last update was published 4 June 2025.”
+        for c in clauses:
+            if not c['facts'] or c.get('changed'): out.append(c); continue
+            x = re.sub(r'^[#\s*•–-]+(?=\w)', '', c['text']); x = '' if stamp(x) else ' '.join(p for s in L['_sentences'](x, L['fold'](x)) if (p := s.strip()) and not stamp(p)) if L['DATE'].search(L['fold'](x)) else x
+            head = all(self.t.facts.all[k]['quote'].lstrip().startswith('#') for k in c['facts']) or c['text'].startswith('#')
+            if x and not (head and any(o is not c and not o['text'].startswith('#') and ALIKE(x, o['text']) >= .75 for o in clauses)): out.append(dict(c, text=x))
+        return out if any(c['facts'] for c in out) else clauses
+
+    def apart(self, clauses):
+        """(clauses that come first: which pages say opposite things; the sentences, each that takes a side with the name of its page; what else the pages do not say alike)."""
+        first, rest, sides = self.between([c for c in clauses if c['facts'] and not c.get('changed')]); said, out = ' '.join(x['text'] for x in first), []
+        for c in clauses:
+            whose = next((name for s in sides for name, n, p, u in s for k, q, w in (L['side'](c['text']) if c['facts'] and not c.get('changed') and not re.match(r'[^“„:]+ (?:says|schreibt): [“„]', c['text']) else ()) if (n, p) == (k, q) and (not w or u & w)), None)
+            if whose and c['text'].strip(' .') in said: continue   # it stands in the first sentence already
+            out.append(dict(c, text=self.say('According to %s: %s', 'Laut %s: %s') % (whose, re.sub(r'^[-•*#]+\s+', '', c['text'])), whose=True) if whose else c)
+        return first, out, rest
+
+    def offer(self, k):
+        """Whether a fact is what a shop says of a thing it sells: its price, its delivery, its returns. That was read just now, and no page gives a date for it."""
+        t = self.t; f = t.facts.all[k]; u = f['source'].get('url')
+        return f['about'] == 'offer' or f['what'] in ('total', 'price', 'tax', 'fee', 'extra', 'stock') or bool(_TERMS.search(L['fold'](f['quote'])) or _CART.search(L['fold'](self.lines.get(u, '')))) or any(x['about'] == 'offer' and x['source'].get('url') == u for x in t.facts.all.values())
+
     def times(self, clauses):
-        """[clause]: when what stands in the answer was reported and when it happened; and where two reports differ."""
+        """[clause]: when what stands in the answer was reported and when it happened, as far as the answer does not begin with it."""
         t, seen, out = self.t, t_news(self.t), []
         clauses = [c for c in clauses if c['facts']]; used = list(dict.fromkeys(t.facts.all[k]['source'].get('url', '') for c in clauses for k in c['facts'])); fact = lambda u: next(k for c in clauses for k in c['facts'] if t.facts.all[k]['source'].get('url', '') == u)
         said = ' '.join(c['text'] for c in clauses); short = lambda x: re.sub(r': [“„]([^”“]+)[”“]$', lambda m: '.' if m[1] in said else m[0], x)   # what stands in the answer already is not told twice
+        days = {(L['last'](seen[u]['said']) or {}).get('day') for u in used if u in seen}; one = next(iter(days)) if len(days) == 1 else None; front = clauses[0]['text'][:120].casefold() if clauses else ''; told = one if one and self.day(datetime.date.fromisoformat(one)).removeprefix('am ').casefold() in front else ''   # the day of all of them stands in front already
         for u in [u for u in used if u in seen][:3]:
             if some := sorted({d for c in clauses for k in c['facts'] if t.facts.all[k]['source'].get('url', '') == u and (d := self.under(k))}, reverse=True): out.append(dict(text=self.say('%s tells of many things by their day. What I took from it stands there under %s.', '%s führt vieles nach Tagen auf. Was ich daraus habe, steht dort unter: %s.') % (seen[u]['name'], self.say(' and ', ' und ').join(filter(None, (', '.join((names := [self.day(d).removeprefix('am ') for d in some])[:-1]), names[-1])))), facts=[fact(u)])); continue
             if self.front(u): out.append(dict(text=self.say('%s is a first page. I took what stood there %s; it does not say of which day each report is.', '%s ist eine Startseite. Ich habe genommen, was %s dort stand; von welchem Tag jede Meldung ist, steht nicht dabei.') % (seen[u]['name'], self.say('now', 'jetzt') if u in self.lines else self.say('when I read it', 'beim Lesen')), facts=[fact(u)])); continue
-            out.append(dict(text='%s: %s' % (seen[u]['name'], short(L['dated'](seen[u]['said'], self.now, not general(t.text), t.st['de']))), facts=[fact(u)]))
-        return out + self.between(clauses)
+            v = seen[u]['said']
+            if days == {None} and not told and v['state'] != 'dated' and not v['reported'] and not v['updated']: continue   # the answer begins with it
+            x = L['dated'](v, self.now, not general(t.text), t.st['de'], (L['last'](v) or {}).get('day', '') if u in self.facing else told)
+            if u in self.facing: x = re.sub(r'^(?:It was (?:reported|changed) at|(?:Gemeldet|Geändert) wurde es um) .*?\.(?: |$)', '', x)
+            if x := short(x): out.append(dict(text='%s: %s' % (seen[u]['name'], x), facts=[fact(u)]))
+        return out
 
     def between(self, clauses):
-        """[clause]: where two pages, or two places of one page, do not say the same about one thing, each with its day. A page that was read counts too, also if nothing of it stands in the answer."""
-        t, de, now, out = self.t, self.t.st['de'], self.now, []; facts = {}
+        """Where two pages, or two places of one page, do not say the same about one thing, each with its day: ([clause] with what is the opposite, [clause] with other numbers, the sides: [((page, pair, side, words), the same of the other page)]). A page that was read counts too, also if nothing of it stands in the answer."""
+        t, de, now, first, sides, out = self.t, self.t.st['de'], self.now, [], [], []; facts = {}
         for k, f in t.facts.now().items():
             if f['source'].get('url'): facts.setdefault(f['source']['url'], []).append(k)
         used = list(self.used([c for c in clauses if c['facts']])); some = [u for u in used if u in facts] + [u for u in facts if u not in used]; name = lambda u: t.facts.all[facts[u][0]]['source'].get('title') or t.pages.host(u)
@@ -328,16 +442,18 @@ class News:
             for b in some[i + 1:4]:
                 if a not in used: continue
                 two = [facts[a][0], facts[b][0]]
-                if x := L['against'](*((name(u), [t.facts.all[k]['quote'] for k in facts[u]], self.known(u)) for u in (a, b)), now, de, ' '.join(c['text'] for c in clauses)):
-                    out.append(dict(text=x[0], facts=two))
+                if x := L['against'](*(p := [(name(u), [t.facts.all[k]['quote'] for k in facts[u]], self.known(u)) for u in (a, b)]), now, de, ' '.join(c['text'] for c in clauses)):
+                    y = L['clash'](p[0][1], p[1][1]); words = lambda s, q: next(w for k, z, w in L['side'](s) if (k, z) == (y[2], q)); self.facing |= {a, b}; sides.append(((name(a), y[2], y[3], words(y[0], y[3])), (name(b), y[2], -y[3], words(y[1], -y[3])))); first.append(dict(text=x[0], facts=two))
                     if x[1]: t.st['open'].append(self.say('which of the two is right, “%s” or “%s”', 'was stimmt, „%s“ oder „%s“') % (name(a), name(b)))
-                if b in used and a in self.lines and b in self.lines and (va := self.known(a)) and (vb := self.known(b)): out += [dict(text=y, facts=two) for y in L['differ']((name(a), self.lines[a], va), (name(b), self.lines[b], vb), de, now)]
+                if b in used and a in self.lines and b in self.lines and (va := self.known(a)) and (vb := self.known(b)):
+                    both = {a, b} <= self.facing; ends = [' ' + (x % n if '%' in x else x) for n in (name(a), name(b)) for x in ('%s is the older report.', '%s ist der ältere Bericht.', 'They do not say which of them is newer.', 'Welcher neuer ist, steht nicht da.')] if both else []   # their days, and which is older, stand in the first sentence
+                    out += [dict(text=next((y.removesuffix(e) for e in ends if y.endswith(e)), y), facts=two) for y in L['differ']((name(a), self.lines[a], va), (name(b), self.lines[b], vb), de, None if both else now)]
         for k in dict.fromkeys(k for c in clauses for k in c['facts']):   # “28 were killed” on Monday, and further up on the same page “37” on Tuesday
             f = t.facts.all[k]; u = f['source'].get('url', '')
             if u in self.lines and (x := L['recount'](self.lines[u], f['quote'], now)) and not any(x[0] in c['text'] for c in [*clauses, *out]):
                 day = lambda d: self.day(d); at = next((c for c, y in t.facts.now().items() if y['quote'] == x[0] and y['source'].get('url') == u), None) or t.facts.add('general', f['name'], 'other', x[0][:80], x[0], f['source'], f['at'], t.st['rev'])
                 out.append(dict(text=self.say('For the same thing %s has a newer number, of %s: “%s”', 'Zur selben Sache hat %s eine neuere Zahl, von %s: „%s“') % (name(u), day(x[1]).removeprefix('am '), x[0]) if x[1] and x[2] and x[1] > x[2] else self.say('For the same thing %s also has another number: “%s”', 'Zur selben Sache hat %s noch eine andere Zahl: „%s“') % (name(u), x[0]), facts=[at]))
-        return out[:4]
+        return first[:2], out[:4], sides[:2]
 
     def lists(self, u):
         """Whether a page lists many things by day. What stands there under no day has none."""
@@ -365,7 +481,9 @@ class News:
         for k in c['facts']:
             f = self.t.facts.all[k]; u = f['source'].get('url')
             if not u: continue
-            w = L['last'](self.known(u)); d = self.under(k) or w and not self.lists(u) and datetime.date.fromisoformat(w['day']); some.append((round(ALIKE(c['text'], f['quote']), 1), d or datetime.date.min, k))
+            w = L['last'](self.known(u)); d = self.under(k) or w and not self.lists(u) and datetime.date.fromisoformat(w['day'])
+            if not d and self.offer(k): continue
+            some.append((round(ALIKE(c['text'], f['quote']), 1), d or datetime.date.min, k))
         return (max(some)[1] if max(some)[1] != datetime.date.min else '') if some else None
 
     def begun(self, clauses, led=False, news=True):
@@ -374,7 +492,7 @@ class News:
         if not any(self.under(k) for c in clauses for k in c['facts']): at = [str(self.stands(c)) for c in clauses]; clauses = [c for _, c in sorted(zip(at, clauses), key=lambda x: at.index(x[0]))]
         for c in clauses:
             d = self.stands(c); listed = {self.under(k) for k in c['facts']} - {None}; old = d and d < today; first = before is None; say = self.say
-            if d is None or c.get('changed'): out.append(c); continue
+            if d is None or c.get('changed') or c.get('whose'): out.append(c); continue
             u = self.t.facts.all[c['facts'][0]]['source'].get('url', ''); same = before == d
             if listed and d in listed: p = '' if not old and same else cap(self.day(d).removeprefix('am ')) + ': '
             elif led and len(days) == 1: p = ''
@@ -383,13 +501,16 @@ class News:
             elif d: p = '' if same or first and not news else say('As of today: ', 'Stand heute: ')
             elif first and news and (self.front(u) or self.lists(u)): p = say('Now on %s: ', 'Jetzt auf %s: ') % self.t.facts.all[c['facts'][0]]['source'].get('title', '')
             else: p = '' if first or same else say('Without a date: ', 'Ohne Datum: ')
-            out.append(dict(c, text=p + re.sub(r'^[-•*#]+\s+', '', c['text']) if p else c['text'])); before = d
+            words = re.sub(r'^#+\s+' if not p else r'^[-•*#]+\s+', '', c['text'])
+            if self.t.st['de'] and len(re.findall(r'\w+', words)) > 3 and not re.search('[„“]', words) and S['foreign'](words): words = '(auf Englisch) „%s“' % words.rstrip()
+            out.append(dict(c, text=p + words)); before = d
         return out
 
     def dated(self, clauses):
         """An answer about something that can change, with the day of its pages: what is not of today says so in front, and the end says that nothing newer was found or that a page gives no date. Lasting facts stay as they are."""
         t, now, today = self.t, self.now, self.now.date(); mine = [c for c in clauses if c['facts'] and not c.get('changed')]; used = {u: k for u, k in self.used(mine).items() if u}
         if not used or lasting(t.st['said'][-3:], [t.facts.all[k]['quote'] for c in mine for k in c['facts']], now.year): return clauses
+        first, clauses, rest = self.apart(self.trimmed(clauses)); mine = [c for c in clauses if c['facts'] and not c.get('changed')]
         out, days, end = self.begun(clauses, news=False), [d for c in mine if (d := self.stands(c)) is not None], []; name = lambda u: t.facts.all[used[u]]['source'].get('title') or t.pages.host(u)
         told = lambda u: datetime.date.fromisoformat(w['day']) if (v := self.known(u)) and (w := L['last'](v)) else None
         if (old := [d for d in days if d]) and max(old) < today:
@@ -400,9 +521,9 @@ class News:
             v = self.known(u) or {}; r, w = v.get('reported'), v.get('updated')
             if w and r and w['day'] == today.isoformat() and (today - datetime.date.fromisoformat(r['day'])).days > OLD: end.append((self.say('%s was written %s and changed today.', '%s wurde %s geschrieben und heute geändert.') % (name(u), ('' if t.st['de'] else 'on ') + self.day(datetime.date.fromisoformat(r['day']))), [k]))
         if '' in days:
-            bare = [u for u in used if any(self.stands(dict(c, facts=[k])) == '' for c in mine for k in c['facts'] if t.facts.all[k]['source'].get('url') == u)]; both = self.say(' and ', ' und ').join([', '.join(map(name, bare[:-1])), name(bare[-1])]) if len(bare) > 1 else ''
-            if bare: end.append((self.say('The page gives no date for this, so it can be old.', 'Die Seite nennt dafür kein Datum; es kann also alt sein.') if len(used) == 1 else self.say('%s give no date for this, so it can be old.', '%s nennen dafür kein Datum; es kann also alt sein.') % both if both else self.say('%s gives no date for this, so it can be old.', '%s nennt dafür kein Datum; es kann also alt sein.') % name(bare[0]), [used[u] for u in bare]))
-        return out + [dict(text=x, facts=ks) for x, ks in end] + self.between(mine)
+            bare = [u for u in used if any(self.stands(dict(c, facts=[k])) == '' for c in mine for k in c['facts'] if t.facts.all[k]['source'].get('url') == u) and u not in self.facing]
+            if bare: end.append((self.say('The page gives no date for this, so it can be old.', 'Die Seite nennt dafür kein Datum; es kann also alt sein.') if len(used) == 1 else self.say('The pages give no date for this, so it can be old.', 'Die Seiten nennen dafür kein Datum; es kann also alt sein.') if len(bare) == len(set(used) - self.facing) > 1 else self.say('Some of the pages give no date, so what they say can be old.', 'Einige der Seiten nennen kein Datum; was sie sagen, kann also alt sein.') if len(bare) > 1 else self.say('%s gives no date for this, so it can be old.', '%s nennt dafür kein Datum; es kann also alt sein.') % name(bare[0]), [used[u] for u in bare]))
+        return first + out + [dict(text=x, facts=ks) for x, ks in end] + rest
 
     def opening(self, clauses):
         """[clause] that comes first: how old the newest report is, if it is not of these days, and what came after the moment that the person names."""

@@ -12,7 +12,9 @@ INSTEAD = '\n\n*Another model answered: '   # begins the remark below an answer 
 REMARK = '\n\n*About the attached files. '   # begins the remark about what was not read of them: said by DENBOX AI to the person, and no model gets it
 PARTLY = '\n\n*An earlier message of this chat, or the text of an earlier file, was too long to be repeated whole. The model had only a part of it for this answer.*'   # also only for the person
 NOTHING_MADE = '\n\n*No file or app was made, opened or sent with this answer.*'   # below an answer that says otherwise (said.py knows both this and the Mac's words for it)
-ATHOME = '\n\n*Nothing was looked up, as you asked. This is only what the model knows.*'
+NOBODY_LOOKED = '\n\n*Nothing was looked up, because '
+ATHOME = dict(local=NOBODY_LOOKED + 'your message seems to ask for that. This is only what the model knows.*',
+              unable=NOBODY_LOOKED + 'only a model that DENBOX AI runs itself can do that. This is only what the model knows.*')
 CUT = '*Stopped before this answer was finished.*'   # the page offers Continue below it; store.py writes the same after a crash
 ABOUT = ('You are DENBOX AI, %s Answer directly. While you write this you cannot reach the internet, files or other programs, and you have done nothing but write: do not say that you made, opened, '
          'saved, sent, fetched or checked something, and do not promise to do it. Figures that stand in an earlier answer were true when that was written, not now. Of files you know only the text that '
@@ -69,7 +71,7 @@ def ends(text, most):
 
 def bare(answer):
     """An earlier answer without what DENBOX AI has written below it."""
-    for mark in (INSTEAD, REMARK, PARTLY, GONE, ATHOME): answer = answer.split(mark)[0]
+    for mark in (INSTEAD, REMARK, PARTLY, GONE, NOBODY_LOOKED): answer = answer.split(mark)[0]
     return UNFINISHED.sub('', answer)
 
 
@@ -577,13 +579,15 @@ class Answers:
         self.job = None
         if job.handed not in ('', 'answer') and not job.stopped and not job.why and self.there(job):
             if (pages := self.chat.go_on(job, job.handed)) is not None: return pages
-        if self.chat: self.chat.offers.pop(job.turn, None)
+        more, look = self.chat and self.chat.offers.pop(job.turn, None) or {}, job.offer or {}
         text = job.text.strip()
+        if text and not job.own and job.docs is None: text = spoken.unsought(text, job.about, bool(job.files or job.kept))   # nothing was looked up for it, whatever the model says
+        if text and not job.own and job.whole and (kept := more.get('kept') or look.get('kept')): text = self.chat.unclaimed(text, more.get('text') or look.get('text') or '', kept)
         if text and not job.own and job.whole:
             files_ = any(f not in ('', '[]', None) for _, _, f in self.store.past(ALL, 8, job.room))
             if spoken.honest(text, files_): text += NOTHING_MADE
             if job.circle is not None: text += spoken.AGAIN
-            if job.offer and job.offer.get('athome'): text += ATHOME
+            if look.get('athome') and not spoken.OWN.search(text): text += ATHOME[look['athome']]
         if text and job.found:
             text, kept = knowledge.finished(text, job.found, job.lost, job.read)
             job.stats |= kept

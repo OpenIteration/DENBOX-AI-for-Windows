@@ -900,6 +900,7 @@ upstream/linked_extract.py
 upstream/linked_formula.py
 upstream/linked_store.py
 upstream/outgoing.py
+upstream/resolve.py
 upstream/own.py
 upstream/redact.py
 upstream/rescue.py

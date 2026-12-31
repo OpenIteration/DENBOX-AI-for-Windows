@@ -1,6 +1,6 @@
 """The shared tab up to a yes (ordering.py), with the brief's own message: earlier orders, the member price, the cart, the review, a payment through a made-up provider, and the person's own hands on the page of the shop.
 The made-up shops, the gate and the DENBOX Browser are real programs at 127.0.0.1; the tab is played by shoptown.Tab, the browser extension has tests of its own. No money exists here."""
-import datetime, json, pathlib, runpy, sys, tempfile, threading, time, types
+import datetime, json, pathlib, re, runpy, sys, tempfile, threading, time, types
 HERE = next(p for p in pathlib.Path(__file__).resolve().parents if (p / 'turn.py').exists()); sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import shoptown
 T = types.SimpleNamespace(**runpy.run_path(str(HERE / 'turn.py'))); O, C, B = (runpy.run_path(str(HERE / n)) for n in ('ordering.py', 'checkout.py', 'browse.py')); Q = shoptown.Q; at = datetime.datetime(2026, 12, 28, 10); home = tempfile.TemporaryDirectory()
@@ -40,7 +40,7 @@ def play(name, k, f):
 # ---- a tab is asked for with no more than is needed
 for want, access in ((dict(orders=True), 'open'), (dict(orders=True, member=True), 'fill'), (dict(orders=True, prepare=True), 'fill'), (dict(tab=True), 'fill')):
     got = []; s = object.__new__(O['Shop']); s.t = types.SimpleNamespace(st=dict(open=[])); s.C = dict(ADAPTERS={}); s.share = lambda *a, access='fill', **k: got.append(access); s.before(types.SimpleNamespace(limits=[], want=dict(dict(orders=False, member=False, prepare=False, tab=False, thing='x'), **want))); assert got == [access], (want, got)
-    s = object.__new__(O['Shop']); s.t = types.SimpleNamespace(st=dict(open=[], deal=dict(task='t')), show=lambda *a: None, remark=lambda x: None, ask=lambda *a, **k: None); s.ready = lambda: ''; s.tabs = types.SimpleNamespace(view=lambda *a: dict(state='on', site='x', access='open', why=''), ask=lambda *a: got.append(a[2]), cancel=lambda: None)
+    s = object.__new__(O['Shop']); s.t = types.SimpleNamespace(st=dict(open=[], deal=dict(task='t')), show=lambda *a: None, remark=lambda x: None, ask=lambda *a, **k: None); s.ready = lambda: ''; has = dict(state='on', site='x', access='open', why=''); s.tabs = types.SimpleNamespace(view=lambda *a, has=has: has, ask=lambda *a, has=has: (got.append(a[2]), has.update(access=a[2])), cancel=lambda: None)
     assert s.share('t', 'p', access=access) and got[1:] == ([] if access == 'open' else ['fill']), got
 print('ok a tab is asked for with no more than is needed')
 @case('bought once', till=Till)
@@ -489,6 +489,157 @@ def _(c):
         if p == 'checkout': c.town.price, c.town.tax = 27900, 2220
         return real(p)
     c.town.my = my; text = c.go(WISH); assert 'your limit is under $300.00' in text and '$284.60' not in text and 'The best one that fits: **Riverside Sound**' in text, text
+
+
+@case('short questions after an order that was made', town=Counter)
+def _(c):
+    pays(c); c.go(WISH); n = len(c.asks)
+    for t, has in (('Did it work?', '$284.60'), ('Did it go through?', 'HB-20455'), ('What did it cost in the end?', '$284.60'), ('Was hat das am Ende gekostet?', '284,60\u00a0$'), ('Did I get the member price?', 'member price'), ('Show me my orders', 'HB-20455'), ('Was it charged twice?', 'only your bank'), ('Why did I pay more than you said?', '$284.60'),
+                   ('Cancel the order', 'Nothing is cancelled'), ('Cancel it', 'only at the shop'), ('Storniere die Bestellung', 'nichts storniert'), ('Who sold it to me?', 'Harbor Audio')):
+        text = talk(c, t); assert has in text and not any(x in text for x in ('Riverside', '$271.00', 'No order', 'Nothing was ordered', 'nicht bestätigen')) and len(c.asks) == n, (t, text)
+
+
+@case('short questions after an order that nobody confirmed', town=Counter)
+def _(c):
+    c.go(WISH); n = len(c.asks)
+    for t in ('Did it work?', 'Did it go through?', 'Hat es geklappt?', 'Did I get the member price?', 'Is everything done?', 'Show me my orders', 'What did it cost in the end?', 'Was hat das am Ende gekostet?'):
+        text = talk(c, t); assert ('do not know whether' in text or 'weiß nicht, ob' in text) and not any(x in text for x in ('Riverside', 'You paid', 'Sie haben **', 'told me')) and len(c.asks) == n, (t, text)
+
+
+@case('a higher total than was said before is named on the card', town=Counter)
+def _(c):
+    pays(c); c.say['May I look at the list'] = 'Yes, look there'; c.go(FIND); c.town.price, c.town.prices['harbor'] = 27100, '$287.00'; talk(c, 'Order it'); f = flags(c); assert any('higher than I told you before: $292.60 now, and at most $284.60 at Harbor Audio then' in x for x in f), (f, c.asks)
+    text = talk(c, 'Why did I pay more than you said?'); assert 'told you at most $284.60 at Harbor Audio' in text and '$292.60' in text, text
+
+
+@case('the same total is not called higher', town=Counter)
+def _(c): pays(c); c.go(FIND); talk(c, 'Order it after all'); assert len(c.titles('order')) == 1 and not any('higher' in x for x in flags(c)), flags(c)
+
+
+@case('a German wish: the tab, the card and the end in German', town=Counter)
+def _(c):
+    text = c.go('Finde mir die günstigsten schwarzen Sony WH-1000XM5 Kopfhörer, neu, von einem autorisierten Händler, bis Freitag für unter 300 $ mit Steuer und Versand. Prüfe meinen Mitgliedsrabatt. Bereite die beste Bestellung vor.')
+    shown = [w for _, _, s in c.asks for k in ('title', 'note', 'steps', 'small', 'choices', 'yes', 'no', 'flags') for w in ([s[k]] if isinstance(s.get(k), str) else s.get(k) or ())] + [r[0] for _, _, s in c.asks for r in s.get('rows') or ()]; assert len(c.asks) >= 4 and 'Gesamt' in shown, shown
+    assert not [w for w in [*shown, text] if re.search(r'\b(?:the|your|you|is|not|I)\b', re.sub(r'“[^”]*”|„[^“]*“', '', w))], (shown, text)
+    assert 'Bestellung' in text and [r['state'] for r in c.orders.all().values()] == ['unknown'], text
+
+
+def leaves(c, code, says, sent=None):
+    """The press into the cart is done, and right after it the tab cannot be looked at: closed, on another site, or another account."""
+    real = c.tab.act
+    def act(op, args, *a, **k):
+        r = real(op, args, *a, **k)
+        if op == 'click':
+            c.tab.act, c.tab.state, c.tab.why = real, code, says; e = c.tab.Refused(says, code)
+            if sent is not None: e.sent = sent
+            raise e
+        return r
+    c.tab.act = act
+
+
+for code, sent, says in (('suspended', None, 'I cannot tell any more which account the shared page belongs to, so I do not read it.'), ('ended', True, 'The shared tab was closed.')):
+    @case('the tab is %s right after the press into the cart' % code, town=Counter)
+    def _(c, code=code, sent=sent, says=says):
+        leaves(c, code, says, sent); c.say['Your turn in the shared tab'] = 'no'; text = c.go(WISH); assert c.town.cart == 1 and 'may be in your cart at Harbor Audio' in text and 'I pressed “Add to cart”' in text and not c.titles('order'), text
+        text = talk(c, 'Leave it'); assert 'may be in your cart' in text and 'changed nothing' not in text, text
+        c.tab.state = 'on'; pays(c); text = talk(c, 'Order it'); assert [p for p, _ in c.town.sent].count('/my/add') == 1 and 'HB-20455' in text, (text, c.town.sent)
+
+
+@case('stopped at an order from before, and then “go on”', till=Till, past=[shoptown.HAD, *shoptown.PAST], say={'You have ordered this before': O['HALT']})
+def _(c):
+    text = c.go(); assert 'Say “go on” if you want another one' in text and not c.till.charges, text
+    text = talk(c, 'Go on'); assert len(c.titles('question')) == 1 and '**Harbor Audio**' in text and len(c.till.charges) == 1, (text, c.asks)
+
+
+@case('an empty cart is filled again', town=Counter)
+def _(c):
+    c.say['order'] = 'no'; text = c.go(WISH); assert c.town.held == ['wh5'] and 'Your cart at Harbor Audio still holds' in text, text
+    c.town.held.clear(); c.say.pop('order'); pays(c); text = talk(c, 'Order it'); assert c.town.held == ['wh5'] or 'HB-20455' in text, (text, c.town.sent); assert 'HB-20455' in text and [p for p, _ in c.town.sent].count('/my/add') == 2, (text, c.town.sent)
+
+
+@case('it was in the cart before: that is not called a change of mine', town=Counter)
+def _(c):
+    c.town.goods(); c.town.held.append('wh5'); real = c.tab.act
+    def act(op, args, *a, **k):
+        if op == 'checkout' or op == 'open_page' and 'checkout' in str(args): raise c.tab.Refused('The browser did not do that.', 'no')
+        return real(op, args, *a, **k)
+    c.tab.act = act; text = c.go(WISH); assert 'I put it in the cart' not in text and 'It is in your cart, and I did not go on' in text and not c.st['deal'].get('did'), text
+
+
+# a yes for one shop is not one for another: “Not now” leaves the tab of the first shop shared
+for site, access, had, good in (('b-shop.example', 'fill', ('a-shop.example', 'fill'), False), ('www.a-shop.example', 'fill', ('a-shop.example', 'fill'), True), ('a-shop.example', 'fill', ('a-shop.example', 'open'), False), ('', 'fill', ('a-shop.example', 'open'), False), ('b-shop.example', 'open', ('b-shop.example', 'fill'), True)):
+    s = object.__new__(O['Shop']); s.t = types.SimpleNamespace(st=dict(open=[], deal=dict(task='t')), show=lambda *a: None, remark=lambda x: None, ask=lambda *a, **k: 'no'); s.ready = lambda: ''; s.tabs = types.SimpleNamespace(view=lambda *a, had=had: dict(state='on', site=had[0], access=had[1], why=''), ask=lambda *a: None, cancel=lambda *a: None)
+    assert s.share('t', 'p', site, orders=True, access=access) is good and s.deal.get('may') is None, (site, access, had)
+for t, k in (('go on', 'on'), ('Yes, go on', 'on'), ('I want another one', 'on'), ('one more please', 'on'), ('weiter', 'on'), ('Ich möchte noch eine', 'on'), ('Order it', 'on'), ('Go on about cats', ''), ('continue the story', '')): w = T.BUY['D']['wanted'](FIND, at); assert T.BUY['D']['follows'](t, dict(w, halt=True), at)[0] == k and T.BUY['D']['follows'](t, w, at)[0] != 'on', t
+print('ok a tab of another shop is no yes, and “go on” is understood where it was offered')
+
+
+# ---- several pieces, and a cart that names no tax
+class Many(Counter):
+    """The shop with a field for how many. how: on the page of the thing ('page'), in its cart with a button ('cart'), as a list ('list'), kept by itself ('self'), a field that its shop does not hear ('deaf'), or none ('')."""
+    how, n_, named, open_ = '', 0, 'Quantity', True
+    def page(self, path): return super().page(path)
+    def my(self, path):
+        d = lambda n: '$%d.%02d' % divmod(n, 100); k = self.n_
+        if path == 'wh5': return super().my(path).replace('<button>Add to cart', '<label>%s <input name=qty value=1></label><button>Add to cart' % self.named) if self.how == 'page' else super().my(path)
+        if path == 'cart' and k:
+            field = {'cart': '<form method=post action=/my/many><label>%s <input name=qty value=%d></label><button>Update cart</button></form>', 'self': '<label>%s <input name=qty value=%d onchange="fetch(\'/my/many\',{method:\'POST\',body:\'qty=\'+this.value}).then(()=>location=\'/my/cart\')"></label>',
+                     'deaf': '<label>%s <input name=qty value=%d></label>'}.get(self.how, '<p>Qty: %d' % k); field = field % (self.named, k) if '%s' in field else field
+            if self.how == 'list': field = '<form method=post action=/my/many><label>%s <select name=qty>%s</select></label><button>Update</button></form>' % (self.named, ''.join('<option%s>%d</option>' % (' selected' * (i == k), i) for i in range(1, 5)))
+            return self.shop('Cart | Harbor Audio', shoptown.ACCOUNT + '<p>Sony WH-1000XM5 Wireless Headphones, Black%s<p>%s<p>Subtotal: %s<p>Total: %s%s' % (field, d(self.price * k), d(self.price * k), d(self.price * k), '<p><a href=/my/checkout>Proceed to checkout</a>' * self.open_))
+        if path == 'checkout' and k: self.cart, self.held = k, []; return shoptown.Shops.my(self, path)
+        return super().my(path)
+    def posted(self, path, body):
+        n = re.search(r'qty=(\d+)', body or '')
+        if path == '/my/add': self.n_ += int(n[1]) if n else 1; self.goods(); self.cart = self.n_; return self.my('cart')
+        if path == '/my/many': self.n_ = self.cart = int(n[1]); return self.my('cart')
+        return super().posted(path, body)
+TWO = WISH.replace('Find me', 'Buy two').replace('$300', '$700')
+def card(c): return [s for k, _, s in c.asks if k == 'order'][-1]
+
+
+for how in ('page', 'cart', 'self', 'list'):
+    @case('two pieces: ' + how, town=Many, say=dict(order='no'), how=how)
+    def _(c):
+        text = c.go(TWO); assert c.town.n_ == 2 and len(c.titles('order')) == 1 and '$569.20' in str(card(c)) and 'you wanted 2' not in text, (text, c.town.sent, c.steps); assert '2 ×' in str(card(c)) or '× 2' in str(card(c)), card(c)
+        assert [p for p, _ in c.town.sent].count('/my/add') == 1 and any('Quantity' in str(s) for s in c.steps), (c.town.sent, c.steps)
+
+
+@case('two pieces, and the shop does not hear the field', town=Many, say=dict(order='no'), how='deaf')
+def _(c): text = c.go(TWO); assert not c.titles('order') and 'There is 1 of it, and you wanted 2' in text and c.town.n_ == 1, text
+
+
+@case('two pieces, and no field for it', town=Many, say=dict(order='no'))
+def _(c): text = c.go(TWO); assert not c.titles('order') and 'There is 1 of it, and you wanted 2' in text and '**$569.20**' in text and 'member price' in text and [p for p, _ in c.town.sent] == ['/my/add'], text
+
+
+@case('two pieces, and the person does not want the field filled in', town=Many, say=dict(order='no'), how='cart')
+def _(c):
+    real = c.step; c.step = lambda **s: (False, False, '') if 'Type' in s['title'] else real(**s); text = c.go(TWO); assert not c.titles('order') and 'You did not want that.' in text and c.town.n_ == 1, text
+
+
+@case('the field is for something else', town=Many, say=dict(order='no'), how='cart', named='Quantity for Acme kettle K2')
+def _(c): text = c.go(TWO); assert not c.titles('order') and c.town.n_ == 1 and not any('Type' in str(s) for s in c.steps), (text, c.steps)
+
+
+@case('one is in the cart, and then two are wanted', town=Many, say=dict(order='no'), how='cart')
+def _(c):
+    c.go(WISH.replace('$300', '$700')); assert c.town.n_ == 1 and '$284.60' in str(card(c)); text = talk(c, 'Order two of them'); assert c.town.n_ == 2 and '$569.20' in str(card(c)) and not any('higher' in x for x in flags(c)) and [p for p, _ in c.town.sent].count('/my/add') == 1, (text, c.town.sent, flags(c))
+
+
+@case('what the person has put in the cart is not counted anew', town=Many, say=dict(order='no'), how='cart', n_=1)
+def _(c): text = c.go(TWO); assert not c.titles('order') and c.town.n_ == 1 and 'There is 1 of it, and you wanted 2' in text and not c.town.sent, (text, c.town.sent)
+
+
+@case('the order stops at the cart, and the known tax still counts', town=Many, how='', open_=False)
+def _(c): text = c.go(WISH); assert not c.titles('order') and 'does not say' in text and 'Harbor Audio**' in text and '$284.60**' in text and 'member price' in text and '**$263.00**' not in text, text
+
+
+@case('the order stops at the cart, and its price has gone up', town=Many, how='', open_=False)
+def _(c):
+    c.town.goods(); real = c.town.posted
+    def posted(p, b): c.town.price = 27000; return real(p, b)
+    c.town.posted = posted; text = c.go(WISH); assert '$284.60' not in text and 'The best one that fits: **Harbor Audio**' not in text and '$270.00' in text, text
 
 
 def words():

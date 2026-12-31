@@ -1,6 +1,6 @@
 # DENBOX AI for Windows
 
-> **The previews are on the [Releases page](https://github.com/OpenIteration/DENBOX-AI-for-Windows/releases).** The files here are those of v0.5.0.
+> **The previews are on the [Releases page](https://github.com/OpenIteration/DENBOX-AI-for-Windows/releases).** The files here are those of v0.5.0. **Please replace v0.4.0:** it has faults of privacy that v0.4.1 corrects ([who is affected, and what to do](SECURITY.md#corrected-in-041)).
 > It is not signed, so Windows warns before running it. It was tested only on GitHub's Windows Server 2025, and on no real PC.
 
 A private AI workspace that runs language models on your own PC. This is the Windows version of
@@ -54,7 +54,7 @@ systems are in [docs/SUPPORT.md](docs/SUPPORT.md), and how the app is made is in
 
 Your chats are kept on your PC, and the answers of the app's own model are made there. The app goes online to get the model, after you press the button or send a message
 while there is none, and when you open the catalogue of models. Both are at huggingface.co, which then sees your internet address.
-It also goes online to look something up: it asks first and shows what goes out, unless you chose **Always** for that in Preferences, Privacy. The weather comes from open-meteo.com, which gets the name of the place. For other things the search words go to DuckDuckGo, Wikipedia and Crossref, and the pages that it found are opened. Your shared tab stays between your browser and DENBOX AI on this PC; what is pressed or typed there after your yes goes to that shop.
+It also goes online to look something up: it asks first and shows what goes out, unless you chose **Always** for that in Preferences, Privacy. Also then it asks about words from your files and from earlier messages. The weather comes from open-meteo.com, which gets the name of the place. For other things the search words go to DuckDuckGo, Wikipedia and Crossref, and the pages that it found are opened. Your shared tab stays between your browser and DENBOX AI on this PC; what is pressed or typed there after your yes goes to that shop.
 Flight mode stops all of it. A connected Ollama or LM Studio gets your question and may pass it on. Cloud models are not part of this version,
 so no question goes to a provider of one. The window is drawn by Microsoft Edge
 WebView2, a part of Windows that can send diagnostic data to Microsoft. More about this is in [SECURITY.md](SECURITY.md).

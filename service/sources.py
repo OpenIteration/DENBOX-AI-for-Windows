@@ -15,14 +15,16 @@ LEFT_OUT = {   # never opened from this list, and why. A page of them that a sea
     'nba.com': 'it shuts such programs out of most pages, and its terms allow scores only in narrow cases', 'mlb.com': 'its terms forbid automated programs', 'nhl.com': 'its terms forbid automated programs', 'mlssoccer.com': 'its terms forbid reading by programs',
     'premierleague.com': 'its terms forbid links from applications to its pages', 'ncaa.com': 'it shuts such programs out', 'wnba.com': 'it shuts such programs out', 'theguardian.com': 'it forbids use by AI programs', 'aljazeera.com': 'it forbids use by AI programs',
     'dw.com': 'it forbids use by AI programs', 'dw.de': 'it forbids use by AI programs', 'npr.org': 'it does not answer programs'}
-NEWS = re.compile(r"\b(?:news|headlines?|what(?:['’]?s| is| has)? (?:happened|happening|going on)|latest (?:on|about|from)|breaking|nachrichten|schlagzeilen|was ist (?:passiert|los)|neues (?:zu|aus|von))\b", re.I)
-_GERMAN = re.compile(r'\b(?:nachrichten|schlagzeilen|was ist|neues|heute|gestern|deutschland|der|die|das|und|nach)\b', re.I)
+NEWS = re.compile(r"\b(?:news|headlines?|what(?:['’]?s| is| has)? (?:happened|happening|going on)|latest (?:on|about|from|reports?)|breaking|anything new (?:on|about|from|with)|nachrichten|schlagzeilen|neuigkeiten|(?:neueste|aktuelle|letzte)n? meldungen|was (?:ist|war) (?:[^\W\d_][\w-]* ){0,7}(?:passiert|geschehen|los(?! mit (?:dir|euch|mir)\b))|was (?:geschah|passierte)|was gibt(?:['’]?s| es)(?: \w+)? neues|(?:gibt(?:['’]?s| es)|irgend)(?: ?(?:et)?was)? neues|(?:et)?was neues (?:zu[mr]?|aus|vo[nm]|über|beim?)|neues (?:zu[mr]?|aus|vo[nm]|im (?:fall|streit|prozess)))\b", re.I)
+_GERMAN = re.compile(r'\b(?:nachrichten|schlagzeilen|neuigkeiten|meldungen|was (?:ist|war|geschah|passierte)|neues|heute|gestern|deutschland|der|die|das|und|nach)\b', re.I)
 
-_DE = re.compile(r"\b(?:wer|wie|wann|wo|warum|welche[rsn]?|hat|haben|hatte|ist|sind|es|und|oder|nicht|der|das|den|dem|ein|eine|im|am|beim?|gegen|von|zu|noch|jetzt|schon|heute|gestern|morgen|vorgestern|abend|gewonnen|verloren|gespielt|spielt|spielen|führt|gewinnt|steht|läuft|vorbei|spiel|spielstand|ergebnis|letzte[ns]?|nächste[ns]?)\b", re.I)
+_DE = re.compile(r"\b(?:wer|wie|wann|wo|warum|welche[rsn]?|hat|haben|hatte|ist|sind|es|und|oder|nicht|der|das|den|dem|ein|eine|im|am|beim?|gegen|von|zu|noch|jetzt|schon|heute|gestern|morgen|vorgestern|abend|gewonnen|verloren|gespielt|spielt|spielen|führ(?:t|en)|gewinn(?:t|en)|verlier(?:t|en)|lieg(?:t|en)|vorne?|die|für|wird|war|waren|wurden?|bist|bitte|mit|nach|vom|was|gibt|neues|neuigkeiten|nachrichten|schlagzeilen|meldungen|endstand|ergebnisse|aus|über|warum|passiert|geschah|wetter|regnet|schneit|regen|schnee|steht|läuft|vorbei|spiel|spielstand|ergebnis|letzte[ns]?|nächste[ns]?)\b", re.I)
 _EN = re.compile(r"\b(?:who|what|when|how|which|did|does|do|is|are|was|were|the|of|win|won|winning|lost|score|game|match|last|next|now|today|tonight|yesterday|play|playing|against|and|still|over)\b", re.I)
 
 
 def german(text): return len(_DE.findall(text := str(text)[:600])) > len(_EN.findall(text))   # which of the two languages an answer that the program writes itself is given in
+
+def foreign(text): return len(_EN.findall(text := str(text)[:600])) > 1 and not {w.casefold() for w in _DE.findall(text)} - {'was', 'die', 'war', 'am', 'hat'}   # English, for an answer in German
 
 
 _KIN = re.compile(r'(?:^|\.)(?:%s|(espn)[a-z]*)\.(?:com|net|tv|(?:com?\.)?[a-z]{2})$' % '|'.join(sorted({re.escape(h.split('.')[0]) for h in LEFT_OUT if len(h.split('.')[0]) > 3 or h.startswith('bbc.')})))   # the same house in another country, or under a second name

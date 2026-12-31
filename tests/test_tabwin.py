@@ -1,6 +1,6 @@
 """What lets one tab of the person's own browser be shared, on Windows (service/tabwin.py, docs/CHAT_AGENT.md): the entry of a browser, the folder with the parts, and the named pipe. The browsers, the
 program and the people are made up, and the registry is a key of these tests (tests/registry.py). The pipe is one of Windows, so its tests run there only."""
-import json, os, pathlib, sys, tempfile, threading, time, unittest
+import json, os, pathlib, sys, tempfile, threading, time, unittest, unittest.mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / 'service'), str(ROOT / 'tests')]
@@ -66,6 +66,16 @@ class Entries(Case):
         self.browser(); theirs = str(self.at / 'elsewhere' / 'local.denbox.tab.json'); registry.told(self.reg, self.reg.HKEY_CURRENT_USER, KEY['chrome'], theirs); d = self.desk()
         self.assertFalse(d.begin()); self.assertFalse(d.view()['browsers'][0]['on']); d.forbid('chrome'); tabwin.Browsers(self.folder, self.reg).leave(); self.assertEqual(self.entry('chrome'), theirs)
         d.allow('chrome'); self.assertEqual(self.entry('chrome'), str(self.folder / 'local.denbox.tab.json'))
+
+    def test_an_entry_that_cannot_be_taken_back_is_named(self):
+        self.browser(); d = self.desk(); d.allow('chrome');
+        with unittest.mock.patch.object(d, 'part', side_effect=PermissionError('made up')), self.assertRaises(T['Refused']) as e: d.forbid('chrome')
+        self.assertIn('could not be removed', str(e.exception)); self.assertIn(('registry of Windows, under HKEY_CURRENT_USER\\' + KEY['chrome']).lower(), str(e.exception).lower()); self.assertTrue(d.view()['browsers'][0]['on'])
+        d.forbid('chrome'); self.assertIsNone(self.entry('chrome'))
+
+    def test_who_may_share_a_tab(self):
+        self.browser(); self.browser('msedge.exe'); d = self.desk(); self.assertEqual([d.tabs.may(b) for b in ('chrome', 'edge', '')], [False] * 3)
+        d.allow('chrome'); self.assertEqual([d.tabs.may(b) for b in ('chrome', 'edge', '')], [True, False, True]); d.allow('edge'); d.forbid('chrome'); self.assertEqual([d.tabs.may(b) for b in ('chrome', 'edge', '')], [False, True, True])
 
     def test_a_browser_that_is_not_there(self):
         with self.assertRaises(Exception) as e: self.desk().allow('chrome')
@@ -187,6 +197,15 @@ class Program(Case):
         while m['op'] == 'waiting': m = self.hear(p)
         self.assertEqual(m['op'], 'granted'); self.assertEqual(self.d.view()['now']['site'], 'shop.example')
         self.d.forbid('chrome'); self.assertEqual(p.wait(10), 0); self.assertIsNone(self.entry('chrome')); self.assertTrue(tabwin.ended(self.data), 'its file is let go')
+
+    def test_one_browser_is_taken_back(self):
+        """Each browser has a program of its own. The one that is taken back ends with its tab, and the other one goes on."""
+        self.browser('msedge.exe'); self.d.allow('edge'); p, q = self.start(), self.start()
+        for x, name in ((p, 'chrome'), (q, 'edge')): self.say(x, op='hello', v=1, version='1.0.0', browser=name, n=1); self.assertEqual(self.hear(x)['op'], 'waiting')
+        self.d.tabs.ask('t1', 'To look into your orders', 'read', 0, ''); m = self.hear(p); self.say(p, op='share', ask=m['ask']['id'], tab=7, origin='https://shop.example', marks=dict(state='named', name='a' * 32), n=2)
+        while m['op'] == 'waiting': m = self.hear(p)
+        self.assertEqual(m['op'], 'granted'); self.d.forbid('edge'); self.assertEqual(q.wait(10), 0); self.assertEqual(self.d.view()['now']['state'], 'on')
+        self.d.forbid('chrome'); self.assertEqual(p.wait(10), 0); self.assertEqual(self.d.view()['now']['state'], 'ended')
 
     def test_it_ends_with_the_browser(self):
         p = self.start(); self.say(p, op='hello', v=1, version='1.0.0', n=1); self.hear(p); p.stdin.close(); self.assertEqual(p.wait(10), 0)

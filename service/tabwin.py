@@ -163,6 +163,9 @@ def owner(pid):
 
 
 # ---------- the entry of a browser, under HKEY_CURRENT_USER and nowhere else
+def key(browser): return T['BROWSERS'][browser][2] + '\\NativeMessagingHosts\\' + T['NAME']
+
+
 class Browsers:
     """Chrome and Edge on this PC. A browser may start DENBOX Tab only while its entry local.denbox.tab names our file in `folder`. An entry of another copy of DENBOX AI counts as none and is never
     taken away. reg: the module winreg; tests give one that shows them a key of their own."""
@@ -184,7 +187,7 @@ class Browsers:
 
     def ours(self, browser):
         """Whether the entry of this browser names our file, whatever has become of that."""
-        v = self.reg and self.value(self.reg.HKEY_CURRENT_USER, T['BROWSERS'][browser][2] + '\\NativeMessagingHosts\\' + T['NAME'])
+        v = self.reg and self.value(self.reg.HKEY_CURRENT_USER, key(browser))
         return bool(v) and os.path.normcase(os.path.realpath(v)) == os.path.normcase(os.path.realpath(self.folder / MANIFEST))
 
     def join(self, browser, program): T['register'](self.reg, browser, T['install'](self.folder, program))
@@ -224,6 +227,10 @@ class Desk(DESK['Desk']):
         with self.lock:
             if browser in self.browsers(): self.made()
             return super().allow(browser)
+
+    def forbid(self, browser):
+        try: return super().forbid(browser)
+        except Refused as e: raise Refused(str(e).removesuffix(f'in {browser}.') + f'in the registry of Windows, under HKEY_CURRENT_USER\\{key(browser)}.') from None
 
     def orders(self): self.folder.mkdir(parents=True, exist_ok=True); return super().orders()
 

@@ -11,6 +11,10 @@ import copy, datetime, itertools, json, re, unicodedata
 
 VERSION = 1
 MONTHS = 'January February March April May June July August September October November December'.split()
+_ELSEWHERE = ('januar februar marz april mai juni juli august september oktober november dezember', 'janner feber maerz', 'janvier fevrier mars avril mai juin juillet aout septembre octobre novembre decembre',
+              'enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre', 'gennaio febbraio marzo aprile maggio giugno luglio agosto settembre ottobre novembre dicembre',
+              'januari februari maart april mei juni juli augustus september oktober november december', 'janeiro fevereiro marco abril maio junho julho agosto setembro outubro novembro dezembro')
+_WEEK = r"(?:(?:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)[a-z]*|(?:Mon|Diens|Donners|Frei|Sams|Sonn)tag|Mittwoch|Sonnabend|Mo|Di|Mi|Do|Fr|Sa|So|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|lunes|martes|mi[ée]rcoles|jueves|viernes|s[áa]bado|domingo|luned[ìi]|marted[ìi]|mercoled[ìi]|gioved[ìi]|venerd[ìi]|sabato|domenica|maandag|dinsdag|woensdag|donderdag|vrijdag|zaterdag|zondag|(?:segunda|ter[çc]a|quarta|quinta|sexta)(?:-feira)?)\.?,? )?"
 NONE = re.compile(r'\W*|n/?a|none|missing|unpaid|not (?:yet )?\w+|pending|unknown|open|tbd|tba', re.I)
 
 
@@ -19,16 +23,24 @@ class Bad(ValueError):
 
 
 # ---------- values in a document
+def month(word):
+    """The number of a month that is written out or cut short, in English, German, French, Spanish, Italian, Dutch or Portuguese, or 0. One that could be two months, such as “jui.”, is none."""
+    w = ''.join(c for c in unicodedata.normalize('NFD', word.casefold().rstrip('.')) if not unicodedata.combining(c))
+    if len(w) < 3: return 0
+    if n := next((i for i, m in enumerate(MONTHS, 1) if m.lower().startswith(w)), 0): return n
+    if w in ('sept', 'mrt'): return dict(sept=9, mrt=3)[w]
+    found = {i for names in _ELSEWHERE for i, m in enumerate(names.split(), 1) if m.startswith(w)}; return found.pop() if len(found) == 1 else 0
+
+
 def date(text, dayfirst=None):
     """(ISO date, None), (None, [two readings]) if day and month cannot be told apart, or None if the text is no date."""
     t = ' '.join(str(text).split()).strip(' .,;')
     def made(y, m, d):
         try: return datetime.date(int(y), int(m), int(d)).isoformat()
         except ValueError: return None
-    month = lambda w: next((i for i, m in enumerate(MONTHS, 1) if len(w) >= 3 and m.lower().startswith(w.lower().rstrip('.'))), 0) or (9 if w.lower().rstrip('.') == 'sept' else 0)
-    if m := re.fullmatch(r'(?:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)[a-z]*\.?,? )?(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[T ]\d{1,2}:\d\d.*)?', t): v = made(m[1], m[2], m[3]); return v and (v, None)
-    if m := re.fullmatch(r'(?:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)[a-z]*\.?,? )?([A-Za-z]{3,9}\.?) (\d{1,2})(?:st|nd|rd|th)?,? (\d{4})', t): v = month(m[1]) and made(m[3], month(m[1]), m[2]); return v and (v, None) or None
-    if m := re.fullmatch(r'(?:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)[a-z]*\.?,? )?(\d{1,2})(?:st|nd|rd|th|\.)? ([A-Za-z]{3,9}\.?),? (\d{4})', t): v = month(m[2]) and made(m[3], month(m[2]), m[1]); return v and (v, None) or None
+    if m := re.fullmatch(_WEEK + r'(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[T ]\d{1,2}:\d\d.*)?', t, re.I): v = made(m[1], m[2], m[3]); return v and (v, None)
+    if m := re.fullmatch(_WEEK + r'([^\W\d_]{3,10}\.?) (\d{1,2})(?:st|nd|rd|th)?,? (\d{4})', t, re.I): v = month(m[1]) and made(m[3], month(m[1]), m[2]); return v and (v, None) or None
+    if m := re.fullmatch(_WEEK + r'(\d{1,2})(?:st|nd|rd|th|er|\.|º|°)? ?(?:of |de )?([^\W\d_]{3,10}\.?),? (?:de |del )?(\d{4})', t, re.I): v = month(m[2]) and made(m[3], month(m[2]), m[1]); return v and (v, None) or None
     if m := re.fullmatch(r'(\d{1,2})([-/.])(\d{1,2})\2(\d{4})', t):
         a, b = made(m[4], m[3], m[1]), made(m[4], m[1], m[3])   # day first, month first
         if m[2] == '.': return a and (a, None)
@@ -43,7 +55,7 @@ def key(label): return re.sub(r'[\W_]+', ' ', unicodedata.normalize('NFKC', str(
 def field(label, raw, source, dayfirst=None, at=None):
     raw, label = (unicodedata.normalize('NFC', ' '.join(str(t).split())) for t in (raw, label)); raw = raw[:300]; f = dict(key=at or key(label), label=label[:60], raw=raw, source=source, kind='text', value=raw)
     got = date(raw, dayfirst)
-    if got: f.update(kind='date', value=got[0], **(dict(unsure=got[1]) if got[1] else {}))
+    if got: f.update(kind='date', value=got[0], **(dict(unsure=got[1], ways=got[1]) if got[1] else {}))
     elif NONE.fullmatch(raw): f.update(value=None, kind='none')
     elif re.fullmatch(r'(?:[#№]|No\.? ?)?\s*[\d][\d ,.’\']*', raw): f.update(kind='number', value=raw.lstrip('#№').strip())
     return f
@@ -51,8 +63,9 @@ def field(label, raw, source, dayfirst=None, at=None):
 
 PAIR = re.compile(r'([^\W\d_][\w’\'()/&. -]{0,40}?)\s*[:：]\s*(.*?)(?=(?:\s{2,}|\t)[^\W\d_][\w’\'()/&. -]{0,40}?\s*[:：]|$)')
 WIDE = re.compile(r'([^\W\d_][\w’\'()/&.-]*(?: [\w’\'()/&.-]+){0,3})(?:\t+|\s{2,})(\S.*)')
+CELLS = re.compile(r'(?:Sheet \d+ \([^()]*\): )?([^\W\d_][^|:]{0,40}?) \| ([^|]*\S)')   # a row of two cells in a Word or Excel table: “Customer | Maple”
 COUNTED = re.compile(r'([^\W\d_]{3,}(?: [^\W\d_]{2,}){0,2}?)(?: no\.?| nr\.?| number)?[ :]*[#№]? ?(\d[\d-]{0,14})', re.I)
-SAID = re.compile(r'((?:[^\W\d_]+ ){1,3}?)(?:on |am |le )?((?:[A-Za-z]{3,9}\.? \d{1,2},? \d{4})|\d{4}-\d\d-\d\d|\d{1,2}\.? [A-Za-z]{3,9} \d{4}|\d{1,2}[./]\d{1,2}[./]\d{4})')
+SAID = re.compile(r'((?:[^\W\d_]+ ){1,3}?)(?:on |am |vom |le |du |del |el )?((?:[^\W\d_]{3,10}\.? \d{1,2},? \d{4})|\d{4}-\d\d-\d\d|\d{1,2}(?:\.|er)? (?:de )?[^\W\d_]{3,10} (?:de )?\d{4}|\d{1,2}[./]\d{1,2}[./]\d{4})')
 
 
 def fields(pages, facts=None, dayfirst=None):
@@ -63,18 +76,24 @@ def fields(pages, facts=None, dayfirst=None):
             clean = line.strip().strip('*#>|').strip(); src = lambda quote: dict(where=where, line=n, quote=' '.join(quote.split())[:300])
             if not clean: continue
             pairs = [m for m in PAIR.finditer(clean) if not re.match(r'(https?|ftp)$', m[1], re.I)] if re.search('[:：]', clean) else []
+            if m := CELLS.fullmatch(clean): pairs = [m]
             if heading is None and not pairs: heading = field('Heading', clean, src(line), dayfirst); heading.update(kind='text', value=heading['raw'])
             for m in pairs: out.append(field(m[1], m[2], src(m[0]), dayfirst))
             if not pairs and (m := WIDE.fullmatch(clean)): out.append(field(m[1], m[2], src(clean), dayfirst))
-            elif not pairs and (m := COUNTED.fullmatch(clean)) and not date(m[2]) and m[1].lower() not in ('page', 'seite') and not any(x.lower().startswith(m[1].lower()[:3]) for x in MONTHS): out.append(field(m[1], m[2], src(clean), dayfirst))
+            elif not pairs and (m := COUNTED.fullmatch(clean)) and not date(m[2]) and m[1].lower() not in ('page', 'seite') and not any(x.lower().startswith(m[1].lower()[:3]) for x in MONTHS) and not month(m[1]): out.append(field(m[1], m[2], src(clean), dayfirst))
             elif not pairs:
-                for m in SAID.finditer(clean): out.append(field(re.sub(r' (on|am|le)$', '', m[1].strip()), m[2], src(m[0]), dayfirst))
+                for m in SAID.finditer(clean): out.append(field(re.sub(r' (on|am|vom|le|du|del|el)$', '', m[1].strip()), m[2], src(m[0]), dayfirst))
     if heading: out.insert(0, heading)
     for label, value in (facts or {}).items(): out.append(field(label, value, dict(where='the file itself', line=0, quote='%s: %s' % (label, value)), dayfirst, '@' + key(label)))
     seen, keep = {}, []
     for f in out:
         old = seen.get(f['key'])
         if old is None: seen[f['key']] = f; keep.append(f)
+        elif old.get('ways') or f.get('ways'):   # one of the two is a date like 04/02/2026: the same day or another one
+            if f['value'] is None and not f.get('ways') or f['raw'] == old['raw'] or old['value'] in (f.get('ways') or ()): continue
+            if f['value'] in (old.get('ways') or ()): old.pop('unsure', None); old.pop('ways'); old.update(f)
+            elif old['value'] is None and not old.get('ways'): old.update(f)
+            else: old.setdefault('also', []).append(dict(raw=f['raw'], source=f['source']))
         elif old['value'] is None and f['value'] is not None: old.update(f)
         elif f['value'] is not None and f['value'] != old['value']: old.setdefault('also', []).append(dict(raw=f['raw'], source=f['source']))   # one name, two values: nobody can tell which is meant
     return keep[:200]
@@ -208,6 +227,36 @@ def rules(examples, most=240):
     return sorted(out, key=lambda x: -x[1])[:most]
 
 
+# ---------- 04/02/2026: whether the day or the month stands first
+def _first(raw):
+    """True if a date written with strokes surely has the day first, False for the month, None if it does not tell."""
+    m = re.fullmatch(r'(\d{1,2})([-/])(\d{1,2})\2\d{4}', str(raw).strip()); a, b = (int(m[1]), int(m[3])) if m else (0, 0)
+    return True if a > 12 >= b > 0 else False if b > 12 >= a > 0 else None
+
+
+def order_dates(b):
+    """An example settles how its dates are read, and with them those of the other files. A file that shows its own way is read in that way; where the files of a batch do it
+    in both ways, only the file of the example is settled and the others stay open: nothing is guessed."""
+    own = {d['id']: {o for f in d['fields'] for r in (f['raw'], *(a['raw'] for a in f.get('also', []))) if (o := _first(r)) is not None} for d in b['docs']}
+    sure = set().union(*own.values()); said, both = {}, set()
+    for e in b['examples']:
+        d = doc_of(b, e['id'])
+        for f in d['fields']:
+            ways = f.get('ways')
+            if not ways: continue
+            hit = {n == 0 for n, v in enumerate(ways) for how, make in DATES.items() if how != 'year' and re.search(r'(?<![^\W_])%s(?![^\W_])' % re.escape(plain(make(_d(v)))), e['text'])}
+            if len(hit) == 1: said.setdefault(d['id'], set()).update(hit)
+            elif hit: both.add(d['id'])   # “04-02-2026” is the date as it stands: right in either way, as long as all files are read alike
+    way = set().union(*said.values()) if said else ({True} if both and not sure else sure if both and len(sure) == 1 else set())
+    for d in b['docs']:
+        mine = own[d['id']] if len(own[d['id']]) == 1 and b['examples'] else said.get(d['id'], set()) if len(said.get(d['id'], ())) == 1 else way if len(way) == 1 and not (sure - way) else set()
+        for f in d['fields']:
+            if not f.get('ways'): continue
+            if len(mine) == 1: f['value'] = f['ways'][0 if True in mine else 1]; f.pop('unsure', None)
+            else: f.update(value=None, unsure=f['ways'])
+    return b
+
+
 # ---------- decisions of the owner, and what follows from them
 def fresh(docs, goal='', base=None):
     """A new batch. base: a rule that was remembered, instead of an example."""
@@ -275,6 +324,7 @@ def plan(b, there=()):
     strong = fitting(b); items, first = [], {}; taken = {same_name(n): None for n in there}
     for d in b['docs']:
         it = dict(id=d['id'], source=d['name'], state='waiting', name=None, notes=[], used=[], pinned=d['id'] in b['pins']); items.append(it)
+        if d.get('problem') and not d['sha']: it.update(state='unread', pinned=False, notes=[d['problem']]); continue   # it could not even be opened, so there is nothing to copy
         if d['sha'] in first and not it['pinned']: it.update(state='duplicate', of=first[d['sha']]); continue
         first.setdefault(d['sha'], d['id'])
         if d['id'] in b['skips']: it['state'] = 'skipped'; continue
@@ -287,7 +337,7 @@ def plan(b, there=()):
         if len(names) > 1 and None not in names: it.update(state='undecided', could=names); continue
         lost = next((x for x in did if x['text'] is None), None)
         if lost:
-            if lost['missing']: k, f = lost['missing'][0]; label = f['label'] if f else next((x['label'] for y in b['docs'] for x in y['fields'] if x['key'] == k), k.lstrip('@')); it.update(state='missing', lacks=label, notes=['“%s” is %s in this file.' % (label, 'empty' if f else 'not')], source_of=f and f['source'])
+            if lost['missing']: k, f = lost['missing'][0]; label = f['label'] if f else next((x['label'] for y in b['docs'] for x in y['fields'] if x['key'] == k), k.lstrip('@')); it.update(state='missing', lacks=label, notes=['“%s” is %s in this file.' % (label, 'empty' if f else 'not') if not f or f['value'] is None else '“%s” says “%s” in this file, and that could not be read like the one in your example.' % (label, f['raw'][:80])], source_of=f and f['source'])
             else: f, ways = lost['unsure'][0]; it.update(state='unclear', lacks=f['label'], notes=['“%s” can be read in more than one way: %s.' % (f['label'], ' or '.join(ways[:3]))], source_of=f['source'])
             continue
         it['name'], it['notes'] = tidy_name(names[0], d['ext']); it['state'] = 'ready' if it['name'] else 'invalid'
@@ -381,6 +431,7 @@ def example(b, i, name):
     if not text: raise Bad('Write the name first.')
     b['examples'] = [e for e in b['examples'] if e['id'] != i] + [dict(id=i, text=text)]
     if b['base'] and len(b['examples']) == 1: b['base'] = None
+    order_dates(b)
     if not fitting(b): raise Bad('No simple rule gives all your examples. Keep this name for this one file, or change it.')
     return b
 
@@ -399,7 +450,9 @@ def answer_made_up(b, q, n):
 
 
 def pin(b, i, name):
-    b = copy.deepcopy(b); d = doc_of(b, i); text = stem(d, name); made, notes = tidy_name(text, d['ext'])
+    b = copy.deepcopy(b); d = doc_of(b, i)
+    if d.get('problem') and not d['sha']: raise Bad(d['problem'])
+    text = stem(d, name); made, notes = tidy_name(text, d['ext'])
     if made is None: raise Bad(notes[0])
     b['pins'][i] = text; b['skips'] = [x for x in b['skips'] if x != i]; return b
 
@@ -434,7 +487,7 @@ def drop(b, n): b = copy.deepcopy(b); b['corrections'] = [c for c in b['correcti
 
 def add(b, docs):
     """More files for the same batch. Nothing that was decided changes."""
-    b = copy.deepcopy(b); b['docs'] = [*b['docs'], *docs]; return b
+    b = copy.deepcopy(b); b['docs'] = [*b['docs'], *docs]; return order_dates(b)
 
 
 def diff(old, new, there=()):

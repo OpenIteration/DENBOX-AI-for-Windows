@@ -22,6 +22,17 @@ LINK = re.compile(r'https?://[^\s<>"“”)\]]+')
 BACK = re.compile(r"(?i)\b(?:it|its|that|this|these|those|they|them|their|there|ones?|others?|another|first|second|third|last|instead|compared?|than|also|again|both|same|else|too|and|or|das|dies\w*|dort|ander\w*|auch|beide\w*|vergleich\w*|als|und|oder)\b")
 
 
+DIGITS = re.compile(r'(?i)(?:calculate|evaluate|run python|compute)[: ]+([0-9+*%/.() -]{1,250})')
+CALC = None
+
+
+def worked(q):
+    """The answer to a message that is only a sum, a conversion or a question for the day or the time, or None: the calculator and the clock of this PC know it, and no model has to guess."""
+    global CALC
+    CALC = CALC or runpy.run_path(str(macparts.HERE / 'calc.py')); m = DIGITS.fullmatch(q.strip()); plain = CALC['answer'](m[1]) if m else None
+    return plain if plain and plain[-1].isdigit() else CALC['said'](q) or plain   # after “calculate” the bare number, to be copied
+
+
 def elsewhere(q, kept):
     """Whether a message names a page of its own and nothing in it points back: then it begins something new, and a small model is not asked whether it goes on with the findings before."""
     links = LINK.findall(q); site = lambda a: re.sub(r'^www\.', '', (urllib.parse.urlsplit(a).hostname or '').lower())
@@ -163,7 +174,8 @@ class Chat:
         TURN['LATER']['Watches'].start.__globals__['traceback'] = tabwin.DESK['Desk'].changed.__globals__['traceback'] = QUIET
         self.agent = AGENTS['Agent'](store.db, types.SimpleNamespace(root=None, unsaved=0), self.emit, Problem, onmain=self.onmain, far={}, gate=GATE['Gate'], journal=GATE['Journal']())
         self.keys, self.task = keys, lambda turn, text: None   # `task`: opens the panel for a window of another program in this message
-        self.safe = Folder(pathlib.Path('secure').resolve(), self, lambda reason: True) if keys is None else folder.Folder(pathlib.Path('secure').resolve(), keys, lambda reason: True)   # no question who is there: Windows has asked that when the person signed in, and the page says so
+        def shut(): self.closed or self.emit(dict(agent=dict(folder='closed')))   # the page stops showing what was in it
+        self.safe = Folder(pathlib.Path('secure').resolve(), self, lambda reason: True, told=shut) if keys is None else folder.Folder(pathlib.Path('secure').resolve(), keys, lambda reason: True, told=shut)   # no question who is there: Windows has asked that when the person signed in, and the page says so
         self.tab = tabwin.Desk(told=lambda v: self.emit(dict(agent=dict(tab=v))), grounded=lambda: bool(flight.refused('D4')), reveal=lambda p: self.queued.append(dict(tabFolder=1)), **(tab or {}))   # one tab of the person's own browser; nothing of it is there before a browser was allowed
         robots = robots or ROBOTS['Robots']()
         web, window = web or (lambda: PUBLIC['Web'](SEARCH['chosen']({}, standard=PUBLIC['SERVICES'], page=PAGE['service'](robots)))), window or (lambda: BROWSE['Window'](self.pressed, quiet=True))
@@ -224,42 +236,56 @@ class Chat:
     def lookup(self, q, turn, slot, entry, context, chosen, plain):
         """Whether the model is asked what this message needs before it answers: what run() in answers.py goes by, or None. Most messages are plain, and nothing changes for them."""
         if plain: return None
+        if not chosen and (say := worked(q)): return dict(kinds=[], closed=1, say=say)   # also when the message is answered again
         store = self.store
         at = (store.db.execute('select slot from turns where id=?', (turn,)).fetchone() or (slot,))[0]   # this message is stored already, and is none of the answers before it
         past = store.past(at)
         never, hidden = store.prefs.get('chat.web') == 'Never', self.answers.temporary(store.current)
-        if never or hidden or 'path' not in entry: return dict(kinds=[], closed=1, say='' if chosen else TURN['unseen'](q, 'never' if never else 'hidden' if hidden else 'unable'))
+        if never or hidden or 'path' not in entry:
+            say = '' if chosen else TURN['unseen'](q, 'never' if never else 'hidden' if hidden else 'unable') or (TURN['outside'](q, [self.answers.words.show(a) for a, *_ in past]) if hidden else '')
+            unable = not (never or hidden or chosen or say) and TURN['quick'](q) == 'maybe' and TURN['wants'](q)   # it asks for something current, and this model cannot: the answer says so
+            return dict(kinds=[], closed=1, say=say, athome='unable' if unable else '')
         if not chosen and FEELS.fullmatch(q.strip()): return None
-        meant = '' if chosen else TURN['meant'](q, past); q = meant or q   # “look it up”: the question before it
-        offer = dict(text=q, env={}, who=entry.get('name', ''), seen=(), past=[], knew=[], using=(entry['path'], context))
+        asked = q; meant = '' if chosen else TURN['meant'](q, past); q = meant or q   # “look it up”: the question before it
+        def private(kept):
+            """What of the person's own stands in this chat so far. The whole chat counts, not only the messages that go along: an answer can repeat what an earlier one had from a file."""
+            return list(dict.fromkeys(TURN['knew'](kept, ()) + store.owned()))
+        offer = dict(text=q, env={}, who=entry.get('name', ''), seen=(), past=[], using=(entry['path'], context))
         if not chosen and (own := self.turns.own(q, store.current, at, [a for a, *_ in past[-2:]])) is not None:   # “how much did I pay?”: the record of orders answers it, not a model
-            self.offers = {turn: dict(offer, kept=own or None)}
+            self.offers = {turn: dict(offer, kept=own or None, knew=private(None))}
             return dict(kinds=['buy'], earlier='', meant='', text=q, talk=[], files=False)
         run, kept = self.turns.before(store.current, slot); how = TURN['quick'](q, bool(kept), bool(chosen))
         does = not chosen and bool(orders.meant(q))   # it may be meant for a program: the model says which
         if does and how == 'plain': how = 'maybe'
         if how == 'local':
             if not chosen and (say := TURN['unseen'](q, 'forbidden')): return dict(kinds=[], closed=1, say=say)
-            return dict(kinds=[], closed=1, athome=1) if TURN['wants'](q) else None
+            mine = dict(text=q, kept=kept) if ((kept or {}).get('deal') or {}).get('orders') else {}   # finish() in answers.py looks at what the answer says of an order
+            return dict(kinds=[], closed=1, athome='local' if TURN['wants'](q) else '', **mine) if mine or TURN['wants'](q) else None
         def seen():
             """The files of the message as text, read on this PC."""
             out, reader = [], files.Reader()
             for r in chosen: out.append((r['name'], self.desk.again(r, pathlib.Path('artifacts'), reader).text(), None))
             return out
         talked = [t for a, b, _ in past[-2:] for t in ('Owner: ' + a[:280], 'Answer: ' + str(b or '')[:280])]
-        self.offers = {turn: dict(offer, seen=seen if chosen else (), kept=kept, past=talked, knew=TURN['knew'](kept, past[-2:], self.turns.states(store.current, at)))}
+        self.offers = {turn: dict(offer, seen=seen if chosen else (), kept=kept, past=talked, knew=private(kept))}
         kinds = [] if how != 'maybe' else [k for k in TURN['offered'](q, bool(kept), bool(chosen), store.prefs.get('comporder') != 'Off', kept) if k != 'window']
         if kept and elsewhere(q, kept): kinds = [k for k in kinds if k not in ('earlier', 'further')]
         if does and kinds and 'act' not in kinds: kinds.append('act')
-        return dict(kinds=kinds, earlier=self.turns.brief(kept) if kept and kinds else '', meant=meant, text=q, talk=talked, files=bool(chosen))
+        return dict(kinds=kinds, earlier=self.turns.brief(kept) if kept and kinds else '', meant=meant, text=q, talk=talked, files=bool(chosen), order=bool(meant and TURN['orders'](asked)))
 
     @staticmethod
     def needs(offer, tell):
         """On the thread of the model: 'answer', or what this message needs."""
         ask = lambda messages, limit, form, images=(): tell(messages, limit, form)
-        return TURN['needs'](offer['text'] + ('\n[Files are attached to this message.]' if offer['files'] else ''), ask, offer['earlier'], kinds={k: v for k, v in TURN['KINDS'].items() if k in offer['kinds']}, talk=offer['talk'])
+        v = TURN['needs'](offer['text'] + ('\n[Files are attached to this message.]' if offer['files'] else ''), ask, offer['earlier'], kinds={k: v for k, v in TURN['KINDS'].items() if k in offer['kinds']}, talk=offer['talk'])
+        return 'web' if v == 'answer' and offer.get('order') else v   # they said “look it up”: no model decides that it is not needed
 
-    missed = staticmethod(TURN['missed'])
+    @staticmethod
+    def missed(q, answer):
+        """Whether an answer says that it cannot look, or that it did: then the message is really looked up."""
+        return TURN['missed'](q, answer) or SAID['sought'](answer, q) and TURN['quick'](q) != 'local'
+
+    unclaimed = staticmethod(TURN['unclaimed'])   # only the record says what became of an order
 
     def go_on(self, job, needs):
         """The message goes on here instead of being answered at once. Pages, or None when it cannot; then `job.text` says why."""
@@ -318,7 +344,7 @@ class Chat:
     # ---- sentences that DENBOX AI answers itself
     def itself(self, q):
         """“Stop watching”, “Open my Secure Folder”: (the sentence that answers it, more pages), or None."""
-        if text := self.turns.ends(q): return text, []
+        if text := self.turns.ends(q) or worked(q): return text, []
         m = folder.ASKED.fullmatch(q.strip())
         if not m: return None
         if not m[1]: return 'The Secure Folder is in Preferences, Privacy. I opened that page. What is in it stays out of this chat.', [dict(folder=1)]
@@ -363,7 +389,7 @@ class Chat:
         names = webforms()['DETAILS']
         if not self.safe.exists: return dict(state='off', names=names)
         if not self.safe.opened: return dict(state='closed', names=names)
-        v = self.safe.view(); return dict(state='open', names=names, details=v['details'], methods=[self.safe.shown(m) for m in v['methods']], receipts=v['receipts'][::-1])
+        v = self.safe.view(); return dict(state='open', left=self.safe.left, names=names, details=v['details'], methods=[self.safe.shown(m) for m in v['methods']], receipts=v['receipts'][::-1])
 
     # ---- the life of the app
     def resume(self):

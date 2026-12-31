@@ -86,6 +86,110 @@ class Scores(Case):
         for said in ('Postponed', 'PPD', 'Canceled', 'Suspended', 'Delayed'):
             with self.subTest(said): v = self.found('Celtics\nKnicks\nDec 30\n%s' % said, Q, None, 'off'); self.assertIn(said.casefold(), L['told'](v, NOW))
 
+    def tells(self, page, q, *has, want='past', title='Scores', now=NOW, no=(), state='found'):
+        """What is said about the game of a page without an address, so that no day comes from there."""
+        v = self.ask(page, q, now, title=title, url='', want=want); t = L['told'](v, now) + ' ' + v['why']; self.assertEqual(v['state'], state, t)
+        for w in has: self.assertIn(w, t)
+        for w in no: self.assertNotIn(w, t)
+        return v
+
+    def test_a_time_of_day_is_no_score(self):
+        rows = 'Sat, Dec 26, 2026\n%s\nTue, Dec 29, 2026\nLiverpool v Everton 20:00'
+        for r in ('Arsenal v Chelsea 17:30', 'Arsenal - Chelsea 17:30', 'Arsenal v Chelsea 1:00 p.m. ET', 'Arsenal v Chelsea\n20:00', 'Arsenal v Chelsea 12:30 GMT', 'Arsenal Chelsea 20:45', 'Arsenal 17:30 Chelsea'):
+            with self.subTest(r): self.tells(rows % r, 'Did Arsenal win?', 'names a time for this game', title='Fixtures', no=(' won ', 'predicted'), state='unclear')
+        self.tells('Sun 27 Dec 2026\nJets - Bills 17:24\nWed 30 Dec 2026\nBears - Packers 21:20', 'Did the Jets win?', title='NFL', no=(' won ',), state='unclear')   # it could be either
+        self.tells('Sun 27 Dec 2026\nJets - Bills 17:24 Endstand\nTue 29 Dec 2026\nBears - Packers 21:20 Endstand', 'Did the Jets win?', '**24 to 17**', title='NFL')
+        coming = 'Sat, Dec 26, 2026\nArsenal v Chelsea 2-1\nSat, Jan 2, 2027\nEverton v Arsenal 17:30\nSat, Jan 9, 2027\nFulham v Everton 15:00'
+        self.tells(coming, 'When do Arsenal play next?', 'Everton against Arsenal has not begun', 'January 2, 2027 17:30', want='next', title='Fixtures'); self.tells(coming, 'Did Arsenal win?', '**Arsenal** won against Chelsea, **2 to 1**', title='Fixtures')
+
+    def test_day_line_for_each_game(self):
+        """A day over each game, or under each game, with or without a time beside it."""
+        over = ('Sunday, January 3\n%s\nMonday, January 4\n%s\nSunday, January 10\n%s', ('New York Jets at Buffalo Bills', 'New England Patriots at Miami Dolphins', 'Buffalo Bills at New England Patriots'), ('1:00 PM ET', '8:15 PM ET', '4:25 PM ET'))
+        for name, page in (('time below', over[0] % tuple(map('%s\n%s'.__mod__, zip(over[1], over[2])))), ('time above', over[0] % tuple(map('%s\n%s'.__mod__, zip(over[2], over[1])))),
+                           ('all below', '\n'.join('%s\n%s\n%s' % x for x in zip(over[1], over[2], ('Sunday, January 3', 'Monday, January 4', 'Sunday, January 10')))), ('day below, time above', '\n'.join('%s\n%s\n%s' % x for x in zip(over[2], over[1], ('Sunday, January 3', 'Monday, January 4', 'Sunday, January 10'))))):
+            for team, other, says in (('Bills', 'New York Jets', 'Sunday, January 3, 2027 at 1:00 pm'), ('Dolphins', 'New England Patriots', 'Monday, January 4, 2027 at 8:15 pm')):
+                with self.subTest((name, team)): self.tells(page, 'When do the %s play next?' % team, other, says, want='next', title='NFL schedule')
+
+    def test_letter_beside_the_points(self):
+        for r in ('at Boston Celtics\nL 110-104', 'at Boston Celtics L 110-104', '@ Boston Celtics\nL, 104-110', 'at Boston Celtics\n104-110 L', 'at Boston Celtics\nL\n110-104'):
+            for final in ('Final\n', ''):
+                with self.subTest((r, final)): self.tells('Tue, Dec 29, 2026\n%sNew York Knicks %s' % (final, r), 'Did the Knicks win their last game?', '**Boston Celtics** won against New York Knicks, **110 to 104**', title='New York Knicks scores')
+        page = 'Tue, Dec 29, 2026\nFinal\nNew York Knicks at Boston Celtics\nL 110-104'
+        self.tells(page, 'Did the Knicks win?', '**New York Knicks** won', title='Boston Celtics scores'); self.tells(page.replace('L 1', 'W 1'), 'Did the Knicks win?', '**New York Knicks** won', title='New York Knicks scores')
+        for title in ('NBA scores', 'Knicks vs Celtics'): self.tells(page, 'Did the Knicks win?', 'the letter L', title=title, state='unclear')   # whose letter is it?
+        self.assertIn('nur der Buchstabe L', L['told'](L['score'](page, 'Haben die Knicks gewonnen?', NOW, title='NBA', want='past', de=True), NOW, True))
+
+    def test_two_games_of_the_same_teams(self):
+        page = 'Knicks 110\nCeltics 104\nFinal\n# Season\nNov 5, 2026\nKnicks 98\nCeltics 95%s'
+        for end in ('', '\nFinal'): self.tells(page % end, 'Did the Knicks win their last game?', 'does not show its day', '110', title='NBA', no=('November',), state='unclear')
+        self.tells(page % '\nFinal', 'Did the Knicks win on November 5?', '**98 to 95**, Thursday, November 5', title='NBA')
+        self.tells('Knicks 110\nCeltics 104\nFinal\n# Results\nDec 29, 2026\nCeltics 104\nKnicks 110\nFinal', 'Did the Knicks win?', '**110 to 104**, yesterday', title='NBA')   # the same points: the same game
+
+    def test_town_of_several_teams(self):
+        for q, league, town, points in (('Mets', 'MLB', 'New York', (5, 3)), ('Cubs', 'MLB', 'Chicago', (5, 3)), ('Lakers', 'NBA', 'Los Angeles', (101, 99)), ('Jets', 'NFL', 'New York', (20, 17)), ('Giants', 'NFL', 'New York', (20, 17))):
+            page = '# %s scores\nTue, Dec 29, 2026\n%s\n%d\n%s\n%d\nFinal' % (league, town, points[0], 'Boston' if league == 'MLB' else 'Denver', points[1])
+            with self.subTest(q): self.tells(page, 'Did the %s win?' % q, 'or another team of that name', title=league + ' scores', state='unclear'); self.tells(page, 'Did the %s win?' % q, ' won against', title='%s scores %s' % (q, league))
+        self.tells('Tue, Dec 29, 2026\nNew York\n101\nDenver\n99\nFinal', 'Did the Knicks win?', '**New York Knicks** won', title='NBA scores')   # there it can only be them
+
+    def test_clock_change_before_the_game(self):
+        """A day on which this computer has other hours than today."""
+        import os, time
+        if not hasattr(time, 'tzset'): self.skipTest('the zone of this computer cannot be changed')
+        old = os.environ.get('TZ')
+        try:
+            for zone, now, off, day, hour in (('Europe/Berlin', (2026, 10, 23), 2, (2026, 10, 25), '15:30:00+01:00'), ('Europe/Berlin', (2026, 3, 27), 1, (2026, 3, 29), '15:30:00+02:00'), ('America/New_York', (2026, 3, 7), -5, (2026, 3, 8), '15:30:00-04:00'), ('America/New_York', (2026, 10, 30), -4, (2026, 11, 1), '15:30:00-05:00')):
+                os.environ['TZ'] = zone; time.tzset(); self.assertTrue(L['zoned'](datetime.date(*day), 930, zone, datetime.datetime(*now, 12, tzinfo=at(off))).isoformat().endswith(hour), (zone, day))
+        finally:
+            os.environ.pop('TZ') if old is None else os.environ.__setitem__('TZ', old); time.tzset()
+
+    def test_won_on_penalties(self):
+        page = 'Wed 30 Dec 2026\nArsenal 1\nChelsea 1\n%s'; won = lambda a, b, n='': '**%s** won against %s on penalties%s, after **1 to 1**, today.' % (a, b, n and ', ' + n)
+        for s, says in (('FT\nChelsea won 4-3 on penalties', won('Chelsea', 'Arsenal', '4 to 3')), ('FT\nChelsea win 5-4 on penalties', won('Chelsea', 'Arsenal', '5 to 4')), ('FT\nArsenal lost 3-4 on penalties', won('Chelsea', 'Arsenal', '4 to 3')), ('FT\nChelsea advance on penalties', won('Chelsea', 'Arsenal')), ('AET\nArsenal through on penalties', won('Arsenal', 'Chelsea')),
+                        ('FT\nChelsea beat Arsenal 5-4 in a penalty shootout', won('Chelsea', 'Arsenal', '5 to 4')), ('FT (pens 4-3)', won('Arsenal', 'Chelsea', '4 to 3')), ('Pens: 4-3\nFT', won('Arsenal', 'Chelsea', '4 to 3')), ('FT (Arsenal won 4-3 on penalties)', won('Arsenal', 'Chelsea', '4 to 3')), ('Beendet (i.E. 4:5)', won('Chelsea', 'Arsenal', '5 to 4')),
+                        ('Beendet\nn.E. 5:4', won('Arsenal', 'Chelsea', '5 to 4')), ('Beendet\nArsenal verliert 3:5 im Elfmeterschießen', won('Chelsea', 'Arsenal', '5 to 3')), ('Beendet\nChelsea gewinnt 5:4 im Elfmeterschießen', won('Chelsea', 'Arsenal', '5 to 4')), ('FT\nPenalties: Arsenal 2, Chelsea 4', won('Chelsea', 'Arsenal', '4 to 2')), ('FT-Pens 3-4', won('Chelsea', 'Arsenal', '4 to 3'))):
+            with self.subTest(s): self.tells(page % s, 'Did Arsenal win?', says, title='Cup')
+        for s in ('FT\n4-3 on pens', 'Final/Pens', 'After penalties', 'Beendet nach Elfmeterschießen'):   # who won it is not said: no draw, and an open point
+            with self.subTest(s): self.tells(page % s, 'Did Arsenal win?', 'does not show who won the shoot-out', title='Cup', state='unclear', no=('ended level',))
+        self.tells('Wed 30 Dec 2026\nArsenal\n1 (4)\nChelsea\n1 (2)\nFT', 'Did Arsenal win?', won('Arsenal', 'Chelsea', '4 to 2'), title='Cup')   # more than a side had goals; “1 (0)” can be the half-time score
+        self.tells('Wed 30 Dec 2026\nArsenal\n1 (0)\nChelsea\n1 (1)\nFT', 'Did Arsenal win?', 'ended level', title='Cup', no=('penalties',))
+        for s in ('Chelsea could win on penalties', 'Chelsea won 4-2 on penalties in 2019', 'Everton won 4-3 on penalties', 'Arsenal missed a penalty', 'Penalties 0 0', 'Last meeting went to penalties'):
+            with self.subTest(s): self.tells(page % ('FT\n' + s), 'Did Arsenal win?', 'ended level', title='Cup', no=('penalties',))
+        both = page % 'FT\nFulham 2\nEverton 2\nFT\nEverton win 5-4 on penalties'; self.tells(both, 'Did Arsenal win?', 'ended level', title='Cup', no=('penalties',)); self.tells(both, 'Did Fulham win?', '**Everton** won against Fulham on penalties', title='Cup')
+        de = lambda s: L['told'](L['score'](page % s, L['wanted']('Hat Arsenal gewonnen?', NOW), NOW, '', 'Cup', '', 'past', True), NOW, True)
+        self.assertIn('**Chelsea** hat gegen Arsenal im Elfmeterschießen gewonnen, 4 zu 3, nach **1 zu 1**, heute.', de('FT\nChelsea won 4-3 on penalties')); self.assertIn('wer das Elfmeterschießen gewonnen hat', de('Beendet nach Elfmeterschießen'))
+
+    def test_german_questions_are_taken_as_their_twins(self):
+        for a, b in (('Bayern Ergebnis', 'Bayern result'), ('Liegen die Knicks vorn?', 'Are the Knicks ahead?'), ('Arsenal gegen Chelsea Ergebnis', 'Arsenal Chelsea result'), ('Verlieren die Lakers gerade?', 'Are the Lakers losing?'), ('Liegen die Lakers hinten?', 'Are the Lakers behind?'), ('Wie steht’s bei Bayern?', 'What is the Bayern score?'), ('Endstand Dortmund?', 'Dortmund final score?'),
+                     ('Wie ging Bayern gegen Dortmund aus?', 'How did Bayern Dortmund end?'), ('Wann ist Anpfiff bei Bayern?', 'When is kick-off for Bayern?'), ('Wer liegt vorn, Arsenal oder Chelsea?', 'Who is ahead, Arsenal or Chelsea?'), ('Spielt Bayern heute?', 'Do Bayern play today?')):
+            with self.subTest(a): self.assertTrue(L['about'](a) and L['about'](b), (L['about'](a), L['about'](b)))
+        for q in ('Was ist das Ergebnis von 3 mal 4?', 'Ergebnis meiner Blutuntersuchung', 'Wer liegt vorn bei der Wahl?', 'Wo liegt Bayern?', 'Liegt Dortmund am Rhein?', 'Ergebnis der Umfrage in Bayern', 'What was the result of the Bayern merger?', 'Search results for Giants', 'test results', 'Stand der Technik'): self.assertFalse(L['about'](q), q)
+        S = runpy.run_path(str(HERE / 'sources.py'))
+        for q in ('Was gibt’s Neues?', 'Was gibt es Neues vom Brand in Milltown?', 'Gibt es Neuigkeiten zur Fähre in Seaford?', 'Was ist mit der Fähre in Seaford passiert?', 'Irgendwas Neues vom Streik?', 'Neues zum Hochwasser?', 'Was geschah gestern in Paris?'): self.assertTrue(S['topic'](q) == 'news de' and S['german'](q), q)
+        for q in ('Was ist neu in Python 3.14?', 'Ich lerne Neues über Pflanzen', 'Was ist das Neue Testament?', 'Was war los mit dir?'): self.assertEqual(S['topic'](q), '', q)
+        self.assertTrue(S['german']('Gewinnen die Jets?') and S['german']('Führen die Knicks?') and S['german']('Schlagzeilen') and not S['german']('Did he die?') and not S['german']('What was the score?'))
+
+    def test_day_of_today_at_the_top(self):
+        page = 'Thursday, December 31, 2026\n# Scores\nKnicks 110\nCeltics 104\nFinal'; day = NOW + datetime.timedelta(1)
+        for hour in (7, 14):
+            for q in ('Did the Knicks win?', 'Did the Knicks win last night?'):
+                with self.subTest((hour, q)): self.tells(page, q, 'day', title='Daily News', now=day.replace(hour=hour), no=('today',), state='unclear')
+        self.tells(page, 'Did the Knicks win?', ', today.', title='Daily News', now=day.replace(hour=22)); self.tells(page.replace('# Scores\n', ''), 'Did the Knicks win?', ', today.', title='Scores', now=day.replace(hour=16))
+        self.tells(page.replace('# Scores', 'Yesterday'), 'Did the Knicks win last night?', ', yesterday.', title='Daily News', now=day.replace(hour=7))
+
+    def test_days_in_a_question(self):
+        def day(q): v = L['wanted'](q, NOW); return v['day'].isoformat()[2:] if v['day'] else '/'.join(x[2:] for x in v['span'] or ())
+        for q, is_ in (('Did Arsenal win in April 2026?', '26-04-01/26-04-30'), ('Hat Arsenal im April 2026 gewonnen?', '26-04-01/26-04-30'), ('How did Arsenal do in Apr. 2026?', '26-04-01/26-04-30'), ('Did Arsenal win in April?', '26-04-01/26-04-30'), ('Did the Knicks win on 12/25?', '26-12-25'), ('Did the Knicks win on 12/25/2026?', '26-12-25'), ('Did Arsenal win on 25/12?', '26-12-25'), ('Did the Knicks win on 11/5?', '26-11-05'), ('Did Arsenal win on 5/11?', '26-11-05'),
+                      ('Did the Knicks win on the 25th?', '26-12-25'), ('Hat Bayern am 19. gewonnen?', '26-12-19'), ('Did the Knicks win on the 31st?', '26-10-31'), ('Do the Knicks play on the 3rd?', '27-01-03'), ('Did the Knicks lose the 3rd quarter?', ''), ('Do they play 24/7?', ''),
+                      ('Did the Knicks win on January 15?', '26-01-15'), ('Hat Bayern am 17. Januar gewonnen?', '26-01-17'), ('What was the Knicks score on February 10?', '26-02-10'), ('When do the Knicks play on January 15?', '27-01-15'), ('Did the Knicks win on December 25?', '26-12-25'), ('When do Arsenal play on August 20?', '27-08-20'),
+                      ('What is the score of Monday’s game of the Knicks?', '26-12-28'), ('Knicks final score Monday', '26-12-28'), ('Ergebnis vom Knicks-Spiel am Montag?', '26-12-28'), ('What time is Monday’s Knicks game?', '27-01-04'), ('Hat Bayern am 2. Weihnachtsfeiertag gewonnen?', '26-12-26')):
+            with self.subTest(q): self.assertEqual(day(q), is_)
+
+    def test_stopped_in_the_middle(self):
+        for said, word in (('Suspended Q2', 'suspended'), ('Q2 5:21\nSuspended', 'suspended'), ('Suspended\nQ2 5:21', 'suspended'), ('Suspended at halftime', 'suspended'), ('Halftime\nSuspended', 'suspended'), ('Suspended (Q3)', 'suspended'), ('Abandoned Q3', 'abandoned'), ('Delayed Q2 5:21', 'delayed'), ('Rain delay\nTop 5th', 'rain delay'), ('Unterbrochen\n2. Viertel', 'unterbrochen')):
+            with self.subTest(said): v = self.found('Celtics\n44\nKnicks\n51\n%s\nDec 30' % said, Q, (44, 51), 'off'); self.assertIn(word, L['told'](v, NOW))
+        for said in ('Postponed Q2', 'Canceled Q2 5:21', 'Final\nSuspended', 'Suspended Q2\nQ3 5:21', 'Q2 5:21\nSuspended\nJay Smith', 'Suspended: Jay Smith\nQ2 5:21'):
+            with self.subTest(said): self.assertNotEqual(self.ask('Celtics\n44\nKnicks\n51\n%s\nDec 30' % said, Q)['state'], 'found')
+
     def test_yesterday_still_there(self):
         v = self.found('Celtics\n101\nKnicks\n99\nFinal\nDec 29', Q, (101, 99), 'final', day='2026-12-29'); self.assertIn('yesterday', L['told'](v, NOW))
         both = '# Tuesday, December 29\nCeltics\n101\nKnicks\n99\nFinal\n# Wednesday, December 30\nKnicks\n55\nHeat\n48\nQ3 9:12'
@@ -368,6 +472,17 @@ class SitePages(Case):
                 if want is None: self.assertTrue(got is None or got[1] in ('not begun', 'off'), got)
                 else: self.assertEqual(got, tuple(want), v['why'])
 
+    def test_rows_with_the_day_in_numbers(self):
+        """“12/30 vs HOU W 106-105” is read where the names leave no doubt. Where it is not, no older game is told as the last one."""
+        q, old, top = 'Did the Warriors win their last game?', 'Mon, Dec 28\nat Phoenix Suns\nL 107-110\nWed, Dec 23\nat LA Clippers\nL 109-114', '# Warriors Results 2026-27\n'; ask = lambda t: self.ask(top + t, q, title='Warriors Results 2026-27', url='https://x.example/warriors', want='past')
+        for row in ('12/30 vs HOU W 106-105', '12/30 @ HOU W 106-105', '12/30/26 vs. HOU W 106-105', '12/30/2026 vs HOU W 106-105', '12/30\nvs HOU\nW 106-105', '12/30\nvs\nHOU\nW\n106-105', '12/30 vs Houston Rockets W 106-105', 'Dec 30 vs HOU W 106-105', 'Wed 12/30 vs HOU W 106-105'):
+            for text in (row + '\n' + old, old + '\n' + row, row + '\n12/28 @ PHX L 107-110'):
+                with self.subTest(text): v = ask(text); self.assertEqual((v['state'], v['game'] and (v['game']['day'], sorted(v['game']['points'] or ()), v['game']['teams'][1 - v['game']['teams'].index('Golden State Warriors')])), ('found', ('2026-12-30', [105, 106], 'Houston Rockets')), v['why']); self.assertIn('**Golden State Warriors** won', L['told'](v, NOW))
+        for row in ('12/30 vs HOU W 106-105', '12/30 vs XYZ W 106-105\n' + old, '12/30 HOU W 106-105\n' + old, '12/30 vs HOU W\n' + old, '12/29 vs HOU\n' + old, '12/30 HOU 105 GSW 106 F\n' + old, 'Last game: 12/30 vs XYZ W 106-105\n' + old, '12/29 vs NEW W 106-105\n' + old, '30/12 vs ABC W 106-105\n' + old, '12-29 @ POR L 101-120\n' + old):
+            with self.subTest(row): v = ask(row); self.assertFalse(v['state'] == 'found' and v['game']['day'] != '2026-12-30', L['told'](v, NOW) if v['state'] == 'found' else '')
+        for row in ('1/2 vs HOU 7:00 PM', '10/3 vs LAL W 120-99', 'FG 12/30 3P 5/14', '12/30 from three', '7/8 made'):
+            with self.subTest(row): self.assertEqual((v := ask(row + '\n' + old))['state'] == 'found' and v['game']['day'], '2026-12-28')
+
     def test_a_guess_tells_no_figures(self):
         for says in ('That is our pick for tonight.', 'We have the Knicks winning this one.', 'Our model ran this game 10,000 times.', 'Unser Tipp: Knicks.'):
             v = self.unclear('# December 30, 2026\nFinal\nKnicks\n110\nCeltics\n104\n' + says, 'Did the Knicks win?', 'not sure that it is the one you mean'); self.assertNotIn('110', L['told'](v, NOW))
@@ -408,6 +523,21 @@ class News(Case):
     def test_two_times(self):
         v = self.news('# Harbor bridge closed after collision\nPublished Dec 30, 2026 9:05 AM ET\nThe Harbor bridge was closed on Tuesday after a ship hit it, the port said.', title='Harbor bridge closed after collision')
         self.assertEqual((v['state'], v['reported']['day'], v['reported']['time'], v['happened']['day']), ('dated', '2026-12-30', '09:05', '2026-12-29')); self.assertIn('It was reported today at 09:05 ET. It happened yesterday.', L['dated'](v, NOW))
+
+    def test_a_date_with_a_time_under_the_headline(self):
+        page = '# Seaford ferry stopped after engine fire\n%s\nThe Seaford ferry was stopped on Wednesday after a fire in its engine.'; title = 'Seaford ferry stopped after engine fire'
+        for when, day, time in (('December 30, 2026, 2:00 pm', 30, '14:00'), ('30/12/2026 14:05', 30, '14:05'), ('29/12/2026 14:05', 29, '14:05'), ('12/30/2026', 30, ''), ('2026-12-30T14:10:00Z', 30, '14:10'), ('2026-12-29T14:10:00+01:00', 29, '14:10'), ('30.12.2026, 14:05', 30, '14:05')):
+            for name in (title, 'Seaford Times'):
+                if name != title and not time: continue   # only a day at the top can be that of the page
+                with self.subTest(when, title=name): v = self.news(page % when, title=name); self.assertEqual((v['state'], v['reported'] and (v['reported']['day'], v['reported']['time'])), ('dated', ('2026-12-%d' % day, time)))
+        v = self.news(page % '4/5/2026', title=title); self.assertEqual(v['state'], 'undated'); self.assertIn('4/5/2026, which can be read in two ways', v['why']); self.assertIn('auf zwei Arten', L['dated'](v, NOW, de=True))
+        v = self.news('Seaford Times\nDecember 30, 2026\n' + page % 'By Ann Lee', title='Seaford Times'); self.assertEqual(v['state'], 'undated')   # the day at the top of the page
+
+    def test_what_was_reported_is_not_of_tomorrow(self):
+        page = '# Seaford ferry stopped\nPublished December 31, 2026, 1:05 am\nThe Seaford ferry was stopped after a fire.'; v = self.news(page, title='Seaford ferry stopped')
+        if v['state'] == 'dated':
+            for de in (False, True): t = L['dated'](v, NOW, de=de); self.assertNotIn('tomorrow', t); self.assertNotIn('morgen', t); self.assertIn('nach der dortigen Uhr' if de else 'December 31 by the clock of that place', t)
+        else: self.fail(v)
 
     def test_yesterday_counts_from_the_report(self):
         v = self.news('# Mayor resigns\nDecember 27, 2026\nThe mayor resigned yesterday, her office said.', title='Mayor resigns'); self.assertEqual(v['happened']['day'], '2026-12-26')

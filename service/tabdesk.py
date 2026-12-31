@@ -16,12 +16,16 @@ class Desk:
     adapters: joined providers of payments; empty, and tests bring their own."""
     def __init__(self, folder, program, extension, browsers, listener=T['Unix'], join=T['install'], joined=T['installed'], part=T['remove'], told=lambda v: None, grounded=lambda: False, reveal=lambda p: None, clock=time.time, local=False, adapter=None, tabs=None):
         self.folder, self.program, self.extension, self.browsers, self.join, self.joined, self.part, self.says, self.reveal, self.clock, self.local, self.adapter = P(folder), program, extension, browsers, join, joined, part, told, reveal, clock, local, adapter
-        self.at, self.lock, self.why = None, threading.RLock(), ''; self.tabs = tabs or T['Tabs'](T['Door'](listener(self.folder), self.folder), clock=clock, told=self.changed, local=local, grounded=grounded); self.listens = False; self.orders_ = None
+        self.at, self.lock, self.why = None, threading.RLock(), ''; self.tabs = tabs or T['Tabs'](T['Door'](listener(self.folder), self.folder), clock=clock, told=self.changed, local=local, grounded=grounded); self.listens = False; self.orders_ = None; self.tabs.may = self.may
 
     # ---- the browsers
     def _program(self): return self.at[0] if self.at else self.folder / P(self.program).name / 'Contents/MacOS' / P(self.program).stem if str(self.program).endswith('.app') else self.folder / P(self.program).name
 
     def on(self): return [k for k, (_, where) in self.browsers().items() if self.joined(where, self._program()) != 'no']
+
+    def may(self, browser):
+        """Whether a tab of this browser can be shared now. '': the extension did not say which one it is."""
+        on = self.on(); return browser in on if browser else bool(on)
 
     def begin(self):
         """At the start of the app: only if a browser was allowed before. The parts are brought up to date, and DENBOX listens."""
@@ -50,11 +54,17 @@ class Desk:
         return self.view()
 
     def forbid(self, browser):
+        """The person takes it back. The shared tab ends first, whatever happens to the entry in the browser's folder, and it is looked at whether it all came true before anybody says so."""
         with self.lock:
-            all_ = self.browsers()
-            if browser in all_: self.part(all_[browser][1])
+            all_ = self.browsers(); self.tabs.taken(browser)
+            try:
+                if browser in all_: self.part(all_[browser][1])
+            except OSError: traceback.print_exc()
+            left = browser in self.on(); self.tabs.taken(browser)   # one that came in between
             if not self.on() and self.listens: self.tabs.close(); self.listens = False
-        self.changed(); return self.view()
+        self.changed()
+        if left: raise Refused('The tab of %s is not shared any more, but its entry for DENBOX could not be removed, so it could share one again. The entry is in %s.' % all_[browser])
+        return self.view()
 
     def view(self):
         """For Preferences and for the line above the message box."""

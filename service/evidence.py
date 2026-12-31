@@ -16,6 +16,9 @@ _CODE = '|'.join(CODES)
 MONEY = re.compile(r'(?<![\w.,])(?:(?:(?P<p>%s)\s?)?(?P<a>%s)\s?(?P<x>%s)(?:\s?(?P<c>%s)(?!\w))?|(?P<k>%s)\s?(?P<z>%s)|(?P<y>%s)\s?(?P<b>%s|%s|%s))(?![\w])(?![.,]\d)' % (_CODE, _SIGN, _NUM, _CODE, _CODE, _NUM, _NUM, _SIGN, _CODE, '|'.join(NAMED)), re.I)
 
 
+_NOTED = re.compile(r'(?:(?<=\d[.,]\d\d)|(?<=[$€£¥]))[⁰¹²³⁴⁵⁶⁷⁸⁹]+(?!\w)')   # “$14.50¹”: a small figure behind a price points to a note
+
+
 def _minor(text, cur):
     """The number in a price as whole smallest units, or None if it cannot be read in one way only."""
     t, places = re.sub(r"[ '\u2019\u00a0\u202f]", '', text), PLACES.get(cur, 2)
@@ -33,7 +36,7 @@ def _minor(text, cur):
 def moneys(text):
     """Every price in a text: [(currency, smallest units, the words)]."""
     out = []
-    for m in MONEY.finditer(unicodedata.normalize('NFC', str(text))):
+    for m in MONEY.finditer(_NOTED.sub(' ', unicodedata.normalize('NFC', str(text)))):
         mark = m['p'] or m['c'] or m['a'] or m['k'] or m['b']   # “$85.00 CAD”: the letters say which dollars
         cur = SIGNS.get(mark.upper()) or NAMED.get(mark.lower()) or mark.upper()
         n = _minor(m['x'] or m['z'] or m['y'], cur)
@@ -101,15 +104,48 @@ def amounts(text):
 
 # ---- what the person asked for
 _UNDER = r'(?:under|below|less than|cheaper than|unter|weniger als)'
-_MOST = r'(?:at most|up to|(?:no|not|nothing) (?:more than|over|above|exceeding)|without going over|nicht (?:mehr als|über)|maximum(?: of)?|max\.?|within|höchstens|bis zu|maximal)'
-_OVER = r'(?:over|more than|above|über|mehr als)'
+_MOST = r'(?:at most|up to|(?:no|not|nothing) (?:more(?: expensive)? than|higher than|over|above|exceeding)|without going over|nicht (?:mehr als|über|teurer als|höher als)|maximum(?: of)?|max\.?|within|höchstens|bis zu|maximal)'
+_OVER = r'(?:over|(?:more(?: expensive)?|higher|greater|pricier|dearer) than|above|beyond|past|exceed(?:s|ing)?|über|mehr als|teurer als|höher als)'
 _LEAST = r'(?:at least|(?:no|not|nothing) (?:less than|under|below|cheaper than)|nicht (?:weniger als|unter)|minimum(?: of)?|mindestens)'
 RULES = ((_MOST, 'at most'), (_LEAST, 'at least'), (_UNDER, 'under'), (_OVER, 'over'))   # “not over” before “over”
+_NO = r"(?:\b(?:not|cannot|cant|dont|wont|never|no|none|nothing|nobody|neither|nor|hardly|barely|scarcely|kaum|without|avoid\w*|refus\w*|hate|dislike|rather not|prevent\w*|stop|keep me from|nicht|nichts|kein\w*|nie|niemals|keinesfalls|keineswegs|ohne|ungern|weder|vermeid\w*)\b|n['’]t\b)"
+_EASY = re.compile(r"\b(?:mind|care|matters?|bothers?|no (?:problem|issue)|egal|stört|ausmach\w*|macht (?:mir )?nichts|kein problem)\b(?!.*%s)" % _NO, re.I)   # “I don't mind paying more than” sets no limit
+_ELSE = re.compile(r"\b(?:if|unless|when(?:ever)?|once|in case|as soon as|falls|wenn|sobald|außer|sofern)\b[^,;]*$", re.I)
+_BEHIND = re.compile(r"\s*(?:(?:(?!but\b|and\b|that\b|which\b|with\b|for\b|if\b|aber\b|und\b|der\b|die\b|das\b|mit\b|für\b|wenn\b|falls\b|because\b|weil\b)[^\s,;]+\s+){0,5}?(?:not|\w*n['’]t|never|too (?:much|expensive|high|dear|pricey)|out of (?:the question|my \w+)|out|raus|nicht|nie|niemals|zu (?:viel|teuer|hoch)|kein\w*)\b|\s*[,?!–-]?\s*(?:(?:is |ist |that is |das ist )?(?:too|zu) (?:much|expensive|high|viel|teuer|hoch)|no way|no,? thanks?|no(?=\W*$)|nein|forget|skip|leave|lass|vergiss|ignore|ignorier\w*)\b)", re.I)
+_ASKED = re.compile(r"\W*(?:(?:and|but|so|ok|okay|und|aber|also)\W+)*(?:why(?! (?:not|don['’]t|can['’]t)\b)|how come|warum(?! nicht\b)|wieso(?! nicht\b)|weshalb)\b", re.I)
+
+
+def _meant(rule, text, a, b):
+    """What “over” or “under” means with the words around it: a rule, or '' for no limit at all. a, b: from where the words and their amount go to where. “I don't want to spend more than” is the most, wherever its “not” stands;
+    a least amount lifts what protects the person, so it is taken only from words that nothing speaks against."""
+    ahead = re.split(r"[.!?;\n](?:\s|$)|\b(?:but|however|instead|aber|sondern|jedoch|stattdessen)\b|,\s*(?=(?:(?:please|bitte|just|so)\s+)?(?:show|find|get|give|buy|look|i want|i need|i['’]d like|zeig|such|finde|kauf|ich will|ich möchte|ich brauche|one|an?|ein\w*)\b(?!.*%s))" % _NO, text[:a], flags=re.I)[-1]
+    whole = re.split(r'[.!;\n](?:\s|$)|\?(?=\s+\S)', text[:a])[-1]
+    if _ASKED.match(whole): return ''   # “Why is that one over $300?” asks, and sets nothing
+    ahead = re.sub(r'^\W*(?:no|nope|nein|ne|nee)\s*[,.!–-]+\s*', '', ahead, flags=re.I)
+    if rule == 'under': return 'at least' if re.search(r"(?:%s)\s*(?:(?:want|buy|show me|take|look at|go|spend|pay|will|möchte|kaufe|zeig mir)\s+)*(?:(?:anything|any|ones?|something|etwas)\s+)*$" % _NO, ahead, re.I) else rule
+    if rule != 'over': return rule
+    if _EASY.search(ahead): return ''
+    return 'at most' if re.search(_NO, ahead, re.I) or _ELSE.search(ahead) or _BEHIND.match(text[b:]) else rule
 TAX = re.compile(r'\b(?:incl(?:uding|\.|udes|usive)?|with|after|inkl\.?|inklusive|mit)\s+(?:of\s+)?(?:all\s+)?(?:the\s+)?(?:sales\s+)?(?:tax(?:es)?|vat|mwst|steuern?)\b|\btax(?:es)?[ -](?:included|inclusive)\b|\ball[ -]in\b', re.I)
 NOTAX = re.compile(r'(?:\b(?:plus|before|without|excl(?:uding|\.|udes|usive of)?|ex\.?|exkl\.?|ohne|zzgl\.?|not incl(?:uding|uded)?)|\+)\s*(?:all\s+)?(?:the\s+)?(?:applicable\s+)?(?:sales\s+)?(?:tax(?:es)?|vat|mwst|steuern?)\b|\b(?:tax(?:es)?|vat|mwst)\s+(?:is\s+|are\s+)?(?:not included|extra|excluded|added|calculated)\b|\bsub-?total\b', re.I)   # the tax comes on top
 
 
 LATER = re.compile(r'\b(?:tomorrow|next (?:week|month|\w+day)|(?:on )?(?:mon|tues|wednes|thurs|fri|satur|sun)day|morgen|übermorgen)\b', re.I)
+
+
+_MONATE_ = {w: n for n, ws in enumerate(('jan january januar', 'feb february februar', 'mar march mär märz', 'apr april', 'may mai', 'jun june juni', 'jul july juli', 'aug august', 'sep sept september', 'oct october okt oktober', 'nov november', 'dec december dez dezember'), 1) for w in ws.split()}
+_DATED = re.compile(r'(?<!\d)(?:20\d\d-(?P<im>\d\d)-(?P<id>\d\d)|(?P<m>%(m)s)\.?\s(?P<d>\d{1,2})(?:st|nd|rd|th)?(?![\d:]|\s?[ap]\.?m\b)|(?P<d2>\d{1,2})(?:st|nd|rd|th|\.)?\s(?:of\s)?(?P<m2>%(m)s)(?!\w)|(?P<a>\d{1,2})/(?P<b>\d{1,2})(?:/\d{2,4})?(?!\d)|(?P<d3>\d{1,2})\.(?P<m3>\d{1,2})\.(?!\d\s?(?:uhr|am|pm)))' % dict(m='|'.join(sorted(_MONATE_, key=len, reverse=True))), re.I)
+_AFTER = re.compile(r"\b(?:in|within|innerhalb(?: von)?|takes?|dauert|nach|after) (?:\w+ )?(?:\d+|one|two|three|four|five|a|an?other|einem|zwei|drei|vier|fünf)(?:\s?(?:-|–|to|or|bis|oder)\s?\d+)? (?:business |working |more |full )?(?:days?|weeks?|tage?n?|wochen?|werktage?n?)\b|\b\d+(?:\s?(?:-|–|to|bis)\s?\d+)? (?:business |working )?(?:days?|weeks?|werktage?n?|tage?n?)\b|\b(?:the )?(?:next|following) (?:business |working )?day\b|\bnächste\w* (?:werk)?tag\b", re.I)
+
+
+def another_day(text, on):
+    """Whether a line about a time speaks of another day than `on` (a date as text, '' if it is not known): 'later', 'open' if that has to be checked, or ''."""
+    days = [set(filter(lambda x: 1 <= x[0] <= 12 and 1 <= x[1] <= 31, {(int(m['im']), int(m['id']))} if m['im'] else {(_MONATE_[(m['m'] or m['m2']).lower()], int(m['d'] or m['d2']))} if m['m'] or m['m2'] else {(int(m['a']), int(m['b'])), (int(m['b']), int(m['a']))} if m['a'] else {(int(m['m3']), int(m['d3']))})) for m in _DATED.finditer(str(text))]; days = [d for d in days if d]
+    if days:
+        if not on: return 'open'
+        today = (int(on[5:7]), int(on[8:10])); same = [today in d for d in days]
+        return '' if all(same) else 'open' if any(same) or any(0 < (today[0] * 31 + today[1] - m * 31 - d) % 372 < 120 for x in days for m, d in x) else 'later'   # one that is over says nothing about today
+    return 'open' if _AFTER.search(str(text)) and not re.search(r'\b(?:today|heute|tonight)\b', str(text), re.I) else ''
 
 
 NAMED_DAY = re.compile(r'(?:on )?\w+day', re.I)   # “Friday” can be today
@@ -132,8 +168,9 @@ def limits(text, now=None, old=()):
         for m in re.finditer(r'\b%s\s+(?=(?P<v>.{1,24}))' % words, text, re.I):
             if any(a <= m.start() < b for a, b in taken): continue   # “over” in “not over”
             taken.append(m.span())
-            if (got := MONEY.match(text, m.end())) and (v := money(got[0])):
-                out.append(dict(what='total' if whole else 'price', rule=rule, value=v, words=text[m.start():got.end()].strip()))
+            if (got := MONEY.match(text, m.end())) and (v := money(got[0])) and (means := _meant(rule, text, m.start(), got.end())):
+                out.append(dict(what='total' if whole else 'price', rule=means, value=v, words=text[m.start():got.end()].strip()))
+    if not out and (m := re.search(r"%s\s*(?:(?:%s)[^.,;\n]{0,24}?(?:exceed\w*|überschr\w+|überst\w+)|(?=\w*\s*(?:überschr|überst)))" % (MONEY.pattern, _NO), text, re.I)) and (m[0].split()[-1].lower().startswith(('ex', 'üb')) or re.search(_NO + r'[^.,;\n]*$', text[:m.start()], re.I)) and (v := money(m[0])): out.append(dict(what='total' if whole else 'price', rule='at most', value=v, words=m[0].strip()))   # “300 Euro nicht überschreiten”
     if not out and (m := re.search(r'(?:%s)\s*(?:or (?:less|under|cheaper|below)|max(?:imum)?\b|tops\b|at most|höchstens)' % MONEY.pattern, text, re.I)) and (v := money(m[0])): out.append(dict(what='total' if whole else 'price', rule='at most', value=v, words=m[0].strip()))   # “$90 or less”
     before = next((l for l in old if l['what'] in ('total', 'price')), None)
     if before and not out and (m := _BARE.search(text)) and (n := _minor(m['n'], before['value'][0])): out.append(dict(what=before['what'], rule='at most', value=(before['value'][0], n), words=m[0]))
@@ -144,7 +181,7 @@ def limits(text, now=None, old=()):
         if not found and (bare := re.match(r'(\d{1,2}|%s)\b(?![:.]?\d|\s*(?:%%|percent|days?|weeks?|%s))' % ('|'.join(list(HOURS)[1:]), '|'.join(UNITS)), near, re.I)) and m[1].lower() == 'by' and re.match(r'\s*(?:$|[,.;:!?)–-]|(?:today|at|for|and|or|in|on|if|with|under|so|because|please|latest)\b)', near[bare.end():], re.I):
             h = HOURS.get(bare[1].lower(), None); h = int(bare[1]) if h is None else h
             if 1 <= h <= 12 and after is not None: found = [(min((n for n in (h % 12 * 60, h % 12 * 60 + 720) if n > after), default=h % 12 * 60 + 720), bare[0])]
-        if found: out.append(dict(what='ready', rule='before' if m[1].lower() in ('before', 'vor') else 'by', value=max(found)[0], words=(m[1] + ' ' + max(found)[1]).strip(), day='later' if LATER.search(text) else 'today'))
+        if found: out.append(dict(what='ready', rule='before' if m[1].lower() in ('before', 'vor') else 'by', value=max(found)[0], words=(m[1] + ' ' + max(found)[1]).strip(), day='later' if LATER.search(text) else 'today', **({'on': now.date().isoformat()} if now else {})))
     return out
 
 
@@ -157,8 +194,20 @@ def tells(limit):
 # ---- facts
 WHATS = ('total', 'price', 'tax', 'fee', 'extra', 'ready', 'opens', 'closes', 'date', 'place', 'power', 'connector', 'includes', 'needs', 'stock', 'status', 'other')
 MONEYS, TIMES = ('total', 'price', 'tax', 'fee', 'extra'), ('ready', 'opens', 'closes')
-flat = lambda t: re.sub(r'\s+', ' ', unicodedata.normalize('NFKC', str(t)).replace('’', "'").replace('“', '"').replace('”', '"')).strip()
-FIGURES = re.compile(r'\d+(?:[.,:]\d+)*')
+_RAISED, _HALF = '⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻', {'½': '.5', '¼': '.25', '¾': '.75', '⅛': '.125', '⅜': '.375', '⅝': '.625', '⅞': '.875', '⅕': '.2', '⅖': '.4', '⅗': '.6', '⅘': '.8'}
+_SMALL = _RAISED + '₀₁₂₃₄₅₆₇₈₉' + ''.join(_HALF) + '⅐⅑⅒⅓⅔⅙⅚'   # as a usual figure each of them would make another number of the one beside it: 1½ is not 11/2, and 10³ is not 103
+flat = lambda t: re.sub(r'\s+', ' ', re.sub('[^%s]+' % _SMALL, lambda m: unicodedata.normalize('NFKC', m[0]), str(t)).replace('’', "'").replace('“', '"').replace('”', '"')).strip()
+FIGURES = re.compile(r'\d+(?:[.,:]\d+)*[%s]*|[%s]+' % (_SMALL, _SMALL[22:]))
+
+
+def worth(text):
+    """A text with 1½ as 1.5 and 10³ as 1000, to compare its figures. A small figure after a letter belongs to the word (m2), and one after a price or a longer number points to a note and is no part of it."""
+    text = flat(text)
+    if not re.search('[%s]' % _SMALL, text): return text
+    text = re.sub(r'(?<![\d.,])10([⁺⁻]?)([⁰¹²³⁴⁵⁶⁷⁸⁹]{1,2})(?![%s])' % _RAISED, lambda m: (lambda n: m[0] if n > 15 else '0.' + '0' * (n - 1) + '1' if m[1] == '⁻' and n else str(10 ** n))(int(unicodedata.normalize('NFKC', m[2]))), text)
+    text = re.sub(r'(?<![\d.,])(\d+)?(?:(?<=\d)\s)?([%s])' % ''.join(_HALF), lambda m: (m[1] or '0') + _HALF[m[2]], text)
+    text = re.sub(r'(?<=[^\W\d_%s])[%s]+' % (_SMALL, _SMALL[:22]), lambda m: unicodedata.normalize('NFKC', m[0]), text)
+    return re.sub(r'(\d[.,]\d+|\d{3,})[%s]+' % _RAISED, r'\1', text)
 
 
 def stands(quote, text):
@@ -176,7 +225,7 @@ def beside(quote, text):
     return lines[at[0] - 1][-120:] if len(at) == 1 and at[0] and re.search(r'[^\W\d_]{3}', lines[at[0] - 1]) else ''
 
 
-def figures(text): return FIGURES.findall(flat(text))
+def figures(text): return FIGURES.findall(worth(text))
 
 
 def pieces(text, most=240):
@@ -355,7 +404,7 @@ usa us|u\\.s\\.|usa|united states|american?s?|america|vereinigte\\w* staaten|ame
 uk uk|u\\.k\\.|britain|british|united kingdom|grossbritannien|britisch\\w*
 russia russia\\w*|russland\\w*|russisch\\w*
 europe eu|european union|europe\\w*|europa\\w*|europaisch\\w*'''
-plain = lambda t: ''.join(unicodedata.normalize('NFKD', c)[:1].lower() or c for c in flat(t).replace('ß', 'ss').replace('–', '-').replace('—', '-').replace('\u2011', '-').replace('\u2212', '-'))
+plain = lambda t: ''.join(c if c in _SMALL else unicodedata.normalize('NFKD', c)[:1].lower() or c for c in worth(t).replace('ß', 'ss').replace('–', '-').replace('—', '-').replace('\u2011', '-').replace('\u2212', '-'))
 _GROUP = [(l.split(' ', 1)[0].lstrip('!'), l[0] == '!', re.compile(r'(?<!\w)(?:%s)(?!\w)' % l.split(' ', 1)[1])) for l in _GROUPS.split('\n')]
 _EN = set("the a an of to in on at by for with from and or but as is are was were be been being has have had it its this that these those there their they he she his her him who which what when where while than then so such also more most other some any many much very about around only just still yet already into onto out up down off over under between during after before since until through both do does did not no nor will would can could may might must shall should you your we our us i me my if because however according say says said saying told tells tell report reports reported reporting state states stated note notes noted add adds added per via etc one now today currently current due new latest news".split())
 _DE = set("der die das den dem des ein eine einen einem einer eines und oder aber als ist sind war waren wird werden wurde wurden worden sein seine seiner hat haben hatte hatten es er sie ihr ihre im in am an auf aus bei mit nach von vom vor zu zum zur uber unter um durch fur gegen ohne bis seit sowie auch nur noch schon sich so dass wenn weil da dort hier wie was wer wo nicht kein keine keinen mehr sehr etwa rund circa ca laut sagte sagt sagen teilte teilt mit berichtet berichten bericht heisst dabei damit dann diese dieser dieses jedoch wieder soll sollen kann konnen konnte derzeit aktuell aktuelle heute jetzt melden meldet gibt gab man alle".split())
@@ -390,6 +439,56 @@ def _figured(t):
 _words = lambda all_: '|'.join(re.escape(w) for w in sorted(all_, key=len, reverse=True))
 _COUNT = re.compile(r"(?<![\w.,])(?<![a-z]-)(?P<s>(?:%s)\s?)?(?P<n>\d+(?:[.,:'\u2019]\d+)*|(?<![-])(?:%s)(?![a-z]))(?P<x>(?:[\s-]?(?:%s)\b\.?)*)(?:[\s-]{0,2}(?P<u>%s)(?!\w))?" % (_words([s for s in map(plain, SIGNS)] + [c.lower() for c in CODES]), _words(_NUMBER), _words(_SCALE), _words([*_UNIT, *_CASH])))
 _BOUND = (('up', r'(?:more than|over|above|at least|no fewer than|mehr als|mindestens)'), ('down', r'(?:up to|as many as|less than|fewer than|under|below|at most|almost|nearly|bis zu|weniger als|hochstens|knapp|fast)'))
+# what somebody did not do, although the word for it stands there: “refused to resign”, “stopped them from leaving”, “verzichtet auf den Verkauf”
+_UNDONE = re.compile(r"\b(?:refus(?:e|es|ed|ing|al)|declin(?:e|es|ed|ing)|fail(?:s|ed|ing|ure)?|neglect(?:s|ed)?|omit(?:s|ted)?|unable|unwilling|reluctant|hesitat\w+|not (?:yet )?(?:ready|willing|able|going)|yet|chose not|decided (?:against|not)|decision (?:against|not)|opposed|short of|instead of|rather than|(?:stopp?|prevent|barr?|bann?|block|discourag|keep|kept|refrain|abstain)(?:s|ed|ing)? (?:\S+ ){0,4}?from|calls?|demands?|pressure|urged (?:\S+ ){1,3}|asked (?:\S+ ){1,3}|weigert\w* sich|verweigert\w*|versaumt\w*|unterliess\w*|verzichte\w*|scheiter\w*|gescheitert|hindert\w*|abgelehnt|statt|anstatt)\b(?: to| on| of| for| for the| auf| daran| mit)?(?P<v>(?: \S+){1,5})|\b(?:lehnt\w*|lehnen) (?P<w>(?:\S+ ){1,7}?)ab\b")
+_ODD = {w: a for a, ws in dict(sell='sold', leave='left', pay='paid', buy='bought', give='gave given', take='took taken', send='sent', build='built', win='won', lose='lost', make='made', hold='held', meet='met', keep='kept', shut='shut', begin='began begun', go='went gone', quit='quit', step='stepped', withdraw='withdrew withdrawn', pull='pulled', sign='signed', strike='struck', bring='brought', come='came', speak='spoke spoken', stand='stood', lead='led', cut='cut', verkaufen='verkauft verkaufte', zurucktreten='zuruck trat zuruckgetreten rucktritt', schliessen='geschlossen schloss schliesst', unterschreiben='unterschrieb unterschrieben').items() for w in ws.split()}
+_MOVES = re.compile(r"\b(?:fell|fall(?:s|en|ing)?|dropp?\w*|declin\w+|rose|ris(?:e|es|en|ing)|increas\w*|decreas\w*|grew|grow\w*|climb\w*|jump\w*|cut|cuts|reduc\w*|rais\w*|lower\w*|slipp?\w*|shr[aiu]nk\w*|up|down|gestiegen|stieg\w*|steig\w*|gesunken|sank\w*|sink\w*|fiel\w*|gefallen|fallt|erhoh\w*|gesenkt|senk\w*|gekurzt|wuchs\w*|gewachsen|zugenommen|abgenommen)\b")
+_MOVED = re.compile(r"\b(?P<h>by|um|to|auf|from|von)\s+(?:(?:about|around|nearly|almost|roughly|some|just|only|rund|etwa|knapp|fast|over|more than|uber|mehr als|a|an) )*(?:[$€£]\s?)?(?P<n>\d+(?:[.,]\d+)*)(?!\s?(?:[ap]\.?m\b|uhr|o'clock|:\d))")
+_HOW = dict(by='by', um='by', to='to', auf='to', von='from', **{'from': 'from'})
+
+
+def _reversed(s, quotes, lang, other):
+    """What a sentence turns round, all of it plain: something that was refused, “by” and “to” before a figure, or which figure or day belongs to which thing. A reason, or ''."""
+    loose = lambda w: w in _LOOSE or len(w) < 3 or w in _MONTHS or w in _WEEK or w in _NUMBER or w in _CASH or w in _UNIT; root = lambda w: _ODD.get(w, w); near = lambda a, b: _alike(root(a), root(b))
+    words = lambda t, l: [(w, g) for w, g in _said(t, l)[1] if not loose(w)]
+    meets = lambda a, b: near(a[0], b[0]) or bool(a[1] & b[1])
+    lines = [plain(q) for q in quotes]; mine = [p for p in _CUT.split(s) if p]
+    for l in lines:
+        l_ = re.sub(r"\b(?:declined|refused) to (?:comment|say|answer|be (?:named|identified))\b", ' ', l)
+        for m in _UNDONE.finditer(l_):
+            what = words(m['v'] or m['w'] or '', other)[:1 if m['v'] and re.search(r'\bto$', l_[:m.start('v')]) else 3]
+            free_ = [w for x in lines for w in words(_UNDONE.sub(' ', re.sub(re.escape(m[0]), ' ', x)), other)]   # told elsewhere as done
+            for w in what:
+                if any(meets(w, x) for x in free_): continue
+                for p in mine:
+                    if any(meets(w, x) for x in words(p, lang)) and not any(r.search(re.sub(r'\bplants?\b', ' ', p) if lang != 'de' else p) for r in (_UNDONE, _NOT, _DENIED, _MAYBE, _WILL, _CLAIMED)): return 'that it was done'
+    for p in mine:
+        for m in _UNDONE.finditer(p):
+            if re.match(r'(?:refus|declin|weiger|verweiger|lehn)', m[0]) and not any(r.search(l) for l in lines for r in (_UNDONE, _NOT)): return 'that it was refused'
+    if _MOVES.search(s):
+        there = {}
+        for l in lines:
+            if _MOVES.search(l): [there.setdefault(m['n'], set()).add(_HOW[m['h']]) for m in _MOVED.finditer(l)]
+        for m in _MOVED.finditer(s):
+            if m['n'] in there and _HOW[m['h']] not in there[m['n']]: return 'the words “by”, “to” or “from” before “%s” as they stand there' % m['n']
+    # which figure or day belongs to which thing: only where the quotes give several of the same kind, each to its own words
+    cut = lambda t: [p for p in re.split(r"[;:]\s|,\s+|\.\s+|\b(?:and|und|while|whereas|but|aber|wahrend)\b", t) if p.strip()]
+    def held(t, l):
+        out = []
+        for p in cut(t):
+            for kind, ks in (('day', {d for d in _days(p) if d[:3] == 'day' or d[:5] == 'month'}), ('n', {(c['unit'], *sorted(map(str, c['v']))) for c in counts(p, l) if not c['fate']})):
+                if len(ks) == 1: out.append((kind, next(iter(ks)), words(p, l)))
+        return out
+    have = [h for l in lines for h in held(l, other)]
+    for kind, k, a in held(s, lang):
+        own = [w for x, y, ws in have if (x, y) == (kind, k) for w in ws]; rest = [(y, ws) for x, y, ws in have if x == kind and y != k and (kind == 'day' or y[0] == k[0])]
+        if not own or not rest: continue
+        mine_ = [w for w in a if any(meets(w, x) for x in own) and not any(meets(w, x) for _, ws in rest for x in ws)]
+        for y, ws in rest:
+            if not mine_ and any(meets(w, x) for w in a for x in ws if not any(meets(x, o) for o in own)) and any(not any(meets(o, x) for x in ws) for o in own): return 'which figure or day belongs to which thing'
+    return ''
+
+
 _FATE = ('killed', 'injured', 'missing', 'arrested', 'rescued', 'evacuated')
 _CUT = re.compile(r"(?<=[a-z\d\"')%])[.!?;]\s+|[;:]\s+|\s-\s|,?\s+\b(?:but|while|although|though|whereas|unless|aber|wahrend|obwohl|sondern|doch|and(?= (?:the|a|an|no|it|he|she|they|nobody|\w+ (?:was|were|is|are|has|have|had|will|said))\b)|und(?= (?:der|die|das|es|er|sie|niemand|\w+ (?:wurde|wurden|ist|sind|hat|haben|war))\b))\b\s*|,\s+(?=(?:and|und|nobody|no one|none|niemand|keiner|keine)\b)")
 _NOT = re.compile(r"\b(?:not|no|none|nobody|never|neither|nor|cannot|without|no one|\w+n't|nicht|kein\w*|niemand\w*|nie|weder|ohne)\b")
@@ -580,6 +679,7 @@ def carried(sentence, quotes, more='', asked='', free=(), words=True):
             if re.search(r'\b(?:announc|kundigt)\w* ', p): it['will'] = True   # “announces the closure”: it will close
             return not (me['will'] and not me['maybe'] and it['done'] and not it['will'] and not it['maybe'])
         if not any(fits(p) for x, p in scored if x == best): return 'it as certain, as done or as denied as you tell it'
+    if wrong := _reversed(s, quotes, lang, other): return wrong
     # who did it to whom
     for g in ('won', 'attacked', 'bought', 'sued', 'approved', 'rejected'):
         r = next(r for n, _, r in _GROUP if n == g); a, b = r.search(s), r.search(here)
@@ -620,8 +720,22 @@ def alike(sentence, text):
 
 
 _READY = re.compile(r'\b(?:ready|pick(?:ed)?[ -]?up|available|collect(?:ion)?|arriv\w+|deliver\w*|get it|abhol\w*)\b.*\b(?:by|from|at|after|before|ab|bis)\b', re.I)
-_LACKS = re.compile(r'\b(?:sold separately|not included|required|requires|nicht enthalten|separat)\b', re.I)
-_WITH = re.compile(r'\b(?:included|includes|comes with|in the box|enthalten|inklusive)\b', re.I)
+_LACKS = re.compile(r"\b(?:(?:is |are |must be |to be )?(?:sold|bought|ordered|available|purchased) separately|(?:is |are )?(?:not|never) (?:included|in the box|part of (?:it|the (?:set|box)))|(?:is|are)n['’]?t (?:included|in the box)|(?:is |are )?required|requires|(?:ist |sind )?nicht (?:enthalten|dabei|inklusive|im lieferumfang(?: enthalten)?)|(?:ist |sind )?separat(?: (?:erhältlich|zu kaufen))?)\b", re.I)
+_WITH = re.compile(r'\b(?:included|includes?|comes with|in the box|enthalten|inklusive|im lieferumfang|liegt bei|dabei)\b', re.I)
+_BARE_OF = re.compile(r"\b(?:does(?: not|n['’]?t) (?:include|come with|have)|comes? without|(?:includes|comes with) no|(?:is |are )?(?:sold|shipped|delivered) without|(?:lieferung|geliefert|verkauf|verkauft|wird|werden) ohne|ohne|kommt ohne|enthält kein\w*|no|without|kein\w*)\b\s*(?:an? |any |the |eine?n? |das |die |den )?", re.I)
+
+
+def _holds(line):
+    """(what is missing, what comes with it) as one line says it: “No cable included” is not “cable included”."""
+    needs, has = [], []
+    for p in filter(None, map(flat, re.split(r'[;•|]\s*|,\s+|\.\s+|\b(?:but|aber|while)\b', line))):
+        name = lambda *rs: (lambda x: re.sub(r'^(?:and|und|the|a|an|ein\w*|der|die|das)\s+', '', x, flags=re.I))(flat(re.sub('|'.join(r.pattern for r in rs), ' ', p, flags=re.I)).strip(' .:,-()')) or p
+        none = _BARE_OF.search(p); lacks = _LACKS.search(p)
+        if none and re.search(r'\b(?:required|requires|needed|necessary|nötig|erforderlich)\b', p, re.I): continue   # “no tools required”
+        if none and (_WITH.search(p) or none.end() < len(p) and (none.start() == 0 and len(p) < 40 and re.match(r'(?:without|ohne|does|comes)', none[0], re.I) or re.match(r'does|comes?|includes|is|are|sold|shipped|delivered|wird|werden|kommt|enthält|lieferung|geliefert|verkauf', none[0], re.I))): needs.append(name(_BARE_OF, _WITH))
+        elif lacks: needs.append(name(_LACKS))
+        elif _WITH.search(p): has.append(name(_WITH))
+    return ', '.join(needs), ', '.join(has)
 _PLUG = re.compile(r'\b(?:USB-[ABC]|micro[ -]?USB|Lightning|MagSafe(?: \d)?|Thunderbolt(?: \d)?|barrel(?: plug)?)\b', re.I)
 
 
@@ -640,8 +754,9 @@ def marks(line, lacks=''):
         if re.search(r'\b(?:closes?|open (?:until|till)|schlie\w+)\b', line, re.I): out['closes'] = c[0][1]
         elif _READY.search(line) and not re.search(r'\b(?:until|till|if you order|orders?)\b', line, re.I): out['ready'] = c[0][1]
     if not m:
-        if _LACKS.search(line): out['needs'] = _LACKS.sub('', line).strip(' .:,-') or line
-        elif _WITH.search(line): out['includes'] = _WITH.sub('', line).strip(' .:,-') or line
+        lacks_, has = _holds(line)
+        if lacks_: out['needs'] = lacks_
+        if has: out['includes'] = has
     watts = {w: t for w, u, t in amounts(line) if u == 'W'}
     if len(watts) == 1 and 'needs' not in out and 'includes' not in out:
         out['power'] = next(iter(watts.values()))
@@ -766,7 +881,9 @@ def offers(facts, limits_, have=()):
             if l['what'] == 'ready':
                 times = [(k, q) for k, f in of('ready') if (q := quantity(f))]
                 if not times: row['open'].append('it is not known when it is ready'); continue
-                k, q = max(times, key=lambda t: t[1][1]); use(k); when = LATER.search(own[k]['quote'])
+                k, q = max(times, key=lambda t: t[1][1]); use(k); when = LATER.search(own[k]['quote']); on = another_day(own[k]['quote'], l.get('on', '')) if l.get('day') == 'today' else ''
+                if on == 'later': row['why'].append('ready only later: “%s”' % own[k]['quote'][:80]); continue
+                if on == 'open' and not (when and not NAMED_DAY.fullmatch(when[0])): row['open'].append('it is ready on a day that has to be checked: “%s”' % own[k]['quote'][:80]); continue
                 if when and l.get('day') == 'today' and not NAMED_DAY.fullmatch(when[0]): row['why'].append('ready only later: “%s”' % own[k]['quote'][:80]); continue
                 if when and l.get('day') == 'today': row['open'].append('it is ready on a day that has to be checked: “%s”' % own[k]['quote'][:80]); continue
                 if not keeps(q[1], l['rule'], l['value']): row['why'].append('ready by %s, too late for %s' % (oclock(q[1]), oclock(l['value'])))

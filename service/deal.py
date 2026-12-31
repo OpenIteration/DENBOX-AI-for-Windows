@@ -23,6 +23,8 @@ key = lambda m: re.sub(r'[^A-Z0-9]', '', m.upper())
 COLOURS = dict(black='black midnight schwarz noir jet', silver='silver platinum silber', white='white ivory weiß', blue='blue navy blau', red='red rot', green='green grün', grey='grey gray graphite grau', gold='gold beige sand', pink='pink rose', purple='purple violet lila', brown='brown tan', orange='orange', yellow='yellow gelb')
 _COLOUR = {w: c for c, ws in COLOURS.items() for w in ws.split()}
 _COLOUR.update({w + e: _COLOUR[w] for w in ('schwarz', 'weiß', 'blau', 'rot', 'grün', 'grau', 'gelb') for e in ('e', 'er', 'es', 'en', 'em')}, **{w + e: c for w, c in (('silbern', 'silver'), ('golden', 'gold'), ('orangefarben', 'orange'), ('braun', 'brown')) for e in ('', 'e', 'er', 'es', 'en', 'em')})
+_COLOUR.update({'rosa': 'pink', 'rosafarben': 'pink', 'lilafarben': 'purple', 'violett': 'purple', 'gruen': 'green', 'weiss': 'white', 'anthrazit': 'grey', 'charcoal': 'grey'}, **{a + w: _COLOUR[w] for w in list(_COLOUR) if re.match('(?:blau|grau|grün|rot|braun)(?:e[rsnm]?)?$', w) for a in ('dunkel', 'hell')})
+_COLOUR.update({w.casefold(): c for w, c in list(_COLOUR.items())})   # “weiß” is “weiss” there
 _CW = '|'.join(sorted(_COLOUR, key=len, reverse=True))
 PARTS = r'(?:carrying |hard |travel |protective )?cases?|covers?|ear ?-?pads?|ear ?-?cushions?|ear ?-?tips?|cushions?|pads?|headbands?|straps?|skins?|sleeves?|pouch(?:es)?|decals?|stickers?|(?:screen )?protectors?|(?:tempered )?glass|chargers?|charging (?:cables?|docks?)|(?:audio |replacement )?cables?|adapters?|dongles?|stands?|mounts?|holders?|hangers?|hinges?|foams?|filters?|batter(?:y|ies)|spare parts?|replacement parts?|repair kits?|manuals?|empty box|box only|(?:schutz)?hüllen?|taschen?|ohrpolster|kopfbügel|ladekabel|ladegerät|kabel|halterung(?:en)?|ständer|schutzfolien?|akkus?|netzteile?|coussinets?|housses?|étuis?|almohadillas?|fundas?|estuches?|cuscinetti|custodi[ae]'
 PART = re.compile(r"\b(?:%s)\b(?:[^.\n]{0,20}\b(?:for|compatible with|fits?|suits?)\b)|\b(?:replacement|compatible with|fits|made for|designed for)\b|\b(?:%s)\s*$" % (PARTS, PARTS), re.I)
@@ -52,7 +54,8 @@ def models(text):
     return list(dict.fromkeys(key(m[0]) for m in MODEL.finditer(flat(text)) if not UNITLIKE.fullmatch(m[0]) and len(key(m[0])) > 2 and not re.fullmatch(r'USB[ABC]?\d*|HDMI\d*|MP[34]|\d+(?:IN|INCH)|4K|WIFI\d', key(m[0]))))
 
 
-def colours(text): return list(dict.fromkeys(_COLOUR[m[0].casefold()] for m in re.finditer(r'\b(?:%s)\b' % _CW, flat(text), re.I)))
+def _hue(text): return re.sub(r'\b(?:ich|er|sie|wer|man|es|niemand|keiner) weiß\b|\bweiß (?:ich|er|sie|man|nicht|es)\b', ' ', flat(text), flags=re.I)   # “ich weiß nicht” names no colour
+def colours(text): return list(dict.fromkeys(_COLOUR[m[0].lower()] for m in re.finditer(r'\b(?:%s)\b' % _CW, _hue(text), re.I)))
 
 
 SHOP = re.compile(r"\b(?:find|get|buy|order|purchase|looking for|need|want|cheapest|best (?:price|deal)|lowest price|where can i (?:get|buy)|shop(?:ping)? for|kauf\w*|günstigste\w*|billigste\w*|bestell\w*|finde|such(?:e|en)?|brauche[nt]?|benötige\w*|möchte|besorg\w*|wo (?:bekomme|kriege|finde|gibt))\b", re.I)
@@ -88,33 +91,159 @@ LEAVE = re.compile(r"\W*(?:(?:ok|okay|no|actually|please|just|thanks?|well)\W+)*
 
 def limits_(text, now, *old):
     """The limits of evidence.py, which reads “bis zu 40 Euro”; “bis 40 Euro” says the same."""
-    return E['limits'](re.sub(r'\bbis (?=(?:[€$£] ?)?\d[\d.,]* ?(?:[€$£]|euro?s?\b|dollars?\b|franken\b|chf\b)|[€$£] ?\d)', 'bis zu ', text, flags=re.I), now, *old)
+    t = re.sub(r'\bbis (?=(?:[€$£] ?)?\d[\d.,]* ?(?:[€$£]|euro?s?\b|dollars?\b|franken\b|chf\b)|[€$£] ?\d)', 'bis zu ', text, flags=re.I); out = E['limits'](t, now, *old)
+    if not any(l['what'] in ('total', 'price') for l in out) and (m := next((m for r in (_SETS, _HAVE, _SPEND) for m in r.finditer(t)), None)) and (x := next(k for k in ('x', 'x2', 'x3') if m.groupdict().get(k))) and (v := E['money'](m[x])):   # “my budget is $300” is a limit too
+        out.insert(0, dict(what='total' if E['TAX'].search(t) and not E['NOTAX'].search(t) else 'price', rule='under' if re.search(r"(?:\bnot\b|n['’]t\b|\bcannot\b|\bnever\b|\bnicht\b|\bkeine\b)[^.,;]*$", t[:m.start(x)], re.I) else 'at most', value=v, words=flat(m[0])))
+    return out
 
 
-def wanted(text, now, limits=None):
-    """What the message says about a thing to buy: a plain dict that can be kept, or None if it names no thing with a price or a model. The words decide only what is written there; whether it is a wish to buy is for the model."""
-    whole = flat(text); t = unnamed(whole); limits = limits_(whole, now) if limits is None else limits; money = next((l for l in limits if l['what'] in ('total', 'price')), None)
+UPPER, LOWER = ('under', 'at most'), ('over', 'at least')
+_TENS = {w: n for ws, n in (('one a an ein eine', 1), ('two zwei', 2), ('three drei', 3), ('four vier', 4), ('five fünf', 5), ('six sechs', 6), ('seven sieben', 7), ('eight acht', 8), ('nine neun', 9), ('ten zehn', 10), ('twelve zwölf', 12), ('fifteen fünfzehn', 15), ('twenty zwanzig', 20), ('thirty dreißig', 30), ('forty vierzig', 40), ('fifty fünfzig', 50), ('sixty sechzig', 60), ('seventy siebzig', 70), ('eighty achtzig', 80), ('ninety neunzig', 90)) for w in ws.split()}
+_TW = '|'.join(sorted(_TENS, key=len, reverse=True)); _SPOKEN = re.compile(r"\b(?:(?P<h>%s)[ -]?(?P<u>hundred|hundert|thousand|tausend)|(?P<u2>hundert|tausend))?(?:(?: and |[ -]|und)?(?P<t>%s)(?:[ -](?P<e>one|two|three|four|five|six|seven|eight|nine))?)?(?= (?P<c>dollars?|euros?|pounds?|bucks|francs?|franken)\b)" % (_TW, _TW), re.I)
+_NUMBER = r'(?:[A-Z]{0,3}[$€£]\s?)?\d[\d.,]*(?:\s?(?:[$€£]|(?:euros?|dollars?|pounds?|franken|eur|usd|gbp|chf)\b))?'
+
+
+def plainly(text):
+    """The message with its amounts as the readers know them: “three hundred dollars” is 300 dollars, and of “between $200 and $280” and “around $300” the upper end is what the person wants to pay at most."""
+    def spoken(m):
+        n = (_TENS[m['h'].lower()] if m['h'] else 1) * (1000 if (m['u'] or m['u2'] or '').lower() in ('thousand', 'tausend') else 100) if m['u'] or m['u2'] else 0
+        n += (_TENS[m['t'].lower()] if m['t'] else 0) + (_TENS[m['e'].lower()] if m['e'] else 0); return str(n) if n > 1 else m[0]
+    t = _SPOKEN.sub(spoken, text); money = lambda *xs: any(re.search(r'[$€£]|[a-z]', x, re.I) for x in xs)
+    t = re.sub(r"\b(?:(?:somewhere |anything )?(?:between|from)|zwischen|von)\s+(%s)\s*(?:and|und|to|bis|-|–)\s*(%s)(?![\w%%])" % (_NUMBER, _NUMBER), lambda m: 'at most ' + m[2] if money(m[1], m[2]) else m[0], t, flags=re.I)
+    t = re.sub(r"(?<![\w-])([$€£]\s?\d[\d.,]*)\s*(?:-|–|to|bis)\s*([$€£]\s?\d[\d.,]*)", lambda m: 'at most ' + m[2], t)
+    return re.sub(r"\b(?:for|spend|pay|at|für|ausgeben)\s+(?:something like |somewhere |rund |so )?(?:around|about|roughly|approximately|circa|ca\.?|etwa|ungefähr|rund)\s+(?=%s)" % _SUM, 'for at most ', t, flags=re.I)
+
+
+def denied(t, m):
+    """Whether the words before a match, or right behind it, speak against it: “no refurbished ones”, “delivered rather than picked up”, “it does not have to be new”. “I don't want to spend much on new ones” is not against new ones."""
+    part = re.split(r"[,;.!?]\s|\bbut (?!for\b)|\baber\b|\bsondern\b", t[:m.start()])[-1]; a = list(_AGAINST.finditer(part))
+    if a and len(part[a[-1].end():].split()) <= 6 and not re.search(r"\d|\b(?:spend|pay|than|more|find|believe|think|know|mind|care|on|for|für|because|weil)\b", re.sub(r"\b(?:look|search|ask|check|suche?n?|frage?n?)\w* (?:for|nach)\b", '', part[a[-1].end():], flags=re.I), re.I) and not _FINE.search(part): return True
+    if re.search(r"\b(?:rather|sooner|prefer\w*|lieber|better|instead)\b.*\b(?:than|als|over|of|to|statt)\b(?:\W+\w+){0,5}\W*$", part, re.I): return True
+    return bool(re.match(r"\s*(?:(?:ones?|is|are|it|ist|sind|really)\s+){0,3}(?:not|\w*n['’]t|nicht|never|nie)\b(?! only\b| nur\b)(?=\s*(?:$|[,.;!?]|\w+ (?:needed|necessary|possible|an option)|needed|necessary|required|possible|wanted|ok|okay|nötig|notwendig|möglich|important|wichtig))", t[m.end():], re.I))
+
+
+def told_(r, t): return any(not denied(t, m) for m in r.finditer(t))   # whether somebody asks for it
+
+
+_FRESHLY = re.compile(r'\b(?:(?:brand[- ])?new|(?:fabrik)?neue?[nrs]?)\b(?! (?:york|jersey|orleans|zealand|hampshire|mexico|year))', re.I)
+_WORN = re.compile(r"(?<!never )(?<!have )(?<!has )(?<!get )\b(?:used(?! (?:to|by|for)\b)|refurbished|renewed|re-?conditioned|pre-?owned|open[- ]box|second[- ]?hand|gebraucht\w*|generalüberholt\w*|b-ware)\b", re.I)
+
+
+def condition(t):
+    """'new', 'any' or '': what the words say about new and used. Who wants none that is refurbished wants a new one."""
+    new, old = list(_FRESHLY.finditer(t)), list(_WORN.finditer(t))
+    if any(not denied(t, m) for m in old) and (not new or re.search(r"\b(?:or|oder|and|und|also|even|auch)\b.{0,14}$", re.split(r'[,;.!?]\s', t[:old[0].start()])[-1], re.I) or re.match(r"\s*(?:ones? )?(?:or|oder) (?:new|neu)|\s*(?:ones? )?(?:is|are|would be|ist|sind|wäre) (?:also |auch )?(?:fine|ok\w*|good|in ordnung)", t[old[0].end():], re.I)): return 'any'
+    if any(not denied(t, m) for m in new) or old and all(denied(t, m) for m in old): return 'new'
+    return 'any' if new else ''
+
+
+_SUM = r'(?:[A-Z]{0,3}[$€£]\s?\d[\d.,]*\d|[$€£]\s?\d|\d[\d.,]*\s?(?:[$€£]|(?:euros?|dollars?|pounds?|franken|eur|usd|gbp|chf)\b))'
+_SETS = re.compile(r"\b(?:limit|budget|ceiling|cap|max(?:imum)?(?: price)?|obergrenze|höchstgrenze|höchstpreis|preisgrenze|grenze)\b[^.\d\n;$€£]{0,24}(?P<x>%s)" % _SUM, re.I)
+_HAVE = re.compile(r"(?P<x>%s)\s*(?:is |are |ist |sind |wäre |as |als )?(?:my |the |mein\w* |die |das )?(?:absolute |upper |obere )?(?:limit|budget|max(?:imum)?|ceiling|obergrenze|grenze)\b" % _SUM, re.I)
+_SPEND = re.compile(r"\b(?:can|could|will|would|want to|able to|willing to|ready to|like to|only|don['’]?t|not|cannot|can['’]?t)\b(?: \w+){0,3}? (?:spend|pay|afford)\b(?: only| about| around)? (?P<x>%s)(?! (?:for|on) (?:shipping|delivery|tax))|\b(?:i|we) (?:only |just )?have (?:only |just )?(?P<x2>%s)|\b(?:ich|wir)\b[^.,;\d]{0,30}?(?P<x3>%s)[^.,;\d]{0,16}?\b(?:ausgeben|zahlen|bezahlen|zur verfügung)\b" % ((_SUM,) * 3), re.I)
+
+
+def every_piece(text, limit):
+    """Whether a limit is meant for each piece and not for all together: “under $300 each”, “je höchstens 300 Euro”."""
+    t = flat(text); i = t.find(limit['words']); a, b = (t[:i], t[i + len(limit['words']):]) if i >= 0 else (t, t)
+    each = r"(?:each|apiece|(?:per|a|the|pro|je|das|für jede[sn]?|for (?:each|every)) ?(?:piece|pair|unit|item|one|stück|paar|teil|exemplar)|pro (?:stück|paar)|for (?:each|every one|one)(?: of (?:them|these))?|je(?:weils)?)"
+    return bool(i >= 0 and (re.match(r"\s*(?:(?:including|incl\.?|with|inkl\.?|inklusive|mit) (?:\w+ ){1,4}?)?%s(?!\w)" % each, b, re.I) or re.search(r"\b(?:each|je(?:weils)?|pro (?:stück|paar)|per (?:piece|pair|unit|item)|apiece)\b[^.,;]{0,24}$", a, re.I)))
+
+
+def sized(want, n):
+    """The wish for n pieces. A limit for each piece becomes one for all of them, since what is compared is the sum."""
+    want['count'] = n
+    if want.get('each') and want['most']: want['most'] = [want['most'][0], want['each'] * n]
+    return want
+
+
+def capped(limits):
+    """The one limit on money that counts: what the person wants to pay at most comes before what they want to pay at least."""
+    m = [l for l in limits if l['what'] in ('total', 'price')]; return next((l for l in m if l['rule'] in UPPER), None) or next(iter(m), None)
+
+
+def wanted(text, now, limits=None, sure=False):
+    """What the message says about a thing to buy: a plain dict that can be kept, or None if it names no thing with a price or a model. The words decide only what is written there; whether it is a wish to buy is for the model.
+    sure: it is known to be one, so it needs neither a price nor a model."""
+    whole = plainly(flat(text)); t = unnamed(whole); limits = limits_(whole, now) if limits is None else limits; money = capped(limits)
     if not SHOP.search(whole): return None
     by = deadline(whole, now); thing, doubt = named(t)
     if not thing and (last := re.search(r'\s(?:kaufen|bestellen|finden|gesucht)\W*$', t, re.I)): thing, doubt = named('kaufe ' + t[:last.start()])   # “Toaster bis 40 Euro kaufen”
     m = models(thing) or models(' '.join(doubt))
-    if not m and not money and not re.search(r'\b(?:cheapest|best (?:price|deal)|lowest price|(?:günstig|billig)ste\w*)\b', t, re.I): return None
-    if not thing or not m and NOTHING.search(thing): return None
+    if not sure and not m and not money and not re.search(r'\b(?:cheapest|best (?:price|deal)|lowest price|(?:günstig|billig)ste\w*)\b', t, re.I): return None
+    if not thing or re.fullmatch(r'(?:the |good |nice |new )*ones?', thing, re.I) or not m and NOTHING.search(thing): return None   # “the cheapest black ones” speaks of a thing that was named before
     orders = re.search(r"\b(?:already|before)\b[^.?!]{0,30}\b(?:order|bought|buy|purchas|have)\w*|\b(?:order(?:ed)?|bought|purchased) (?:a |one|it|them|this)[^.?!]{0,20}\b(?:already|before)\b|\border history\b", t, re.I)
-    return dict(thing=thing, models=m[:3], colour=(colours(COLOURED.sub(' ', t)) or [''])[0], condition='new' if re.search(r'\b(?:(?:brand[- ])?new|(?:fabrik)?neue?[nrs]?)\b(?! (?:york|jersey|orleans|zealand|hampshire|mexico|year))', t, re.I) else 'any' if re.search(r'\b(?:used|refurbished|renewed|open[- ]box|second[- ]hand)\b', t, re.I) else '',
-                seller='authorized' if SELLER.search(t) else '', by=by[0].isoformat() if by[0] else '', day=by[1], most=list(money['value']) if money else None, rule=money['rule'] if money else '', tax=bool(E['TAX'].search(t)) or bool(re.search(r'\bincl\w*\b[^.\n]{0,24}\btax', t, re.I)), shipping=bool(SHIPPING.search(t)),
-                ways=[w for w, r in (('delivery', FOR_ME), ('pickup', PICKUP)) if r.search(t)] or ['delivery'], address=bool(SAVED.search(t)), member=bool(re.search(r'\b(?:member(?:ship)?|loyalty|student|my) (?:discount|price|pricing|deal|rate)s?\b', t, re.I)), orders=bool(orders),
-                tab=bool(re.search(r'\b(?:store |shop |this |the |my )?tab\b[^.?!]{0,30}\bshar|\bshar\w*\b[^.?!]{0,30}\btab\b', t, re.I)), doubt=doubt, prepare=bool(re.search(r'\b(?:prepare|set up|put together|ready|place|make) (?:the |an? |my )?(?:best )?(?:\w+ )?(?:order|cart|basket|checkout)\b|\b(?:order|buy) (?:it|one|them|a pair)\b', t, re.I)), count=count(t))
+    many, clear = pieces(whole, thing)
+    return sized(dict(thing=thing, models=m[:3], colour=(hues(whole)[0] or [''])[0], condition=condition(t), against=hues(whole)[1],
+                seller='authorized' if told_(SELLER, t) else '', by=by[0].isoformat() if by[0] else '', day=by[1], most=list(money['value']) if money else None, rule=money['rule'] if money else '', tax=bool(E['TAX'].search(t)) or bool(re.search(r'\bincl\w*\b[^.\n]{0,24}\btax', t, re.I)), shipping=bool(SHIPPING.search(t)),
+                ways=[w for w, r in (('delivery', FOR_ME), ('pickup', PICKUP)) if told_(r, t)] or ['delivery'], address=bool(SAVED.search(t)), member=bool(re.search(r'\b(?:member(?:ship)?|loyalty|student|my) (?:discount|price|pricing|deal|rate)s?\b|\bmitglied(?:er|s|schafts)?(?:preis|rabatt|vorteil)\w*', t, re.I)), orders=bool(orders),
+                tab=told_(re.compile(r'\b(?:store |shop |this |the |my )?tab\b[^.?!]{0,30}\bshar|\bshar\w*\b[^.?!]{0,30}\btab\b', re.I), t), doubt=doubt, prepare=bool(re.search(r'\b(?:prepare|set up|put together|ready|place|make) (?:the |an? |my )?(?:best )?(?:\w+ )?(?:order|cart|basket|checkout)\b|\b(?:order|buy) (?:it|one|them|a pair)\b|\bbereite?\b(?![^.?!]*\b(?:kein\w*|nicht)\b)[^.?!]{0,30}\b(?:bestellung|warenkorb|einkauf)\b[^.?!]{0,12}\bvor\b|\b(?:bestellung|warenkorb)(?: bitte)? (?:vorbereiten|fertig ?machen)\b(?! nicht)|\b(?:bestell|kauf)e? (?:es|sie|ihn|eins|eine|einen)\b', t, re.I)), each=money['value'][1] if money and every_piece(whole, money) else 0, asked=0 if clear else many), many if clear else 1)
 
 
-def count(t):
-    m = re.search(r'\b(two|three|four|five|six|[2-9]|1\d) (?:pairs?|pieces?|units?|copies|sets?|boxes|packs|bags|bottles|cans|of (?:them|these|those))\b', t, re.I)
-    return (dict(two=2, three=3, four=4, five=5, six=6).get(m[1].lower()) or int(m[1])) if m else 1
+_MANY = {w: n for n, ws in enumerate(('one ein eine einen eins', 'two zwei', 'three drei', 'four vier', 'five fünf', 'six sechs', 'seven sieben', 'eight acht', 'nine neun', 'ten zehn', 'eleven elf', 'twelve zwölf'), 1) for w in ws.split()} | {'a dozen': 12, 'ein dutzend': 12, 'a couple of': 2, 'a couple': 2}
+_N = r'(?P<n>%s|\d{1,3})' % '|'.join(sorted(_MANY, key=len, reverse=True))
+_EACHES = r"(?:pairs|pair|pieces?|pcs|units?|copies|sets|boxes|packs|packets|bags|bottles|cans|jars|rolls|tubes|cartons|stück|stk|paar|packungen|flaschen|dosen|tüten|beutel|gläser|rollen|exemplare|of (?:them|these|those|it|each)|davon)"
+_COUNTED = re.compile(r"(?<![\w.,/$€£-])%s (?:(?:%s|new|neue[nrs]?|identical|more|weitere|x|×) )?%s\b" % (_N, _CW, _EACHES), re.I)
+_TIMES = re.compile(r"(?<![\w.,/$€£-])(?P<n>\d{1,3}) ?(?:x|×)(?= \D)|(?<=[\w)] )(?:x|×) ?(?P<n2>\d{1,3})(?![\w.,/-]*\w)|\b(?:qty|quantity|menge|anzahl|stückzahl)\b\W{0,3}(?:of |is |von )?(?P<n3>\d{1,3})\b")
+_BUYS_N = re.compile(r"\b(?:buy|get|order|purchase|find|need|want|looking for|like|take|kauf\w*|bestell\w*|besorg\w*|brauche\w*|benötige\w*|möchte\w*|hätte\w*|such\w*|finde\w*|will)\b(?: (?:me|us|myself|mir|uns|ich|wir|gerne?|bitte|please|for me|also|auch))*(?: the| die)? %s(?P<x> ?[x×])? (?P<rest>[^,.;?!]+)" % _N, re.I)
+_BOTH = re.compile(r"\bone for [^,.;]{2,30}?(?:,| and|,? and) (?:one|another|a second one) for\b|\b(?:eins|eine[ns]?) für [^,.;]{2,30}? und (?:eins|eine[ns]?|noch eins) für\b", re.I)
+
+
+def pieces(text, thing=''):
+    """(how many are wanted, whether that is sure). A number can belong to the name of a thing, as in “2 slice toaster”, or to a pack: where the words do not settle it, it is not sure and the person is asked."""
+    t = flat(text); value = lambda w: int(w) if w.isdigit() else _MANY[w.lower()]; found = []
+    for m in _COUNTED.finditer(t):
+        if not re.search(r'\b(?:pack|box|set|case|bag|pair|bundle|karton|packung|paar)s? (?:of|mit|von|à) $', t[:m.start()], re.I) and not re.search(r'\bpair$', m[0], re.I) and value(m['n']) != 1: found.append((value(m['n']), True))
+    found += [(int(m['n'] or m['n2'] or m['n3']), True) for m in _TIMES.finditer(t)]
+    if _BOTH.search(t): found.append((2, True))
+    if not found and (m := _BUYS_N.search(t)) and value(m['n']) != 1:
+        n, ws = value(m['n']), m['rest'].split(); low = [w.casefold().strip("'’") for w in ws]; first = low[0]
+        if m['x']: found.append((n, True))
+        elif UNITLIKE.fullmatch('1' + first) or re.match(r'(?:hours?|days?|weeks?|minutes?|tage?n?|wochen?|stunden?|%|percent|prozent|dollars?|euros?|pounds?|[$€£]|inch\w*|in[- ]\d|star|people|persons?|personen|years?|jahre?\w*|cheapest|best|offers?|shops?|stores?|deals?|options?|prices?|angebote?|optionen)$|\W', first): found += [(n, False)] if first in ('cheapest', 'best') else []
+        else:
+            own = {w.casefold() for w in thing.split()}; k = next((i for i, w in enumerate(low[:6]) if _root(w) in _KINDROOTS or w == 'of'), None); plural = k is not None and bool(re.search(r's$', low[k])) and not re.search(r'(?:ss|glasses)$', low[k])
+            clear = first in BRANDS or first in _COLOUR or bool(models(ws[0])) or re.fullmatch(r'new|neue[nrs]?|used|gebrauchte\w*|of|identical|gleiche|more|weitere', first) or plural or not m['n'].isdigit() and m['n'].islower() and k == 0
+            found.append((n, bool(clear)))
+    if not found and (m := re.search(r"\b(?:for|für) (?P<n>two|three|four|zwei|drei|vier|[2-9])(?=\s*(?:$|[,.;!]))", t, re.I)): found.append((value(m['n']), False))
+    ns = {n for n, _ in found if n}
+    return (1, True) if not ns else (max(ns), len(ns) == 1 and any(ok for _, ok in found))
+
+
+def count(t): return pieces(t)[0]
+
+
+# ---- which colour a message wishes for
+_NAMEISH = r"(?:(?:%s)(?: (?:%s))?)" % (r"[A-ZÄÖÜ][\w'’-]+", r"[A-ZÄÖÜ][\w'’-]+")
+_VERBS_ = r"(?:send|ship|deliver|mail|post|bring|give|hand|address|schick\w*|send\w*|liefer\w*|verschick\w*|adressier\w*)"
+_AGAINST = re.compile(r"(?:\b(?:not|never|without|no|except|other than|instead of|rather than|anything but|everything but|all but|any(?: colou?r| one)? but|avoid|hate|dislike|forget|skip|drop|exclude|leave out|lose|vergiss|nicht|nichts|kein\w*|ohne|außer|statt|anstatt|anstelle|weder|nie)\b|n['’]t\b|\b(?:dont|cant|wont)\b)", re.I)
+_FINE = re.compile(r"\b(?:why not|why don['’]?t|warum nicht|wieso nicht|not only|nicht nur|don['’]?t (?:mind|care)|not? (?:mind|problem)|nichts (?:gegen|dagegen)|can['’]?t you|don['’]?t you|isn['’]?t there|aren['’]?t there|couldn['’]?t you|haven['’]?t you|not sure (?:about|if|whether))\b", re.I)
+_UNLIKED = re.compile(r"\s*(?:(?:ones?|colou?r|version|pair|is|are|was|ist|sind|will|möchte|mag|gefällt|do|does|would|farbe|looks?|sieht|ich|mir|i)\s+){0,5}(?:not|\w*n['’]t|nicht|never|nie|ugly|awful|too|zu|hässlich|out)\b", re.I)
+
+
+def hues(text):
+    """(the colours that a message wishes for, those that it speaks against). Rose, Mrs Brown, 14 Green Lane, Silver Audio and a gold card are no colours, and “not the silver one” is no wish for silver."""
+    t = _hue(text)
+    for r in (STREET, ROAD): t = r.sub(' ¦ ', t)
+    t = re.sub(r"\b(?:gold|silver|platinum|black|green|red|white|blue) (?:cards?|member\w*|friday|status|light|label|week|deals?)\b|\b(?:visa|amex|mastercard) (?:gold|platinum|black)\b", ' ¦ ', t, flags=re.I)
+    t = re.sub(r"(?i:\b(?:my|our|her|his|mein\w*|unser\w*)\s+)?(?i:\b%s)(?:'s|’s)?\s+(?:%s|(?i:rose|rosa|violet|ivory|brown|gray|grey)\b)" % (KIN, _NAMEISH), ' ¦ ', t)
+    t = re.sub(r"(?i:\b%s\b)[^.;!?]*?(?i:\b(?:to|an|nach|zu|für|for)\b)\s+(?!(?i:me|us|mir|uns)\b)(?:(?!(?i:in|and|und|but|aber|by|bis)\b)[^,.;!?\s]+\s*)+" % _VERBS_, ' ¦ ', t)
+    t = re.sub(r"(?i:\b(?:from|at|by|von|bei|for|to|für|an|named|called|namens)\b)\s+(?i:the\s+)?%s" % _NAMEISH, lambda m: m[0] if re.search(r'(?i:\b(?:für|an|von|bei)\b)', m[0]) and not re.search(r'\b(?:Rose|Rosa|Violet|Brown|Braun|Gold|Grün|Weiß|Schwarz|Roth?)\b', m[0]) else ' ¦ ', t)
+    t = re.sub(r"\b[A-Z][a-z]+(?= (?:freut|meint|likes?|wants?|said|says|prefers?|told|asked|needs?|loves?|möchte|will|mag|sagt|wünscht)\b)", ' ¦ ', t)
+    yes, no = [], []
+    for part in re.split(r"[,;.!?¦]\s*|\s[-–—]\s|\b(?:(?<!anything )(?<!everything )(?<!all )(?<!any )(?<!any one )(?<!any colour )(?<!any color )but|aber|sondern|however|take|give me|show me|nimm|lieber|prefer|i want|i['’]d like|dafür)\b", t, flags=re.I):
+        for m in re.finditer(r'\b(?:(?:%s) )?(?P<c>%s)\b' % (_CW, _CW), part, re.I):   # “midnight blue” is a blue
+            ahead, behind = part[:m.start()], part[m.end():]; c = _COLOUR[m['c'].lower()]; a = list(_AGAINST.finditer(ahead))
+            near_ = a and not (re.fullmatch(r'instead of|rather than|statt|anstatt|anstelle|except|außer', a[-1][0], re.I) and re.search(r'\b(?:%s)\b' % _CW, ahead[a[-1].end():], re.I))
+            against = bool(near_ and not _FINE.search(ahead) or _UNLIKED.match(behind) and not _FINE.search(part)); (no if against else yes).append(c)
+    yes, no = list(dict.fromkeys(yes)), list(dict.fromkeys(no)); return [c for c in yes if c not in no], no
+
+
+_NOT_THERE = re.compile(r"\b(?:return\w*|refund\w*|exchang\w*|cancel\w*|send (?:it|them) back|give (?:it|them) back|pay|paid|valid|expire\w*|sale|warranty|rückgabe\w*|zurück\w*|umtausch\w*|widerruf\w*|stornier\w*|bezahl\w*|gültig|garantie)\b", re.I)   # “return it by January 31” is no day on which it has to be there
 
 
 def deadline(t, now):
     """(date, the words) of “by Friday”, “before 12 January”; (None, '') if no day is named."""
-    m = re.search(r'\b(by|before|until|no later than|not after|bis|vor)\s+((?:the )?(?:end of )?(?:this |on )?[^.,;?!]{3,26})', t, re.I)
+    m = next((m for m in re.finditer(r'\b(by|before|until|no later than|not after|bis|vor)\s+((?:the )?(?:end of )?(?:this |on )?[^.,;?!]{3,26})', t, re.I) if not _NOT_THERE.search(re.split(r'[.,;?!]\s', t[:m.start()])[-1]) and not re.match(r'[^.,;?!]{0,40}\b(?:zurück\w*|umtausch\w*|widerruf\w*|stornier\w*|return|bezahl\w*)\b', t[m.end(1):], re.I)), None)
     if not m or re.match(r'(?:the )?end of', m[2]): return None, ''
     d, _ = day(m[2], now)
     if not d: return None, ''
@@ -173,7 +302,7 @@ def named(t):
     for g in LEAD.finditer(t):
         verb = (g['v'] or '').casefold(); firm = bool(re.fullmatch(r'cheapest|.*\b(?:on|of)|günstigste\w*|billigste\w*', verb)); kept, rest = [], t[g.end():]
         for w in rest.split():   # up to where another thought begins
-            if not kept and re.fullmatch(r'my|mein\w*|our|unser\w*', w, re.I): kept.append(w); continue
+            if not kept and re.fullmatch(r'my|mein\w*|our|unser\w*|an', w, re.I): kept.append(w); continue
             if (c := CUT.search(w if re.fullmatch(r'\W*[\w/]+\W*', w) else re.sub(r"(?<=\w)[-'’/](?=\w)", '', w))) and (c[0].strip().casefold() != 'to'):
                 if c.start(): kept.append(w[:c.start()] if not re.search(r"[-'’/]", w) else w.rstrip('.,;:?!)"'))
                 break
@@ -422,6 +551,23 @@ def priced(l, m, above):
     return out
 
 
+_FEW = r'(?:[2-9]|[1-9]\d|two|three|four|five|six|ten|twelve|zwei|drei|vier|fünf|sechs|zehn|zwölf)'
+_PARTS_BEFORE = re.compile(r'(?<![\w.,$€£-])%s\s*(?:[x×]|times|mal|at|of|à|zu(?: je)?|(?:(?:easy|equal|monthly|interest[- ]free|gleiche|zinsfreie)\s+)*(?:payments?|parts?|instal\w+|raten|zahlungen)(?: (?:of|at|von|zu|à))?)\s*(?:just |only |nur |je )?$' % _FEW, re.I)
+_PARTS_AFTER = re.compile(r"\s*(?:each\s*|je\s*)?(?:[x×]|times|mal)\s*%s\b(?!\s*(?:cm|mm|m|in|inch|gb|tb|kg|g|ml|l|pack|pairs?|paar|stück)\b)|\W{0,3}(?:for|over|in|für|über|auf|during)?\s*%s[ -]?(?:(?:monthly|equal|easy|interest[- ]free|zinsfreie|monatliche)\s+)*(?:mo(?:nth)?s?\b\.?|monate?n?\b|payments?\b|instal\w+|raten\b|zahlungen\b)(?!\s*(?:limited |full |manufacturer['’]?s? )?(?:warrant|garant|gewähr|guarant|return|rückgabe|refund|battery|support|cover|protection|money|free|subscription|supply|old))" % (_FEW, _FEW), re.I)
+_UNITS = r"(?:fl\.? ?oz|oz|ounces?|lbs?|pounds?|kg|kilo(?:gramm|gram)?s?|g|gr|grams?|gramm|mg|l|lit(?:er|re)s?|ml|cl|dl|m|met(?:er|re)s?|lfm|cm|ft|feet|foot|yd|yards?|sq\.? ?(?:ft|m)|m²|m2|qm|m³|count|ct|sheets?|blatt|loads?|wash(?:es)?|wäschen?|waschladung(?:en)?|wl|tabs?|tablets?|tabletten?|capsules?|kapseln?|pods?|rolls?|rollen?|servings?|portion(?:en)?|cups?|tassen?|uses?|anwendung(?:en)?|pages?|seiten?|wipes?|tücher|tuch|diapers?|windeln?|gallons?|gal|pints?|pt|quarts?|qt|wh|kwh|mah|gb|tb)"
+_BY_UNIT = re.compile(r"\s*(?:/|per\b|je\b|pro\b|a\b|=)\s*(?:\d[\d.,]*\s?)?%s(?![\w])" % _UNITS, re.I)
+_UNIT_BEFORE = re.compile(r"(?:\d[\d.,]*\s?%s\s*=|\b(?:per|pro|je)\s*(?:\d[\d.,]*\s?)?%s\s*[:=–-]?)\s*$" % (_UNITS, _UNITS), re.I)
+_BY_PIECE = re.compile(r"\s*(?:/|per\b|je\b|pro\b)\s*(?:\d+\s?)?(?:pieces?|pcs?|stk|stück|items?|units?|ea|each|pairs?|paar|st)(?![\w])", re.I)
+
+
+def share(l, w, above, below):
+    """What an amount in a line is only a share of: 'part' of a price that is paid in parts (“4 x $62.25”), 'unit' for a measure (“$0.51 / oz”), 'piece' (“0,40 € / Stück”), or ''. above and below: the lines beside it, '' if they are none of its own."""
+    i = l.find(w); a, b = l[:i], l[i + len(w):]; bare = not re.search(r'[^\W\d_]', b); next_ = below if bare else ''
+    if _PARTS_BEFORE.search(above + ' ' + a if not a.strip() else a) or _PARTS_AFTER.match(b) or next_ and _PARTS_AFTER.match(' ' + next_) and not re.match(r'\s*%s' % _FEW, next_, re.I): return 'part'
+    if _BY_UNIT.match(b) or _UNIT_BEFORE.search(above + ' ' + a if not a.strip() else a) or next_ and _BY_UNIT.match(next_): return 'unit'
+    return 'piece' if _BY_PIECE.match(b) or next_ and _BY_PIECE.match(next_) else ''
+
+
 def sorted_(label, left, line, own, want, around, title):
     """What an amount is, by the words that belong to it: 'price', 'bare' (a figure without words), 'net' … Only words that are known to belong to the price of this thing make it one; everything else is something else.
     own: whether the words stand on the same line. around: the line above. title: of the page."""
@@ -436,7 +582,7 @@ def sorted_(label, left, line, own, want, around, title):
     if MEMBER.search(x): return 'memberoff' if SAVES.search(re.sub(r'member\w* (?:price|pay)\w*', '', x, flags=re.I)) else 'member'
     if JOINS.search(x): return 'join'
     if TOTAL.match(x): return 'total'
-    if TAXES.match(x) and not (re.match(r'\W*(?:incl|inkl|excl|exkl|plus|zzgl)', x, re.I) and re.search(r'\w', x) and not re.search(r'[^\W\d_]{2}', left)): return 'taxin' if re.search(r'\b(?:included|incl\w*|inkl\w*|enth\w*|contains?|davon|of which)\b', x, re.I) else 'tax'
+    if TAXES.match(x) and not ((re.match(r'\W*(?:incl|inkl|excl|exkl|plus|zzgl)', x, re.I) or re.match(r'[^\w+]*\+', x) and '+' not in left) and re.search(r'\w', x) and not re.search(r'[^\W\d_]{2}', left)): return 'taxin' if re.search(r'\b(?:included|incl\w*|inkl\w*|enth\w*|contains?|davon|of which)\b', x, re.I) else 'tax'
     y = FREESHIP.sub(' ', x) if not CONDITIONAL.search(x) else x; y = TAXWORD.sub(' ', y); y = re.sub(r'\b(?:one[- ]time (?:purchase|payment|order)|(?:without|no) trade-?in|einmalkauf)\b', ' price ', y, flags=re.I)
     if SHIPS.search(y) or FAST.search(y): return 'other' if RETURNS.search(y) or CONDITIONAL.search(y) else 'shipping'
     if FEE.search(y): return 'other' if RETURNS.search(line) or re.search(r'\b(?:late|cancel\w*|no)\b', y, re.I) else 'fee'
@@ -468,6 +614,9 @@ _CORE = re.compile(r'\b(?:subscri\w*|member\w*|trial|renew\w*|auto\w*|recurring|
 def recurs(l):
     """Whether a line speaks of something that is charged or sent again, or of joining something: with a price or without one. A price paid in parts is not that, and a letter with news neither."""
     return bool((AGAIN.search(l) or JOINS.search(l)) and not (INSTAL.search(l) and not _CORE.search(l)) and not NO_AGAIN.search(l) and not re.search(r'\bcancel\w*\b[^.;]{0,30}\b(?:before|until) (?:it|your order|the order|dispatch|shipping|shipment)\b', l, re.I))
+
+
+feekind = lambda q: {re.sub(r'\W', '', w).casefold() for w in re.findall(r'\b(?:handling|service|recycling|environmental|eco|import|processing|small[- ]order|regulatory)\b', q, re.I)}
 
 
 def both(a, b): return '“%s” and “%s”' % (hide(a)[:60], hide(b)[:60])
@@ -519,8 +668,8 @@ def read(text, title, want, now, host='', url='', page=None):
         if f := freefrom(l, home): out.setdefault('freefrom', dict(v=f[0], over=f[1], q=hide(l))); m = [x for x in m if x[:2] != f[0]]
         for v, label, left, up in priced(l, m, above) if m else ():
             if up and top_ is not None and not (want['colour'] and (cs := colours(above)) and want['colour'] not in cs) and not SHIPS.search(left[len(above):]): label = left = ''   # the figure under the name of the thing: the name is not what it is about
-            q = above + ' ' + l if up else l; tail = below if re.match(r'\W*(?:/|per |a |every |pro |im )\s*(?:mo\b|month|week|year|monat)|\W*(?:monthly|monatlich)\b', below, re.I) else ''; k = 'part' if tail else sorted_(label, left, l, not up, want, above, title); mark = '' if untaxed(below) and len(below) < 40 else None
-            w = next(w for c, x, w in m if (c, x) == v)
+            w = next(w for c, x, w in m if (c, x) == v); is_ = share(l, w, above if n and not moneys(above) else '', below)
+            q = above + ' ' + l if up else l; tail = below if re.match(r'\W*(?:/|per |a |every |pro |im )\s*(?:mo\b|month|week|year|monat)|\W*(?:monthly|monatlich)\b', below, re.I) else ''; k = is_ if is_ in ('part', 'unit') else 'part' if tail else sorted_(label, left, l, not up, want, above, title); mark = '' if untaxed(below) and len(below) < 40 else None
             if k == 'again': out['extras'].append(dict(kind='again', v=v, q=hide(q), put=bool(PUT_IN.search(l)) and not NO_AGAIN.search(l)))
             elif k in ('plan', 'join'): out['extras'].append(dict(kind=k, v=v, q=hide(q), put=bool(PUT_IN.search(l + ' ' + (above if up else '')))))
             elif k in ('member', 'memberoff'):
@@ -532,10 +681,10 @@ def read(text, title, want, now, host='', url='', page=None):
             elif k in ('tax', 'fee'): states[k].append((v, q))
             elif k == 'taxin': out['taxin'] = hide(q)
             elif k == 'shipping': way(label if up else l, n, cost=v, cq=q)
-            elif k in ('price', 'bare', 'from', 'regular') and v[1]:
+            elif k in ('price', 'bare', 'from', 'regular', 'unit') and v[1]:
                 digits = re.sub(r'\D', '', w); lost = PLACES.get(v[0], 2) == 2 and (digits == max(re.findall(r'\d+', w), key=len) and (len(digits) > 4 or len(digits) == 4 and decimals and k != 'from') or bool(re.fullmatch(r'[$£]\s?\d{1,3}(?: \d{3})+', w)))   # raised cents run into the figure
                 if lost and (v[0], v[1] // 100) in every: continue
-                sums.append(dict(k='lost' if lost else k, v=v, q=q, n=n, net=untaxed(l) or mark == '', gross=bool(E['TAX'].search(l) or E['TAX'].search(below)), colour=colours(label)))
+                sums.append(dict(k='lost' if lost else k, piece=is_ == 'piece', v=v, q=q, n=n, net=untaxed(l) or mark == '', gross=bool(E['TAX'].search(l) or E['TAX'].search(below)), colour=colours(label)))
                 if FREESHIP.search(l) and not CONDITIONAL.search(l): way(l, n, cost=(v[0], 0), cq=l)
         if re.search(r'\bprices?\b[^.]{0,20}', l, re.I) and not m: out.update({'taxin': l} if E['TAX'].search(l) else {'taxout': l} if untaxed(l) else {})
         if not m:
@@ -569,7 +718,9 @@ def read(text, title, want, now, host='', url='', page=None):
             if not (want['colour'] and cs and want['colour'] not in cs or any(k in own and x[0] not in own[k] for k, x in ask.items())): states['stock'].append((not GONE.search(l), l, bool(want['colour'] and want['colour'] in cs and not models(l))))
         if RETURNS.search(l) and len(l) < 220 and (re.search(r'\d+ ?-?(?:days?|tage)|\bfree\b|\bfinal\b|\bno\b|\bfee\b', l, re.I)): put('returns', hide(l)[:160], l)
     # which of the amounts is the price
-    pick = lambda *ks: [s for s in sums if s['k'] in ks]; strong, plain = pick('price'), pick('bare'); full = [s for s in strong + plain if not s['net']]
+    pick = lambda *ks: [s for s in sums if s['k'] in ks]; strong, plain = pick('price'), pick('bare')
+    if any(not s['piece'] for s in strong + plain): strong, plain = [s for s in strong if not s['piece']], [s for s in plain if not s['piece']]   # what one of a pack costs
+    full = [s for s in strong + plain if not s['net']]
     if any(s['net'] for s in strong + plain) and full and not {s['v'] for s in full} & {s['v'] for s in strong + plain if s['net']}: strong, plain = [s for s in strong if not s['net']], [s for s in plain if not s['net']]
     if len(gross := {s['v'] for s in strong + plain if s['gross']}) == 1 and len({s['v'] for s in strong}) > 1: strong = [s for s in strong if s['v'] in gross]
     if want['colour'] and any(want['colour'] in s['colour'] for s in strong + plain): strong = [s for s in strong + plain if want['colour'] in s['colour']]; plain = []; states['colour'].append(([want['colour']], strong[0]['q']))
@@ -579,7 +730,7 @@ def read(text, title, want, now, host='', url='', page=None):
     if lost := pick('lost'): out['unclear'] = 'how “%s” is meant' % hide(lost[0]['q'])[:60] if not seen else 'which of its prices counts'
     elif len(seen) > 1: out['unclear'] = 'which of its prices counts, %s' % ' or '.join(said(v) for v in seen[:3])
     elif best: put('price', best['v'], best['q']); out['net'] = best['net'] or any(s['net'] and s['v'] == best['v'] for s in sums)
-    elif from_ := pick('from'): out['unclear'] = 'its price: the page only says “%s”' % hide(from_[0]['q'])[:60]
+    elif from_ := pick('from') or pick('unit'): out['unclear'] = 'its price: the page only says “%s”' % hide(from_[0]['q'])[:60]
     one = lambda k: list(dict.fromkeys(x[0] for x in states[k]))
     if len(one('total')) == 1:
         v, q, whole = states['total'][0]
@@ -588,7 +739,7 @@ def read(text, title, want, now, host='', url='', page=None):
     elif one('total'): out['torn']['total'] = both(states['total'][0][1], states['total'][-1][1])
     if len(one('tax')) == 1: put('tax', *states['tax'][0])
     elif one('tax'): out['torn']['tax'] = both(states['tax'][0][1], next(q for v, q in states['tax'] if v != states['tax'][0][0]))
-    if fees := list(dict.fromkeys(states['fee'])): put('fee', *fees[0]); out['fees'] = [dict(v=v, q=hide(q)) for v, q in fees]
+    if fees := list(dict.fromkeys(states['fee'])): put('fee', *fees[0]); out['fees'] = [dict(v=v, q=hide(q)) for n, (v, q) in enumerate(fees) if not any(v == x and (not feekind(q) or not feekind(y) or feekind(q) == feekind(y)) for x, y in fees[:n])]   # one fee that is named in two sentences is one
     for k in ('condition', 'right'):
         if k == 'condition' and (OLD.search(title) or OLD.search(top)): states[k].insert(0, ('not new', title if OLD.search(title) else top))
         if len(one(k)) == 1: put(k, *states[k][0])
@@ -853,9 +1004,14 @@ def cost(o, want, member=False):
     if member and not mine and o.get('memberoff') and price and o['memberoff']['v'][0] == price['v'][0]: mine = dict(v=(price['v'][0], price['v'][1] - o['memberoff']['v'][1]), q=o['memberoff']['q'])
     if member and not mine: return dict(out, open=['no member price is shown'])
     if o.get('total') and (not member or not price) and not (many > 1 and price):   # the shop has added it up itself
-        out['total'] = tuple(o['total']['v']); out['parts'] = [(out['total'], 'the total of the shop')]
-        if not (o['total'].get('parts') or E['TAX'].search(o['total']['q'])): out['open'].append('whether tax is in it')
-        if many > 1: out['open'].append('whether its total is for %d' % many)
+        t = o['total']; out['total'] = tuple(t['v']); out['parts'] = [(out['total'], 'the total of the shop')]; known = cost(dict(o, total=None), want) if price and not t.get('whole') else None
+        if known and known['total'] and known['total'][0] == out['total'][0] and (known['total'][1] >= out['total'][1] or tuple(price['v']) == out['total']): return known   # a “total” that is no more than the price and what else the page names has nothing more in it
+        if not (t.get('parts') or E['TAX'].search(t['q'])): out['open'].append('whether tax is in it')
+        if not known and not t.get('whole'):
+            s_ = o.get('shipping')
+            if 'delivery' in want['ways'] and s_ and s_['v'][1] and not SHIPS.search(t['q']): out['open'].append('whether delivery is in it')
+            if o.get('taxout') and not E['TAX'].search(t['q']): out['open'].append('the tax')
+        if many > 1 and t.get('n') != many: out['open'].append('whether its total is for %d' % many)
         return out
     base = mine or price
     if not base: return dict(out, open=[o.get('unclear') or 'its price is not shown'])
@@ -880,12 +1036,20 @@ def cost(o, want, member=False):
     elif outside or cur not in ('EUR', 'GBP') or torn.get('tax'): out['open'].append('the tax')
     if torn.get('total'): out['open'].append('which of its totals counts')
     out['total'] = (cur, n); out['net'] = outside and not t
-    if mine and t and price and tuple(mine['v']) != tuple(price['v']): out['most'] = True   # the tax beside the public price: with the lower price it can only be less
+    if t and (t.get('most') or mine and price and tuple(mine['v']) != tuple(price['v'])): out['most'] = True   # the tax beside the public price: with the lower price it can only be less
     return out
+
+
+def away(o, want):
+    """Whether an offer is of a shop that the person ruled out, or of none of those that they want."""
+    k = lambda x: re.sub(r'\W+', '', str(x)).casefold(); own = k(o.get('name', '')) + ' ' + k(re.sub(r'^\w+://([^/]*).*', r'\1', o.get('url', ''))); has = lambda ns: any(k(n) and k(n) in own for n in ns)
+    return has(want.get('noshop') or ()) or bool(want.get('only')) and not has(want['only'])
 
 
 def judged(o, want, now, member=False):
     """The offer against each requirement: dict(state 'fits' | 'open' | 'no', no {requirement: words}, open [words], cost, way). A requirement that the person did not name is not there."""
+    if len(want['ways']) > 1 and o.get('pickup') and o['matches']:   # each way with its own cost and day: who picks it up does not pay for sending it
+        return min((dict(judged(o, dict(want, ways=[w]), now, member), way=w) for w in want['ways']), key=lambda j: (('fits', 'open', 'no').index(j['state']), len(j['no']), j['cost']['total'][1] if j['cost']['total'] else 1 << 60, len(j['open'])))
     o = chosen(o, want); no, open_, unsaid = {}, [], False; c = cost(o, want, member); torn = o.get('torn') or {}
     if o['matches'] is False: no['model'] = o['why']
     elif o['matches'] is None: open_.append(o['why'])
@@ -894,6 +1058,12 @@ def judged(o, want, now, member=False):
         if not cs: open_.append('the page does not say which colour it is')
         elif want['colour'] not in cs: no['colour'] = 'it is %s, not %s' % (cs[0], want['colour'])
         elif len(cs) > 1: open_.append('the page shows several colours and not which one the price is for')
+    elif want.get('against'):   # “any colour except black”
+        cs = (o.get('colour') or {}).get('v') or []; bad = [c_ for c_ in cs if c_ in want['against']]
+        if not cs: open_.append('the page does not say which colour it is')
+        elif len(bad) == len(cs): no['colour'] = 'it is %s, and you do not want that' % cs[0]
+        elif bad: open_.append('the page shows several colours and not which one the price is for')
+    if away(o, want): no['shop'] = 'you do not want it from there'
     if want['condition'] == 'new':
         v = (o.get('condition') or {}).get('v')
         if v == 'not new': no['condition'] = 'it is not new: “%s”' % o['condition']['q'][:80]
@@ -954,7 +1124,7 @@ def change(rows, want):
     for r in rows:
         if len(r['no']) != 1 or r['open']: continue   # not with something that is unknown besides
         (what, why), = r['no'].items(); total = r['cost']['total']
-        if what in ('model', 'stock') or not total: continue
+        if what in ('model', 'stock', 'shop') or not total: continue
         where = '%s has it for %s' % (r['offer']['name'], said(total))
         if what == 'cost': over = total[1] - want['most'][1]; text, size = ('your limit would have to be %s' % (('more than ' if want['rule'] == 'under' else 'at least ') + said(total)) if over else 'your limit would have to include %s itself' % said(total)) + ': ' + where, over
         elif what == 'day': d = (r['offer'].get('arrives' if r['way'] == 'delivery' else 'pickup') or {}).get('v'); text, size = 'you would have to wait until %s: %s' % (nice(d), where), (datetime.date.fromisoformat(d) - datetime.date.fromisoformat(want['by'])).days
@@ -967,20 +1137,122 @@ def change(rows, want):
 
 
 # ---- the next message
+# ---- the next message
+_ALIAS = {'kopfhörer': 'headphone', 'headset': 'headphone', 'earphone': 'headphone', 'ohrhörer': 'earbud', 'wasserkocher': 'kettle', 'lautsprecher': 'speaker', 'fernseher': 'tv', 'television': 'tv', 'ladegerät': 'charger', 'schuhe': 'shoe', 'uhr': 'watch', 'drucker': 'printer', 'tastatur': 'keyboard', 'maus': 'mouse', 'hülle': 'case', 'kabel': 'cable'}
+_root = lambda w: (lambda x: _ALIAS.get(x, _ALIAS.get(x.rstrip('s'), x.rstrip('s'))))(w.casefold().strip(".,'’"))
+_FILL = {_root(w) for w in """one ones it them they this that these those same cheaper cheapest better best nicer nice good great something anything thing things etwas was günstigeres billigeres günstiger billiger günstigere billigere besseres schöneres offer offers deal deals price prices shop shops store stores seller sellers pay spend buy get order also too another other others
+    andere anderen anderer anderes sie es das der die dies diese dieses dieser welche welches eins einen eine ein pair pairs paar free shipping delivery versand lieferung höchstens maximal euro euros dollar dollars ausgeben zahlen bezahlen limit budget mehr more less weniger bitte please noch auch any some new used neu neue neues neuen gebraucht model colour color size version delivered ship fast faster schneller schnell quickly
+    now jetzt then dann really actually instead maybe perhaps only just nur lieber gern gerne again wieder total sum maximum minimum day days days week tax included including results alternatives alternative options option angebot angebote preis preise laden läden händler farbe größe same selbe gleiche gleichen dieselben tomorrow today heute morgen haben have bis until with mit and und or oder the a an to in on for für of von""".split()}
+_VAGUE = {_root(w) for w in """replacement parts part spare wireless wired bluetooth waterproof running hiking walking gaming office kitchen garden outdoor indoor travel carrying hard soft portable electric cordless rechargeable noise cancelling canceling over-ear on-ear in-ear ear size inch large medium small men's women's kids kid's children's men women mens womens cat dog car door window wall floor roast ground whole organic decaf refill
+    pack set sets light lights power ring watch iron fan film card cards paper band bands machine maker home fire instant shark north face giant echo surface pilot jordan oasis brother parker columbia converse trek vans cover covers game games book books maus tee farbe schwarze schwarzen glass plate pan mat bed table chair shelf pen stand stands mount switch memory press drive hose decke uhr tisch bett apple amazon""".split()}
+
+
+def other_thing(text, want):
+    """Whether a message speaks of another thing than the wish: 'new', 'unsure', or ''. “Find me a steel kettle under $40” is a wish of its own and no new limit for the headphones."""
+    t = flat(text); known = {_root(w) for w in re.findall(r"[^\W_][\w'’+&.-]*", want['thing'])}; ms = models(t); against = _AGAINST.search(t)
+    if want['models'] and ms and not set(ms) & set(want['models']): return 'unsure' if against else 'new'
+    kind_ = bool({w for w in known if w in _KINDROOTS}); strange = lambda ws: [w for w in ws if (r := _root(w)) and len(r) > 1 and r not in known and r not in _FILL and r not in _COLOUR and w.casefold() not in _COLOUR and not re.match(r'\W*[$€£\d]', w) and key(w) not in want['models']]
+    left = strange(named(unnamed(t))[0].split()) if SHOP.search(t) else []; firm = [w for w in left if _root(w) in _KINDROOTS or w.casefold() in BRANDS]
+    if firm: return 'new' if (kind_ or any(w.casefold() in BRANDS for w in firm)) and not against and not re.fullmatch('|'.join(map(re.escape, _VAGUE)), ' '.join(map(_root, firm))) else 'unsure'
+    if left: return 'unsure'
+    if (m := re.search(r"\b(?:a|an|some|eine?[nmrs]?)\s+((?:[\w'’&-]+\s+){0,3}?[\w'’&-]+)\s+(?:under|below|for|up to|at most|less than|unter|bis|für|höchstens)\s+(?:\w+\s+){0,2}?%s" % _SUM, t, re.I)) and strange(m[1].split()): return 'unsure'   # “now a birthday card under $5”
+    rest = re.sub(r"\b(?:from|at|by|von|bei|for|to|für|an(?= (?:der|die|dem|den|mein|unser))|nach|with|mit|my|our|mein\w*|unser\w*)\s+(?:(?:the|a|an|my|our|der|die|dem|den|mein\w*|unser\w*)\s+)?[^\s,.;!?]+", ' ', unnamed(t), flags=re.I)
+    return 'unsure' if [w for w in strange(re.findall(r"[^\W\d_][\w'’+&-]*", rest)) if (_root(w) in _KINDROOTS or w.casefold() in BRANDS) and _root(w) not in _VAGUE] else ''
+
+
+_KINDROOTS = {_root(w) for w in KINDS}
+# A question about what is there changes nothing: “Why is that one over $300?”, “Can I return it by January 31?”. “Can you find one under $280?” asks for something, and does.
+_LEADIN = r"\W*(?:(?:and|but|so|ok|okay|well|hm+|wait|sorry|also|und|aber|na|gut)\b\W*)*"
+_ABOUT = re.compile(_LEADIN + r"(?:why(?! (?:not|don['’]?t|can['’]?t) )|how come|when|who|whose|(?:where|wo)(?! (?:can|could|do|kann|können) (?:i|we|ich|wir)\b[^?]{0,20}\b(?:pick|collect|get|buy|abhol\w*|kaufen|bekomm\w*))|how (?!about\b)|which|what (?!about\b|if\b|(?:do|did|have|can|could|would|else) you\b|else\b)|"
+    r"(?:is|are|was|were|does|did|has|have|had|will|would|should|isn['’]?t|aren['’]?t|doesn['’]?t|didn['’]?t|wasn['’]?t|do) (?!there\b|any\b|you\b)|(?:can|could|may|might) (?:i|we|it|they|this|that|the)\b(?![^?.!]{0,30}\b(?:get|have|find|buy|order|pick|collect|be (?:here|there|delivered|sent)|arrive|come|deliver|ship|see|take|look|go|spend|pay up|make)\b)|"
+    r"warum(?! nicht\b)|wieso(?! nicht\b)|weshalb|wann|wer|wem|wie(?! (?:wäre|ist es mit|sieht es mit|steht es mit)\b)|welche\w*|was(?! (?:ist mit|hast du|haben sie|gibt es)\b)|(?:ist|sind|war|waren|hat|haben|hatte|wird|werden|kostet|kosten|kommt|kommen|gilt|gelten|liegt|passt) (?!sie\b[^?]{0,4}(?:was|etwas|eine?n?)\b|ihr\b|du\b)|(?:kann|können|könnte|darf) (?:ich|wir|man|es|sie)\b(?=[^?.!]*\b(?:zurück\w*|umtausch\w*|stornier\w*|bezahl\w*|widerruf\w*|reklamier\w*|umgetauscht|verfolg\w*)\b))", re.I)
+_BEST = re.compile(r"\b(?:best|cheapest|lowest|beste\w*|günstigste\w*|billigste\w*)\b", re.I)
+_PICKASK = re.compile(r"\b(?:possible|available|ok|okay|fine|an option|möglich|verfügbar|in ordnung|geht)\b", re.I)
+_REPORT = re.compile(r"\b(?:was|were|paid|costs?|costed|saw|seen|sold|says?|said|shows?|claims?|states?|is|are|war|waren|kostet\w*|bezahlte?\w*|sah|gesehen|steht|sagt\w*|ist|sind|liegt)\b", re.I)
+_WILLS = re.compile(r"\b(?:i|we|my|our|let['’]?s|limit|budget|max\w*|should|must|may|can|could|shall|want|need|make|take|find|show|get|look|ok|okay|fine|enough|good|too|ich|wir|mein\w*|unser\w*|soll\w*|darf|muss|kann|könn\w*|such\w*|zeig\w*|finde|nimm|reicht|auch)\b", re.I)
+_SENDS = re.compile(r"\b%s\b(?: (?:it|them|that|this|one|both|es|sie|das|die|ihn|bitte|please|directly|direkt|the \w+(?: \w+)?)){0,3} (?:to|over to|an|nach|zu|zum|zur|für)\s+(?!(?:me|us|mir|uns|mich|you|pick|the (?:store|shop|saved|usual|same)|(?:my|our|mein\w*|unser\w*) (?:saved |usual |home |default |own |gespeicherte\w* |übliche\w* )?(?:address|home|house|place|door|adresse|haus\w*|wohnung)|home|hause?|zuhause|meine?r? adresse)\b)[^.,;!?]+" % _VERBS_, re.I)
+_MANYNOW = re.compile(_LEADIN + r"(?:(?:yes|ja|no|nein|actually|please|bitte|then|now|or|oder|doch|lieber|rather|better|gleich|dann)\W+)*(?:(?P<do>order|buy|bestell\w*|kauf\w*)|get|take|make (?:it|that)|give me|i (?:need|want|['’]?d like|would like)|ich hätte|wir hätten|i['’]?(?:ll|d) (?:take|need|like)|we (?:need|want)|nimm|nehm\w*|ich (?:brauche|möchte|nehme|will)|wir (?:brauchen|möchten|nehmen)|(?=\S+ (?:pairs|pieces|of them|of those|please|stück|paar|davon|bitte)))(?: (?:me|us|mir|uns|only|just|nur|please|bitte|gern|doch))*\s*%s(?: ?[x×])?(?: (?:pairs?|pieces?|of (?:them|those|these|it)|davon|stück|paar|exemplare|instead|statt\w*|please|bitte|then|now|haben|bestellen|kaufen|nehmen))*\W*" % _N, re.I)
+
+
+_NODAY = re.compile(r"\b(?:(?:date|day|when|deadline|time|delivery (?:date|day|time)|datum|tag|termin|liefertermin|wann)\b[^.,;!?]{0,40}\b(?:(?:not|\w*n['’]?t|nicht|no longer|keine) (?:\w+ ){0,2}?(?:matter|important|care|wichtig|rolle)|whatever|egal)|(?:don['’]?t|do not) care (?:about )?(?:when|the (?:date|day))|no (?:rush|hurry|deadline)|not urgent|in no (?:rush|hurry)|any (?:day|date|time) (?:is|will|would)|whenever|take (?:its|their|your) time|(?:egal|gleich),? wann|eilt nicht|keine eile|hat zeit|(?:can|could|may|kann|darf) (?:also |auch )?(?:take longer|be later|come later|arrive later|später|länger)|later (?:is|would be) (?:fine|ok\w*))\b", re.I)
+_NOSELLER = re.compile(r"\b(?:any (?:seller|shop|store|dealer|retailer)s?\b[^.,;!?]{0,14}\b(?:is |are )?(?:fine|ok\w*|good|do)|(?:seller|dealer|shop|store|retailer|händler)\b[^.,;!?]{0,34}\b(?:(?:not|\w*n['’]?t|nicht) (?:matter|have to|need|important|muss|wichtig|autorisiert)|egal)|(?:egal|gleich),? (?:welcher|von welchem) (?:händler|shop|laden))\b", re.I)
+_NOLIMIT = re.compile(r"\b(?:no (?:price )?limit|without (?:a |any )?(?:price )?limit|(?:price|cost|money|preis|geld|budget|limit)\b[^.,;!?]{0,24}\b(?:(?:not|\w*n['’]?t|nicht|no longer) (?:\w+ )?(?:matter|important|wichtig)|no object|egal|spielt keine rolle)|kein(?:e)? (?:limit|grenze|preisgrenze)|whatever it costs|egal,? was es kostet)\b", re.I)
+_NOHUE = re.compile(r"\b(?:any (?:other )?colou?r|(?:colou?r|farbe)\b[^.,;!?]{0,24}\b(?:(?:not|\w*n['’]?t|nicht|no longer) (?:\w+ )?(?:matter|important|wichtig)|whatever|egal)|(?:egal,? welche|jede) farbe)\b(?! (?:but|except|other|than|außer))", re.I)
+_BARELIMIT = re.compile(r"\b(?:make (?:it|that)|raise|lower|increase|reduce|set|change|go(?: up| down)?(?: to)?|stretch|bump|push|drop|let['’]?s say|say|erhöh\w*|senk\w*|setz\w*|mach\w*|sagen wir|geh\w*)\b(?: (?:it|that|them|the|my|limit|budget|price|up|down|es|das|die|den|grenze|draus|daraus|to|as high as|auf|mal|bis)){0,5} (?P<x>%s)|^\W*(?:(?:ok|okay|then|well|gut|dann)\W+)*(?P<x2>%s)(?: (?:is|would be|ist|wäre|wären|sind))?(?: (?:also|still|auch|noch))? (?:fine|ok\w*|enough|the most|too|in ordnung|auch|geht)\W*$" % (_SUM, _SUM), re.I)
+_ONLYS = re.compile(r"\b(?:only|just|nur|ausschließlich)\b", re.I)
+_DISTRUST = re.compile(r"\b(?:(?:don['’]?t|do not|never|not) (?:trust|like|want|buy|order|use)|scam\w*|ignore|avoid|exclude|skip|leave out|drop|ruled? out|vertraue?n? \w* ?nicht|traue \w* ?nicht|mag \w* ?nicht|lass \w* ?weg|ohne|außer)\b", re.I)
+_SHOPNAME = re.compile(r"\b(?i:from|at|von|bei|vom|beim)\s+(?i:the\s+|dem\s+|der\s+)?(?P<n>[A-ZÄÖÜ][\w&'’.-]*(?:\s+[A-ZÄÖÜ][\w&'’.-]*){0,3})")
+
+
+def shops_of(t, want):
+    """(shops that a message rules out, shops to which it keeps). The names are those that were told, or what stands after “from”."""
+    k = lambda x: re.sub(r'\W+', '', x).casefold(); out, only, seen = [], [], want.get('seen') or []; firsts = [n.split()[0] for n in seen if n.split()]
+    for part in re.split(r"[,;.!?]\s*|(?<!anything )(?<!everything )(?<!anyone )(?<!anywhere )(?<!all )\bbut\b|\baber\b|\bsondern\b", t, flags=re.I):
+        hits = [(n, i) for n in seen for x in dict.fromkeys((n, n.split()[0] if n.split() else n)) if (x == n or len(x) > 3 and firsts.count(x) == 1 and x.casefold() not in BRANDS and x.casefold() not in _COLOUR) and (i := part.find(x)) >= 0][:3] or [(m['n'].rstrip('.'), m.start()) for m in _SHOPNAME.finditer(part) if m['n'].casefold() not in BRANDS and not re.match(r'(?:%s)\b' % '|'.join([*_TAGE_, *_MONATE_]), m['n'], re.I)]
+        for n, i in hits:
+            ahead = part[:i]
+            if _FINE.search(ahead): continue
+            if _AGAINST.search(ahead) or _DISTRUST.search(part): out.append(n)
+            elif _ONLYS.search(ahead): only.append(n)
+    return list(dict.fromkeys(out)), list(dict.fromkeys(only))
+
+
+_TAGE_ = ('Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag', 'Christmas', 'Weihnachten')
+_MONATE_ = ('January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December', 'Januar', 'Februar', 'März', 'Mai', 'Juni', 'Juli', 'Oktober', 'Dezember')
+# Words that want something changed, where nothing above reads what
+_CHANGES = re.compile(r"\W*(?:(?:ok|okay|well|hm+|and|but|so|then|please|actually|sorry|oh|also|und|aber|dann|bitte|doch)\b\W*)*(?:no\b(?! (?:idea|problem|worries|thanks?|thank you)\b)|not\b(?! (?:bad|sure|now)\b)|only\b|just\b|nothing\b|never\b|without\b|with\b|rather\b|instead\b|make (?:it|that)\b|change\b|switch\b|use\b|skip\b|exclude\b|avoid\b|prefer\w*\b|any\b|(?:i|we)(?: would|['’]d) like\b|(?:i|we)(?: would|['’]d)? (?:rather|prefer|(?:(?:do not|don['’]?t|also) )?(?:want|need)|(?:do not|don['’]?t) like)\b|it (?:must|should|has to|needs to|does(?: not|n['’]?t) (?:have|need) to|can)\b|nicht\b|nur\b|kein\w*\b|nichts\b|ohne\b|mit\b|lieber\b|statt\w*\b|mach\w*\b|änder\w*\b|(?:ich|wir) (?:will|möchte|brauche|hätte)\b|es (?:muss|soll\w*|darf|kann)\b)|.*\b(?:instead|any ?more|(?:is|are|would be) (?:also )?(?:fine|ok(?:ay)?)(?: too)?|(?:does|do)(?: not|n['’]?t) (?:matter|have to|need to)|stattdessen|nicht mehr|egal|muss nicht|(?:ist|sind|wäre) (?:auch )?(?:ok(?:ay)?|in ordnung))\W*$", re.I)
+
+
+def changes(text):
+    """Whether a message that was not understood sounds as if it wanted something changed."""
+    t = flat(text); return len(t) < 200 and not t.endswith('?') and not _ABOUT.match(t) and bool(_CHANGES.match(t))
+
+
 def follows(text, want, now):
-    """What a message does to a wish that is already there: (kind, new wish). kind: 'leave', 'ways', 'colour' (a look beside, the wish and the cart stay), 'limit', 'day', or '' if it is none of these."""
-    t = flat(text)
+    """What a message does to a wish that is already there: (kind, new wish). kind: 'leave', 'ways', 'colour' (a look beside, the wish and the cart stay), 'recolour', 'limit', 'day', 'count', 'new' (a wish of its own), 'elsewhere' (to be sent to somebody),
+    'stay' (a colour is turned down, nothing changes), 'ask' (the person is asked first: new['ask']), or '' if it is none of these. A question about an offer changes nothing."""
+    t = plainly(flat(text))
     if LEAVE.fullmatch(t): return 'leave', want
-    new = dict(want)
     if len(t) > 300: return '', want
-    if PICKUP.search(t) and not re.search(r"\b(?:no|not|don['’]?t|without)\b[^.]{0,12}\bpick", t, re.I):
-        only = re.search(r'\b(?:only|instead|rather)\b', t, re.I); new['ways'] = ['pickup'] if only else ['delivery', 'pickup']; return 'ways', new
-    if (cs := colours(t)) and cs[0] != want['colour'] and not models(t): new['colour'] = cs[0]; return 'colour' if re.search(r'\bwhat about\b|\bhow about\b|\?\s*$|\bcompare\b|\band the\b', t, re.I) else 'recolour', new
-    money = next((l for l in limits_(t, now, [dict(what='total', rule=want['rule'], value=tuple(want['most']), words='')] if want['most'] else ()) if l['what'] in ('total', 'price')), None)
-    if money: new['most'], new['rule'] = list(money['value']), money['rule']; return 'limit', new
+    parts = [p for p in re.split(r'(?<=[.!?])\s+(?=\S)', t) if p]; about = [p for p in parts if _ABOUT.match(p) and not _BEST.search(p) and not (PICKUP.search(p) and _PICKASK.search(p))]; t = ' '.join(p for p in parts if p not in about)
+    new, kinds, ask, took = dict(want), [], None, []; wish, off = hues(t); beside = bool(re.search(r'\bwhat about\b|\bhow about\b|\bwas ist mit\b|\bwie wäre\b|\?\s*$|\bcompare\b|\bvergleich\w*\b|\band the\b', t, re.I))
+    if (m := _MANYNOW.fullmatch(t)) and (n := int(m['n']) if m['n'].isdigit() else _MANY[m['n'].lower()]) != want.get('count', 1) and 0 < n < 100: return 'count', dict(sized(new, n), **({'prepare': True} if m['do'] else {}))
+    picks, sent = list(PICKUP.finditer(t)), list(FOR_ME.finditer(t))
+    if picks and (all(denied(t, m) for m in picks) or sent and denied(t, picks[-1])) or not picks and sent and 'pickup' in want['ways'] and re.search(r"\b(?:only|rather|instead|prefer|please|nur|lieber|stattdessen|bitte)\b", t, re.I): new['ways'] = ['delivery']; kinds.append('ways'); took.append('delivered, not picked up')
+    elif picks:
+        new['ways'] = ['pickup'] if re.search(r'\b(?:only|instead|rather|nur|stattdessen|lieber)\b', t, re.I) else ['delivery', 'pickup']; kinds.append('ways')
+    if not models(t) or set(models(t)) & set(want['models']):
+        if wish and wish[0] != want['colour']: new['colour'] = wish[0]; kinds.insert(0, 'colour' if beside else 'recolour')
+        elif not wish and off and not want['colour']: new['against'] = list(dict.fromkeys([*(want.get('against') or ()), *off])); kinds.append('terms'); took.append('not in ' + ' or '.join(off))
+        elif not wish and not off and want['colour'] and _NOHUE.search(t): new['colour'] = ''; kinds.append('terms'); took.append('any colour')
+        elif not wish and not kinds and (look := next((c for p in about if not _NOT_THERE.search(p) for c in hues(p)[0] if c != want['colour']), None)): new['colour'] = look; kinds.append('colour')
+    if want['condition'] != 'any' and re.search(r"\b(?:fine|ok|okay|too|also|good|enough|geht|reicht|auch|in ordnung|have to|need|must|muss|matter|egal|any|or|oder)\b", t, re.I) and condition(t) == 'any': new['condition'] = 'any'; kinds.append('terms'); took.append('used ones count too')
+    elif want['condition'] != 'new' and condition(t) == 'new' and (_WORN.search(t) or re.search(r"\b(?:only|must|has to|have to|brand|nur|muss)\b", t, re.I)): new['condition'] = 'new'; kinds.append('terms'); took.append('only new ones')
+    if want['seller'] and (_NOSELLER.search(t) or SELLER.search(t) and not told_(SELLER, t)): new['seller'] = ''; kinds.append('terms'); took.append('the seller need not be authorized')
+    elif not want['seller'] and told_(SELLER, t): new['seller'] = 'authorized'; kinds.append('terms'); took.append('only authorized sellers')
+    outs, only = shops_of(t, want)
+    if outs: new['noshop'] = list(dict.fromkeys([*(want.get('noshop') or ()), *outs])); new['only'] = [n for n in want.get('only') or () if n not in outs]; kinds.append('terms'); took.append('nothing from ' + ' or '.join(outs))
+    elif only: new['only'] = only; new['noshop'] = [n for n in want.get('noshop') or () if n not in only]; kinds.append('terms'); took.append('only from ' + ' or '.join(only))
+    old = tuple(want['most']) if want['most'] else None; money = capped(limits_(t, now, [dict(what='total', rule=want['rule'], value=old, words='')] if old else ()))
+    if not money and (m := _BARELIMIT.search(t)) and (v := E['money'](m['x'] or m['x2'])): money = dict(what='total', rule='at most', value=v, words=m[0])
+    if not money and old and _NOLIMIT.search(t) and not _NOHUE.search(t): new.update(most=None, rule='', each=0); kinds.append('limit'); ask = dict(title='Your limit was %s %s. Shall I look without a limit from now on?' % (want['rule'], said(old)), choices=['Yes, change it', 'No, keep it'])
+    if money:
+        each = money['value'][1] if every_piece(t, money) else 0; new.update(most=list(money['value']), rule=money['rule'], each=each); sized(new, new.get('count', 1)); kinds.append('limit')
+        words = lambda w: '%s %s' % (w['rule'], said(tuple(w['most'])))
+        lifts = old and want['rule'] in UPPER and (money['rule'] in LOWER or new['most'][0] == old[0] and new['most'][1] > old[1] and _REPORT.search(t) and not _WILLS.search(t))
+        if lifts: ask = dict(title='Your limit was %s. Shall it be %s from now on?' % (words(want), words(new)), choices=['Yes, change it', 'No, keep it'])
     d = deadline(t, now)
-    if d[0]: new['by'], new['day'] = d[0].isoformat(), d[1]; return 'day', new
-    return '', want
+    if not d[0] and want['by'] and _NODAY.search(t): new['by'] = new['day'] = ''; kinds.append('terms'); took.append('the day does not matter')
+    if d[0]:
+        new['by'], new['day'] = d[0].isoformat(), d[1]; kinds.append('day')
+        if not ask and want['by'] and new['by'] > want['by'] and _REPORT.search(t) and not _WILLS.search(t): ask = dict(title='You said “%s”. Shall it be “%s” from now on?' % (want['day'], new['day']), choices=['Yes, change it', 'No, keep it'])
+    other = other_thing(t, want) if kinds or _SENDS.search(t) else ''
+    if other == 'new': return 'new', want
+    if _SENDS.search(t): return 'elsewhere', want
+    if not kinds: return ('stay', dict(want, refused=off[0])) if off and not about else ('', want)
+    if other and kinds[0] != 'colour': ask = dict(title='Is this about something new, or still about the %s?' % want['thing'], choices=['Something new', 'Still the same'], new=True)
+    if ask: return 'ask', dict(new, ask=dict(ask, kind=kinds[0]))
+    kinds.sort(key=lambda k: k == 'terms'); return kinds[0], dict(new, took=took) if took else new
 
 
 ADDED = dict(price='price', seller='authorized retailer', buy='buy', near='store pickup', new='new')   # all that the program itself adds to a search
@@ -1020,6 +1292,18 @@ _WAS = {'the price': 'für die Ware', 'the member price': 'als Mitgliedspreis', 
 _WEG = {'another thing or a part': 'etwas anderes oder ein Zubehörteil', 'not new': 'nicht neu', 'seller not authorized': 'Händler nicht autorisiert', 'not in stock': 'nicht lieferbar', 'another colour': 'andere Farbe', 'too late': 'zu spät', 'over your limit': 'über Ihrer Grenze', 'other reasons': 'andere Gründe'}
 _PASST = {'new': 'neu', 'authorized seller': 'autorisierter Händler'}
 _DE = [(re.compile(p), f) for p, f in (
+    # a message that is not clear, or that changes nothing
+    (r'Your limit was (.+?)\. Shall I look without a limit from now on\?', 'Ihre Grenze war {0}. Soll ich von jetzt an ohne Grenze suchen?'), (r'From now on: (.+)\.', lambda m, g: 'Von jetzt an: %s.' % '; '.join(g(x) for x in m[1].split('; '))), (r'delivered, not picked up', 'mit Versand, nicht zum Abholen'), (r'new', 'neu'), (r'used ones count too', 'auch Gebrauchte'), (r'only new ones', 'nur Neue'), (r'any colour', 'jede Farbe'), (r'the seller need not be authorized', 'der Händler muss nicht autorisiert sein'), (r'only authorized sellers', 'nur autorisierte Händler'), (r'the day does not matter', 'der Tag ist egal'),
+    (r'not in (\w+(?: or \w+)*)', lambda m, g: 'nicht ' + ' oder '.join(_in(c) for c in m[1].split(' or '))), (r'nothing from (.+)', lambda m, g: 'nichts von ' + m[1].replace(' or ', ' oder ')), (r'only from (.+)', lambda m, g: 'nur von ' + m[1].replace(' or ', ' oder ')), (r'you do not want it from there', 'von dort möchten Sie es nicht'), (r'it is (\w+), and you do not want that', lambda m, g: 'es ist %s, und das möchten Sie nicht' % _FARBE.get(m[1], m[1]).lower()), (r'a shop you ruled out', 'von Ihnen ausgeschlossener Shop'),
+    (r'I did not understand (\x01\d+\x02) as a change, so I changed nothing\. Your wish is still: (.+)\. Say it in other words, or say what to change\.', lambda m, g: 'Ich habe %s nicht als Änderung verstanden und nichts geändert. Ihr Wunsch ist weiterhin: %s. Sagen Sie es anders, oder sagen Sie, was ich ändern soll.' % (m[1], '; '.join(g(x) for x in m[2].split('; ')))), (r'from an authorized seller', 'von einem autorisierten Händler'), (r'by (\x01\d+\x02)', 'bis {0}'), (r'(\d+) pieces', '{0} Stück'), (r'in (black|silver|white|blue|red|green|grey|gold|pink|purple|brown|orange|yellow)', lambda m, g: _in(m[1])),
+    (r'You also wrote (\x01\d+\x02(?: and \x01\d+\x02)*), and I did not take that into your wish\. Shall I prepare the order at (.+) all the same\?', lambda m, g: 'Sie schrieben auch %s, und das ist nicht in Ihren Wunsch eingegangen. Soll ich die Bestellung bei %s trotzdem vorbereiten?' % (m[1].replace(' and ', ' und '), m[2])), (r'Yes, order this one', 'Ja, dieses bestellen'), (r'No, order nothing', 'Nein, nichts bestellen'), (r'I ordered nothing\. Tell me what to change in your wish\.', 'Ich habe nichts bestellt. Sagen Sie mir, was ich an Ihrem Wunsch ändern soll.'),
+    (r'You named (.+), but I did not understand it as a limit', 'Sie nannten {0}, aber ich habe es nicht als Grenze verstanden'), (r'Where: (\x01\d+\x02)\.', 'Wo: {0}.'), (r'The page does not say where you pick it up\.', 'Die Seite sagt nicht, wo Sie es abholen.'),
+    (r'Your limit was (.+?)\. Shall it be (.+?) from now on\?', 'Ihre Grenze war {0}. Soll sie von jetzt an {1} sein?'), (r'You said (\x01\d+\x02)\. Shall it be (\x01\d+\x02) from now on\?', 'Sie sagten {0}. Soll von jetzt an {1} gelten?'), (r'Yes, change it', 'Ja, ändern'), (r'No, keep it', 'Nein, so lassen'), (r'over (\S*\d\S*|[A-Z]{3} \S+)', 'über {0}'), (r'at least (\S*\d\S*|[A-Z]{3} \S+)', 'mindestens {0}'),
+    (r'Is this about something new, or still about the (.+)\?', 'Geht es um etwas Neues oder noch um {0}?'), (r'Something new', 'Etwas Neues'), (r'Still the same', 'Noch dasselbe'), (r'I changed nothing\. You want it for (.+), as before\.', 'Ich habe nichts geändert. Sie möchten es wie bisher für {0}.'), (r'I changed nothing\. Your wish stays as it was\.', 'Ich habe nichts geändert. Ihr Wunsch bleibt, wie er war.'),
+    (r'I can only prepare an order for an address that is saved at the shop\. Choose it there before you pay\. I ordered nothing\.', 'Ich kann eine Bestellung nur für eine Adresse vorbereiten, die beim Shop gespeichert ist. Wählen Sie sie dort aus, bevor Sie bezahlen. Ich habe nichts bestellt.'), (r'Tell me which colour you want instead\. I changed nothing\.', 'Sagen Sie mir, welche Farbe Sie stattdessen möchten. Ich habe nichts geändert.'),
+    (r'Your (\w+) one stays as it was\.', lambda m, g: 'Ihre erste Wahl%s bleibt, wie sie war.' % (' ' + _in(m[1]) if m[1] in _FARBE else '')), (r'How many do you want\?', 'Wie viele möchten Sie?'), (r'I counted one piece, because I do not know how many you want', 'Ich habe ein Stück gerechnet, weil ich nicht weiß, wie viele Sie möchten'), (r'That is for (\d+) pieces(?:, (\S+) each)?\.', lambda m, g: 'Das gilt für %s Stück%s.' % (m[1], ', je %s' % m[2] if m[2] else '')),
+    (r'That is the price if you pick it up there\.', 'Das ist der Preis, wenn Sie es dort abholen.'), (r'whether delivery is in it', 'ob der Versand darin ist'), (r'(\S+) did not help with the search: (.+)', lambda m, g: '%s hat bei der Suche nicht geholfen: %s' % (m[1], g(m[2]))), (r'DuckDuckGo wants to know first whether a person is there\. DENBOX does not answer that in your place', 'DuckDuckGo möchte erst wissen, ob ein Mensch da ist. DENBOX beantwortet das nicht an Ihrer Stelle'),
+    (r'DuckDuckGo allows no more searches for now', 'DuckDuckGo erlaubt im Moment keine weiteren Suchen'), (r'(?:It|DuckDuckGo) did not answer', 'Es kam keine Antwort'), (r'DuckDuckGo answered with a page that DENBOX cannot read', 'DuckDuckGo antwortete mit einer Seite, die DENBOX nicht lesen kann'), (r'The rules of DuckDuckGo’s site do not allow this now, or could not be read', 'Die Regeln der Seite von DuckDuckGo erlauben das jetzt nicht oder ließen sich nicht lesen'),
     # reasons
     (r'it is the (Pro|Max|Plus|Mini|Ultra|Lite|Se|Fe|Air|Kids|Junior|Slim|Oled|Xl|Xs): (.+)', 'es ist das Modell {0}: {1}'), (r'it is the (.+)', 'es ist das Modell {0}'), (r'the page does not name the exact model', 'die Seite nennt das genaue Modell nicht'), (r'the page names the (.+) as well', 'die Seite nennt auch das Modell {0}'),
     (r'it is ([^,]+), not (.+)', lambda m, g: 'es ist %s, nicht %s' % (_in(m[1]), _in(m[2]))), (r'the page does not say that it is (size .+|\d+ [GT]B)', lambda m, g: 'die Seite sagt nicht, dass es %s hat' % _in(m[1])), (r'it is a part or an accessory: (.+)', 'es ist ein Einzelteil oder Zubehör: {0}'), (r'it comes together with something else: (.+)', 'es gibt es dort nur zusammen mit etwas anderem: {0}'),
@@ -1063,8 +1347,8 @@ _DE = [(re.compile(p), f) for p, f in (
 
 
 def german(text):
-    """A sentence or a reason of this file or of buying.py in German, with its days and prices as they are written there. A sentence that is not known here stays, and so does what stands in quotation marks."""
-    kept = []; x = re.sub(r'“[^”]*”', lambda m: kept.append(m[0]) or '\x01%d\x02' % (len(kept) - 1), str(text))
+    """A sentence or a reason of this file or of buying.py in German, with its days and prices as they are written there. A sentence that is not known here stays, and so does what stands in quotation marks, English or German ones."""
+    kept = []; x = re.sub(r'„[^“”]*[“”]|“[^”]*”|(?<!\w)"[^"\n]+"(?!\w)', lambda m: kept.append(m[0]) or '\x01%d\x02' % (len(kept) - 1), str(text))
     def turned(x):
         for y in dict.fromkeys((x, x[:1].lower() + x[1:])):
             for p, f in _DE:
@@ -1073,4 +1357,4 @@ def german(text):
     x = turned(x)
     x = re.sub(r'\b(%s), (%s) (\d{1,2})\b' % ('|'.join(_TAGE), '|'.join(_MONATE)), lambda m: '%s, %s. %s' % (_TAGE[m[1]], m[3], _MONATE[m[2]]), x)
     x = re.sub(r'(?<![\w])((?:US|CA|AU|C|A)?\$|[€£¥]|(?:%s) )(\d{1,3}(?:,\d{3})*|\d+)(\.\d\d)?(?![\d])' % '|'.join(E['CODES']), lambda m: '%s%s\u00a0%s' % (m[2].replace(',', '.'), (m[3] or '').replace('.', ','), m[1].strip()), x)
-    return re.sub(r'\x01(\d+)\x02', lambda m: '„%s“' % kept[int(m[1])][1:-1], x)
+    return re.sub(r'\x01(\d+)\x02', lambda m: k if (k := kept[int(m[1])])[0] == '"' else '„%s“' % k[1:-1], x)

@@ -206,6 +206,16 @@ class Holding(Case):
                 p = self.shared(); self.now += 60 * minutes - 60 * back; self.ran += 60 * minutes; self.assertEqual(self.tabs.view()['state'], 'on' if on else 'ended'); self.tabs.stop(); p.close(); until(lambda: not self.tabs.links)
         p = self.shared(); self.now += 1500; self.ran += 1500; self.tabs.view(); self.now -= 1200; self.assertEqual(self.tabs.view()['state'], 'ended')   # it was set back while the tab was shared
         p = self.peer(); self.tabs.ask('t1', 'To look.', 'read', 0); ask = next(m for m in iter(lambda: p.hear('waiting'), 0) if m['ask'])['ask']; self.now += 60; self.ran += 700; self.assertEqual(p.share(ask=ask)['op'], 'no')
+    def test_how_long_a_question_waits(self):
+        '''As long as the chat shows it, an hour at most. Then neither the chat nor the browser goes on asking.'''
+        p = self.peer(); id = self.tabs.ask('t1', 'To look.', 'read', 0); go = lambda s: (setattr(self, 'now', self.now + s), setattr(self, 'ran', self.ran + s))
+        for _ in range(5): go(500); self.assertEqual(self.tabs.view('t1', 0)['state'], 'waiting')
+        self.assertEqual(p.share()['op'], 'granted'); self.tabs.stop()
+        id = self.tabs.ask('t1', 'To look.', 'read', 0); ask = next(m for m in iter(lambda: p.hear('waiting'), 0) if m['ask'])['ask']; go(500); self.tabs.view(); go(200); v = self.tabs.view('t1', 0); self.assertEqual(v['state'], 'none'); self.assertIn('do not ask', v['why'])
+        while p.hear('waiting')['ask']: pass
+        self.assertEqual(p.share(ask=ask)['op'], 'no'); id = self.tabs.ask('t1', 'To look.', 'read', 0)
+        for _ in range(8): go(500); state = self.tabs.view('t1', 0)['state']
+        self.assertEqual(state, 'none')
     def test_a_private_step_of_an_unknown_kind_is_one_too(self):
         p = self.shared(); out = self.reading(); p.answer(private='something new', **{k: v for k, v in PAGE.items() if k != 'marks'}); self.assertEqual(out().code, 'private')
     def test_card_numbers_in_names(self):
@@ -308,6 +318,36 @@ class Acting(Case):
         for a in ('https://other.example/', 'https://sub.shop.example/orders', SHOP + '/buy/now', SHOP + '/checkout/place-order', SHOP + '/cart?action=placeorder', SHOP + '/cart?do=buy_now', SHOP + '/x?step=place%2Dorder', SHOP + '/cart#/place-order'):
             with self.assertRaises(T.Refused): act('open_page', address=a)
         self.assertEqual(self.steps(), []); act('open_page', address=SHOP + '/orders'); self.assertEqual(self.steps(), ['open']); self.assertEqual(self.sent[-3]['url'] if self.sent[-3].get('url') else next(m['url'] for m in self.sent if m['act'] == 'open'), SHOP + '/orders')
+    def test_what_is_wrong_is_told_in_a_word_too(self):
+        """fault says it for the program, so that it asks for what helps: also after a step, and when the browser says that a page did not load."""
+        for marks, word in ((dict(state='out'), 'out'), (dict(state='unknown'), 'unsure'), (BEN, 'other')):
+            with self.subTest(word):
+                act = self.start(self.shop(self.FIELD, lambda m: dict(account=word, marks=marks))); act('read_page')
+                with self.assertRaises(T.Refused) as e: act('open_page', address=SHOP + '/orders')
+                self.assertEqual((e.exception.code, e.exception.fault), ('suspended', word)); self.tabs.stop(); self.peers[-1].close(); until(lambda: not self.tabs.links)
+        self.assertIn('This page shows no name', T.again('unsure'))
+        p = self.shared(); p.say(op='gone', grant=p.grant, why='lost'); until(lambda: self.tabs.view()['state'] == 'ended'); why = self.tabs.view()['why']; self.assertIn('could not be loaded', why); self.assertIn('once more', why)
+    def test_a_step_that_went_out_is_told_as_one(self):
+        """What was pressed may lie in the cart, whatever became of the page or the tab after it. sent says so; what never went out does not."""
+        d = dict(kind='button', label='Add to cart', to=SHOP + '/add', submit=True, near=['', '']); late = dict(marks=dict(state='unknown'))
+        after = dict(another=lambda m: dict(ok=True, marks=BEN), nobody=lambda m: dict(ok=True, **late), none=lambda m: dict(ok=True, marks=None), gone=lambda m: dict(ok=True, lost=True), closed=lambda m: (self.peers[-1].say(op='gone', grant=self.peers[-1].grant, tab=7, why='closed'), dict(ok=True))[1])
+        def over(): self.tabs.stop(); self.peers[-1].close(); until(lambda: not self.tabs.links)
+        for what, does in after.items():
+            with self.subTest(after=what):
+                act = self.start(self.shop(d, does)); act('read_page')
+                with self.assertRaises(T.Refused) as e: act('click', number='4')
+                self.assertTrue(e.exception.sent, (what, str(e.exception)))
+                over()
+        pressed = []; page = self.shop(d, lambda m: (pressed.append(1), dict(ok=True))[1]); act = self.start(lambda m: dict(private='password') if pressed and m['act'] == 'read' else page(m)); act('read_page')   # the page after it asks for a password
+        try: act('click', number='4')
+        except T.Refused as e: self.assertTrue(e.sent, str(e))
+        over()
+        for what, does in dict(pays=lambda m: dict(pays=True), left=lambda m: dict(left=True), changed=lambda m: dict(changed=True), covered=lambda m: dict(covered=True), signed_out=lambda m: dict(account='out', marks=dict(state='out')), private=lambda m: dict(private='card')).items():
+            with self.subTest(before=what):
+                act = self.start(self.shop(d, does)); act('read_page')
+                with self.assertRaises(T.Refused) as e: act('click', number='4')
+                self.assertFalse(e.exception.sent, (what, str(e.exception)))
+                over()
     def test_flight_mode(self):
         act = self.start(self.shop(self.FIELD)); act('read_page'); self.tabs.grounded = lambda: True
         with self.assertRaises(T.Refused) as e: act('open_page', address=SHOP + '/orders')

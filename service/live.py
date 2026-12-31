@@ -97,10 +97,15 @@ def zoned(day, minutes, zone, now):
             import zoneinfo
             tz = zoneinfo.ZoneInfo(z)
         except Exception: return None   # a system without the list of zones: nothing is guessed
-    return datetime.datetime.combine(day, datetime.time(minutes // 60, minutes % 60), tz).astimezone(now.tzinfo)
+    return _local(datetime.datetime.combine(day, datetime.time(minutes // 60, minutes % 60), tz), now)
 
 
 def _aware(now): return now if now.tzinfo else now.astimezone()
+
+
+def _local(moment, now):
+    """A moment on the clock of `now`. That often carries only the hours that hold today; where they are those of this computer, its own rules say what holds on the other day, after the clocks have changed."""
+    return moment.astimezone() if isinstance(now.tzinfo, datetime.timezone) and now.astimezone().utcoffset() == now.utcoffset() else moment.astimezone(now.tzinfo)
 
 
 # ---- the state of a game
@@ -109,7 +114,7 @@ _PART = r'(?:quarter|qtr\.?|period|half|per\.?)'
 _PER = r'(?:[1-4]\. (?:viertel|halbzeit|drittel)|q[1-4]|p[1-3]|(?:1st|2nd|3rd|4th|first|second|third|fourth)(?:\s+%s)?|(?:[1-9](?:st|nd|rd|th)?\s*)?(?:ot|overtime)|extra time)' % _PART
 _CLK = r'(?:[0-2]?\d:[0-5]\d(?:\.\d)?|[0-5]?\d\.\d)'
 STATES = [(k, re.compile(p)) for k, p in (
-    ('off', r'postponed|ppd\.?|cancell?ed|suspended|abandoned|(?:rain |weather )?delay(?:ed)?|abgesagt|abgebrochen|verlegt|verschoben'),
+    ('off', r'postponed|ppd\.?|cancell?ed|suspended|abandoned|(?:rain |weather )?delay(?:ed)?|abgesagt|abgebrochen|unterbrochen|verlegt|verschoben'),
     ('final', r'(?:final(?:\s+score)?|f)(?:\s*[/(-]\s*(?P<o>\d*\s*ot|so|shootout|1\d|2\d)\)?)|final score|final|full[ -]?time(?: \(aet\))?|ft|(?:aet|after extra time|n\. ?v\.|nach verlangerung)|das spiel ist beendet!?|(?:(?:spiel|match|game) )?(?:beendet|ended|finished)|abpfiff|schlusspfiff|spielende|endstand|game over|ende(?=\W*$)'),
     ('half', r'half[ -]?time|halbzeit(?:pause)?|ht|half'),
     ('live', r'(?:(?:end|ende)(?: of)?(?: the)? (?P<e>%s))|(?P<i>(?:top|bottom|bot|mid|middle|end)\.?(?: of)?(?: the)? \d{1,2}(?:st|nd|rd|th))|(?P<c1>%s)(?:\s+(?:left|remaining))?(?:\s+in)?(?:\s+the)?[\s,·|-]*(?P<p1>%s)|(?P<p2>%s)[\s,:·|-]*(?P<c2>%s)(?:\s+(?:left|remaining))?|(?P<min>\d{1,3}(?:\s?\+\s?\d{1,2})?)(?:\s?[\'′](?:\s?\+\s?\d{1,2})?|\. ?(?:spiel)?min(?:ute|\.)?(?!\w))|(?P<p3>%s)(?:\s+intermission)?|live|in progress|in play' % (_PER, _CLK, _PER, _PER, _CLK, _PER)))]
@@ -119,6 +124,7 @@ PAIR = re.compile(r'(?<![\w.,:$€£+-])(?P<a>\d{1,3})(?:\s?[-–—]\s?| (?P<co
 NUMBER = re.compile(r'(?<![\w.,:$€£#+/-])\d{1,3}(?![\w%/\'′]|[.:]|,\d)')
 BESIDE = re.compile(r'(?<!\w)(?:vs?\.?|@|at|gegen)(?!\w)|(?<=\s)[:–-](?=\s)')
 FILL = re.compile(r'(?:1\.|fc|f\.c\.|afc|cf|sc|sv|vfb|tsg|fsv|the|team|and|left|on|no\.|w|l)(?!\w)')
+_LETTER, _BEFORE = re.compile(r'[wlsn](?![\w.&\'’-])'), re.compile(r'[\s,:]{1,4}\d{1,3}\s?[-–:]\s?\d'); _LETTERS = dict(w='w', win='w', won='w', s='w', sieg='w', l='l', loss='l', lost='l', n='l', niederlage='l')
 _word = re.compile(r"[^\W\d_][\w'.&]*")
 NOISE = {'watch', 'preview', 'tickets', 'highlights', 'recap', 'news', 'box', 'score', 'scores', 'summary', 'standings', 'schedule', 'results', 'home', 'away', 'login', 'log', 'sign', 'menu', 'search', 'more', 'leaders', 'stats', 'video', 'videos', 'subscribe', 'today', 'games', 'game', 'details', 'live', 'odds', 'ergebnis', 'minute', 'kommentar', 'tabelle', 'play', 'gamecast', 'spielbericht', 'aufstellung'}
 
@@ -207,7 +213,7 @@ def _lex(line, n, rx, names, near, label_half):
     if not f: return out
     if len(f) > 600: return out + [_Tok('x', n)]   # no line of a list of games
     if (m := ROW.match(text)) and not head and (row := _row(m, n, rx, names)): return out + row
-    at, toks, loose, between = 0, [], 0, False
+    at, toks, loose, between, letter = 0, [], 0, False, ''
     dates = [(m.span(), 'D', d) for m in DATE.finditer(f) if (d := _date(m, near))]
     dates += [(m.span(), 'D', near + datetime.timedelta(NEAR[m[0]])) for m in re.finditer(r'\b(?:%s)\b' % '|'.join(NEAR), f)]
     dates += [(m.span(1), 'D', DAYS[m[1]]) for m in re.finditer(r'(?<!\w)(%s)\b\.?(?=\s*(?:$|,|\d{1,2}[: ]))' % _D, f) if (m.start() == 0 and (m.end() == len(f) or not DATE.match(f, m.start()))) and not DATE.match(f, m.end() + re.match(r'[.,\s]*', f[m.end():]).end())]
@@ -233,9 +239,17 @@ def _lex(line, n, rx, names, near, label_half):
         if m and TIME.match(f, at) and TIME.match(f, at).end() >= m.end(): m = None   # 7:30 pm
         if m: toks.append(_Tok('S', n, _state(kind, m), head)); at = m.end(); continue
         if (m := TIME.match(f, at)) and (v := _clock(m)): toks.append(_Tok('H', n, (*v, m[0].strip(), bool(m['p'] or m['u'] or m['z2'])), head)); at = m.end(); continue
-        if m := PAIR.match(f, at): toks.append(_Tok('C' if m['colon'] else 'P', n, (int(m['a']), int(m['b'])), head)); at = m.end(); continue
+        if m := PAIR.match(f, at): 
+            toks.append(_Tok('C' if m['colon'] else 'P', n, (int(m['a']), int(m['b'])), head)); at = m.end()
+            if letter: toks[-1].letter, letter = letter, ''
+            continue
         if m := NUMBER.match(f, at): toks.append(_Tok('N', n, int(m[0]), head)); at = m.end(); continue
         if m := BESIDE.match(f, at): toks.append(_Tok('V', n, m[0].strip())); at = m.end(); continue
+        if m := _LETTER.match(f, at):   # “L 110-104”: who won is said by the letter, not by the order of the numbers
+            ahead = _BEFORE.match(f, m.end())
+            if ahead and (m[0] in 'wl' or text[at].isupper()): letter = m[0]
+            elif toks and toks[-1].kind == 'P' and not hasattr(toks[-1], 'letter') and not f[:at].rstrip()[-1:].isalpha(): toks[-1].letter = m[0]
+            if ahead or m[0] in 'wl': at = m.end(); continue
         if m := FILL.match(f, at): at = m.end(); continue
         if m := _word.match(f, at):
             w = text[at:m.end()]; at = m.end()
@@ -258,7 +272,19 @@ def _lex(line, n, rx, names, near, label_half):
 _OFF = {'postponed': r'postponed|ppd|rescheduled|put off|verschoben|verlegt|neu angesetzt', 'called off': r'called off|cancell?ed|scrapped|abgesagt|fallt\b.{0,30}\baus|fiel\b.{0,30}\baus|ausgefallen|ausfallen', 'abandoned': r'abandoned|abgebrochen', 'suspended': r'suspended|unterbrochen'}
 _CALLED = [(k, re.compile(r'\b(?:%s)(?!\w)' % p)) for k, p in _OFF.items()]
 _MAYBE = re.compile(r"\b(?:not|never|nicht|kein\w*|if|falls|wenn|could|may|might|would|konnte|unless|whether|ob|were|originally|ursprunglich|previously|fears?|risk|nearly|almost|fast|first|zunachst|(?:postponed|rescheduled|moved|verlegt|verschoben) (?:\w+ ){0,2}(?:from|vom|von)|make-?up|make up of|nachholspiel|resumed?|fortgesetzt|(?:after|before|during|nach|vor|wahrend) (?:the|this|tonight's|today's|dem|des) (?:\w+ )?(?:game|match|spiels?))\b|n't\b|\?")
+_SHOOT = re.compile(r'\b(?:penalt(?:y|ies)|pens|shoot-?out)\b|\b(?:elfmeter|penalty|neunmeter)schies+en\b')
+_WINS = re.compile(r'\b(?:(?P<l>lost|loses?|losing|(?:were|was|are) (?:beaten|knocked out|eliminated)|go(?:es)? out|went out|verlier\w*|verlor\w*|unterl\w+|scheide\w* .{0,30}\baus|schied\w* .{0,30}\baus)|won|wins?|beat|beats|advanc\w+|progress\w*|prevail\w*|(?:go|goes|went|are|is) through|through (?:to|on|after)|gewinnt|gewann\w*|gewonnen|siegt\w*|schlag\w*|schlug\w*)\b')
 _THIS = re.compile(r"\b(?:(?:this|the|tonight's|today's|that|das|dieses|die|diese|der|heutige\w*) (?:\w+ ){0,2}?(?:game|match|matchup|contest|fixture|spiel|partie|begegnung)|^(?:game|match|spiel|partie)|kick-?off|tip-?off|anpfiff|spiel (?:wurde|wird|ist)|(?:game|match) (?:has been|was|is))\b")
+
+
+def _shootout(line, rx, ids):
+    """What a sentence says about a game that was decided by penalties: (the team that it is about, whether that one won, (its goals, the others') or None), or None. “Chelsea won 4-3 on penalties”."""
+    f = fold(_prepare(line)[0])
+    if len(f.split()) > 30 or not _SHOOT.search(f) or re.search(r'\b(?:not|never|nie|nicht|could|would|might|if|falls|wenn|last|previous\w*|earlier|ever|always|record|season|saison|(?:19|20)\d\d|years?|will|goals?)\b|\?', f) or not (w := _WINS.search(f)): return None
+    before = [m for m in rx.finditer(f, 0, w.start()) if m[0] not in WORDS or m.start() < 3]
+    if not before: return None
+    pens = [(int(a), int(b)) for a, b in re.findall(r'(?<![\d:.-])(\d{1,2})(?:\s?[-–:]\s?| to | zu )(\d{1,2})(?![\d:-])', f) if a != b]
+    return ids(before[-1][0]), not w['l'], tuple(sorted(pens[-1], reverse=not w['l'])) if pens else None
 
 
 def _called(line, near, rx):
@@ -306,15 +332,17 @@ def _board(url):
 # ---- what is asked for
 _WHO = r"(?:the |die |der |den )?[\w .,&'’-]{2,60}?"
 ASKED = re.compile(r"\b(?:who(?:['’]?s| is| are)? (?:winning|won|leading|ahead|playing)|did %s (?:win|lose|beat|play)|(?:is|are) %s (?:winning|losing|leading|ahead|playing)|(?:has|have|had) %s (?:won|lost|played|beaten)|(?:final |live )?scores?\b|how (?:did|are|is|have|has) %s (?:do(?:ne|ing)?|get(?:ting)? on|play(?:ed|ing)?)|half[ -]?time|kick[ -]?off|tip[ -]?off|(?:when|what time) (?:do|does|is) %s (?:play|game)"
-                   r"|wer (?:gewinnt|führt|hat (?:%s )?gewonnen)|wie steht es|wie (?:hat|haben|ist) %s (?:gespielt|ausgegangen)|(?:hat|haben) %s (?:gewonnen|verloren|gespielt)|(?:führt|führen|gewinnt|gewinnen|spielt|spielen) %s(?=\W|$)|spielstand)\b" % ((_WHO,) * 9), re.I)
+                   r"|wer (?:gewinnt|führt|hat (?:%s )?gewonnen)|wie steht es|wie (?:hat|haben|ist) %s (?:gespielt|ausgegangen)|(?:hat|haben) %s (?:gewonnen|verloren|gespielt)|(?:führt|führen|gewinnt|gewinnen|spielt|spielen|verliert|verlieren) %s(?=\W|$)|spielstand"
+                   r"|(?:is|are) %s (?:behind|tied|drawing|(?:still )?level)|(?:do|does|will) %s play(?: \w+)? (?:today|tonight|tomorrow|again|next|this|on)|how did %s (?:end|finish|turn out)|(?:final |full[ -]time )?results?"
+                   r"|(?:liegt|liegen) %s (?:vorne?|hinten|zurück|in führung)|wer (?:liegt|ist) (?:gerade |jetzt )?(?:vorne?|in führung)|wie steht['’]?s|wie ging(?:en)? %s aus|(?:end)?ergebnis(?:se)?|endstand|(?:der|aktueller?|zwischen)?stand (?:bei[m]?|von|zwischen)|anpfiff|spielbeginn|steht es (?:\w+ )?unentschieden)\b" % ((_WHO,) * 14), re.I)
 # another team of the same name, or no real game: (what it is, the words for it)
 ASIDES = [(k, re.compile(r"\b(%s)(?:['’]?s)?\b" % p, re.I)) for k, p in (
     ('predicted', r"predict(?:ion|ed|s|ing)?s?|classic (?:game|match|replay)|throwback|re-?broadcast|from the archives?|(?:score )?predictor|projected|projections?|simulat(?:ion|ed)|forecast(?:ed)?(?! ?:? ?-?\d)|prognosen?|vorhersagen?|unser(?:e)? tipps?|hypothetical|expected (?:final )?score|what[- ]if|(?<!draft )(?<!round )(?<!\d )(?<!overall )pick(?:s\b|(?!s))(?!(?:[- ](?:up|six|6|and[- ]roll|of|in|for)\b))"),
     ('esports', r"e-?sports|e-?football|(?:nba )?2k(?:\d\d)?(?: league)?|madden(?: nfl)?|ea sports fc|virtual (?:bundesliga|league|football)"),
     ('women', r"women|womens|ladies|frauen|damen|girls|wnba|wsl|nwsl|uwcl|femenin[oa]|f[ée]minin(?:e|es)?|femminile"), ('under', r"u-?\d\d|under[- ]\d\d"),
     ('youth', r"youth|juniors?|academy|academies|primavera|junior(?:en|innen)|nachwuchs"), ('reserves', r"reserves|premier league 2|pl2|g[ -]league|summer league|development (?:league|squad)|amateure"), ('college', r"college|ncaa"), ('legends', r"legends|veterans"))]
-SPORT = re.compile(r"\b(?:game|match|score|playing|play|beat|season|league|vs\.?|spiel|spielstand|tor(?:e)?|goals?|quarter|inning|nba|nfl|mlb|nhl|bundesliga|premier league)\b", re.I)
-OTHERS = re.compile(r"\b(?:elections?|vote|votes|oscars?|credit|exam|test|sat|wahl\w*|song contest|argument|war|lottery|chess|music|movie|film|risk|apgar)\b", re.I)
+SPORT = re.compile(r"\b(?:game|match|score|playing|play|beat|season|league|vs\.?|spiel|spielstand|endstand|anpfiff|tor(?:e)?|goals?|quarter|inning|nba|nfl|mlb|nhl|bundesliga|premier league)\b", re.I)
+OTHERS = re.compile(r"\b(?:elections?|vote|votes|oscars?|credit|exam|test|sat|wahl\w*|song contest|argument|war|lottery|chess|music|movie|film|risk|apgar|merger|takeover|lawsuit|trial|poll|survey|study|umfrage|studie|search results?|suchergebnis\w*|lab results?|earnings|quartals?\w*)\b", re.I)
 OWN = re.compile(r"\bhow many (?!games\b)\w+|\bwho scored\b|\btop[- ]scorers?\b|\bscorers?\b|\bmvp\b|\b(?:assists|rebounds|touchdowns|stats|statistics|line-?ups?|injur(?:y|ies))\b|\bwie viele\b|\btorschützen?\b", re.I)   # about a player or a count: the score is no answer to that
 
 
@@ -428,14 +456,21 @@ def _easter(y):
 def _nth_day(month, day, n): return lambda y: (lambda first: first + datetime.timedelta((day - first.weekday()) % 7 + 7 * (n - 1)))(datetime.date(y, month, 1)) if n > 0 else (lambda last: last - datetime.timedelta((last.weekday() - day) % 7))(datetime.date(y, month + 1, 1) - datetime.timedelta(1))
 _on = lambda m, d: lambda y: datetime.date(y, m, d)
 FEASTS = [(re.compile(r'\b(?:%s)\b' % p), f) for p, f in (
-    (r"christmas eve|heiligabend|heiligen? abend", _on(12, 24)), (r"christmas(?: day)?|xmas(?: day)?|(?:ersten? )?weihnachts(?:tag|feiertag)|weihnachten", _on(12, 25)), (r"boxing day|zweiten weihnachts(?:tag|feiertag)", _on(12, 26)), (r"new year'?s'? eve|silvester", _on(12, 31)), (r"new year'?s(?:'? day)?|neujahr(?:stag)?", _on(1, 1)),
+    (r"christmas eve|heiligabend|heiligen? abend", _on(12, 24)), (r"christmas(?: day)?|xmas(?: day)?|(?:ersten? )?weihnachts(?:tag|feiertag)|weihnachten", _on(12, 25)), (r"boxing day|(?:zweite[nr]?|2\.) weihnachts(?:tag|feiertag)", _on(12, 26)), (r"new year'?s'? eve|silvester", _on(12, 31)), (r"new year'?s(?:'? day)?|neujahr(?:stag)?", _on(1, 1)),
     (r"thanksgiving(?: day)?", _nth_day(11, 3, 4)), (r"black friday", lambda y: _nth_day(11, 3, 4)(y) + datetime.timedelta(1)), (r"halloween", _on(10, 31)), (r"independence day|(?:the )?fourth of july", _on(7, 4)), (r"valentine'?s(?: day)?|valentinstag", _on(2, 14)), (r"mlk day|martin luther king(?: jr\.?)?(?: day)?", _nth_day(1, 0, 3)), (r"presidents'? day", _nth_day(2, 0, 3)),
     (r"memorial day", _nth_day(5, 0, 0)), (r"labor day", _nth_day(9, 0, 1)), (r"good friday|karfreitag", lambda y: _easter(y) - datetime.timedelta(2)), (r"easter monday|ostermontag", lambda y: _easter(y) + datetime.timedelta(1)), (r"easter(?: sunday)?|ostersonntag|ostern", _easter))]
 
 
 def _days(f, now):
     """The days that a question names, in their order: [(first, last, its words)]. A span is as wide as the words are. f: the folded question."""
-    today = now.date(); far = datetime.timedelta; past = bool(re.search(r'\b(?:did|won|was|were|lost|beat|played|last|hat|haben|ging|gewann|letzte[nrs]?)\b', f)); out = []
+    today = now.date(); far = datetime.timedelta; soon = bool(re.search(r'\b(?:will|next|when (?:do|does|is|are)|what time (?:do|does|is|are)|wann (?:spiel\w*|ist)|wird|werden|nachste[ns]?)\b', f)); out = []
+    past = bool(re.search(r'\b(?:did|won|was|were|lost|beat|played|last|hat|haben|ging|gewann|letzte[nrs]?)\b', f) or not soon and re.search(r'\b(?:(?:final )?scores?|results?|ergebnis\w*|spielstand|endstand|ausgegangen)\b', f))   # “the score of Monday's game” is that of a game that was
+    def nearest(can):   # of the same day in several years or months: the last one for a game that was, the next one for a game to come
+        can = sorted(can); return (max((d for d in can if d <= today), default=None) if past else min((d for d in can if d >= today), default=None) if soon else None) or min(can, key=lambda d: abs((d - today).days), default=None)
+    def every(month, day):
+        for y in range(today.year - 4, today.year + 5):
+            try: yield datetime.date(y, month, day)
+            except ValueError: pass
     def put(m, a, b=None): out.append((m.start(), m.end(), a, b or a, m[0]))
     late = now.hour < 5   # after midnight “tonight” is still the evening before
     for p, n in ((r'(?:the )?day before yesterday|vorgestern', -2), (r'(?:the )?day after tomorrow|ubermorgen', 2), (r'last night|yesterday|gestern', -1), (r'tonight|heute (?:abend|nacht)', -1 if late and past else 0), (r"today|heute|this (?:morning|afternoon|evening)", 0), (r'tomorrow|(?<!heute )(?<!am )(?<!guten )morgen', 1)):
@@ -445,7 +480,20 @@ def _days(f, now):
         if (m[2] or m[4]) in ('week', 'woche'): put(m, today - far(7 * n + 1 + 2 * (n > 1)), today - far(7 * n - 1 - 2 * (n > 1)))   # “a week ago” is seldom meant to the day
         else: put(m, today - far(n))
     for m in DATE.finditer(f):
-        if d := _date(m, today): put(m, d)
+        g = m.groupdict()
+        if d := _date(m, today) if g['y1'] or g['y2'] or g['y3'] or g['y4'] else nearest(every(MONTHS[g['m1'] or g['m2']] if g['m1'] or g['m2'] else int(g['m4']), int(g['d1'] or g['d2'] or g['d4']))) if int(g['m4'] or 1) in range(1, 13) else None: put(m, d)
+    us = any(TEAM[i][1] in US for m in _KNOWN.finditer(f) if m[0] not in WORDS or not any(k in f for k in CLUBS) for i in FORMS.get(re.sub(r'[\s-]+', ' ', m[0]), ()) if i in TEAM)
+    for m in re.finditer(r'(?<![\w/.-])(\d{1,2})/(\d{1,2})(?:/((?:20)?\d\d))?(?![\w/-])', f):   # “12/25”: the month first where only that can be, and for the teams of America
+        a, b = int(m[1]), int(m[2]); a, b = (a, b) if b > 12 or a < 13 and us else (b, a)
+        if m[0] == '24/7' or not (0 < a < 13 and 0 < b < 32): continue
+        if d := nearest([x for x in every(a, b) if not m[3] or x.year % 100 == int(m[3]) % 100]): put(m, d)
+    for m in re.finditer(r"\b(?:(?:on|of|from) the|am|vom) (\d{1,2})(?:st|nd|rd|th|\.)(?![\w.]|\s*(?:of\b|quarter|period|inning|half|minute|game|round|week|down|day\b|leg\b|spieltag|runde|viertel|minute|weihnacht|advent|%s|\d))" % _M, f):   # “on the 25th”
+        can = []
+        for k in range(-3, 4):
+            y, i = divmod(today.year * 12 + today.month - 1 + k, 12)
+            try: can.append(datetime.date(y, i + 1, int(m[1])))
+            except ValueError: pass
+        if can: put(m, nearest(can))
     for p, day in FEASTS:
         for m in p.finditer(f):
             all_ = sorted(day(y) for y in range(today.year - 1, today.year + 2)); put(m, max(d for d in all_ if d <= today) if past else min(d for d in all_ if d >= today) if re.search(r'\b(?:will|next|when|what time|do|does|wann|spielen|spielt)\b', f) else min(all_, key=lambda d: abs((d - today).days)))
@@ -458,8 +506,8 @@ def _days(f, now):
         elif m[2] in ('month', 'monat'): y, k = divmod(today.year * 12 + today.month - 1 + n, 12); put(m, datetime.date(y, k + 1, 1), datetime.date(y + (k == 11), (k + 1) % 12 + 1, 1) - far(1))
         elif m[2] in ('year', 'jahr'): put(m, datetime.date(today.year + n, 1, 1), datetime.date(today.year + n, 12, 31))
         elif n: put(m, datetime.date(today.year - (today.month < 8) + n, 8, 1), datetime.date(today.year - (today.month < 8) + n + 1, 7, 31))
-    for m in re.finditer(r'\b(?:in|im|last|letzten) (%s)\b(?!\.? ?\d)(?: (?:of )?(20\d\d))?' % _M, f):
-        k = MONTHS[m[1]]; y = int(m[2]) if m[2] else today.year - (k > today.month if past else 0) + (k < today.month if not past else 0); put(m, datetime.date(y, k, 1), datetime.date(y + (k == 12), k % 12 + 1, 1) - far(1))
+    for m in re.finditer(r'\b(?:in|im|last|letzten) (%s)\b(?!\.? ?\d{1,2}(?!\d))(?:[.,]? (?:of )?(20\d\d)\b)?|\b(%s)\.?,? (20\d\d)\b' % (_M, _M), f):
+        k = MONTHS[m[1] or m[3]]; y = int(m[2] or m[4]) if m[2] or m[4] else today.year - (k > today.month if past else 0) + (k < today.month if not past else 0); put(m, datetime.date(y, k, 1), datetime.date(y + (k == 12), k % 12 + 1, 1) - far(1))
     for m in re.finditer(r'\b(?:in |the |im jahr |season )?((?:19|20)\d\d)\b(?![-/.]\d)', f): put(m, datetime.date(int(m[1]), 1, 1), datetime.date(int(m[1]), 12, 31))
     for m in re.finditer(r'\b(?:(last|on|this|next|am|letzten|nachsten) )?(%s)\b' % '|'.join(d for d in DAYS if len(d) > 4), f):
         n = (today.weekday() - DAYS[m[2]]) % 7; last = m[1] in ('last', 'letzten'); put(m, today - far(n or 7 * last) if past or last else today + far((-n) % 7))
@@ -570,6 +618,40 @@ def _beside(lines, first, last, before, after, rx, foot):
     return ''
 
 
+def _whose(lines, title, rx, ids):
+    """The one team that a page is about, by its title or else its first heading that names one: a frozenset of ids, empty if there is none or more than one."""
+    for h in [title, *[t for l in lines[:400] for t, head, _ in [_prepare(l)] if head][:6]]:
+        if found := [ids(m[0]) for m in rx.finditer(fold(h))]: return frozenset.intersection(*found)
+    return frozenset()
+
+
+_KICK = r'(?:pens?|penalties|penalty shoot-?out|shoot-?out|pso|[in]\. ?e|[in]e|(?:im |nach )?elfmeterschies+en)\b\.?'
+_FIELD = re.compile(r'\b%s\s*[:(]?\s*(?P<a>\d{1,2})\s*[-–:]\s*(?P<b>\d{1,2})(?![\d:])|\(\s*(?P<c>\d{1,2})\s*[-–:]\s*(?P<d>\d{1,2})\s*(?:p|%s)\s*\)|(?<![\d:.-])(?P<e>\d{1,2})\s*[-–:]\s*(?P<f>\d{1,2})\s*(?:on |im |nach )?%s' % (_KICK, _KICK, _KICK))
+_KICKED = re.compile(r"\b(?:(?:on|after|by|via|final ?/|ft ?/|aet ?/) ?(?:pens?|penalties|pso|(?:a )?(?:penalty )?shoot-?out)|pens|pso|penalty shoot-?out|[in]\. ?e\.|n\. ?elfm|(?:im|nach|n\.) ?elfmeterschies+en|elfmeterschies+en)(?!\w)")
+_KICKEND = re.compile(r'(?:final|ft|aet|full[ -]time|after|won|beendet|ende|nach|n\.)\W{0,3}(?:(?:pens?|penalties|pso|(?:a )?(?:penalty )?shoot-?out|elfmeterschies+en|elfm)\b)|^\W*n\. ?e\.')
+
+
+def _kicks(lines, g, stop, rx, ids):
+    """A level game that was decided by penalties, from what stands with it: with the name of the winner, or with that as an open point. stop: the line where the next game begins."""
+    if not g['points'] or g['points'][0] != g['points'][1] or g['state'] not in ('final', '') or ' won ' in g['note']: return g
+    beside = [(n, int(m[1]), int(m[2])) for n in range(g['block'][0], min(stop, g['block'][1] + 1, len(lines))) for m in re.finditer(r'(?<![\d:.-])(\d{1,2}) ?\((\d{1,2})\)', lines[n])]   # “1 (4)” and “1 (2)”: more than the goals of the game cannot be those at half-time
+    if len(beside) == 2 and g['state'] == 'final' and all(x[1] == g['points'][0] for x in beside) and any(x[2] > x[1] for x in beside) and (a := beside[0][2]) != (b := beside[1][2]):
+        return dict(g, note='%s won %d to %d on penalties' % (g['teams'][b > a], max(a, b), min(a, b)), quotes=list(dict.fromkeys(g['quotes'] + _quotes(lines, [x[0] for x in beside]))))
+    for n in range(g['block'][0], min(stop, g['block'][1] + 4, len(lines))):
+        f = fold(_prepare(lines[n])[0])
+        if len(f.split()) > 14 or re.search(r"\b(?:last|previous\w*|will|would|could|if|falls|wenn|record)\b|\?|\d{1,3}['’]", f) or re.search(r'\b(?:19|20)\d\d\b', f) and _WINS.search(f) or (who := [ids(m[0]) for m in rx.finditer(f) if m[0] not in WORDS]) and not any(w & {*g['ids'][0], *g['ids'][1]} for w in who): continue   # of another year, or of other teams
+        two = [(ids(m[1]), int(m[2])) for m in re.finditer(r'(%s)\s+(\d{1,2})\b' % rx.pattern, f)] if re.search(_KICK, f) else []; over = g['state'] == 'final' or bool(_KICKEND.search(f)); m = _FIELD.search(f)
+        if not over or not (m or len(two) == 2 or _KICKED.search(f)): continue
+        k = pens = None
+        if len(two) == 2 and two[0][1] != two[1][1]: k = next((k for k in (0, 1) if max(two, key=lambda x: x[1])[0] & {*g['ids'][k]}), None); pens = tuple(sorted((x[1] for x in two), reverse=True))
+        elif m:
+            a, b = (int(x) for x in m.groups() if x is not None); pens = (max(a, b), min(a, b)) if a != b and max(a, b) < 25 else None
+            if pens and (m['e'] is None or a < b or re.search(r'[in]\. ?e\b', m[0])): k = int(b > a)   # “4-3 on pens”, without a name, can also begin with the winner
+        missing = [x for x in g['missing'] if x != 'whether it is over'] + ['its day'] * (g['state'] == '' and not g['day'] and 'its day' not in g['missing']) + ['who won the shoot-out'] * (k is None)
+        return dict(g, state='final', note='decided %son penalties' % ('%d to %d ' % pens if pens else '') if k is None else '%s won %son penalties' % (g['teams'][k], '%d to %d ' % pens if pens else ''), missing=missing, quotes=list(dict.fromkeys(g['quotes'] + _quotes(lines, [n]))))
+    return g
+
+
 def games(lines, now, zone='', names=(), title='', url=''):
     """Every game that a page shows, as far as it can be told: [dict(teams, points, home, state, period, clock, order, note, day, starts, at, missing, lines)]. names: teams of the question that are not known here."""
     now = _aware(now); named = title; title = title + ' ' + re.sub(r'[/._-]', ' ', str(url)); lines = [str(l) for l in lines]; extra = {fold(n).strip(): n for n in names if fold(n).strip() and fold(n).strip() not in FORMS}
@@ -577,7 +659,7 @@ def games(lines, now, zone='', names=(), title='', url=''):
     ids = lambda w: frozenset(FORMS.get(w := re.sub(r'[\s-]+', ' ', w)) or FORMS.get(w.replace(' ', '-')) or [extra.get(w, w)])
     toks = []
     page = _written(lines, title, url, now); today = min(page[0] or now.date(), now.date())   # “yesterday” and “December 30” on an old page are counted from its own day
-    past, says = 0, []; digits = lambda n: n < len(lines) and re.fullmatch(r'\d{1,3}', _prepare(lines[n])[0])
+    past, says, shoots = 0, [], []; digits = lambda n: n < len(lines) and re.fullmatch(r'\d{1,3}', _prepare(lines[n])[0])
     for n, l in enumerate(lines[:4000]):
         if n < past: continue
         if m := _labels(lines, n):   # a table begins: neither points nor a quarter that runs. “Final” right above it is its own, unless a game ends there
@@ -586,9 +668,11 @@ def games(lines, now, zone='', names=(), title='', url=''):
             past = n + 3; toks.append(_Tok('P', n, (int(digits(n)[0]), int(digits(n + 2)[0])))); toks[-1].last = n + 2; continue
         if len(l.split()) < 6 and _EARLIER.search(fold(l)) and not _menu(lines, n): toks.append(_Tok('B', n, 'earlier')); continue   # “Last meeting”: another game than the one above
         if _PAUSE.fullmatch(fold(_prepare(l)[0])) and any(p.fullmatch(fold(_prepare(x)[0])) for x in lines[max(0, n - 6):n + 7] for k, p in STATES if k == 'final'): toks.append(_Tok('x', n)); continue   # “Half Time: 1-1” beside “Full Time”
+        if v := _shootout(l, rx, ids): shoots.append((n, *v)); toks.append(_Tok('x', n)); continue
         if v := _called(l, today, rx): says.append((n, *v)); toks.append(_Tok('x', n) if v[1] else _Tok('S', n, v[0])); continue
         if toks and toks[-1].kind == 'P' and re.match(r'\W*\d{1,3} wins?\b', fold(l)): toks.pop()   # the line above was “10-5”, a record of the season
         toks += [_Tok('x', n)] if _stamped(l) and not rx.search(fold(l)) else _lex(l, n, rx, ids, today, label)   # when the page was written is no day of a game
+    titled = [ids(m[0]) for m in rx.finditer(fold(named))]; its = lambda own: hits.pop() if len(own) > 1 and len(titled) < 3 and len(hits := {own & x for x in titled if len(own & x) == 1}) == 1 else own   # “Mets vs Red Sox”: there “New York” is the Mets
     league, (aside, kind) = league_of(title), aside_of(title); at, asides, labels = 0, [], []; whole = kind == 'predicted' and not re.search(r'\b(?:scores|results|schedule|scoreboard|ergebnisse)\b', title, re.I); small = None; first = aside if whole else ''
     for n, l in enumerate(lines[:4000]):   # “New York” on a page of the NBA, or under the heading NBA
         t, head, _ = _prepare(l); here = league_of(l); there = aside_of(l)[0]
@@ -601,7 +685,7 @@ def games(lines, now, zone='', names=(), title='', url=''):
         asides.append(aside if small is None else small or first)
         while at < len(toks) and toks[at].line == n:
             t = toks[at]; at += 1
-            if league and t.kind == 'T' and (own := frozenset(i for i in t.value if i in TEAM and TEAM[i][1] == league)): t.value, t.sure = own, True
+            if league and t.kind == 'T' and (own := frozenset(i for i in t.value if i in TEAM and TEAM[i][1] == league)): t.value, t.sure = its(own), True
     for i, a in enumerate(toks):   # “1st Period”, “2nd Period”: the heads of a list of who scored, and no state
         part = lambda t: t.kind == 'S' and t.whole and t.value['kind'] == 'live' and t.value['period'] and not t.value['clock']
         if part(a) and (b := next((t for t in toks[i + 1:] if t.kind != 'x'), None)) and part(b) and b.value['order'][0] == a.value['order'][0] + 1: a.kind, b.dead = 'x', True
@@ -614,9 +698,19 @@ def games(lines, now, zone='', names=(), title='', url=''):
         run = []
     for t in toks:
         if hasattr(t, 'dead'): t.kind = 'x'
+    whose = _whose(lines, named, rx, ids)
+    for t in toks:
+        if t.kind == 'P' and not hasattr(t, 'letter') and (up := next((x for l in reversed(lines[max(0, t.line - 2):t.line]) if (x := fold(_prepare(l)[0]).strip(' .:,'))), '')) in _LETTERS: t.letter = up
+        if hasattr(t, 'letter'): t.whose = whose
     about = _titled(named, url, rx, ids, now); got = _cards(lines, toks, now, zone, bool(extra), asides, page, rx, labels, (about, None if about else _board(url), says))
     rows = _list(lines, now, named, url, zone, rx, ids, today, asides, aside); hit = lambda g: any(r['block'][0] <= g['block'][1] and g['block'][0] <= r['block'][1] for r in rows)
-    return [g for g in got if not hit(g)] + rows
+    got = [g for g in got if not hit(g)] + rows
+    for n, who, won, pens in shoots:
+        near = [(abs(n - (g['block'][1] if n > g['block'][1] else g['block'][0])), i, g, k) for i, g in enumerate(got) for k in (0, 1) if who & {*g['ids'][k]} and g['points'] and g['points'][0] == g['points'][1] and g['state'] in ('final', '') and g['block'][0] - 4 < n < g['block'][1] + 8]
+        if not near: continue
+        _, i, g, k = min(near, key=lambda x: x[:2]); name = g['teams'][k if won else 1 - k]; more = [] if g['state'] else ['its day'] * (not g['day'])
+        got[i] = dict(g, state='final', note='%s won %son penalties' % (name, '%d to %d ' % tuple(sorted(pens, reverse=True)) if pens else ''), missing=list(dict.fromkeys([m for m in g['missing'] if m != 'whether it is over'] + more)), quotes=g['quotes'] + _quotes(lines, [n]))
+    return [_kicks(lines, g, min((x['block'][0] for x in got if x['block'][0] > g['block'][1]), default=len(lines)), rx, ids) for g in got]
 
 
 _CUP = re.compile(r"\b(?:(?:super |premier |national |champions |europa |conference |regional)?(?:league|liga)|[\w'’]*cup|trophy|championship|bundesliga|division|serie [abc]|ligue [12]|eredivisie|international|friendl(?:y|ies)|tournament|pokal|nba|wnba|nfl|nhl|mlb|wsl|nwsl|uwcl|pl2|ncaa)\b", re.I)
@@ -713,6 +807,9 @@ def _cards(lines, toks, now, zone, loose, asides, page, rx, labels, told=(None, 
     tells = lambda g, last: [t for t in (before_b(g) if last else after_b(g)) if t.kind in 'SH']
     side = 'head' if tells(gaps[0], False) and not tells(gaps[-1], True) else 'foot' if tells(gaps[-1], True) and not tells(gaps[0], False) else ''
     dayside = 'head' if lone(gaps[0]) and not lone(before_b(gaps[-1])) else 'foot' if lone(before_b(gaps[-1])) and not lone(gaps[0]) else ''
+    every = lambda g: [t for t in g if t.kind == 'D' and t.whole]   # also a day beside a time
+    if len(cards) > 1 and every(gaps[0]) and not every(before_b(gaps[-1])): dayside, lone = 'head', every   # the page begins with a day and does not end with one: each stands over its games
+    under = len(cards) > 1 and not every(gaps[0]) and not any(t.kind == 'D' and t.head for g in gaps for t in g) and all(every(before_b(g)) for g in gaps[1:])   # and here each stands below its game
     day, state, res = None, None, []
     for n, c in enumerate(cards):
         g0, g1 = gaps[n], gaps[n + 1]; own, unsure = list(c['marks']), []
@@ -720,7 +817,7 @@ def _cards(lines, toks, now, zone, loose, asides, page, rx, labels, told=(None, 
             if t.kind == 'B' and t.head: state = None
             if t.kind == 'D' and (t.head or dayside == 'head' and t in lone(g0)): day = t
             if t.kind == 'S' and t.head: state = t
-        pick = lambda g: [t for t in g if t.kind in 'SDH' and not t.head and not (t.kind == 'D' and dayside == 'head' and t in lone(g))]
+        pick = lambda g: [t for t in g if t.kind in 'SDH' and not t.head and not (t.kind == 'D' and (dayside == 'head' and t in lone(g) or under and t.whole))]
         split0, split1 = any(t.kind == 'B' for t in g0), any(t.kind == 'B' for t in g1)
         above, below = pick(after_b(g0)) if split0 else pick(g0), pick(before_b(g1)); doubt = foreign(g0); alone = len(cards) == 1 and not (any(t.kind == 'S' for t in above) and any(t.kind == 'S' for t in below))   # one game on the page: what stands above and below it is its own
         if doubt: unsure += above
@@ -728,6 +825,7 @@ def _cards(lines, toks, now, zone, loose, asides, page, rx, labels, told=(None, 
         elif side != 'foot': unsure += above
         if split1 or side == 'foot' or n == len(cards) - 1 and (alone or not (above and side != 'foot')): own += below
         elif side != 'head': unsure += below
+        if under: own += every(before_b(g1))[:1]
         if not own and not unsure and state: own = [state]
         after = g1 if n < len(cards) - 1 else rest; ends = next((i for i, t in enumerate(after) if t.kind == 'F'), len(after)); goals = [t for t in after[:ends] if t.kind == 'C']; cut_off = ends < len(after) and after[ends].value != 'row' and any(t.kind == 'C' for t in after[ends:]); first = next((t for t, then in zip(g1, [*g1[1:], None]) if t.kind not in 'SDH' and not (then and then.kind == 'N')), None); first = first if first in before_b(g1) else None; told_ = [t for t in c['marks'] if t.kind in 'PC']
         game = _game(lines, dict(c, doubt=doubt or not all(any(t.kind == 'S' for t in x) for x in (above, below)), cut=cut_off, page=page), own, unsure, day, now, zone, goals, first if first and first.kind in 'PC' else None, told_, s)
@@ -747,14 +845,23 @@ def _others(s, loose):
                 if t.kind == 'u': t.kind = 'T'
 
 
-def _told(marks):
-    """One state from the marks of one card: (state, whether they contradict each other)."""
+def _names_after(lines, n):
+    """Whether a word stands over or before a list of people: “Suspended: J. Smith”, or their names in the next line."""
+    after = next((t for l in lines[n + 1:n + 3] if (t := _prepare(l)[0])), ''); f = fold(after)
+    return bool(re.search(r':\s*[^\W\d]', _prepare(lines[n])[0]) if n < len(lines) else False) or bool(_name(after)) and not {*re.findall(r'\w+', f)} & NOISE and not _KNOWN.search(f) and not DATE.search(f) and not any(p.match(f) for _, p in STATES)
+
+
+def _told(marks, lines=()):
+    """One state from the marks of one card: (state, whether they contradict each other). lines: the page."""
     st = [t.value for t in marks if t.kind == 'S']; notes = [x['note'] for x in st if x['note']]; st = [x for x in st if not x.get('extra')] or st
     if not st: return None, False
     kinds = {x['kind'] for x in st}
     for k in ('off', 'final', 'half', 'live'):
         if k in kinds: break
     odd = len({x['kind'] for x in st if x['kind'] != 'live' or x['period'] or x['clock']}) > 1   # “Live” alone is often only a word of the page
+    if odd and k == 'off' and kinds <= {'off', 'half', 'live'} and len({(x['kind'], x['period'], x['clock']) for x in st if x['kind'] != 'off'}) == 1:   # “Suspended Q2”: it was stopped there. That is one state, unless the word heads a list of players
+        off, at = [t for t in marks if t.kind == 'S' and t.value['kind'] == 'off'], {t.line for t in marks if t.kind == 'S' and t.value['kind'] in ('half', 'live')}
+        odd = not all(re.match(r'suspended|abandoned|(?:rain |weather )?delay|unterbrochen|abgebrochen', t.value['words']) and (t.line in at or at & {t.line - 1, t.line + 1} and not _names_after(lines, t.line)) for t in off)
     of = [x for x in st if x['kind'] == k]
     if k != 'live': return dict(of[0], note=', '.join(dict.fromkeys(notes))), odd
     full = [x for x in of if x['clock']]; part = [x for x in of if x['period'] and not x['clock']]
@@ -768,18 +875,31 @@ def _told(marks):
     return of[0], odd
 
 
+def _soon(lines, head, s, day, league, now):
+    """Whether the day over a finished game is only that of today, as many sites print it at the top: at this hour no game of that day can be over where it is played, or there are other words between that line and the first game, and it is not evening there."""
+    club = league in CLUBS; there = now.astimezone(datetime.timezone.utc) + datetime.timedelta(hours=1 if club else -5)
+    if day != there.date(): return day > there.date()
+    first = min((t.line for t in s if t.kind == 'T' and t.line is not None and t.line > (head.line or 0)), default=None); between = [t for l in lines[head.line + 1:first] for t in [fold(_prepare(l)[0]).strip()] if t] if first is not None and head.line is not None else []
+    return there.hour < ((17 if club else 21) if any(t not in map(fold, LEAGUES.values()) and not DATE.search(t) and not TIME.search(t) and not any(p.fullmatch(t) for _, p in STATES) for t in between) else 13 if club else 12)
+
+
 def _game(lines, c, own, unsure, head, now, zone, goals, first, inside, s):
-    today = now.date(); st, odd = _told(own); missing = []; written, said = c['page']; near = min(written or today, today)
+    today = now.date(); st, odd = _told(own, lines); missing = []; written, said = c['page']; near = min(written or today, today)
     if not st and unsure and any(t.kind == 'S' for t in unsure):
-        a, o = _told(unsure); every = {(t.value['kind'], t.value['clock'], t.value['period']) for t in unsure if t.kind == 'S'}
+        a, o = _told(unsure, lines); every = {(t.value['kind'], t.value['clock'], t.value['period']) for t in unsure if t.kind == 'S'}
         if len(every) == 1 and not o and not c['doubt']: st = a   # the page says the same above and below
         else: missing.append('which state belongs to this game')
     points, used = c['points'], [t for t in s[c['a']:c['b']]]
+    if not st and any(getattr(t, 'letter', '') and t.value[0] != t.value[1] for t in [*used, *inside, *goals, *([first] if first else [])] if t.kind in 'PC'): st = dict(kind='final', order=None, period='', clock='', note='', words='')   # “W 110-104” is said of a game that is over
     if points is None and c['how'] == 'names':
         cs = goals if goals else [first] if first and st else [t for t in inside if t.kind in 'PC'][:1] if st else []
         run = [t.value for t in cs]
         if run and not c['cut'] and all(a[0] <= b[0] and a[1] <= b[1] for a, b in zip(run, run[1:])): points = run[-1]; used.append(cs[-1])   # one line for each goal: the last one counts
         elif run: missing.append('which of its scores is the last one')
+    if points and (t := next((t for t in used if getattr(t, 'letter', '') and sorted(t.value) == sorted(points)), None)) and points[0] != points[1]:
+        sides = [bool(t.whose & p) for p in c['pair']]   # the letter is that of the team of the page. Whose page it is not said, nobody can tell who won
+        if sum(sides) == 1: points = tuple(sorted(points, reverse=(_LETTERS[t.letter] == 'w') == sides[0]))
+        else: points = None; missing.append('who won: beside the points it only has the letter %s' % t.letter[0].upper())
     if c['bad']: missing.append('which number is the total')
     times = [t for t in own if t.kind == 'H' and not getattr(t, 'used', False)]; days = [t for t in own if t.kind == 'D'] or ([head] if head else [])
     kind = st['kind'] if st else ''; leagues = {TEAM[i][1] for p in c['pair'] for i in p if i in TEAM}; league = leagues.pop() if len(leagues) == 1 else ''
@@ -797,7 +917,7 @@ def _game(lines, c, own, unsure, head, now, zone, goals, first, inside, s):
     if not c['sure']: missing.append('which league this game belongs to')   # only the names of towns, on a page that does not say its league
     if odd: missing.append('one state: it shows two')
     if not kind and c['how'] == 'names' and not points and (goals or first): missing.append('whether it is over'); kind = 'unknown'
-    if kind in ('final', 'half', 'live') and points is None and 'which number is the total' not in missing: missing.append('the points')
+    if kind in ('final', 'half', 'live') and points is None and 'which number is the total' not in missing and not any(m.startswith('who won') for m in missing): missing.append('the points')
     if kind == 'live' and not (st['order'] and st['order'][1] is not None): missing.append('how far the game is')
     if kind == 'final' and not day and 'its day' not in missing: missing.append('its day')
     if not kind: missing.append('whether it is over') if points else missing.append('its state')
@@ -809,6 +929,7 @@ def _game(lines, c, own, unsure, head, now, zone, goals, first, inside, s):
         elif not own_ and said: used.append(_Tok('D', next(n for n, l in enumerate(lines) if _prepare(l)[0] == said), day))
     if kind == 'final' and league == 'nba' and points and max(points) < 50: missing.append('which number is the total')   # the games won in a series, or the points of a quarter
     if kind == 'final' and hung and day and written and day > written + datetime.timedelta(1): day = None; missing.append('its day')   # the day at the top of the page is that of today
+    if kind == 'final' and hung and day and _soon(lines, head, s, day, league, now): day = None; missing.append('its day')
     from_ = ''
     if kind == 'final' and missing == ['its day'] and said and written <= today: from_ = written.isoformat(); used.append(_Tok('D', next(n for n, l in enumerate(lines) if _prepare(l)[0] == said), written))   # not the day of the game, but it cannot be much later
     if kind == 'soon' and (not day and written and written < _span(now)[0] or day and day < min(today, _span(now)[0]) or at and at < now - datetime.timedelta(minutes=20)): missing.append('a state of now: it names a time for this game, that time is over, and it shows no result that can be read for sure')
@@ -853,21 +974,54 @@ def _begins(line, near, season):
     return (min(can, key=lambda d: abs((d - near).days)), week is not None or bool(season), t[m.end():]) if can else None
 
 
+_CODES = dict(phx='phoenix', bkn='brooklyn', brk='brooklyn', okc='oklahoma city', wsh='washington', mtl='montreal', nsh='nashville', jax='jacksonville', wpg='winnipeg', cgy='calgary')
+def _code(caps, league):
+    """The team of a league of the USA for which some capitals stand (HOU, LAL, GSW), or None: its first letters or those of its words, and no other team of that league has them."""
+    f = fold(caps); names = {i: fold(n) for i, (n, l) in TEAM.items() if l == league}; one = lambda some: some[0] if len(some) == 1 else None
+    return one([i for i, n in names.items() if ''.join(w[0] for w in n.split()) == f]) or one([i for i, n in names.items() if n.startswith(_CODES.get(f, f))])
+
+
+_BARE = re.compile(r'(?P<label>[a-z][a-z ]{2,24}: ?)?(?:(?P<w>%s)\b\.?,?\s+)?(?P<a>[0-3]?\d)(?:/|(?P<dash>-)(?=\d\d? (?:vs?\b|@|at\b)))(?P<b>[0-3]?\d)(?:/(?P<y>(?:20)?\d\d))?(?![\d/])[^\w@]*' % _D)
+_TWO = re.compile(r'[a-z]{2,4} \d{1,3}\W+[a-z]{2,4} \d{1,3}\b')
+def _bare(lines, n, near, season, us):
+    """A row that begins with a day in numbers alone, “12/30 vs HOU W 106-105”, in the form of _begins(), with a fourth value: whether its day is clear. “7/8 made” is none: the other side has to follow, or two scores. us: a league of the USA, where the month comes first."""
+    t = _prepare(lines[n])[0]; f = fold(t); m = _BARE.match(f)
+    if not m or len(t) > 160: return None
+    rest = f[m.end():]
+    for l in lines[n + 1:n + 5]:
+        l, head, _ = _prepare(l); l = fold(l)
+        if head or _BARE.match(l) or _begins(l, near, season): break
+        rest += ' ' + l
+    rest = rest.lstrip()
+    if not re.match(r'(?:vs?\b\.?|@|(?:at|gegen)\b)\W*[^\W\d]', rest) and not re.match(r'[^\W\d][^\d]{1,24}?\W' + _RESULT.pattern, rest) and not _TWO.match(rest): return None
+    a, b = int(m['a']), int(m['b']); can = []
+    for month, d in dict.fromkeys([(a, b), (b, a)] if not us else [(a, b)] if a < 13 else [(b, a)]):
+        for y in [2000 + int(m['y']) % 100] if m['y'] else range(near.year - 6, near.year + 2):
+            try: x = datetime.date(y, month, d)
+            except ValueError: continue
+            if (not m['w'] or x.weekday() == DAYS[m['w']]) and (m['y'] or not season or season[0] <= x <= season[1]): can.append(x)
+    if not can: return None
+    clear = (us or a > 12 or b > 12 or a == b) and not m['dash']; past = [x for x in can if x <= near]
+    return min(can, key=lambda x: abs((x - near).days)) if clear or not past else max(past), bool(season or m['w'] or m['y']), t[m.end():], bool(clear)
+
+
 def _list(lines, now, title, url, zone, rx, ids, near, asides, first):
     """The games of a list by day, a block of a few lines for each: that of one team, where only the other side is named (“Wed, Dec 30”, “vs. Houston Rockets”, “W 106-105”), or one with both teams and their points. At least two of them, or it is no list. Each stands there with its own day, so nothing is taken from the line before or after."""
     f = fold(title); heads = [fold(_prepare(l)[0]) for l in lines[:400] if _prepare(l)[1]]; today = now.date(); names = lambda t: [ids(m[0]) for m in rx.finditer(t)]
     s = _SEASON.search(f) or next((m for h in heads[:6] if (m := _SEASON.search(h))), None); season = (datetime.date(2000 + int(s[1]), 7, 1), datetime.date(2000 + int(s[2]), 7, 31)) if s and int(s[2]) == int(s[1]) + 1 else None
-    starts = [(n, b) for n, l in enumerate(lines[:4000]) if (b := _begins(l, near, season))]
-    if len(starts) < 2 or any(_PIECE.search(h) for h in [f, *heads[:6]]): return []
+    if any(_PIECE.search(h) for h in [f, *heads[:6]]): return []
     def one(found):   # the team of the page: all that is named there is that team
         if not found: return None
         both = frozenset.intersection(*found); return both if both else frozenset()
     its = one(names(f)); its = its if its is not None else next((x for h in heads[:6] if (x := one(names(h))) is not None), None)
+    us = next((x for x in [{TEAM[i][1] for i in its if i in TEAM and TEAM[i][1] in US}] if len(x) == 1), {''}).pop() if its else ''
+    starts = [(n, (*b, True)[:4]) for n, l in enumerate(lines[:4000]) if (b := _begins(l, near, season) or its and _bare(lines, n, near, season, us))]
+    if len(starts) < 2 or not starts[-1][1][2].strip() and not any(_prepare(l)[0].strip() for l in lines[starts[-1][0] + 1:starts[-1][0] + 4]) and any(rx.search(fold(l)) for l in lines[max(0, starts[0][0] - 5):starts[0][0]] if not _prepare(l)[1]): return []   # or each day stands below its game
     own, both, named, lost, seen = [], [], 0, [], 0
     def team(t, at):
         """A team that begins here: (ids, its words, where it ends)."""
         at += re.match(r'\W*' + _CLUB, t[at:]).end(); return (ids(m[0]), m[0], m.end()) if (m := rx.match(t, at)) else None
-    for (n, (day, sure, rest)), after in zip(starts, [*(n for n, _ in starts[1:]), len(lines)]):
+    for (n, (day, sure, rest, clear)), after in zip(starts, [*(n for n, _ in starts[1:]), len(lines)]):
         for l in lines[max(seen, n - 12):n]:   # “Rockets last five”: the list below is that of another team
             if 1 < len(l.split()) < 9 and not _begins(l, near, season) and _ITS.search(h := fold(_prepare(l)[0])) and (x := one(names(h))): its = x
         seen = n; parts, last = [' '.join(rest.split())] * bool(rest.strip()), [n] * bool(rest.strip())
@@ -880,8 +1034,10 @@ def _list(lines, now, title, url, zone, rx, ids, near, asides, first):
         if (m := TIME.match(t, at)) and _clock(m): clock, at = m, m.end() + re.match(r'[^\w@]*', t[m.end():]).end()
         upto = lambda end: next((k for k, x in zip(last, itertools.accumulate(len(p) + 1 for p in parts)) if x > end), n)   # the last line that was used
         m = re.match(r'(?:vs?|at|gegen)\b\.?|@', t[at:]) if its else None; lost.append((day, n, last[-1] if last else n, raw, its))
+        if not clear: continue
         if m or its and (o := team(t, at)) and not o[0] & its and (_RESULT.match(t, o[2]) or TIME.match(t, o[2] + re.match(r'\W*', t[o[2]:]).end())):   # a home game often stands there without “vs.”
             joined = m[0] if m else ''; o = team(t, at + len(joined))
+            if not o and us and (c := re.match(r'\W*([A-Z]{2,4})(?![\w.])', raw[at + len(joined):])) and (i := _code(c[1], us)): o = frozenset([i]), fold(c[1]), at + len(joined) + c.end()   # “vs HOU”
             if not o and _open(its) and (u := re.match(r"\W*([^\W\d][^\d@|]{1,40}?)(?=\s+(?:(?:won|win|lost|loss|w|l|t|d|s|u|n)\W{0,4})?\d|\s*$)", t[at + len(joined):])) and _name(raw[at + len(joined) + u.start(1):at + len(joined) + u.end(1)]): o = frozenset([raw[at + len(joined) + u.start(1):at + len(joined) + u.end(1)]]), u[1], at + len(joined) + u.end(1)   # a club from a league that is not in this list
             pair = o and _same(its, o[0])
             if not pair: named += 1; continue
@@ -905,16 +1061,22 @@ def _list(lines, now, title, url, zone, rx, ids, near, asides, first):
         if not (a := team(t, at)): continue
         r = re.match(r'\W*(\d{1,3})(?:\s?[-–:]\s?|\s+)(\d{1,3})(?=\s)', t[a[2]:]); b = team(t, a[2] + (r.end() if r else re.match(r'\W*(?:(?:vs?|gegen|at|@)(?!\w))?', t[a[2]:]).end()))
         if not b or not (pair := _same(a[0], b[0])) or pair[0] == pair[1]: continue
-        stop = b[2]
+        stop = b[2]; from_ = a[2] if r else b[2]; skip = lambda i: i + re.match(r'\W*', t[i:]).end()
         if not r and (r := re.match(r'\W*(\d{1,3})\s?[-–:]\s?(\d{1,3})(?![\d:]|\s?(?:uhr|am|pm)\b)', t[b[2]:])): stop = b[2] + r.end()
         over = m or re.match(r'\W*(?:\(?\d+[-:]\d+\)?\W*)?(?:ft|aet|final|beendet|endstand)\b', t[stop:]); other = not over and next((p for k, p in STATES if k != 'final' and p.match(t, stop + re.match(r'\W*', t[stop:]).end())), None)
+        hour = clock or TIME.match(t, skip(b[2]))
+        if r and re.fullmatch(r'\W*(?:[01]?\d|2[0-3]):[0-5]\d', r[0]) and not (over and not _open([*pair[0], *pair[1]])): r, hour, stop = None, TIME.match(t, skip(from_)), b[2]   # “17:30” is a time of day, unless the game is over and not one with goals
+        if not r and hour and _clock(hour) and not over and not other:
+            rest = max(b[2], hour.end())
+            if not PAIR.search(t, rest) and not any(p.match(t, skip(rest)) for _, p in STATES): both.append((n, upto(rest), day, sure, pair, [raw[t.rfind(x[1], 0, x[2]):x[2]] for x in (a, b)], None, None, 'not begun', '', hour)); lost.pop()
+            continue
         if not r or other or not over and _now(day, now): continue   # who plays today can still be playing: that needs its state
         both.append((n, upto(stop), day, sure, pair, [raw[t.rfind(x[1], 0, x[2]):x[2]] for x in (a, b)], (int(r[1]), int(r[2])), None, 'final', '', None)); lost.pop()
     rows = [*(own if named > 1 else []), *(both if len(both) > 1 else [])]; out = []
     if any(x[8] == 'final' and x[2] > _span(now)[1] and x[3] for x in rows): return [] if not rows else [dict(_entry(lines, x, now, zone, near), aside='predicted') for x in rows]   # results of days to come are guesses, and so are those beside them
     done = lambda i: max((x[2] for x in rows if x[8] == 'final' and i & (x[4][0] | x[4][1])), default=None)   # a row that could not be read hides that the newest one that could is not the last
     for day, n, end, raw, its in lost:
-        if its and (d := done(its)) and d < day <= today and len(raw.split()) < 14 and (_RESULT.search(f := fold(raw)) or not _now(day, now) and re.match(r'\W*(?:(?:vs?|at|gegen)\b|@)', f)) and not any(x[2] == day for x in rows): rows.append((n, end, day, True, (its, frozenset(['?'])), [title, ' '.join(raw.split()[:6])], None, None, 'final', '', None))
+        if its and (d := done(its)) and d < day <= today and len(raw.split()) < 14 and (_RESULT.search(f := fold(raw)) or _TWO.match(f) or re.search(r'\W[wl]$', f) or not _now(day, now) and re.match(r'\W*(?:(?:vs?|at|gegen)\b|@)', f)) and not any(x[2] == day for x in rows): rows.append((n, end, day, True, (its, frozenset(['?'])), [title, ' '.join(raw.split()[:6])], None, None, 'final', '', None))
     for x in rows:
         if x[8] == 'final' and x[2] > _span(now)[1]:   # no year on the page: the last one that is over
             try: x = (*x[:2], x[2].replace(year=x[2].year - 1), *x[3:])
@@ -961,9 +1123,9 @@ def _named(day, today, de=False):
 
 _GERMAN = [(re.compile(p), g) for p, g in (   # what _state(), _part() and _game() say, in German
     (r'(\d)(?:st|nd|rd|th) quarter', r'\1. Viertel'), (r'(\d)(?:st|nd|rd|th) half', r'\1. Halbzeit'), (r'(\d)(?:st|nd|rd|th) period', r'\1. Abschnitt'), (r'overtime (\d)', r'\1. Verlängerung'), (r'after (?:overtime|extra time)', 'nach Verlängerung'), (r'overtime|extra time', 'Verlängerung'), (r'minute ([\d+]+)', r'\1. Minute'),
-    (r'after a shootout', 'nach Penaltyschießen'), (r'(\d+) to (\d+) on penalties', r'\1 zu \2 im Elfmeterschießen'), (r'after (\d+) innings', r'nach \1 Innings'), (r'^postponed|^ppd\.?', 'verschoben'), (r'^cancell?ed|^called off', 'abgesagt'), (r'^suspended', 'unterbrochen'), (r'^abandoned', 'abgebrochen'), (r'^(?:rain |weather )?delay(?:ed)?', 'verzögert'),
+    (r'after a shootout', 'nach Penaltyschießen'), (r'^(.+) won (\d+) to (\d+) on penalties', r'\1 gewann \2 zu \3 im Elfmeterschießen'), (r'^(.+) won on penalties', r'\1 gewann im Elfmeterschießen'), (r'(\d+) to (\d+) on penalties', r'\1 zu \2 im Elfmeterschießen'), (r'after (\d+) innings', r'nach \1 Innings'), (r'^postponed|^ppd\.?', 'verschoben'), (r'^cancell?ed|^called off', 'abgesagt'), (r'^suspended', 'unterbrochen'), (r'^abandoned', 'abgebrochen'), (r'^(?:rain |weather )?delay(?:ed)?', 'verzögert'),
     (r'^final$', 'beendet'), (r'^half-time$', 'Halbzeit'), (r'^not begun$', 'noch nicht begonnen'), (r'^live$', 'läuft'),
-    (r'^its day$', 'den Tag'), (r'^the points$', 'den Spielstand'), (r'^how far the game is$', 'wie weit das Spiel ist'), (r'^whether it is over$', 'ob es vorbei ist'), (r'^its state$', 'ob es läuft oder vorbei ist'), (r'^which number is the total$', 'welche Zahl die Summe ist'), (r'^which state belongs to this game$', 'welcher Stand zu diesem Spiel gehört'), (r'^which of its scores is the last one$', 'welcher Spielstand der letzte ist'),
+    (r'^its day$', 'den Tag'), (r'^the points$', 'den Spielstand'), (r'^who won the shoot-out$', 'wer das Elfmeterschießen gewonnen hat'), (r'^decided (?:(\d+) to (\d+) )?on penalties$', 'im Elfmeterschießen entschieden'), (r'^how far the game is$', 'wie weit das Spiel ist'), (r'^whether it is over$', 'ob es vorbei ist'), (r'^who won: beside the points it only has the letter (\w)$', r'wer gewonnen hat: neben den Punkten steht nur der Buchstabe \1'), (r'^whether “(.+)” is (.+) or another team of that name$', r'ob mit „\1“ \2 oder eine andere Mannschaft dieses Namens gemeint ist'), (r'^its state$', 'ob es läuft oder vorbei ist'), (r'^which number is the total$', 'welche Zahl die Summe ist'), (r'^which state belongs to this game$', 'welcher Stand zu diesem Spiel gehört'), (r'^which of its scores is the last one$', 'welcher Spielstand der letzte ist'),
     (r'^which of its teams play each other$', 'wer gegen wen spielt'), (r'^which league this game belongs to$', 'zu welcher Liga das Spiel gehört'), (r'^one state: it shows two$', 'einen eindeutigen Stand, sondern zwei'), (r'^a state of now: it still shows a running game.*', 'einen Stand von jetzt: das Spiel, das dort noch läuft, muss schon vorbei sein'), (r'^a state of now.*', 'einen Stand von jetzt: das Spiel hätte schon beginnen müssen'), (r'^a day that can be.*', 'einen Tag, der stimmen kann'))]
 
 
@@ -1095,11 +1257,15 @@ def score(lines, asked, now, zone='', title='', url='', want='', de=False):
     every = [g for g in every if g not in other]
     if not every: return out('none', say('This page shows no game of %s in a form that can be read for sure.', 'Diese Seite zeigt kein Spiel von %s, das sicher zu lesen ist.') % every_name)
     cup, nth = asked.get('cup') or '', asked.get('nth') or 0; plain = lambda c: re.sub(r"\W+|play-?offs?$", lambda m: 'playoff' if m[0][0].isalpha() else '', fold(c))
-    for g in every: g['nth'], g['cup'] = _above(lines, g, title, cup)
+    for g in every:
+        g['nth'], g['cup'] = _above(lines, g, title, cup)
+        for w in want_:   # “New York” on a page with all games of baseball can be the Mets or the Yankees
+            n = next((n for n, i in enumerate(g['ids']) if w & set(i)), None)
+            if n is not None and 'which league this game belongs to' not in g['missing'] and any(i in TEAM for i in {*g['ids'][n]} - w) and (it := sorted(TEAM[i][0] for i in w & {*g['ids'][n]} if i in TEAM)): g['missing'] = [*g['missing'], 'whether “%s” is %s or another team of that name' % (g['teams'][n], it[0])]
     # the same game stands on many pages twice, such as in a line at the top: one of them may be older
     kept, clash, lacks = [], [], lambda g: (bool(g['missing']), not g['points'], len(g['missing']))
     for g in every:
-        twin = next((k for k in kept if _pair(k, g) and (k['day'] == g['day'] or (not k['day'] or not g['day']) and k['early'] == g['early']) and not (k['nth'] and g['nth'] and k['nth'] != g['nth'])), None)
+        twin = next((k for k in kept if _pair(k, g) and (k['day'] == g['day'] or (not k['day'] or not g['day']) and k['early'] == g['early'] and not _other(k, g, now)) and not (k['nth'] and g['nth'] and k['nth'] != g['nth'])), None)
         if not twin: kept.append(g); continue
         if g['missing'] or twin['missing']:
             if lacks(g) < lacks(twin): kept[kept.index(twin)] = _with(g, twin, now)
@@ -1117,6 +1283,7 @@ def score(lines, asked, now, zone='', title='', url='', want='', de=False):
     if not chosen:
         undated = [g for g in kept if not g['day']]; which = _named(span[0], today, de) if span[0] == span[1] else say('from %s to %s', 'von %s bis %s') % tuple(_named(d, today, de) for d in span)
         return out('unclear' if undated else 'none', say('This page shows no game of %s %s%s.', 'Diese Seite zeigt kein Spiel von %s %s%s.') % (every_name, which if de or ' ' not in which or which[:5] == 'from ' else 'on ' + which, say(', only one without a day', ', nur eines ohne Tag') if undated else ''), others=kept[:4], doubt=doubt, live=live)
+    if not span and want != 'next' and chosen[0]['state'] == 'final' and chosen[0]['day'] and chosen[0]['day'] < (today - datetime.timedelta(1)).isoformat() and (newest := next((g for g in kept if g['state'] == 'final' and g['points'] and not g['day'] and not g['early'] and _pair(g, chosen[0])), None)): chosen = [newest]   # it can be the last one, and is not hidden behind an older one
     for asked_, key, says in ((nth, 'nth', lambda g: say('game %d', 'Spiel %d') % g['nth']), (plain(cup), 'cup', lambda g: LEAGUES.get(g['cup'], g['cup']))):
         if not asked_: continue
         same = lambda g: (plain(g['cup']) if key == 'cup' else g['nth']) == asked_
@@ -1135,6 +1302,12 @@ def score(lines, asked, now, zone='', title='', url='', want='', de=False):
         old = say(', so this can be an older game', ', also kann es ein älteres Spiel sein') if game['state'] in ('live', 'half-time') and 'its day' in game['missing'] else ''
         return out('unclear', say('This page does not show %s%s.', 'Diese Seite zeigt nicht %s%s.') % (say(' and ', ' und ').join(_de(m, de) for m in game['missing']), old), game=game, others=more, left=left, doubt=doubt)
     return out('found', game=game, others=more, assumed=assumed, left=left, doubt=doubt, live=live)
+
+
+def _other(a, b, now):
+    """Whether two of the same teams, only one of them with a day, are two games by their points. One that can be running on that day may only have gone on."""
+    if not a['points'] or not b['points'] or _order(b, a) == a['points']: return False
+    return not _now(datetime.date.fromisoformat(a['day'] or b['day']), now, a['league']) or _newer(a, b) == 'clash'
 
 
 def _with(g, other, now):
@@ -1160,6 +1333,8 @@ def told(v, now, de=False):
     note = ', ' + _de(g['note'], de) if g['note'] and g['state'] == 'final' else ''; left = {'over': say(', which is over', ', das vorbei ist'), '': ''}.get(g['clock'], say(', %s left', ', noch %s') % g['clock']); how = '%s%s' % (_de(g['period'], de), left)
     if day and any(re.search(r'\(@\w+\)', q) for q in g['quotes']): day = say('reported ', 'gemeldet ') + day   # the date of a post, which can be the day after a late game
     if g['state'] == 'final':
+        if x == y and (w := re.fullmatch(r'(.+) won (?:(\d+) to (\d+) )?on penalties', g['note'])):
+            won, lost = (a, b) if w[1] == a else (b, a); return say('**%s** won against %s on penalties%s, after **%d to %d**, %s.', '**%s** hat gegen %s im Elfmeterschießen gewonnen%s, nach **%d zu %d**, %s.') % (won, lost, say(', %s to %s', ', %s zu %s') % (w[2], w[3]) if w[2] else '', x, y, day)
         if x == y: return say('%s and %s ended level, %s%s, %s.', '%s gegen %s endete unentschieden, %s%s, %s.') % (a, b, with_, note, day)
         return say('**%s** won against %s, %s%s, %s.', '**%s** hat gegen %s gewonnen, %s%s, %s.') % (a, b, with_, note, day)
     if g['state'] == 'half-time':
@@ -1212,7 +1387,7 @@ _SAYING = re.compile(r'\b(?:said|says|told (?:\w+ ){1,3}|announced|stated|wrote|
 _WAS = re.compile(r"\b(?:was|were|had|has|have|did|(?!need|expect|schedul|speed|embed)\w{2,}ed|fell|sank|struck|hit|shut|won|lost|beat|broke|began|left|took|went|came|gave|made|met|rose|cut|fled|shot|burst|caught|found|held|led|sent|set|spoke|swept|tore|blew|sold|quit|shook|stood|drove|flew|ran|grew|threw|became|put|"
                   r"wurden?|war|waren|hat|haben|hatten?|(?:ist|sind) (?:\S+ ){0,6}?\w*ge\w+(?:t|en)|kam|kamen|fiel|fielen|starb|starben|brach|brachen|ging|gingen|stiess|trat|traten|gewann|verlor|schlug|(?!heute|sagte|konnte|sollte|wollte|leute|beste|letzte|erste|zweite|rechte)\w{3,}te[n]?)\b")
 _BACK = re.compile(r'\b(?:%s|earlier today|this (?:morning|afternoon|evening)|overnight|(?:last |on )?(?:%s))\b' % ('|'.join(NEAR), '|'.join(d for d in DAYS if len(d) > 4)))
-_LEAD = re.compile(r'\W*(?:by\b.{0,80}?)?(?:(?:%s|%s|%s)\b|\d{1,2}[:.]\d\d|\d{1,2}\.? )' % ('|'.join(d for d in DAYS), _M, 'published|posted|updated|last updated|stand|first published|veroffentlicht|aktualisiert|today|yesterday|heute|gestern'))
+_LEAD = re.compile(r'\W*(?:by\b.{0,80}?)?(?:(?:%s|%s|%s)\b|\d{1,2}[:.]\d\d|\d{1,2}\.? |\d{1,2}/\d{1,2}/20\d\d|20\d\d-\d\d-\d\d)' % ('|'.join(d for d in DAYS), _M, 'published|posted|updated|last updated|stand|first published|veroffentlicht|aktualisiert|today|yesterday|heute|gestern'))
 
 
 def _moment(f, now, near):
@@ -1279,13 +1454,13 @@ def news(lines, meta, now):
       held back  it asks not to be published before a time that is still to come, or its date lies in the future. It is no source yet
     Words like “yesterday” are counted from the day it was reported, not from today; if it was changed on a later day, between gives both days that can be meant."""
     now = _aware(now); today = now.date(); lines = lines.split('\n') if isinstance(lines, str) else list(lines); zone = (meta or {}).get('zone', ''); title, url = (str((meta or {}).get(k) or '') for k in ('title', 'url'))
-    raw = [_prepare(l)[0] for l in lines[:1500]]; f = [fold(l) for l in raw]; out = dict(state='undated', reported=None, updated=None, happened=None, events=[], why='', quotes=[])
+    raw = [_prepare(l)[0] for l in lines[:1500]]; f = [re.sub(r'\b(20\d\d-\d\d-\d\d)t(\d\d:\d\d)(?::\d\d(?:\.\d+)?)?(z)?(?:[+-]\d\d:?\d\d)?', lambda m: '%s %s%s' % (m[1], m[2], ' utc' if m[3] else ''), fold(l)) for l in raw]; out = dict(state='undated', reported=None, updated=None, happened=None, events=[], why='', quotes=[])
     for n, l in enumerate(f[:200]):
         if len(l) < 300 and _HELD.search(l) and (v := _moment(l, now, today) or n + 1 < len(f) and _moment(f[n + 1], now, today)):
             w = _when(v, now, zone); early = w['at'] and datetime.datetime.fromisoformat(w['at']) > now or not w['at'] and v[0] > today - datetime.timedelta(1 if v[1] is None else 0) and v[0] >= today
             if early: return dict(out, state='held back', reported=w, why='It asks not to be published before %s.' % v[3], quotes=[raw[n]])
     # the line of the date stands near the headline: the dates of other stories further down do not count
-    heads = [n for n, l in enumerate(f) if len(l) > 15 and (l in fold(title) or fold(title)[:60] and l.startswith(fold(title)[:60]))]; start = heads[0] if heads else 0; stamp, masthead = [], False
+    heads = [n for n, l in enumerate(f) if len(l) > 15 and (l in fold(title) or fold(title)[:60] and l.startswith(fold(title)[:60]))]; start = heads[0] if heads else 0; stamp, masthead, both = [], False, ''
     for n in [*range(start, min(len(f), start + 30)), *range(max(0, start - 6), start)]:
         l = f[n]
         if not l or len(l) > 160: continue
@@ -1297,7 +1472,9 @@ def news(lines, meta, now):
         else: parts = [('u' if up else 'p' if pub else '?', l)]
         for k, p in parts:
             v = _moment(p, now, today) or (n + 1 < len(f) and len(f[n + 1]) < 60 and (pub or up) and _moment(f[n + 1], now, today))
-            if v and k == '?' and n < (heads[0] if heads else len(f)) and v[0] == today and not _AGO.search(p) and not (not heads and n and _LEAD.match(l) and l.startswith('by ')): masthead = True; continue   # the date of today at the top of a page is that of the page, not of the article
+            if not v and (m := re.search(r'\b\d{1,2}/\d{1,2}/20\d\d\b', p)): both = both or m[0]
+            headed = v and v[1] is not None and n > (heads[0] if heads else 0) and any(len(re.findall(r'[^\W\d_]{2,}', x)) > 3 for x in f[max(0, n - 3):n]) and not 0 <= now.hour * 60 + now.minute - v[1] < 10   # with a time and under a headline it is the article's, unless it is the clock of the page
+            if v and k == '?' and not headed and n < (heads[0] if heads else len(f)) and v[0] == today and not _AGO.search(p) and not (not heads and n and _LEAD.match(l) and l.startswith('by ')): masthead = True; continue   # the date of today at the top of a page is that of the page, not of the article
             if v and not (k == '?' and _AGO.fullmatch(v[3]) and not _AGO.fullmatch(p.strip(' .·|'))) and (k != '?' or len(re.findall(r'[^\W\d_]{3,}', re.sub('|'.join((_M, _D, _Z, 'uhr')), ' ', p))) < 6): stamp.append((k, v, raw[n]))
     for n, l in enumerate(f):
         if _EDITED.search(l) and (v := _moment(l, now, today)): stamp.append(('u', v, raw[n]))
@@ -1308,7 +1485,7 @@ def news(lines, meta, now):
         if there and there[1][0] <= today and (not rep or rep[0] == '?' and (rep[1][0] - there[1][0]).days > 1): rep, up = there, up or rep
     out['updated'] = _when(up and up[1], now, zone)
     base = rep or up
-    if not base: return dict(out, why='The page does not say when it was reported.' + (' It only shows the date of today at its top.' if masthead else ''))
+    if not base: return dict(out, why='The page does not say when it was reported.' + (' It only shows the date of today at its top.' if masthead else ' It shows the date %s, which can be read in two ways.' % both if both else ''))
     loose = not rep and not re.search(r'\bstand\b', fold(up[2]))   # only the day of its last change is known, and “Monday” can be from long before that. “Stand:” says that all of it is as of then
     out.update(state='dated', reported=_when(rep and rep[1], now, zone), quotes=list(dict.fromkeys(s[2] for s in (rep, up) if s and s[2])))
     born = base[1][0]
@@ -1350,6 +1527,7 @@ _WARUM = {'The page does not say when it was reported.': 'Die Seite sagt nicht, 
 def _warum(why, de):
     """A reason of news(), in German if de."""
     m = re.match(r'It speaks of .*?: “(.*)”$', why, re.S) if de else None
+    if de and (d := re.search(r'It shows the date (\S+), which', why)): return 'Die Seite sagt nicht, wann es gemeldet wurde. Sie zeigt das Datum %s, das man auf zwei Arten lesen kann.' % d[1]
     return 'Einen Tag nennt sie hier: „%s“' % m[1] if m else _WARUM.get(why, why) if de else why
 
 
@@ -1377,14 +1555,22 @@ def _sentences(raw, folded):
     return out + [raw[at:]]
 
 
-def dated(v, now, happened=True, de=False):
-    """The answer of news() in a sentence: what is known about the two times. happened=False: only when it was reported, for a page that tells of many things."""
-    now = _aware(now); today = now.date(); name = lambda d: _named(datetime.date.fromisoformat(d), today, de); say = lambda en, ge: ge if de else en
+def dated(v, now, happened=True, de=False, said=''):
+    """The answer of news() in a sentence: what is known about the two times. happened=False: only when it was reported, for a page that tells of many things. said: a day that the answer has named already; it is not named again."""
+    now = _aware(now); today = now.date(); say = lambda en, ge: ge if de else en
+    def name(d):   # what was reported already is not of tomorrow: there the next day has begun
+        day = datetime.date.fromisoformat(d); return _named(day, today, de) if day <= today else say('on %s by the clock of that place', '%s nach der dortigen Uhr') % _named(day, day - datetime.timedelta(9), de)
     if v['state'] != 'dated': return _warum(v['why'], de)
     r, h, u = v['reported'], v['happened'], v['updated']; local = lambda w: w if not w.get('at') or w['day'] <= today.isoformat() else dict(w, day=(t := datetime.datetime.fromisoformat(w['at']).astimezone(now.tzinfo)).date().isoformat(), time=t.strftime('%H:%M'), zone='here')   # “tomorrow at 02:00 UTC” is this evening here
-    at = lambda w: name((w := local(w))['day']) + (say(' at %s%s', ' um %s%s') % (w['time'], ' ' + {'here': 'Uhr hier'}.get(w['zone'], w['zone']) if de and w['zone'] else ' ' + w['zone'] if w['zone'] else say('', ' Uhr')) if w['time'] else '')
+    at = lambda w: ('' if (w := local(w))['day'] == said else name(w['day'])) + (say(' at %s%s', ' um %s%s') % (w['time'], ' ' + {'here': 'Uhr hier'}.get(w['zone'], w['zone']) if de and w['zone'] else ' ' + w['zone'] if w['zone'] else say('', ' Uhr')) if w['time'] else '')
     rep = say('It was reported %s', 'Gemeldet wurde es %s') % at(r) if r else say('It does not say when it was first reported', 'Es steht nicht da, wann es zuerst gemeldet wurde')
     if u and u == last(v) and (not r or u['day'] != r['day'] or u['time'] != r['time']): rep += say(' and changed %s', ', geändert %s') % at(u)
+    if said:   # only what the day does not say yet: the time, and another day
+        r_, u_ = [at(w).strip() if w else '' for w in (r, u if u and u == last(v) and (not r or u['day'] != r['day'] or u['time'] != r['time']) else None)]
+        rep = say('It was reported %s', 'Gemeldet wurde es %s') % r_ + (say(' and changed %s', ', geändert %s') % u_ if u_ else '') if r_ else say('It was changed %s', 'Geändert wurde es %s') % u_ if u_ else ''
+        if not happened: return rep + '.' * bool(rep)
+        if h and h['day'] == said and not h.get('called'): return rep + '.' * bool(rep)
+        if not rep: x = _warum(v['why'], de) if not h else dated(v, now, happened, de).split('. ', 1)[1]; return x
     if not happened: return rep + '.'
     if not h: return '%s. %s' % (rep, _warum(v['why'], de))
     if h.get('called'): return say('%s. The page says “%s” for when it happened. That can be from long before the change.', '%s. Wann es geschah, nennt die Seite nur mit „%s“. Das kann lange vor der Änderung gewesen sein.') % (rep, h['called'])
@@ -1472,18 +1658,19 @@ def side(text):
     return out
 
 
+def clash(la, lb):
+    """Two lists of sentences: (a sentence of the first, one of the second that says the opposite of the same thing, which pair of SIDES, the side of the first), or None."""
+    parts = lambda ls: [s.strip() for l in ls for p in [_prepare(l)[0]] for s in _sentences(p, fold(p)) if s.strip()]; lb = parts(lb)
+    return next(((x, y, n, p) for x in parts(la) for y in lb for n, p, u in side(x) for k, q, w in side(y) if n == k and p != q and u and w and (u <= w or w <= u) and len(u ^ w) < 2), None)
+
+
 def against(a, b, now, de=False, told=''):
     """Two pages about one thing: (name, texts, answer of news() or None). told: the answer so far; what stands there is not said twice. (a sentence that names what they say against each other, whether they do not say which is newer or are of one day), or None."""
-    (na, la, va), (nb, lb, vb) = a, b; parts = lambda ls: [s.strip() for l in ls for p in [_prepare(l)[0]] for s in _sentences(p, fold(p)) if s.strip()]; lb = parts(lb)
-    for x in parts(la):
-        for y in lb:
-            for n, p, u in side(x):
-                for k, q, w in side(y):
-                    if n != k or p == q or not u or not w or not (u <= w or w <= u) or len(u ^ w) > 1: continue
-                    o = order(va, vb); day = lambda v: (last(v) or {}).get('day'); cut = lambda t: re.sub(r'^[#\s*•–-]+', '', t).strip()
-                    both = '. ' if cut(x) in told and cut(y) in told else (': „%s“ und „%s“ ' if de else ': “%s” and “%s” ') % (cut(x), cut(y))
-                    return ('%s %s und %s %s widersprechen sich%s%s' if de else '%s %s and %s %s say opposite things%s%s') % (na, as_of(va, now, de), nb, as_of(vb, now, de), both, ('%s ist der ältere Bericht.' if de else '%s is the older report.') % (na if o < 0 else nb) if o else 'Welcher neuer ist, steht nicht da.' if de else 'They do not say which of them is newer.'), not o or day(va) == day(vb)
-    return None
+    (na, la, va), (nb, lb, vb) = a, b; two = clash(la, lb)
+    if not two: return None
+    o = order(va, vb); day = lambda v: (last(v) or {}).get('day'); x, y = (re.sub(r'^[#\s*•–-]+', '', t).strip() for t in two[:2]); end = '' if re.search(r'[.!?…]$', y) else '.'
+    both = '. ' if x in told and y in told else (': „%s“ und „%s“%s ' if de else ': “%s” and “%s”%s ') % (x, y, end)
+    return ('%s %s und %s %s widersprechen sich%s%s' if de else '%s %s and %s %s say opposite things%s%s') % (na, as_of(va, now, de), nb, as_of(vb, now, de), both, ('%s ist der ältere Bericht.' if de else '%s is the older report.') % (na if o < 0 else nb) if o else 'Welcher neuer ist, steht nicht da.' if de else 'They do not say which of them is newer.'), not o or day(va) == day(vb)
 
 
 _TOLL = re.compile(r'\b(?:death toll|toll|number of (?:dead|deaths|people killed)|zahl der (?:toten|todesopfer))\b[^.]{0,60}?\b(?:to|at|is|stands at|reached|surpassed|auf|bei)\s+(\d{1,3}(?:[.,]\d{3})+|\d+|%s)\b' % '|'.join(_FEW))

@@ -44,11 +44,25 @@ def seen(path):
     """What is known about an original: dict(path, name, ext, sha, size, at)."""
     p = pathlib.Path(path)
     try: f, s = _open(p); f.close()
-    except OSError: raise Refused('“%s” cannot be read. A link is not followed.' % p.name)
+    except OSError as e: raise Refused('“%s” cannot be read. %s' % (p.name, 'It is a link to another file, and a link is not followed. Choose the file itself.' if _link(p) else 'It is not there any more.' if e.errno == errno.ENOENT else 'It may not be opened. Check its permissions.' if e.errno in (errno.EACCES, errno.EPERM) else 'It is no ordinary file.'))
     if s.st_size > BYTES: raise Refused('“%s” is larger than %d MB.' % (p.name, BYTES >> 20))
     sha = digest(p)
     if not sha: raise Refused('“%s” cannot be read.' % p.name)
     return dict(path=str(p.absolute()), name=p.name, ext=p.suffix if re.fullmatch(r'\.\w{1,10}', p.suffix) else '', sha=sha, size=s.st_size, at=time.strftime('%Y-%m-%d', time.localtime(getattr(s, 'st_birthtime', s.st_mtime))))
+
+
+def unread(path, e):
+    """Why no text could be read from a file, in words for the owner. e: what went wrong."""
+    p = pathlib.Path(path); ext = p.suffix.lower()[1:]; what = {'pdf': 'PDF', 'docx': 'Word file', 'xlsx': 'Excel file', 'pptx': 'PowerPoint file'}.get(ext, 'file')
+    try:
+        with open(p, 'rb') as f: head, size = f.read(1024), os.fstat(f.fileno()).st_size
+    except OSError: return 'This file could not be opened.'
+    if not size: return 'This file is empty.'
+    if isinstance(e, ValueError) and str(e) == 'missing': return 'This file is too large to be read here.'
+    if ext == 'pdf' and type(e).__name__ in ('FileNotDecryptedError', 'WrongPasswordError', 'DependencyError'): return 'This PDF needs a password. Save a copy without the password and choose that.'
+    if ext in ('docx', 'xlsx', 'pptx') and head.startswith(b'\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1'): return 'This %s needs a password or is in an older Office format.' % what
+    if isinstance(e, ValueError) and type(e) is ValueError and len(str(e)) > 25: return str(e)   # said by the reader itself, for the owner
+    return 'This %s is damaged and could not be opened.' % what if ext in ('pdf', 'docx', 'xlsx', 'pptx') else 'No text could be read from this file.'
 
 
 def listing(folder):
@@ -171,6 +185,8 @@ def shift(rec, want, rows=None, columns=(), stop=lambda: False, tell=lambda n, o
     for i, name in want.items():
         if i not in v['sources'] or os.path.basename(name) != name or '/' in name or '\\' in name or name in ('', '.', '..'): raise Refused('A name is not one for a file in this folder.')
     if len({n.casefold() for n in want.values()}) != len(want): raise Refused('Two files would have the same name.')
+    for i, x in list(v['now'].items()):   # a copy that somebody deleted is not there: it is made again, and nothing goes on saying that it is there
+        if i in want and not os.path.lexists(dest / x['name']): del v['now'][i]
     room = sum(v['sources'][i]['size'] for i, n in want.items() if v['now'].get(i, {}).get('name') != n); base = dest if dest.exists() else dest.parent
     if not base.is_dir(): raise Refused('The place for the copies is not there any more.')
     if shutil.disk_usage(base).free < room + (50 << 20): raise Refused('There is not enough free space for the copies.')

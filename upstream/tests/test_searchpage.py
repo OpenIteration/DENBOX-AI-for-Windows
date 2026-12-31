@@ -22,7 +22,7 @@ class World:
     def __init__(self, page, rules='User-agent: *\nAllow: /', settings={}):
         self.opened, self.waits, self.clock, self.page, self.robots, me = [], [], 1000.0, page, [], self; AT.update(last=float('-inf'), rest=float('-inf'))
         class Window:
-            def ask(self, what, stop, allow=None, url=None):
+            def ask(self, what, stop, allow=None, url=None, ask=False):   # ask: the browser says where a page sends on to and does not go there; none of these pages sends on
                 if what == 'open':
                     me.opened.append((url, allow, me.clock)); p = me.page(url) if callable(me.page) else me.page
                     if isinstance(p, Exception): raise p

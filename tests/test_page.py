@@ -54,7 +54,7 @@ def calls():
             action, fields = args[0], []
             if len(args) > 1:
                 fields = parts(args[1][1:-1]) if args[1].startswith('{') else None
-                if fields is not None: fields = None if any(f.startswith('...') for f in fields) else [re.match(r'\w+', f)[0] for f in fields]
+                if fields is not None: fields = None if any(re.match(r'\.\.\.(?!\()', f) for f in fields) else [n for f in fields for n in (re.findall(r'[{,](\w+):', f) if f[0] == '.' else [re.match(r'\w+', f)[0]])]   # `...(a?{b:1}:{c:1})`: either of them
             yield file.name, action, fields
 
 

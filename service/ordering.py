@@ -10,11 +10,14 @@ OWN = _of('orders.py'); S = _of('shoppages.py'); D = S['D']; E = D['E']; said = 
 WITHOUT, ON, HALT = 'Go on without it', 'Go on all the same', 'Stop here'
 LOOKED, MAY = 'I looked: it did not go through', 'Yes, look there'
 THERE, NOTTHERE, THATONE = 'It is there', 'It is not there', 'Yes, that is it'
+UNWANTED = 'You did not want that.'
 OLD = 600   # seconds after which an offer in the shared tab is read again before anything rests on it
 ADD = re.compile(r'^\W*(?:add (?:it |this |item )?to (?:my |your |the |shopping )*(?:cart|basket|bag|trolley)|in den warenkorb|put in (?:cart|basket))\W*$', re.I)
 CART = re.compile(r'^\W*(?:(?:go to|view|see|open|show|your|my|shopping|the) )*(?:cart|basket|bag|warenkorb)(?:\W*\d+(?: items?)?)?\W*$', re.I)
 REMOVE = re.compile(r'^\W*(?:remove|delete|take out|entfernen|löschen)(?: (?:item|this item|from (?:cart|basket|bag)))?\W*$', re.I)
 EMPTY = re.compile(r'\b(?:cart|basket|bag|warenkorb)\b[^.\n]{0,24}\b(?:empty|leer)\b|\b(?:empty|leerer) (?:cart|basket|bag|warenkorb)\b|\bno items in\b', re.I)
+QUANTITY = re.compile(r'^\W*(?:(?:select|choose|change|update|edit|item|product|your|the|selected|ausgewählte|gewünschte) )*(?:qty|quantity|menge|anzahl|stückzahl|number of (?:items|pieces|pairs))\b\W*(?:(?:(?:for|of|von|für) )?(?P<x>[^\W\d].{3,200}))?$', re.I)   # x: of what, if the field says it
+UPDATE = re.compile(r'^\W*(?:update|refresh|recalculate|aktualisieren|(?:warenkorb|menge|anzahl) aktualisieren)(?: (?:my |your |the |shopping )*(?:cart|basket|bag|quantity|quantities|qty|total))?\W*$', re.I)
 FORTH = re.compile(r'^\W*(?:(?:go to|proceed to|continue to|secure|start|review)? ?check ?out|review (?:your |my )?order|zur kasse)\W*$', re.I)
 LEADS = types.SimpleNamespace(match=_of('webforms.py')['leads'])   # the buttons that do no more than that, if the tab agrees
 SEEK = re.compile(r'\b(?:search|suche|find)\b', re.I)
@@ -23,10 +26,14 @@ STEPS = ['Open the page of the shop in your browser. Sign in there if you want y
 SMALL = 'I see only this one tab, for 30 minutes at most, and never your passwords, cookies or other tabs. It ends when you press Stop, close the tab or go to another site.'
 
 
+AFRESH = dict(new='You signed in after you had shared it, and only you know whether this is your account.', unsure='This page does not show whose account it is.', lost='A page of the shop did not load, and sharing ended.', out='The page says that nobody is signed in.', other='The page shows another account than before.')
+
+
 class Shop:
     """t: the Turn. tabs: Tabs of tabshare.py. C: checkout.py as a dict. orders: its Orders. step: the question about one step, as browse.py asks it: (yes, always, words). gate, stop: of this turn. browse: browse.py as
     a dict. visit(url): opens a page in the person's own browser. adapter(host): a joined provider for a shop, or None. ready(): '' if a browser is set up for sharing, else what to do."""
     def __init__(self, t, tabs, C, orders, step, gate, stop, browse=None, visit=None, adapter=None, ready=lambda: '', clock=time.time, local=False):
+        self.told = None   # (amount, currency, in words) of the total that the person was told in an earlier message
         self.past = {}   # {site: dict(h, numbers)}: the orders that were there before the yes, or None if nobody could look. Marks of their numbers stay in deal['knew'], for the next messages
         self.t, self.tabs, self.C, self.orders, self.step, self.gate, self.stop, self.browse, self.visit, self.ready, self.clock, self.local = t, tabs, C, orders, step, gate, stop, browse, visit, ready, clock, local
         self.adapter = adapter or (lambda host: next((a for a in C['ADAPTERS'].values() if a.host == host), None))
@@ -38,41 +45,60 @@ class Shop:
     def on(self): return self.tabs.view(self.task, 0)['state'] == 'on'
     def host(self): return self.tabs.view(self.task, 0)['site']
 
+    def ask(self, kind, **shown):
+        """A question in the language of the person. Returns the choice as this file knows it."""
+        if not self.t.st.get('de'): return self.t.ask(kind, **shown)
+        x = lambda v: OWN['german'](v) if isinstance(v, str) else [x(w) for w in v]; new = {k: x(v) if k in ('title', 'note', 'steps', 'small', 'choices', 'yes', 'no', 'flags') and v else v for k, v in shown.items()}
+        if 'rows' in shown: new['rows'] = [[x(r[0]), *(x(w) if isinstance(w, str) else w for w in r[1:])] for r in shown['rows']]
+        if callable(shown.get('again')): new['again'] = lambda: x(shown['again']())
+        a = self.t.ask(kind, **new); return next((c for c in shown.get('choices') or () if a == x(c)), a)
+
     def share(self, title, purpose, site='', address='', orders=False, access='fill'):
         """Asks for a tab and waits until the person has shared one, or goes on without. True: it is shared. orders: the purpose names the list of orders, so it may be looked at.
         access: no more than what comes next needs; where only pages were to be opened, pressing is asked for anew."""
         t = self.t
-        if self.on() and (not site or same(self.host(), site)) and (access == 'open' or self.tabs.view(self.task, 0).get('access') != 'open'): return True
+        def fits(): v = self.tabs.view(self.task, 0); return v['state'] == 'on' and (not site or same(v['site'], site)) and (access == 'open' or v.get('access') != 'open')   # a tab of another shop, or one shared for less, is not the one that is asked for
+        if fits(): return True
         try: self.tabs.ask(self.task, purpose, access, 0, site)
         except Exception as e: t.st['open'].append(str(e)); return False
         waiting = lambda: self.tabs.view(self.task, 0)['state'] == 'waiting'; missing = self.ready(); t.show('awaiting', 'Waiting for your tab')
-        a = t.ask('tab', title=title, note=missing or purpose, steps=STEPS, small=SMALL, setup=bool(missing), address=address, wait=lambda: not waiting(), choices=[WITHOUT], again=lambda: self.ready() or purpose)
-        if self.on():
+        a = self.ask('tab', title=title, note=missing or purpose, steps=STEPS, small=SMALL, setup=bool(missing), address=address, wait=lambda: not waiting(), choices=[WITHOUT], again=lambda: self.ready() or purpose)
+        if fits():
             if orders: self.deal['may'] = self.host()
             t.show('observing', 'Looking at %s' % self.host()); return True
         self.deal.pop('may', None)
-        why = self.tabs.view(self.task, 0)['why']
+        why = '' if self.on() else self.tabs.view(self.task, 0)['why']
         self.tabs.cancel(); t.remark(why or ('You went on without sharing a tab.' if a == WITHOUT else 'No tab was shared.')); return False
 
     def read(self):
         """The shared page, or None; why not is said in the answer. While a password or card is asked for there, nobody looks."""
-        for again in (True, False):
+        turn = anew = True   # what the person may still be asked for, once each
+        while True:
             try: page = self.tabs.read(self.task, 0, self.stop); self.deal['tabread'] = True; return page
             except Exception as e:
                 if type(e).__name__ != 'Refused': raise
-                if getattr(e, 'code', '') in ('private', 'suspended') and again:
-                    if self.t.ask('formyours', title='Your turn in the shared tab', note=str(e), yes='I am done', no='Go on without it') == 'yes': continue
+                code, fault = getattr(e, 'code', ''), getattr(e, 'fault', '')
+                if code in ('private', 'suspended') and turn and fault not in ('unsure', 'new'):
+                    turn = False
+                    if self.ask('formyours', title='Your turn in the shared tab', note=str(e), yes='I am done', no='Go on without it') == 'yes': continue
+                elif anew and (code == 'suspended' or fault == 'lost'):   # they did their part, or have none here: only a new yes to this tab helps
+                    anew = False; was = self.tabs.view(self.task, 0)
+                    if self.share('Share the tab of %s once more, and I go on. %s' % (was['site'], AFRESH.get(fault, AFRESH['new'])), was.get('purpose') or '', was['site'], access=was.get('access') or 'open'): continue
+                    return None
                 self.t.st['open'].append(str(e)); return None
 
     def act(self, op, **args):
         """One step in the tab. Returns '' if it was done, else why not, in words for the person. unsure is True then if it may have happened all the same, because only the answer is missing."""
-        self.unsure = False
+        self.unsure, was = False, self.on(); self.fault = ''
         try: self.tabs.act(op, args, self.task, self.step, self.stop, 0, self.gate, self.browse); return ''
         except Exception as e:
             if type(e).__name__ not in ('Refused', 'Trouble', 'Declined'): raise
             if self.stop.is_set(): raise
             self.unsure = getattr(e, 'code', '') not in ('no', 'private', 'suspended', 'task', 'none') and type(e).__name__ != 'Declined' and (getattr(e, 'code', '') != 'ended' or bool(getattr(e, 'sent', False)))
-            return 'You did not want that.' if getattr(e, 'code', '') == 'no' or type(e).__name__ == 'Declined' else str(e)
+            self.fault = getattr(e, 'fault', '')
+            if getattr(e, 'sent', None) is not None: self.unsure = bool(e.sent)   # the tab knows whether it went to the browser; what failed then is only the look at the page after it
+            elif was and getattr(e, 'code', '') == 'suspended': self.unsure = True
+            return UNWANTED if getattr(e, 'code', '') == 'no' or type(e).__name__ == 'Declined' else str(e)
 
     def open(self, address):
         """An address that DENBOX has read itself, on the site of the tab."""
@@ -119,8 +145,8 @@ class Shop:
         if not S['is_orders'](page):
             at = next((a for n, a in page['links'] if S['TO_ORDERS'].match(n)), None)
             if not at: return 'I found no list of your orders on this page'
-            why = self.open(at); page = None if why else self.read()
-            if not page: return 'I could not open your orders' + (': ' + why.rstrip('.') if why else '')
+            why = self.open(at); page = None if why and not self.unsure else self.read()   # opened, but it asks for something first, such as a password: the person can do that
+            if not page: return 'I could not open your orders' + (': ' + why.split('. ')[0].rstrip('.') if why else '')
         read, wait, gone, now = [], [], {page['url']}, t.clock()   # wait: links that lead to more orders
         while True:
             names = [n for n, _ in page['links']] + [n for _, _, n in map(control, page['controls'])]; read.append(dict(text=page['text'], more=names, done=[], cut=page.get('cut'), url=page['url'])); wait += [(read[-1], n, a) for n, a in S['onward'](page)]; page = None
@@ -143,12 +169,14 @@ class Shop:
 
     def earlier(self, want, page):
         """Whether it was ordered before. Only what was read to its end counts as “no”."""
-        t = self.t; why = self.history(page)
+        t, self.went = self.t, False; why = self.history(page)
         if why: t.st['open'].append(why + ', so I cannot tell whether you have one already'); self.deal['before'], self.deal['notes'] = 'unknown', ['I could not tell whether you have ordered this before. %s.' % why]; return None
         is_, got = self.met(want); self.deal['before'] = is_; self.deal['notes'] = {'found': lambda: [got['words']], 'unknown': lambda: ['I could not tell whether you have ordered this before. ' + got], 'none': list}[is_]()
         if is_ == 'found':
-            a = t.ask('question', title=got['words'], choices=[HALT, ON])
-            if a != ON: return [dict(text='%s I stopped here. Nothing was ordered, paid or put in a cart. Say “%s” if you want another one.' % (got['words'], 'go on'), facts=[])]
+            a = self.ask('question', title=got['words'], choices=[HALT, ON])   # after “go on” (buying.py) this is not asked again, and what was found stays for the card
+            if a != ON:
+                if self.went: self.open(self.back)   # to where the tab was: “go on” begins there
+                return [dict(text='%s I stopped here. Nothing was ordered, paid or put in a cart. Say “go on” if you want another one.' % got['words'], facts=[])]
             t.remark(got['words'] + ' You said to go on.')
         elif is_ == 'none': t.remark(got)
         else: t.st['open'].append(got.rstrip('.'))
@@ -159,7 +187,7 @@ class Shop:
         host = self.host()
         if host in self.past or not (hand or want['orders']): return
         if self.deal.get('may') != host:
-            if self.t.ask('question', title='May I look at the list of your orders at %s? Then I can tell the new order from the ones that are there, and say if you have this already.' % host, choices=[MAY, 'No']) != MAY: self.past[host] = None; return
+            if self.ask('question', title='May I look at the list of your orders at %s? Then I can tell the new order from the ones that are there, and say if you have this already.' % host, choices=[MAY, 'No']) != MAY: self.past[host] = None; return
             self.deal['may'] = host
         page, self.went = self.read(), False
         if page: self.history(page)
@@ -174,12 +202,16 @@ class Shop:
             elif is_ == 'unknown' and (want['orders'] or got.startswith('There is an order of')): out.append('I could not tell whether you have ordered this before. ' + got)
         return list(dict.fromkeys(out))
 
+    def risen(self, q):
+        """That the total on the card is higher than what was told before, with both sums, for the card."""
+        n, cur, words = self.told or (None, '', ''); return ['The total is higher than I told you before: %s now, and %s then.' % (q.said(q.total), words)] if n is not None and cur == q.currency and q.total > n else []
+
     def card(self, q, hand):
         """The review with all earlier orders of the same thing on it. If one of them is not settled, the person can say that they have looked and that it did not go through."""
         for _ in range(9):
-            try: return self.orders.card(q, hand, self.notes(self.deal['want']))
+            try: return self.orders.card(q, hand, self.risen(q) + self.notes(self.deal['want']))
             except Exception as e:
-                if type(e).__name__ != 'Unsettled' or self.t.ask('question', title='%s Look at your orders at %s, or at your bank.' % (e, e.row.get('host') or 'the shop'), choices=[HALT, LOOKED]) != LOOKED: raise
+                if type(e).__name__ != 'Unsettled' or self.ask('question', title='%s Look at your orders at %s, or at your bank.' % (e, e.row.get('host') or 'the shop'), choices=[HALT, LOOKED]) != LOOKED: raise
                 self.orders.release(e.name, self.clock())
         raise self.C['No']('There are too many open orders of the same thing.')
 
@@ -210,8 +242,9 @@ class Shop:
         for _ in range(4):
             best = self.best(buy)
             if not best: return told('The offer that I showed you does not fit any more, so I prepared nothing.')
+            h = getattr(buy, 'heard', None) or {}; h = h if h.get('count', 1) == want.get('count', 1) else {}; self.told = h.get('sums', {}).get(self.deal.get('pick') or h.get('best')) or h.get('sums', {}).get(h.get('best'))
             o = best['offer']; host = urllib.parse.urlsplit(o['url']).netloc; hand = self.adapter(host) is None
-            if not self.share('Share the tab of %s, and I prepare the order' % o['name'], 'To put the %s in your cart at %s, %sand show you the order. I do not pay.' % (want['thing'], o['name'], 'look which orders you have there ' if hand or want['orders'] else ''), host.removeprefix('www.'), o['url'], orders=hand or want['orders']):
+            if not self.share('Share the tab of %s, and I prepare the order' % o['name'], 'To put the %s in your cart at %s, %sand show you the order. I do not pay.' % (want['thing'], o['name'], 'look which orders you have there ' if hand or want['orders'] else ''), host.casefold(), o['url'], orders=hand or want['orders']):
                 return told('I did not prepare the order, because the tab of %s is not shared.' % o['name'])
             if not (more := self.anew(buy)): break
             moved += [m for m in more if m['text']]
@@ -219,6 +252,8 @@ class Shop:
         self.known(want, hand)
         cart = self.deal.get('cart'); self.asked = None
         if cart and cart.get('mine') and cart.get('url') != o['url'] and cart.get('host') and not same(cart['host'], self.host()): moved.append(dict(text='The %s one is still in your cart at %s.' % (cart.get('colour') or 'first', cart['shop']), facts=[]))
+        if cart and cart.get('url') == o['url'] and not cart.get('maybe') and self.incart(want, o['url']) is False:   # somebody has taken it out since: it goes in anew
+            gone = 'the %s went into your cart at %s' % (want['thing'], o['name']); self.deal['did'] = [x for x in self.deal.get('did', ()) if x != gone]; self.deal.pop('cart'); cart = None
         if not cart or cart.get('url') != o['url'] or cart.get('maybe'):
             why = self.fill(buy, o, best)
             if why: return told('I did not prepare the order. ' + why)
@@ -247,7 +282,7 @@ class Shop:
         new = dict(shop=o['name'], url=o['url'], host=self.host(), colour=want['colour']); perhaps = 'the %s may be in your cart at %s' % (want['thing'], o['name'])
         if cart.get('maybe') and cart['url'] == o['url']:   # an earlier press whose answer was lost: the cart is looked at before anything is added
             there = self.incart(want, o['url'])
-            if there is None: there = {THERE: True, NOTTHERE: False}.get(t.ask('question', title='Is the %s in your cart at %s already?' % (want['thing'], o['name']), note='I pressed “Add to cart” and the answer of the browser was lost. I cannot see the cart now.', choices=[THERE, NOTTHERE]))
+            if there is None: there = {THERE: True, NOTTHERE: False}.get(self.ask('question', title='I pressed “Add to cart” before and could not see what came of it, and I cannot see the cart now. Is the %s in your cart at %s already?' % (want['thing'], o['name']), choices=[THERE, NOTTHERE]))
             if there is None: return 'I do not know whether the %s is in your cart at %s already, so I did not add it again.' % (want['thing'], o['name'])
             did = self.deal.setdefault('did', []); did[:] = [x for x in did if x != perhaps]; self.deal.pop('cart')
             if there: did.append(what); self.deal['cart'] = dict(new, mine=True); return ''
@@ -266,12 +301,13 @@ class Shop:
         if now['matches'] is not True: return 'The page in your tab does not show the same thing any more.'
         if odd := self.other(buy, o, best, now, D['packs'](t.cleaned(page['text'])[0])): return 'In your tab it is another offer: %s.' % '; '.join(odd)
         if self.has(want): self.deal['cart'] = dict(new, mine=False); return ''   # it was in the cart before
+        if want.get('count', 1) > 1 and (why := self.number(want)): return why
         why = self.press(ADD, ('button',))
         if why == 'none': return 'I found no button that puts it in the cart.'
         if why and self.unsure:   # only the answer is missing: the cart says whether it is in there
             there = self.incart(want)
             if there is False: return 'I pressed “Add to cart” at %s, but it is not in your cart. %s' % (o['name'], why)
-            if there is None: self.deal['cart'] = dict(new, mine=False, maybe=True); self.deal.setdefault('did', []).append(perhaps); return 'I pressed “Add to cart” at %s, and the answer of the browser was lost, so %s. Say “order it”, and I look into the cart before I add anything.' % (o['name'], perhaps)
+            if there is None: self.deal['cart'] = dict(new, mine=False, maybe=True); self.deal.setdefault('did', []).append(perhaps); return 'I pressed “Add to cart” at %s, and I could not see what came of it, so %s. Say “order it”, and I look into the cart before I add anything.' % (o['name'], perhaps)
         elif why: return why
         self.deal['cart'] = dict(new, mine=True); self.deal.setdefault('did', []).append(what); return ''
 
@@ -309,7 +345,7 @@ class Shop:
         old = dict(want, colour=cart.get('colour', '')); other = old['colour'] != want['colour']; name = 'the %s one' % (old['colour'] or 'first') if other else 'the one from %s' % cart['shop']; said_ = 'the %s went into your cart at %s' % (want['thing'], cart['shop']); there = self.incart(old, cart['url'])
         if there:
             hits = [c for c in self.controls() if c[1] == 'button' and REMOVE.match(c[2])]; page = self.read(); lines = S['basket'](self.t.cleaned(page['text'])[0], self.t.clock(), old, page['host'])['lines'] if page else ()
-            if len(hits) == 1 and len(lines) == 1 and not self.act('click', number=hits[0][0]): there = self.incart(old)   # with more in the cart nobody knows which button is for which
+            if len(hits) == 1 and len(lines) == 1 and (not self.act('click', number=hits[0][0]) or self.unsure): there = self.incart(old)   # with more in the cart nobody knows which button is for which
         if there is not False: return '%s that I put in your cart%s earlier %s there, so I did not put the one %s beside it. Take it out there, and then say “order it”.' % (name[:1].upper() + name[1:], ' at ' + shop if other else '', 'is still' if there else 'may still be', 'in ' + (want['colour'] or 'the other colour') if other else 'from ' + shop)
         did = self.deal.get('did', []); did.remove(said_) if said_ in did else None; self.deal.pop('cart'); return ''
 
@@ -317,19 +353,37 @@ class Shop:
         """Whether the page says that the thing is in the cart already. Two pairs are not ordered by a second look."""
         return any(re.search(r'\b(?:already |now )?in (?:your|the) (?:cart|basket|bag)\b', n, re.I) for _, _, n in self.controls())
 
+    def number(self, want, cart=''):
+        """Writes how many are wanted into the one field for it, if the page has one; else nothing is touched. Whether it helped is read from the cart as the shop shows it afterwards, never from the field. cart: the address of the cart, if this is its page; it is
+        opened anew then, because a page also shows a number that its shop does not have. Returns UNWANTED if the person does not want it, else ''."""
+        fields = [c[0] for c in self.controls() if c[1] in ('text field', 'list') and (m := QUANTITY.match(c[2])) and (not m['x'] or S['fits'](m['x'], want))]
+        if len(fields) != 1: return ''
+        why = self.act('type_text', number=fields[0], text=str(want.get('count', 1)))
+        if why == UNWANTED or not cart: return why if why == UNWANTED else ''
+        if why and not self.unsure: return ''   # nothing was written there
+        ups = [c[0] for c in self.controls() if c[1] == 'button' and UPDATE.match(c[2])]
+        if len(ups) == 1: why = self.act('click', number=ups[0])
+        else: self.read()   # many shops keep it by themselves, and need a moment
+        if why == UNWANTED: return why
+        self.open(cart); return ''
+
     def basket(self, want):
         """(what is in the cart as the last page before paying shows it, '') or (None, why it does not go on)."""
-        page, b, pressed = None, None, False
-        for _ in range(5):
+        page, b, pressed, counted = None, None, False, not self.deal['cart'].get('mine')   # counted: how many was set, or is not for DENBOX to set, because the person has put it there
+        for _ in range(6):
             page = self.read()
             if not page: return None, 'The cart could not be read, so I did not go on.'
             b = S['basket'](self.t.cleaned(page['text'])[0], self.t.clock(), want, page['host']); self.asked = dict(b, text=page['text'], url=page['url']) if b['total'] is not None else self.asked; names = [n for _, _, n in map(control, page['controls'])]
+            if not counted and len(b['lines']) == 1 and S['fits'](b['lines'][0][0], want) and b['lines'][0][1] != want.get('count', 1) and (at := next((a for n, a in page['links'] if CART.match(n)), None)):
+                counted = True; why = self.number(want, at)
+                if why: return None, 'I put it in the cart and did not go on. ' + why
+                continue
             if not b['open'] or any(S['PAYS'].match(n) for n in names): break   # as far as DENBOX goes
             hop = next((a for n, a in page['links'] if FORTH.match(n)), None) if b['lines'] and b['total'] is not None else next((a for n, a in page['links'] if CART.match(n) and a != page['url']), None)
             if not hop and pressed: return None, 'It is in your cart. I pressed the button that leads on, and the page after it is not one where I can read the order. Look at it in your tab.'
             pressed = not hop; why = self.open(hop) if hop else self.press(LEADS, ('button',), 'checkout', things=[l[0] for l in b['lines'] if S['fits'](l[0], want)]) if b['lines'] else 'none'   # after either the page is read again before anything else
             if why == 'none': break
-            if why: return None, 'I put it in the cart and did not go on. ' + why
+            if why and self.fault != 'unsure': return None, ('I put it in the cart and did not go on. ' if self.deal['cart'].get('mine') else 'It is in your cart, and I did not go on. ') + why   # the last page of a shop often shows no name: read() asks for the tab once more
         self.deal['cart'].update(at=page['url'])
         if wrong := S['right'](b, want, self.t.clock()): return None, 'I did not go on with the cart. %s. Look at it in your tab.' % '. '.join(wrong)
         if b['open']: return None, 'It is in your cart, but the page does not say %s. So I cannot show you an exact order to say yes to. Look at it in your tab.' % ' or '.join(b['open'][:4])
@@ -351,7 +405,7 @@ class Shop:
             for revision in range(4):
                 if bad := S['right'](dict(b, lines=q.lines, extras=q.extras, currency=q.currency, total=q.total, by=q.by), want, buy.now): return told(*notes, 'I did not go on. %s. Nothing was paid.' % '. '.join(bad))
                 card = self.card(q, False); t.show('awaiting', 'Waiting for your yes'); self.deal['shown'] = card['digest']; name = '%s|%s' % (q.host, q.order)
-                if t.ask('order', **dict(card, note=' '.join([*notes, card['note']]))) != 'yes': c.cancel(); return told(*notes, 'Nothing was paid. Your cart at %s still holds the %s.' % (o['name'], want['thing']))
+                if self.ask('order', **dict(card, note=' '.join([*notes, card['note']]))) != 'yes': c.cancel(); return told(*notes, 'Nothing was paid. Your cart at %s still holds the %s.' % (o['name'], want['thing']))
                 try: grant = c.allow(q, q.method, revision, card); t.show('executing', 'Paying once'); self.begun(name, o['name']); row = c.pay(grant, revision)   # noted before it goes out: whatever happens then, the record is asked
                 except Exception as e:
                     if kind(e) != 'Changed': raise
@@ -367,7 +421,7 @@ class Shop:
         t, C, want = self.t, self.C, buy.want; told = lambda *x: [dict(text=' '.join(x), facts=[])]; notes, past = [], self.past.get(self.host())
         for _ in range(4):
             card = self.card(q, True); self.deal['shown'] = card['digest']; t.show('awaiting', 'Waiting for your yes')
-            if t.ask('order', **dict(card, hand=True, note=' '.join([*notes, card['note']]))) != 'yes': return told(*notes, 'Nothing was ordered. Your cart at %s still holds the %s.' % (o['name'], want['thing']))
+            if self.ask('order', **dict(card, hand=True, note=' '.join([*notes, card['note']]))) != 'yes': return told(*notes, 'Nothing was ordered. Your cart at %s still holds the %s.' % (o['name'], want['thing']))
             h = C['Handoff'](q, self.orders, self.where, self.page, self.clock, known=past and past['numbers'], whole=bool(past and past['h']['complete']), local=self.local, seen=card['seen'])
             if not past and (was := self.deal.get('knew', {}).get(self.host())) is not None: h.known, h.whole = tuple(was), False   # the list was read for an earlier message, and may have grown since
             b, why = self.basket(want)
@@ -378,12 +432,12 @@ class Shop:
                 q, notes = e.quote, ['The offer changed after you looked at it, so your yes does not count any more.', *e.what] if e.what else [str(e)]
         else: return told('The offer keeps changing. Nothing was ordered.')
         while v['state'] in ('yours', 'unclear'):
-            if h.maybe and t.ask('question', title='Its page shows order %s over %s. Is that the one that you placed just now?' % h.maybe[:2], choices=[THATONE, 'No, or I am not sure']) == THATONE: v = h.mine(); break
-            t.show('awaiting', 'Your turn at %s' % q.host); a = t.ask('formyours', title=v['title'], note=v['says'], yes=v['yes'], no=v['no'] or 'Leave it so')
+            if h.maybe and self.ask('question', title='Its page shows order %s over %s. Is that the one that you placed just now?' % h.maybe[:2], choices=[THATONE, 'No, or I am not sure']) == THATONE: v = h.mine(); break
+            t.show('awaiting', 'Your turn at %s' % q.host); a = self.ask('formyours', title=v['title'], note=v['says'], yes=v['yes'], no=v['no'] or 'Leave it so')
             if self.stop.is_set(): h.stop(); break
             if a != 'yes':
                 if v['state'] == 'unclear': break
-                paid = t.ask('question', title='Did you press the button that orders at %s?' % q.host, choices=['No, I did not', 'Yes, or I am not sure']); v = h.stop(unpaid=paid == 'No, I did not'); break
+                paid = self.ask('question', title='Did you press the button that orders at %s?' % q.host, choices=['No, I did not', 'Yes, or I am not sure']); v = h.stop(unpaid=paid == 'No, I did not'); break
             if self.tabs.view(self.task, 0)['state'] not in ('on', 'suspended'):   # the sign-in or the payment was on another site, and sharing ends there
                 self.share('Share the tab of %s again' % q.host, 'To see whether %s has your order over %s. I look only at the page that is open there then.' % (q.host, q.said(q.total)), q.host, access='open')
             v = h.look(done=True)
@@ -393,7 +447,7 @@ class Shop:
     def begun(self, name, shop):
         """An order of this wish is in the record now. deal['paid']: what became of it, in words, or '' if the person said that they did not pay."""
         d = self.deal; d.setdefault('orders', []); d.setdefault('shops', {})[name] = shop   # the record has only the site
-        d['orders'] += [name] if name not in d['orders'] else []; row = self.orders.all().get(name) or {}; d['paid'] = self.C['told'](row) if row.get('state') in OWN['OPEN'] + OWN['HAD'] else ''
+        d['orders'] += [name] if name not in d['orders'] else []; w = d.get('want') or {}; d.setdefault('terms', {}).setdefault(name, dict(was=self.told and [self.told[0], self.told[2]], mine=bool((d.get('best') or {}).get('member')), limit=w.get('most') and '%s %s' % (w.get('rule') or 'at most', said(tuple(w['most']))))); row = self.orders.all().get(name) or {}; d['paid'] = self.C['told'](row) if row.get('state') in OWN['OPEN'] + OWN['HAD'] else ''
         if row.get('state') in OWN['HAD']: d.pop('cart', None)   # the shop has taken it out of the cart
 
     def standing(self):
@@ -414,12 +468,14 @@ class Shop:
         rows = [all_[n] for n in d.get('orders', ()) if n in all_]; new = rows[d.get('more', 0):] or rows[-1:]; loose = [r for r in [*rows[:-1], *(all_[n] for n in d.get('earlier', ()) if n in all_)] if r['state'] in OWN['OPEN'] and not r.get('released')]
         return self.C['told'](new[-1]) if new else '', ' '.join('An earlier order: ' + self.C['told'](r) for r in loose)
 
-    def own(self, text):
-        """The answer to a question about an order of the person, from the record, or ''."""
-        try: got = OWN['about'](text, self.orders.all(), self.deal)
+    def own(self, text, asked, spoken):
+        """The answer to a question about an order of the person, from the record, or ''. asked: the model has said that it is one. spoken: of buying.py."""
+        try:
+            all_ = self.orders.all(); got = spoken(text, all_, self.deal, self.t.clock(), True, asked)
+            if got in (None, 'maybe'): got = (OWN['topic'](text), sorted(all_.values(), key=lambda r: r.get('at') or 0), False) if not self.deal.get('want') and OWN['first'](text) else None
         except Exception as e:
             if type(e).__name__ != 'No': raise
-            return self.became()[0] if OWN['asks'](text, (), True) else ''
+            return self.became()[0] if asked or OWN['asks'](text, (), True) or OWN['first'](text) else ''
         return OWN['answer'](got[0], text, got[1], self.t.st['de'], got[2]) if got else ''
 
     def page(self):

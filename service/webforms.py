@@ -4,7 +4,7 @@ A draft first, on this computer only: the page is read, and every question gets 
 The AI model only says which words belong to which question. A value that stands nowhere is not used, and the question stays open. The person sees the whole draft, changes it, and allows it to be typed:
 from then on the site can read it, because many pages send every letter at once. Then the page is read again, and what really stands in it now is shown once more. Only that version can be sent,
 once. Whether it worked is taken from what the page says afterwards. Consent, signatures, passwords, cards, codes and files are never filled in here, and a button that pays is never pressed."""
-import contextlib, datetime, hashlib, json, pathlib, re, runpy, time, urllib.parse
+import contextlib, datetime, hashlib, json, pathlib, re, runpy, time, unicodedata, urllib.parse
 
 PAGES = 8      # pages of one form
 LONG = 4000    # characters of one answer: as many as page.js types and gives back
@@ -187,6 +187,25 @@ def day(text, now):
     return None, 'This is no date.'
 
 
+def moment(text, now, clocks):
+    """('2027-01-09T18:00', '') from one day and one time of day in the words, or ('', why)."""
+    if m := re.fullmatch(r'(\d{4}-\d\d-\d\d)[T ](\d\d):(\d\d)(?::\d\d(?:\.\d+)?)?', text):
+        d, why = day(m[1], now); return ('%sT%s:%s' % (d.isoformat(), m[2], m[3]), '') if d and int(m[2]) < 24 and int(m[3]) < 60 else ('', why or 'There is no such time.')
+    d, why = day(text, now); got = {n % 1440 for n, _ in (clocks(text) if clocks else [])}
+    if not d: return '', why if why != 'This is no date.' else 'This needs a day and a time, such as 9 January 2027, 6:00 pm.' if not got else 'The day is missing, such as 9 January 2027.'
+    if len(got) != 1: return '', 'This needs one time of day as well, such as 6:00 pm.' if not got else 'Which of these times?'
+    return '%sT%02d:%02d' % (d.isoformat(), *divmod(got.pop(), 60)), ''
+
+
+def month(text, now):
+    """('2027-01', '') from words, or ('', why). Without a year it is the next such month."""
+    t = flat(text).casefold(); m = re.fullmatch(r'(\d{4})-(\d\d)', t); n = re.fullmatch(r'(\d\d?)\s*[/.]\s*(\d{4})', t); w = re.fullmatch(r'(%s)\.?,?(?:\s+(\d{4}))?' % '|'.join(sorted(MONTHS, key=len, reverse=True)), t)
+    if w: k = MONTHS[w[1]]; y = int(w[2]) if w[2] else now.year + (k < now.month)
+    elif m or n: y, k = (int(m[1]), int(m[2])) if m else (int(n[2]), int(n[1]))
+    else: return '', 'This needs a month and a year, such as January 2027.'
+    return ('%04d-%02d' % (y, k), '') if 1 <= k <= 12 else ('', 'There is no such month.')
+
+
 def fit(q, text, now, clocks=None):
     """The value in the form that the question wants: (value, ''), or ('', why). Nothing is cut short or guessed."""
     text = str(text).strip() if q['type'] == 'long' else flat(text)
@@ -196,17 +215,22 @@ def fit(q, text, now, clocks=None):
         for same in (lambda o: o == text, lambda o: plain(o) == want):
             if len(hit := list(dict.fromkeys(filter(same, real)))) == 1: return hit[0], ''
         hit = [o for o in real if want and (plain(o).startswith(want + ' ') or re.search(r'\b%s\b' % re.escape(want), plain(o)))]
+        if len(hit) != 1 and not hit and q.get('more') and want: return text, ''   # the list is longer than what was read of it: the page itself says whether it has this
         return (hit[0], '') if len(hit) == 1 else ('', 'Choose one of these.')
     if q['kind'] == 'tick box': return ('on' if text in ('on', 'yes', 'true') else 'off'), ''
     if q['type'] == 'email' and not re.fullmatch(r'[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;.]{2,}', text): return '', 'This is no complete email address.'
     if q['type'] == 'tel' and not 5 <= len(re.sub(r'\D', '', text)) <= 15: return '', 'This is no complete phone number.'
-    if q['type'] in ('date', 'datetime-local'):
-        d, why = day(text, now)
-        if not d: return '', why
-        text = d.isoformat()
-        if q['type'] == 'datetime-local': return '', 'This needs a day and a time. Fill it in on the page.'
-        if q['low'] and text < q['low']: return '', 'The page takes no day before %s.' % q['low']
-        if q['high'] and text > q['high']: return '', 'The page takes no day after %s.' % q['high']
+    if q['type'] in ('date', 'datetime-local', 'month', 'week'):
+        if q['type'] == 'datetime-local': text, why = moment(text, now, clocks)
+        elif q['type'] == 'month': text, why = month(text, now)
+        elif q['type'] == 'week' and re.fullmatch(r'\d{4}-W(?:0[1-9]|[1-4]\d|5[0-3])', text): why = ''
+        else:
+            d, why = day(text, now)
+            if d: text = '%d-W%02d' % d.isocalendar()[:2] if q['type'] == 'week' else d.isoformat()
+        if why: return '', why
+        what, edge = dict(date='day', month='month', week='week').get(q['type'], 'time'), lambda t: (t or '')[:len(text)]
+        if edge(q['low']) and text < edge(q['low']): return '', 'The page takes no %s before %s.' % (what, edge(q['low']).replace('T', ' '))
+        if edge(q['high']) and text > edge(q['high']): return '', 'The page takes no %s after %s.' % (what, edge(q['high']).replace('T', ' '))
     elif q['type'] == 'time':
         got = clocks(text) if clocks else []
         if len(got) != 1: return '', 'This is no single time of day.'
@@ -259,9 +283,63 @@ Answer with one JSON object: {"fill": [{"question": "Q1", "words": "..."}]}"""
 PLACE = re.compile(r'\b(?:shop|store|branch|location|product|item|model|article|filiale|artikel|modell|produkt)\b', re.I)   # what a looked-up fact can answer; everything else is about the person
 
 
-def draft(questions, said, facts, details, model, now, clocks=None):
-    """[(question with value, origin, why)] in the order of the page. said: the messages of the person. facts: [(words, where from)]. details: {key: value}. model(rules, data, form) or None."""
-    out, asked = [], {}
+DATED = re.compile(r'\b\d{4}-\d\d?-\d\d?(?:[T ]\d\d?:\d\d)?|(?<!\d)\d{1,2}([./-])\d{1,2}\1(?:\d{4}|\d\d)(?![\d./-]*\d)|\b\d\d?:\d\d\b')
+CALLED = re.compile(r'\b(?:tel\w*|phone\w*|call|mobile|mobil|cell\w*|handy|whats ?app|sms|text me|ring|reach me|my number|meine nummer|ruf\w*|erreichbar)\b', re.I)
+COUNTED = re.compile(r'\b(?:order|booking|reservation|reference|ref|invoice|customer|member\w*|account|ticket|case|card|contract|policy|serial|model|article|item|sku|tracking|parcel|iban|passport|licen[cs]e|id|number|no|nr|post ?code|zip\w*|bestell\w*|kunden\w*|rechnung\w*|auftrag\w*|buchung\w*|vorgang\w*|vertrag\w*|konto\w*|plz)\W*(?:number|no\.?|nr\.?|code|id|nummer|is|ist|#|:|\s)*$', re.I)
+
+
+def phones(text):
+    """The phone numbers in what the person wrote. A day, a time, an order number or a short row of digits without a word about calling is none."""
+    out = []; text = DATED.sub(lambda m: ' ; ' if not CALLED.search(text[max(0, m.start() - 25):m.start()]) or re.match(r'\d{4}-\d\d?-\d\d?', m[0]) or ':' in m[0] else m[0], text)
+    for m in re.finditer(r'(?<![\w.,-])(?:\+|\()?\d[\d ()/.-]{5,18}\d(?![\w-])', text):
+        before = re.split(r'[\n;!?]|[.,]\s', text[max(0, m.start() - 40):m.start()])[-1]; n = len(re.sub(r'\D', '', m[0])); hits = list(CALLED.finditer(before)); c = COUNTED.search(before)
+        called = bool(hits) and not (c and not re.match(r'(?:number|no|nr)\b', c[0], re.I) and re.search(r'\w', before[hits[-1].end():c.start()]))   # “call me about invoice 5550001112”: the word right before it says what it is
+        if not 5 <= n <= 15 or not called and (c and m[0][0] != '+' or n < 9 and m[0][0] not in '+(0') or re.fullmatch(r'\d{1,3}(?:[., ]\d{3})+(?:[.,]\d\d)?', m[0]) and not called: continue
+        out.append(m[0])
+    return list(dict.fromkeys(out))
+
+
+# ---- whose details: what the message says comes before what is kept
+KIN = (('name', 'first', 'last'), ('street', 'postcode', 'city', 'region', 'country'), ('email',), ('phone',), ('company',))   # what belongs to one person or one place: never half of it from the message and half from the folder
+MINE = re.compile(r"\b(?:(?:my|the) (?:(?:own|saved|kept|stored|usual) )*(?:details|data|address|info(?:rmation)?|contact)|(?:my|the) secure folder|meine[nrm]? (?:(?:eigenen?|gespeicherten?|üblichen?) )*(?:daten|angaben|details|adresse|kontaktdaten)|(?:meinem|dem) sicheren ordner)\b", re.I)
+SITE = re.compile(r'(?:https?://|www\.)\S+|\b(?:[\w-]+\.)+[a-z]{2,}(?:/\S*)?', re.I)
+PEOPLE = re.compile(r"\b(?:for|für|named?|called|heiß\w*|behalf of|namen von)\s+(?!(?:me|myself|mich|us|uns|you|the|den|das|die|der|a|an|it|this|my|meine?[nrs]?|details|all|every\w*)\b)[^\W\d_]{2,}", re.I)
+PLAIN = set('i me my mine myself you your we us our the a an and or for of to in on at by with from is it this that not saved kept own details data info name first last full email phone address street town city country form page fill please secure folder ich mich mir mein meine meinen wir uns der die das den und oder für von mit aus auf im in name daten angaben formular bitte'.split())
+INTRO = re.compile(r"^\s*(?:(?:(?:my|the|his|her|mein|der|sein|ihr)\s+)?(?:full |first |last |vor|nach)?name\s*(?:is|ist|:|=)?\s+|(?:i am|i['’]m|this is|ich bin|ich heiße|das ist)\s+)", re.I)   # “my name is Ben Tomlin” is Ben Tomlin
+AT = re.compile(r'\b(?:at|on|from|via|visit|bei|beim|auf|über|page of|site of|form of|shop|store)\s+(?:the\s+|der\s+|dem\s+)?$', re.I)
+LIVES = re.compile(r'\b(?:address|lives?|living|based|home|town|city|deliver\w*|ship\w*|send it to|adresse|anschrift|wohn\w*|liefer\w*|ort|stadt|schick\w*)\b', re.I)
+
+
+def whos(said):
+    """Whether a message can name somebody or some place: a word with a capital letter inside a sentence, or a name behind “for”. Without one the model need not look for a person in it."""
+    t = re.sub(r'\S+@\S+', ' ', SITE.sub(' ', '\n'.join(said)))
+    return bool(PEOPLE.search(t) or re.search(r"(?<=[^\s.!?:“\"(])[ \t]+(?!I\b|I['’]|DENBOX\b|Secure\b|Folder\b)[^\W\d_a-zß-öø-ÿ][^\W\d_]+", t))
+
+
+def meant(words, said):
+    """Whether words of a message can be the person or place that it is about: not the shop whose page it is, and not only words like “my details”."""
+    w = plain(words)
+    if not w or not set(re.findall(r'[^\W\d_]+', w)) - PLAIN: return False
+    for s in said:
+        t = SITE.sub(lambda m: ' ' * len(m[0]), s)
+        for m in re.finditer(r'(?<!\w)%s(?!\w)' % r'\W+'.join(map(re.escape, re.findall(r'\w+', words))), t, re.I):
+            if not AT.search(t[:m.start()]): return True
+    return False
+
+
+def reached(d, said):
+    """The one email or phone number in the messages, or ''."""
+    text = '\n'.join(said); hit = list(dict.fromkeys(re.findall(r'[^\s@<>,;:()]+@[^\s@<>,;()]+\.\w{2,}', text))) if d == 'email' else phones(text)
+    return hit[0].rstrip('.') if len(hit) == 1 else ''
+
+
+def dials(text, said): return bool(re.match(r'[+0(]', text) and not re.match(r'0?\d{1,2}/', text) or re.search(r'\b(?:call|phone|tel|telephone|mobile|cell|number|telefon\w*|handy\w*|nummer)\b\W{0,3}(?:\w+\W{1,2}){0,2}%s' % re.escape(text), '\n'.join(said), re.I))   # a phone number, and no date
+
+
+def draft(questions, said, facts, details, model, now, clocks=None, latest=None):
+    """[(question with value, origin, why)] in the order of the page. said: the messages of the person. facts: [(words, where from)]. details: {key: value}, what is kept. model(rules, data, form) or None.
+    What the message says comes first, and what is kept fills only what is open. latest: this message, with what was added to it. An earlier one of the chat fills what is open, but does not push aside what is kept. other: the kept answer that stood back for the message."""
+    latest = said[-1:] if latest is None else latest; out, asked, wide = [], {}, whos(latest)
     for q in questions: asked.setdefault(detail(q), []).append(q)
     for q in questions:
         r, d = role(q), detail(q); row = dict(q=q, value=q['value'] if q['value'] != q.get('empty') else '', origin='page' if q['value'] and q['value'] not in ('off', q.get('empty')) else '', why='', role=r, detail=d); out.append(row)
@@ -269,10 +347,11 @@ def draft(questions, said, facts, details, model, now, clocks=None):
         if d and asked[d][0] is q and details.get(d):
             v, why = fit(q, details[d], now, clocks); row.update(value=v, origin='saved' if v else '', why=why)
         elif d and asked[d][0] is not q: row['why'] = 'Asked for a second time on this page.'
-        if not row['value'] and d in ('email', 'phone') and asked[d][0] is q:
-            hit = list(dict.fromkeys(re.findall(r'[^\s@<>,;:()]+@[^\s@<>,;()]+\.\w{2,}' if d == 'email' else r'(?<![\w.,-])\+?\d[\d ()/-]{6,18}\d(?![\w-])', '\n'.join(said))))
-            if len(hit) == 1: v, why = fit(q, hit[0].rstrip('.'), now, clocks); row.update(value=v, origin='said' if v else '', why=why)
-    left = [r for r in out if not r['value'] and not r['role']]
+        if d in ('email', 'phone') and asked[d][0] is q and (hit := reached(d, latest if row['origin'] == 'saved' else said)) and (row['origin'] != 'saved' or d == 'email' or dials(hit, latest)):
+            v, why = fit(q, hit, now, clocks); bare = (lambda x: re.sub(r'\D', '', x)[-8:]) if d == 'phone' else plain
+            if v and row['origin'] == 'saved' and bare(v) != bare(row['value']): row.update(other=row['value'], value=v, origin='said', why='')
+            elif not row['value']: row.update(value=v, origin='said' if v else '', why=why)
+    left = [r for r in out if not r['role'] and (not r['value'] or wide and r['origin'] == 'saved' and r['detail'] not in ('email', 'phone'))]; left += [r for r in out if r['origin'] == 'page' and not r['role']]   # what a page has put in by itself (“1 guest”) gives way to what the person said, and to nothing else
     if left and model:
         names = {'Q%d' % n: r for n, r in enumerate(left[:30], 1)}
         shape = dict(type='object', properties=dict(fill=dict(type='array', minItems=0, maxItems=len(names), items=dict(type='object', properties=dict(question=dict(enum=list(names)), words=dict(type='string', maxLength=600)), required=['question', 'words'], additionalProperties=False))), required=['fill'], additionalProperties=False)
@@ -284,10 +363,59 @@ def draft(questions, said, facts, details, model, now, clocks=None):
             if e['question'] in used: continue
             used.add(e['question']); w = plain(e['words']); option = r['q'].get('options') and any(plain(o) == w for o in r['q']['options'])
             origin = next((o for t, o in texts if w and re.search(r'(?<!\w)%s(?!\w)' % re.escape(w), t)), 'guess' if option else '')
+            if r['origin'] == 'page' and origin != 'said': continue
             if not origin or origin == 'found' and not PLACE.search(r['q']['label']): continue   # a name on a shop's page is not the name of the person
             if re.fullmatch(r'[^\s@]+@[^\s@]+', e['words'].strip()) and r['detail'] != 'email' and 'mail' not in r['q']['label'].lower(): continue
-            v, why = fit(r['q'], e['words'], now, clocks); r.update(value=v, origin=origin if v else '', why=why)
+            if r['detail'] in KIN[0]: e = dict(e, words=INTRO.sub('', e['words']))
+            v, why = fit(r['q'], e['words'], now, clocks)
+            if r['origin'] not in ('saved', 'page'): r.update(value=v, origin=origin if v else '', why=why)
+            elif r['origin'] == 'page':
+                if v and v != r['value']: r.update(value=v, origin='said', why='')
+                elif not v: r['why'] = why   # what stands on the page stays, and the person sees why their words did not fit
+            elif v and origin == 'said' and plain(v) != plain(r['value']) and meant(e['words'], latest): r.update(other=r['value'], value=v, origin='said', why='')
+    kin = lambda r: next((k for k in KIN if r['detail'] in k), ())
+    if not any(r.get('other') and r['detail'] in ('street', 'postcode') for r in out) and not LIVES.search(SITE.sub(' ', '\n'.join(latest))):
+        for r in out:   # a town alone can be where the shop is
+            if r.get('other') and r['detail'] in ('city', 'region', 'country'): r.update(value=r.pop('other'), origin='saved')
+    for r in out:
+        if r['origin'] == 'saved' and any(o.get('other') and r['detail'] in kin(o) for o in out): r.update(other=r['value'], value='', origin='', why='Your message names somebody else, so this is open.' if kin(r)[0] == 'name' else 'Your message gives another address, so this is open.')
     return out
+
+
+# ---- what is kept stays out of the chat
+CALL = dict(name='name', first='first name', last='last name', email='email', phone='phone number', street='street', postcode='postcode', city='town', region='state', country='country', company='company')
+
+
+def loose(words):
+    """A pattern for words as a page writes them: other spaces, dashes and capitals, ü as u or ue, Straße as Str."""
+    def one(c): b = unicodedata.normalize('NFD', c)[0]; return '(?:ß|ss)' if c == 'ß' else re.escape(c) if b == c else '(?:%s|%s[\u0300-\u036f]?e?)' % (re.escape(c), re.escape(b))
+    def word(w): m = re.fullmatch(r'(.*)stra(?:ß|ss)e', w, re.I); return ''.join(map(one, m[1])) + r'str(?:a(?:ß|ss)e|\.)?' if m else ''.join(map(one, w))
+    return r'[\W_]{1,3}'.join(map(word, re.findall(r'[^\W_]+', unicodedata.normalize('NFC', words))))
+
+
+def unnamed(text, kept):
+    """The words of a page without what the Secure Folder holds: “Thank you, [your name] of [your street]”. kept: [(which detail, value)]. An answer, a note and the journal are read by search, export, backup and models; the folder is not."""
+    text = str(text or '')
+    if not text or not kept: return text
+    def out(pattern, k, sure=lambda m: True):
+        nonlocal text; text = re.sub(pattern, lambda m: '[your %s]' % CALL.get(k, 'detail') if sure(m) else m[0], text, flags=re.I)
+    big = lambda m: m[0][:1].isupper() or m[0][:1].isdigit()
+    for k, v in sorted(kept, key=lambda x: -len(x[1])):   # the longest first
+        v = ' '.join(str(v).split())
+        if len(v) < 2: continue
+        if k == 'email': out(r'(?<![\w.+-])%s(?!\w)' % re.escape(v).replace('@', '(?:@|%40)'), k)
+        elif k == 'phone':
+            d = re.sub(r'\D', '', v)[-8:]
+            if len(d) > 4: out(r'(?<!\w)[+(]?\d(?:[\s().\u2010-\u2015/-]{0,3}\d){4,24}(?!\w)', k, lambda m: d in re.sub(r'\D', '', m[0]))
+        elif k == 'postcode': out(r'(?<![\w-])%s(?![\w-])' % r'\W?'.join(map(re.escape, re.findall(r'\w', v))), k)
+        elif re.search(r'\w', v): out(r'(?<!\w)%s(?!\w)' % loose(v), k, (lambda m, v=v: m[0] == v) if len(v) < 4 else big if k in ('city', 'region', 'country') else lambda m: True)
+    for k, v in kept:   # and the parts of a name and a street
+        parts = [w for w in re.findall(r"[^\W\d_]{2,}", v) if w.lower() not in TITLES] if k in ('name', 'first', 'last') else [w.strip(' .-') for w in re.split(r'[,;/]|\S*\d\S*', v) if len(re.findall(r'[^\W\d_]', w)) > 4] if k == 'street' else []
+        for w in parts: out(r'(?<!\w)%s(?!\w)' % loose(w), 'name' if k != 'street' else k, big)
+    return re.sub(r'(\[your [\w ]+\])(?:[ ,-]{1,2}\1)+', r'\1', text)
+
+
+TITLES = set('von van de der den del della la le di da du dos das zu zur mr mrs ms dr prof and und the'.split())
 
 
 def digest(form, send):
@@ -337,6 +465,7 @@ class Fill:
         self.receipt = receipt   # keeps the confirmation, if the Secure Folder is open
         self.t, self.hand, self.controls, self.details, self.keep, self.clocks, self.keeps = turn, hand, controls, details, keep, clocks, keeps
         self.which, self.went = None, 0   # which: the questions of the form that is meant, if the page has several. went: how often something was sent
+        self.own, self.mine, self.asked, self.whose = {}, [], False, ''   # own: what the Secure Folder gave. mine: that, and what was typed into the draft, as (which detail, value). asked: whether the folder was asked. whose: what the person chose where the message and the folder differ
         self.past, self.typed = {}, False   # past: what the page did not like, and the answer it was about. typed: whether anything has reached the page
 
     host = property(lambda s: urllib.parse.urlsplit(s.form['at']).hostname or '')
@@ -362,6 +491,7 @@ class Fill:
         self.which = {key(q) for q in real[names[said]][0]}; self.read(); return True
 
     def model(self, rules, data, shape):
+        data = dict(data, questions=[dict(q, **{k: self.bare(q[k]) for k in ('asks', 'group', 'hint') if q.get(k)}) for q in data.get('questions', [])])   # a page can greet by name
         try: return self.t.model(self.t.rules('sorting what the owner said into a form', self.t.text) + '\n\n' + rules, data, shape, 700)['fill']
         except Exception as e:
             if type(e).__name__ != 'Bad': raise
@@ -369,20 +499,35 @@ class Fill:
 
     def facts(self): return [(f['value'] if f['what'] != 'other' else f['quote'], f['source'].get('title', '')) for f in self.t.facts.now().values()] + [(n, '') for n in {f['name'] for f in self.t.facts.now().values() if f['name']}]
 
+    def bare(self, text, number=''):
+        """Words of the page for the chat, the notes, the journal and the model: without what is kept, unless the person wrote it in the chat themselves. number: that of the order, which stays."""
+        said = plain('\n'.join(self.t.st.get('said') or [self.t.text])); kept = [(k, v) for k, v in dict.fromkeys(self.mine) if not re.search(r'(?<!\w)%s(?!\w)' % re.escape(plain(v)), said)]
+        return number.join(unnamed(p, kept) for p in str(text or '').split(number)) if number else unnamed(text, kept)
+
+    def latest(self): said = self.t.st['said']; return said[len(said) - 1 - said[::-1].index(self.t.text):] if self.t.text in said else said[-1:]
+
+    def tell(self, kind, line): self.t.show(kind, self.bare(line))
+
     # ---- to the form
     def reach(self, address):
         """Opens the page and, if it has no form itself, the one link on it that leads to one."""
         self.open(address)
         for _ in range(2):
-            f = self.read()
-            if any(not role(q) for q in f['questions']) and buttons(f): return True
-            links = [(int(n), k, name) for n, k, name, _ in self.links() if k in ('link', 'button') and LEADS.search(name) and not PAYS.search(name)]
+            f = self.read(); real = any(not role(q) for q in f['questions']) and buttons(f)
+            small = lambda qs, ss: minor(qs, ss) and (any(LISTED.search(s['label']) for s in ss) or all(q['type'] == 'search' for q in qs) or all(ASIDE.search(s['label']) for s in ss))
+            aside = real and all(small(*v) for v in (parted(self.all_) or {0: (f['questions'], f['sends'])}).values()) and not LISTED.search(self.t.text)   # only the newsletter or the search of the page
+            if real and not aside: return True
+            links = [(int(n), k, name) for n, k, name, _ in self.links() if k in ('link', 'button') and LEADS.search(name) and not PAYS.search(name) and not (aside and int(n) in {s['ref'] for s in f['sends']})]
             if not links: return bool(f['questions'])
-            if len({l[2] for l in links}) > 1:
-                said = self.t.ask('question', title='Which of these leads to the form?', choices=[l[2][:60] for l in links[:4]]); links = [l for l in links if said and l[2][:60] == said]
+            here = 'The form on this page: “%s”' % buttons(f)[0]['label'][:30] if aside else ''; words = plain(self.t.text)
+            if aside and (named_ := [l for l in links if plain(l[2]) and re.search(r'\b%s\b' % re.escape(plain(l[2])), words)]) and len({l[2] for l in named_}) == 1: links, here = named_, ''   # the person called it by its name
+            if len({l[2] for l in links}) > 1 or here:
+                said = self.t.ask('question', title='Which of these leads to the form?', choices=[l[2][:60] for l in links[:3 if here else 4]] + [here] * bool(here))
+                if here and said == here: return True
+                links = [l for l in links if said and l[2][:60] == said]
                 if not links: return False
             if links[0][1] == 'button' and self.hand.thing(str(links[0][0]))[1].get('submit'): return False   # it sends something, and what could not be read
-            self.t.show('observing', 'Opening “%s”' % links[0][2][:60]); self.hand.act('click', dict(number=str(links[0][0])))
+            self.tell('observing', 'Opening “%s”' % links[0][2][:60]); self.hand.act('click', dict(number=str(links[0][0])))
         return bool(self.read()['questions'])
 
     def links(self): return self.controls(self.hand.look().get('text', ''))[1]
@@ -398,9 +543,9 @@ class Fill:
     def show(self, rows, note=''):
         """The draft in the chat. The person's version of it, or None."""
         names = {'F%d' % n: r for n, r in enumerate(rows, 1)}
-        fields = [dict(id=k, label=named(r['q']), group=r['q']['group'], kind=r['q']['kind'], long=r['q']['type'] == 'long', required=r['q']['required'], value=r['value'] if r['role'] not in ('secret', 'file') else '', origin=r['origin'], why=r['q']['wrong'] or r['why'], role=r['role'], max=r['q']['max'], options=[o for o in r['q'].get('options', []) if o != r['q'].get('empty')], keeps=bool(r['detail'])) for k, r in names.items()]
+        fields = [dict(id=k, label=named(r['q']), group=r['q']['group'], kind=r['q']['kind'], long=r['q']['type'] == 'long', required=r['q']['required'], value=r['value'] if r['role'] not in ('secret', 'file') else '', origin=r['origin'], why=r['q']['wrong'] or r['why'], role=r['role'], max=r['q']['max'], options=[o for o in r['q'].get('options', []) if o != r['q'].get('empty')] + ([r['value']] if r['q'].get('more') and r['value'] and r['value'] not in r['q']['options'] else []), keeps=bool(r['detail'])) for k, r in names.items()]
         self.t.show('awaiting', 'Waiting for you')
-        back = self.t.ask('form', title='Is this right?', host=self.host, fields=fields, note=note, keeps=self.keeps and any(f['keeps'] for f in fields))
+        back = self.t.ask('form', title='Is this right?', host=self.host, fields=fields, note=note, keeps=self.keeps and any(f['keeps'] for f in fields) and not any(r.get('other') and r['detail'] in KIN[0] for r in rows))   # somebody else's details are not offered to be kept as one's own
         if not back: return None
         said, bad = back.get('values') or {}, False
         for k, r in names.items():
@@ -414,13 +559,14 @@ class Fill:
 
     def type(self, rows):
         """Puts the draft into the page, one answer at a time, each looked at again. What the person typed on the page themselves meanwhile stays."""
+        self.mine += [(r['detail'], r['value']) for r in rows if r['detail'] and r['value'] and r['origin'] in ('you', 'saved')]
         seen = {key(r['q']): r['q']['value'] for r in rows}; now = {key(q): q for q in self.read()['questions']}
         for r in rows:
             q = now.get(key(r['q']))
             if not q or r['role'] in ('secret', 'file'): continue
             if q['value'] != seen[key(q)] and q['value'] != r['value']: r.update(value=q['value'], origin='page', why='You changed this on the page, so it stays.'); continue
             if q['value'] == r['value'] or not r['value'] and q['value'] in ('', 'off', q.get('empty')): continue
-            self.t.show('acting', 'Filling in “%s”' % (q['label'][:60] or 'a field'))
+            self.tell('acting', 'Filling in “%s”' % (q['label'][:60] or 'a field'))
             for again in (True, False):
                 try: self.put(q, r['value']); break
                 except Exception as e:   # the page moved in between: nothing was typed, so it is looked for once more
@@ -430,7 +576,7 @@ class Fill:
                     if not q: break
 
     def put(self, q, value):
-        h, line, self.typed = self.hand, 'Fill in “%s” on %s' % (q['label'][:80] or 'a field', self.host), True
+        h, line, self.typed = self.hand, 'Fill in “%s” on %s' % (self.bare(q['label'])[:80] or 'a field', self.host), True
         ref = q['ref'] if q['kind'] != 'choice' else q['refs'][q['options'].index(value)]
         if q['kind'] in ('choice', 'tick box'):
             _, d = h.thing(str(ref), 'tick box'); h.gate.permit('click', line, h.where(), 'type', same=value, ref=ref); h.do('click', str(ref), d, 'Chosen.')
@@ -449,6 +595,24 @@ class Fill:
             if text != q['wrong']: self.past[key(q)] = (q['wrong'], q['value'])
             elif value != q['value']: q['wrong'] = ''
 
+    def kept(self, questions):
+        """What the Secure Folder has for these questions. It is asked for once in a form, and only if a question wants a detail."""
+        if not self.asked and any(detail(q) and not role(q) and q['value'] in ('', q.get('empty')) for q in questions): self.asked = True; self.own = {k: v for k, v in (self.details() or {}).items() if v}; self.mine += list(self.own.items())
+        return self.own
+
+    def whom(self, rows):
+        """The message names somebody else than the folder: its words stand in the draft. If it asks for the kept details too, the person says which is meant. Returns the remark over the draft."""
+        if not (other := [r for r in rows if r.get('other')]): return ''
+        said = '\n'.join(self.latest())
+        if not self.whose and MINE.search(said):
+            words = next((r['value'] for r in other if r['value']), 'somebody else'); self.t.show('awaiting', 'Waiting for you')
+            self.whose = self.t.ask('question', title='Your message says “%s” and asks for your saved details. Which should stand in the form?' % words[:60], choices=['What the message says', 'My saved details']) or 'What the message says'
+        if self.whose == 'My saved details':
+            for r in other: r.update(value=r.pop('other'), origin='saved', why='')
+            return ''
+        saved = [named(r['q']) for r in rows if r['origin'] == 'saved']
+        return 'What your message says comes first.' + (' It does not give %s, so that is from your Secure Folder. Is it right for this form?' % ' and '.join('“%s”' % s[:40] for s in saved[:4]) if saved else '')
+
     def fill(self):
         """Draft, check, type and compare until the page holds what the person agreed to. False: they stopped here."""
         rows, note, known = None, '', {}
@@ -456,7 +620,7 @@ class Fill:
             f = self.form
             if not f['questions']: self.rows = []; return True   # a page that only wants a yes
             if rows is None or {key(q) for q in f['questions']} - set(known):
-                self.t.show('planning', 'Preparing the answers'); rows = draft(f['questions'], self.t.st['said'], self.facts(), self.details(), self.model, self.t.clock(), self.clocks)
+                self.t.show('planning', 'Preparing the answers'); rows = draft(f['questions'], self.t.st['said'], self.facts(), self.kept(f['questions']), self.model, self.t.clock(), self.clocks, self.latest()); note = ' '.join(filter(None, (note, self.whom(rows))))
                 for r in rows:   # what the person had settled before stays settled
                     if (old := known.get(key(r['q']))) and r['role'] not in ('secret', 'file') and old['value']: r.update(value=old['value'], origin=old['origin'])
             else:
@@ -464,6 +628,7 @@ class Fill:
             self.old(f); ok = self.show(rows, note)
             if ok is None: return False
             known = {key(r['q']): r for r in rows}
+            blame = 'The page kept changing or refusing answers, so I stopped.' if ok else 'Some of the answers still did not fit what the page asks for, so I stopped. Nothing was sent.'
             if not ok: note = 'Something does not fit yet.'; continue
             self.type(rows); f = self.read(); self.old(f); note = ''
             now = {key(q): q for q in f['questions']}; new = [q for k, q in now.items() if k not in known]
@@ -474,7 +639,7 @@ class Fill:
             elif wrong: note = 'The page does not accept this yet.'
             elif off: note = 'The page has changed an answer.'
             else: self.rows = rows; return True
-        self.t.remark('The page kept changing or refusing answers, so I stopped.'); return False
+        self.t.remark(blame); return False
 
     # ---- sending
     def send(self):
@@ -503,7 +668,7 @@ class Fill:
             return dict(state='other')   # another button now
         f = self.read(); s = next((x for x in buttons(f) if x['label'] == s['label'] and x['to'] == s['to'] and x['ref'] == s['ref']), None)
         if not s or digest(f, s) != stamp: return dict(state='other')
-        at = f['at']; line = 'Send “%s” on %s' % (s['label'][:80], self.host)
+        at = f['at']; line = 'Send “%s” on %s' % (self.bare(s['label'])[:80], self.host)
         self.t.show('acting', 'Going on' if onward else 'Sending'); self.t.st['form'] = dict(self.t.st.get('form') or {}, host=self.host, state='sending', at=time.time())
         h.sites = list(dict.fromkeys(h.sites + [urllib.parse.urlsplit(s['to'] or at).hostname or self.host]))   # shown in the question
         h.gate.permit('click', line, h.where(), 'grave', same=stamp, ref=s['ref'])
@@ -549,14 +714,16 @@ class Fill:
             self.t.leave.gate.check(); self.hand.gate.check()
             if type(e).__name__ not in ('Trouble', 'Declined', 'Refused') or not getattr(self, 'form', None): raise
             if (self.t.st.get('form') or {}).get('state') == 'sending': return [UNSURE, 'Look at the page or your email from %s before you try again.' % self.host], True
-            return self.left(str(e).split('. Finish')[0].rstrip('.') + '.')
+            return self.left(self.bare(str(e).split('. Finish')[0].rstrip('.') + '.'))
 
     def all(self, address):
         if not self.reach(address): return ['There is no form on that page that I can read. Nothing was sent.'], True
         for _ in range(PAGES * 2):
             if not self.choose(): return self.left('You chose no form.')
             if not self.form.get('more') and not self.fill(): return self.left('You stopped before it was filled in.')
-            r = self.send()
+            r = self.send(); full, number = r.get('why', ''), r.get('number', '')
+            if self.bare(number) != number: number = ''   # it is a phone number or a postcode of the person
+            r.update(why=self.bare(full, number), number=number)
             if r['state'] == 'change': self.read(); continue
             if r['state'] in ('next', 'refused'):
                 self.past = {}; self.which = None if r['state'] == 'next' else self.which; self.read()

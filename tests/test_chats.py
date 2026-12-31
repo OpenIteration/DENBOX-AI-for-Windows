@@ -55,7 +55,7 @@ class Reference(Chats):
                                markdown=self.written(t, action='exportChat', id=id), html=self.written(t, action='exportChat', id=id, format='html'))
         p = do('select', id=IDS['garden']); self.assertEqual(p['prefs'].get('knowledge', '0'), '0')
         return dict(rooms=rooms, list=p['rooms'], assistants=p['assistants'], prefs={k: v for k, v in p['prefs'].items() if k not in OWN}, prompts=do('prompts')['prompts'],
-                    history=[do('promptHistory', id=n)['promptHistory'] for n in (1, 2)], memory=do('memory')['memory'], export=json.loads(self.written(t, action='exportChats')), library=[f[:6] for f in do('library')['library']],
+                    history=[do('promptHistory', id=n)['promptHistory'] for n in (1, 2)], memory=[r[:4] for r in do('memory')['memory'] if r[4:] == [0]], export=json.loads(self.written(t, action='exportChats')), library=[f[:6] for f in do('library')['library']],
                     found={k: do('find', term=k.split('|')[0], archive=k.endswith('True')) for k in MAC['found']})
 
     def same(self, t, restored=False):

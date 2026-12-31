@@ -50,7 +50,7 @@ It never sees your other tabs, saved passwords, cookies or history. A page with 
 
 ## Take it back
 
-1. In DENBOX AI: **Preferences, Privacy, Take back**.
+1. In DENBOX AI: **Preferences, Privacy, Take back** beside the browser. From that moment this browser shares no tab and is not let in again. A tab of the other browser stays shared. If the entry in the registry cannot be removed, DENBOX AI says so and names its place.
 2. In the browser, on the page of extensions: **Remove** beside DENBOX Tab. DENBOX AI cannot do that for you.
 
 ## What is written on your PC

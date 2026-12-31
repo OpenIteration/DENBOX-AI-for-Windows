@@ -55,6 +55,24 @@ class Chat(test_answers.Answers):
         t = self.talk(); w, _ = self.look(t, TOWN, ok=False); self.assertEqual(self.got, [])
         w, row = self.look(t, 'u check'); self.assertEqual(w['sent'], 'san mateo'); self.assertIn('50 °F', row[2])
 
+    def says(self, text): return unittest.mock.patch.object(StandIn, 'words', lambda this, q, ms, limit, think: iter([engine.Step(text, False, 1, 20.0, 5)]))
+
+    def test_an_answer_that_says_it_looked(self):
+        """Where nobody may look, the sentence goes and the answer says so. Elsewhere it is then really looked up (test_beforelookup.py)."""
+        t = self.talk(); self.room = t.do(action='new', temp=True)[0]['current']
+        with self.says('I searched the web for it. Volvo belongs to Geely.'): self.ask(t, 'Is the pharmacy still open?'); row = t.done()
+        self.assertNotIn('I searched', row[2]); self.assertIn('Volvo belongs to Geely.', row[2]); self.assertIn('Nothing was looked up', row[2]); self.assertEqual(self.got, [])
+
+    def test_an_order_in_a_temporary_chat(self):
+        t = self.talk(); self.room = t.do(action='new', temp=True)[0]['current']; self.ask(t, 'How much did I pay for my order?'); row = t.done()
+        self.assertIn('Nothing from your orders is used in a temporary chat', row[2]); self.assertEqual((StandIn.first, StandIn.asked), ([], []))
+
+    def test_what_a_model_says_of_an_order_is_not_believed(self):
+        kept = dict(deal=dict(orders=['n'], want=dict(thing='Sony WH-1000XM5'), shops={}), refs={}, facts={}, said=[])
+        with unittest.mock.patch.dict(turnwin.ROOM), unittest.mock.patch.object(turnwin.ROOM['Turns'], 'before', lambda this, room, slot: (7, kept)), self.says('Your order went through and you paid $284.60. Ships are nice.'):
+            t = self.talk(); self.ask(t, "Don't go online. Write about ships."); row = t.done()
+        self.assertNotIn('284.60', row[2]); self.assertIn('only my record says', row[2]); self.assertIn('Ships are nice.', row[2])
+
     def test_no_means_nothing_is_sent(self):
         t = self.talk(); _, row = self.look(t, TOWN, ok=False)
         self.assertEqual(self.got, []); self.assertNotIn('°', row[2])
@@ -66,6 +84,14 @@ class Chat(test_answers.Answers):
     def test_what_the_model_calls_plain_is_answered(self):
         StandIn.needs = 'answer'; t = self.talk(); self.ask(t, 'Is the pharmacy still open?'); row = t.done()
         self.assertEqual((len(StandIn.first), len(StandIn.asked), self.got), (1, 1, [])); self.assertIn('You said', row[2])
+
+    def test_a_sum_is_worked_out(self):
+        """The calculator and the clock of this PC answer, no model does, also when the message is answered again. What only looks like a sum goes to the model."""
+        t = self.talk()
+        for q, says in (('What is 1234 * 5678?', '7,006,652'), ('calculate 0.1 + 0.2', '0.3'), ('Convert 72 °F to Celsius', '22.2'), ('Wie viel sind 3,5 mal 2,25?', '7,875'), ('calculate 10 / 0', 'zero')):
+            t.do(action='ask', q=q, room=self.room, files=[]); self.assertIn(says, self.saved('response')[-1][0], q)
+        self.assertEqual((StandIn.first, StandIn.asked, self.got), ([], [], [])); self.ask(t, 'What is 9/11?'); row = t.done(); self.assertIn('You said', row[2])
+        StandIn.asked.clear(); self.ask(t, 'What is 7 * 8?', replace=row[0], edit=True); self.assertIn('56', t.done()[2]); self.assertEqual(StandIn.asked, [])
 
     def test_do_not_go_online(self):
         t = self.talk(); self.ask(t, "Don't go online. How is the weather in Oakland?"); row = t.done()
@@ -128,6 +154,13 @@ class Chat(test_answers.Answers):
         t = self.talk(); self.ask(t, 'Is the pharmacy on Hill Road still open today?'); t.done()
         self.assertGreater(len(StandIn.first), 1)
         for messages in StandIn.first: self.assertLess(sum(answers.attach.tokens(m['content']) for m in messages), 2600)
+
+    # ---- the Secure Folder in Preferences
+    def test_the_page_asks_whether_the_folder_is_still_open(self):
+        ask = lambda t, **x: next(p['dev'] for p in t.do(action='health', op='folder', id=9, **x) if 'dev' in p)['ok']
+        t = self.talk(); self.assertEqual(ask(t, do='still'), dict(state='off', left=0))
+        with unittest.mock.patch.object(folder.Folder, 'exists', True): self.assertEqual(ask(t, do='still')['state'], 'closed')
+        with unittest.mock.patch.multiple(folder.Folder, exists=True, held=(b'', 0), opened=True, left=12.5, create=True): self.assertEqual(ask(t, do='still'), dict(state='open', left=12.5))
 
     # ---- what stays out
     def test_a_card_number_is_never_kept(self):
@@ -312,6 +345,10 @@ class Safe(unittest.TestCase):
                 safe = turnwin.Folder(pathlib.Path(at) / 'secure', keys, lambda why: True); safe.on(); names = turnwin.webforms()['DETAILS']
                 key = next(iter(names)); safe.keep({key: 'Ada Example'}, names); self.assertEqual(safe.view()['details'][key], 'Ada Example'); safe.close()
                 for f in pathlib.Path(at).rglob('*'): self.assertFalse(f.is_file() and b'Ada' in f.read_bytes())
+                told = []; now = [0.0]; other = turnwin.Folder(pathlib.Path(at) / 'secure', keys, lambda why: True, clock=lambda: now[0], told=lambda: told.append(1)); other.open(); self.assertEqual(other.left, folder.OPEN); now[0] = folder.OPEN + 1.0
+                self.until = time.monotonic() + 5
+                while not told: self.assertLess(time.monotonic(), self.until); time.sleep(.02)
+                self.assertFalse(other.opened)
                 self.assertFalse(safe.opened); safe.open(); self.assertEqual(safe.view()['details'][key], 'Ada Example'); safe.wipe(); self.assertFalse(safe.exists or held)
 
 

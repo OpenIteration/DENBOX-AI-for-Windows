@@ -170,11 +170,11 @@
    "facts": [{"says": "Services that need you to sign in through a browser are not supported.", "file": "docs/KNOWN_ISSUES.md", "quote": "Signing in through a browser is not supported, so many public services cannot be used."}],
    "see": ["privacy"]},
   {"id": "backup", "topic": "Your data", "title": "Back up and restore", "words": "backup back up restore export save copy move new mac recover lost zip",
-   "text": ["A backup is one file with your chats, notes, settings, files, legal cases and Knowledge. It does not hold AI models, passwords or plugins. The files of a task that DENBOX did alone are not in it either: show them in the Finder from its result and copy them elsewhere first.", "Before a restore DENBOX checks every file in the backup and asks you. What you have now is moved aside, not deleted."],
+   "text": ["A backup is one file with your chats, notes, settings, files, legal cases and Knowledge. It does not hold AI models, passwords, plugins or the Secure Folder with its record of orders. The files of a task that DENBOX did alone are not in it either: show them in the Finder from its result and copy them elsewhere first.", "Before a restore DENBOX checks every file in the backup and asks you. What you have now is moved aside, not deleted."],
    "steps": [
     {"text": "Choose [[Back up chats, files and cases…]] and keep the file on another disk.", "page": "General", "label": "Back up chats, files and cases…"},
     {"text": "To go back to a backup, choose [[Restore from a backup…]], read what it holds, and choose [[Restore and reopen]].", "page": "General", "label": "Restore from a backup…"}],
-   "facts": [{"says": "It does not hold AI models, passwords or plugins.", "file": "docs/KNOWN_ISSUES.md", "quote": "A backup does not hold plugins, the private folders of connections (`tooldata`), agent undo copies, files made by “DENBOX does it alone”, downloaded models or passwords."}],
+   "facts": [{"says": "It does not hold AI models, passwords, plugins or the Secure Folder with its record of orders.", "file": "docs/KNOWN_ISSUES.md", "quote": "A backup does not hold plugins, the private folders of connections (`tooldata`), agent undo copies, files made by “DENBOX does it alone”, downloaded models or passwords."}],
    "see": ["restore-waiting", "remove-data"]},
   {"id": "remove-data", "topic": "Your data", "title": "Free space, or remove my data", "words": "delete remove rid old models chats uninstall clean space storage erase trash disk clear",
    "text": ["Models take the most space. Deleting one does not touch your chats. Dragging the app to the Trash leaves your data on this Mac."],

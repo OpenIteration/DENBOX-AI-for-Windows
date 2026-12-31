@@ -10,7 +10,7 @@ assert (w['thing'], w['models'], w['colour'], w['condition'], w['seller'], w['by
 assert all(w[k] for k in ('tax', 'shipping', 'address', 'member', 'orders', 'tab', 'prepare'))
 for t, thing, more in (('I need a USB-C cable under $10', 'USB-C cable', {}), ('Get me the Bosch GSR 12V-15 for less than 120 euros by Saturday', 'Bosch GSR 12V-15', dict(by='2027-01-02', most=['EUR', 12000])), ('Buy two pairs of Sony WF-1000XM5 for at most $400', 'Sony WF-1000XM5', dict(count=2, rule='at most')), ('Where can I get the cheapest Lark 14 R2 charger?', 'Lark 14 R2 charger', dict(most=None))):
     v = D.wanted(t, at); assert v and v['thing'] == thing and all(v[k] == x for k, x in more.items()), (t, v)
-for t in ('Find a recipe for soup', 'What is the capital of Nepal?', 'Buy me a coffee', 'I want to sleep', 'Explain why prices rise'): assert not D.wanted(t, at), t
+for t in ('Find a recipe for soup', 'What is the capital of Nepal?', 'Buy me a coffee', 'I want to sleep', 'Explain why prices rise', 'Find the cheapest black ones, new, under $300'): assert not D.wanted(t, at), t
 for s in D.searches(w): assert '300' not in s and 'address' not in s and 'Friday' not in s, s
 assert D.models('Sony WH-1000XM5, wh1000xm5 with USB-C, 30 hours, 40mm') == ['WH1000XM5'] and D.models('5G and WiFi6, 1080p') in ([], ['5G'])
 

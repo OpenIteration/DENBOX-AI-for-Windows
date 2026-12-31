@@ -53,6 +53,11 @@ Not seen working on Windows yet: buying with a real model, a real shop or a real
 - **Search without a key.** DENBOX AI looks for pages by itself, through DuckDuckGo, Wikipedia and Crossref. DuckDuckGo has not agreed to be asked by a program. It may refuse, and then DENBOX AI says so.
 - **It keeps to the rules of sites for programs** (robots.txt), and reads fewer sites because of that.
 - **Fewer questions.** The pages that a search found are asked about in one question.
+- **Sums, conversions, the day and the time** are worked out by the program, not guessed by a model. English and German.
+- **An answer cannot say that it looked something up when nobody did.** DENBOX AI takes such a sentence out and says so. It goes by words, in English and German.
+- **“Do the rest”:** a file that cannot be read is named with its reason, and the others go on. A date like 04/02/2026 is read as your example shows, or asked about. A copy that you deleted can be made again. After an ordinary answer “do the rest” means that answer, unless you name files.
+- **The Secure Folder** closes in Preferences too, when its five minutes are over.
+- **All corrections of v0.4.1** are in it.
 - **An entry in Windows for each browser that you allow**, for your account only. Taking it back, removing your chats and uninstalling take it away.
 
 ## What it cannot do yet

@@ -282,6 +282,14 @@ class Servers(unittest.TestCase):
             self.assertIn('Could not finish', self.ask(t, SECRET)[2])
         self.assertNotIn(SECRET, json.dumps(f.seen)); self.assertEqual(test_answers.StandIn.loads, 0)
 
+    def test_how_an_answer_ended(self):
+        for word in ('stop', 'STOP', 'length', 'eos_token', 'max_tokens'): self.assertEqual(servers.broken(word, True), '', word)
+        self.assertIn('content rules', servers.broken('content_filter', True)); self.assertIn('gave no answer', servers.broken('safety', False)); self.assertIn('because of an error', servers.broken('error', True)); self.assertIn('(odd)', servers.broken('odd', True))
+
+    def test_another_program_cannot_look_anything_up(self):
+        _, t = self.connected(); self.assertIn('Nothing was looked up, because only a model that DENBOX AI runs itself can do that', self.ask(t, 'What is the newest version of Ubuntu right now?')[2])
+        self.assertNotIn('looked up', self.ask(t, 'Write a poem about ships')[2])
+
     def test_a_changed_record_sends_nothing(self):
         f, t = self.connected()
         good, there, other = json.loads(pathlib.Path(backends.ACTIVE).read_text()), json.loads(pathlib.Path('servers.json').read_text()), self.fake()

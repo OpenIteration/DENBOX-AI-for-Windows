@@ -13,27 +13,32 @@ cap = lambda t: t[:1].upper() + t[1:]
 ONEMORE = 'Yes, one more'
 OWN = _of('orders.py'); HAD, money = OWN['HAD'], OWN['money']
 UNSAID = ', but the page does not say that it is new'
-LEFT = dict(model='another thing or a part', condition='not new', seller='seller not authorized', stock='not in stock', colour='another colour', day='too late', cost='over your limit')   # why an offer was left out, in the order in which it counts
+LEFT = dict(model='another thing or a part', condition='not new', seller='seller not authorized', stock='not in stock', colour='another colour', day='too late', cost='over your limit', shop='a shop you ruled out')   # why an offer was left out, in the order in which it counts
 
 # ---- “order it”, after offers were shown. It begins the ordinary order, with its own review and yes, and is itself no yes to pay
 _DO = r"(?:order|buy|purchase|bestell\w*|kauf\w*)"
 _WHICH = r"first|1st|second|2nd|third|3rd|fourth|4th|last|top|best|cheapest"
-_ONE = r"(?:(?:(?:it|that|this|them|one|(?:the |that |this )?(?:(?P<n>%s) )?(?:one|offer|deal|option|pair)) )?(?:from|at) (?P<shop>[^,;?!]{2,50}?)|it|that|this|them|one|es|das|(?:the |that |this )?(?:(?P<n1>%s) )?(?:one|offer|deal|option|pair)|the (?P<n2>%s)|the (?P<shop2>[^,;?!]{2,50}?) (?:one|offer|deal))" % (_WHICH, _WHICH, _WHICH)
-TAKE = re.compile(r"\W*(?:(?:yes|yeah|yep|ok|okay|sure|good|great|nice|cool|perfect|fine|alright|all right|then|so|and|now|please|go ahead|do it|let['’]?s do it|ja)\b[\s,.!–-]*)*(?:(?:can|could|will) you (?:please )?|would you please |(?:let['’]?s|i['’]?d like to|i would like to|i want to|i want you to|you can|please|just) )*(?:%s(?: me)?|(?:get|take|prepare|place|make)(?: me)?(?: (?:an? |the |my )?order (?:for|of))?|i['’]?ll (?:take|have|buy|order)|i will (?:take|have|buy|order)|go (?:for|with)|let['’]?s (?:take|go with|go for)) %s(?: for me)?(?P<again>[\s,]+(?:again|once more|one more time|noch ?mal|noch einmal))?(?:[\s,]+(?:please|now|then|thanks?|thank you))*\W*" % (_DO, _ONE), re.I)
+_ONE = r"(?:(?:(?:it|that|this|them|one|(?:the |that |this )?(?:(?P<n>%s) )?(?:one|offer|deal|option|pair)) )?(?:from|at) (?P<shop>[^,;?!]{2,50}?)|it|that|this|them|one|es|das|sie|ihn|die|(?:the |that |this )?(?:(?P<n1>%s) )?(?:one|offer|deal|option|pair)|the (?P<n2>%s)|the (?P<shop2>[^,;?!]{2,50}?) (?:one|offer|deal))" % (_WHICH, _WHICH, _WHICH)
+TAKE = re.compile(r"\W*(?:(?:yes|yeah|yep|ok|okay|sure|good|great|nice|cool|perfect|fine|alright|all right|then|so|and|now|please|go ahead|do it|let['’]?s do it|ja)\b[\s,.!–-]*)*(?:(?:can|could|will) you (?:please )?|would you please |(?:let['’]?s|i['’]?d like to|i would like to|i want to|i want you to|you can|please|just|bitte|dann|also|okay|na gut|gut|doch) )*(?:%s(?: me| mir)?|(?:get|take|prepare|place|make)(?: me)?(?: (?:an? |the |my )?order (?:for|of))?|i['’]?ll (?:take|have|buy|order)|i will (?:take|have|buy|order)|go (?:for|with)|let['’]?s (?:take|go with|go for)) %s(?: for me| (?:mir|für mich))?(?P<again>[\s,]+(?:again|once more|one more time|noch ?mal|noch einmal))?(?:[\s,]+(?:please|now|then|thanks?|thank you|after all|anyway|anyways|all the same|regardless|though|doch|trotzdem|jetzt|bitte|einfach|gleich|danke|dann))*\W*" % (_DO, _ONE), re.I)
 MORE = re.compile(r"\W*(?:(?:yes|ok|okay|please|then|and|now)\b[\s,.!–-]*)*(?:(?:can|could) you )?(?:order|buy)(?: me)? (?:another|one more)(?: one| pair)?(?:[\s,]+(?:please|now|then|thanks?|thank you))*\W*", re.I)   # one more of the same
 LIKED = re.compile(r"\W*(?:i (?:like|prefer|choose|want) (?:it|that(?: one)?|this(?: one)?|the (?P<n>%s)(?: one)?)|(?:it|that(?: one)?|this(?: one)?|the (?P<n2>%s)(?: one)?) (?:looks|sounds|is|seems) (?:good|great|fine|perfect|nice|right|best))\W*" % (_WHICH, _WHICH), re.I)   # before “order it” in the same message; alone it orders nothing
+PRAISE = re.compile(r"\W*(?:(?:oh|ok|okay|well|nice|great|ja|na)\W+)*(?:(?:i|we) (?:(?:really|do|also) )?(?:like|love|prefer|want) (?:it|that(?: one)?|this(?: one)?|them|(?:the )?(?:%s)(?: one| offer)?)|(?:it|that(?: one)?|this(?: one)?|they|(?:the )?(?:%s)(?: one| offer)?) (?:looks?|sounds?|is|are|seems?) (?:really |very |quite )?(?:good|great|fine|perfect|nice|right|best|ok(?:ay)?)|das (?:erste |zweite )?(?:gefällt mir|klingt gut|ist gut|sieht gut aus)|(?:ich mag|mir gefällt) (?:es|das(?: \w+)?))(?: (?:best|most|a lot|very much|too|am besten|sehr))?\W*" % (_WHICH, _WHICH), re.I)   # it says what somebody thinks of an offer, and changes nothing
 BEGINS = re.compile(r"\W*(?:(?:yes|ok|okay|please|then|so|and|can you|could you)\b[\s,.!–-]*)*%s(?: me)? (?:it|that|one|them|the)\b" % _DO, re.I)
 _NTH = dict(first=0, top=0, best=0, second=1, third=2, fourth=3, last=-1, **{'1st': 0, '2nd': 1, '3rd': 2, '4th': 3})
 
 
 def taking(text, want):
     """The wish with the order that a message like “order it” or “yes, get me the second one” asks for, else None. Interest alone (“nice”, “I like the first”) asks for none."""
-    t = E['flat'](text); parts = re.split(r'(?<=[,.!;])\s+', t) if len(t) < 160 else []; m = TAKE.fullmatch(t) if parts else None; liked = None
+    t = re.sub(r"\s+(?:for|für)\s+(?:my|our|mein\w*|unser\w*)\s+%s(?:\s+[A-ZÄÖÜ][\w'’-]+){0,2}(?=\W*$)" % D['KIN'], '', E['flat'](text)); parts = re.split(r'(?<=[,.!;])\s+', t) if len(t) < 160 else []; m = TAKE.fullmatch(t) if parts else None; liked = None
     if not m and len(parts) == 2 and (liked := LIKED.fullmatch(parts[0])): m = TAKE.fullmatch(re.sub(r'^(?:so|and|then) ', '', parts[1], flags=re.I))
     if parts and MORE.fullmatch(t): return dict(want, prepare=True, pick=dict(nth='', shop='', again=True))
     if m and t.rstrip().endswith('?') and not re.search(r'\byou\b', t, re.I): return None   # “get it?” asks something
     if not m or D['models'](text) or D['colours'](text) or D['LEAVE'].fullmatch(t): return None
     return dict(want, prepare=True, pick=dict(nth=(m['n'] or m['n1'] or m['n2'] or liked and (liked['n'] or liked['n2']) or '').lower(), shop=(m['shop'] or m['shop2'] or '').strip(), again=bool(m['again'])))
+
+
+# after “Stop here” at an earlier order of the same thing
+GO_ON = re.compile(r"\W*(?:(?:yes|yeah|ok|okay|sure|please|then|well|but|just|let['’]?s|ja|gut|bitte|doch|dann|aber|no|nein)\b\W*)*(?:go on|go ahead|carry on|continue|proceed|keep going|do it(?: anyway)?|(?:i(?:['’]?d| would)? (?:still |do )?(?:want|need|like)|give me|get me)(?: to have)? (?:another|one more|a second|a new)(?: one| pair)?|another one|one more|i still want (?:it|one|them)|look (?:anyway|for (?:it|them|another one))|weiter(?:machen)?|mach(?:e|en sie)? (?:bitte )?weiter|ich (?:möchte|will|brauche)(?: trotzdem| noch)* (?:eine[ns]?|ein zweites|eine zweite|welche)(?: haben)?|noch (?:eine[ns]?|einmal)|trotzdem)(?:\W+(?:please|anyway|now|then|bitte|all the same|with it|damit|jetzt|trotzdem|kaufen|bestellen))*\W*", re.I)
 
 
 # “Why not the others?”, after a short answer: the whole list, or the one shop that is named
@@ -49,10 +54,32 @@ def asking(text, want, now):
     return m['shop'] if (m := OTHER.fullmatch(t)) else None
 
 
+def spoken(text, all_, deal, now, near=True, asked=False):
+    """What a message asks about an order of the person: (topic, orders, whether they are from this chat), 'maybe' if only the model can tell whether it is about the order of this chat, or None. all_: the record. near: the order was
+    the last thing that this chat was about. asked: the model has said that it is. In such a chat a short message is about the order unless it names another shop or thing, or goes on with buying."""
+    d = deal or {}; want = d.get('want'); mine = OWN['ours'](all_, d); t = E['flat'](text)
+    if D['LEAVE'].fullmatch(t): return ('cancel', mine, True) if mine and mine[-1]['state'] in HAD + OWN['OPEN'] and OWN['topic'](t) == 'cancel' else None
+    if D['wanted'](text, now): return None
+    kind = D['follows'](text, want, now)[0] if want else ''
+    if kind == 'on': return 'on', [], True   # no question: the message is for buying, and no model has to say so
+    if kind in ('order', 'others'): return None
+    if mine and asked: return OWN['about'](text, all_, d) or (OWN['topic'](t), mine, True)
+    if kind and not (mine and near): return None
+    if kind and (kind in ('colour', 'recolour') or not OWN['ASKS'].search(t)): return 'maybe' if len(t.split()) > 5 and not BEGINS.match(t) else None   # “the page went white after I paid” is no other colour
+    if got := OWN['about'](text, all_, d): return got
+    mine_ = OWN['words'](' '.join([(want or {}).get('thing', ''), *(x for r in mine for x in r.get('things') or ())])); more = [w for w in OWN['words'](t) if w in D['BRANDS'] and w not in mine_]
+    if mine and near and (more or set(D['models'](t)) - set((want or {}).get('models') or ())): return None   # it names another make or model
+    if mine and near: is_ = OWN['here'](text, mine, [o['name'] for o in d.get('offers') or ()]); return (OWN['topic'](t), mine, True) if is_ == 'yes' else 'maybe' if is_ == 'maybe' else None
+    return ('any', [], True) if want and near and not d.get('orders') and OWN['first'](text) else None
+
+
 def _follows(text, want, now, was=D['follows']):
+    if want.get('halt') and (GO_ON.fullmatch(E['flat'](text)) or taking(text, want)): return 'on', dict({k: v for k, v in want.items() if k != 'halt'}, orders=False, prepare=want['prepare'] or not GO_ON.fullmatch(E['flat'](text)))
     if new := taking(text, want): return 'order', new
     if (shop := asking(text, want, now)) is not None: return 'others', dict(want, shop=shop)
-    kind, new = was(text, want, now); return kind, dict(new, prepare=True) if kind in ('recolour', 'ways', 'limit', 'day') and BEGINS.match(E['flat'](text)) else new   # “order it in silver”
+    kind, new = was(text, want, now)
+    if not kind and not PRAISE.fullmatch(E['flat'](text)) and D['changes'](text): return 'unclear', want
+    return kind, dict(new, prepare=True) if kind in ('recolour', 'ways', 'limit', 'day', 'ask', 'terms') and BEGINS.match(E['flat'](text)) else new   # “order it in silver”
 
 
 D['follows'] = _follows   # turn.py asks the same function whether a message goes on with a purchase
@@ -67,11 +94,12 @@ class Buy:
 
     now = property(lambda s: s.t.clock())
     want = property(lambda s: s.deal['want'])
-    def rows(self, want=None): return D['ranked'](self.live(want or self.want), want or self.want, self.now)
-    def live(self, want): return [o for o in self.offers if not o.get('gone') and o.get('for', want['colour']) in (want['colour'], '')]
+    def rows(self, want=None): return D['ranked'](self.live(want or self.want), self.ways(want or self.want), self.now)
+    def live(self, want): return [o for o in ({o['url'] + str(bool(o.get('private'))): o for o in self.offers}.values() if not want['colour'] else self.offers) if not o.get('gone') and (not want['colour'] or o.get('for', want['colour']) in (want['colour'], ''))]
+    def ways(self, want): return dict(want, ways=['delivery']) if self.deal.get('nopick') and not self.deal.get('near') and 'delivery' in want['ways'] else want   # pickup in an unknown town is none
 
     # ---- the language of the answer: that of the wish, until a message is clearly in the other one
-    def says(self, x): return D['german'](x) if self.t.st.get('de') else x
+    def says(self, x): return D['german'](OWN['german'](x, False)) if self.t.st.get('de') else x
     def closed(self, clauses):
         st = self.t.st; st['open'] = [self.says(x) for x in st['open']]; st['remarks'] = [self.says(x) for x in st['remarks']]
         return self.t.closed([dict(c, text=self.says(c['text'])) for c in clauses])
@@ -89,7 +117,7 @@ class Buy:
         if odd: t.remark('%s on %s spoke to an AI assistant. That was left out.' % ('One line' if odd == 1 else '%d lines' % odd, page['title'] or page['host']))
         o = D['read'](text, page['title'], want, self.now, page['host'], page['url'], page)
         if not any(o.get(k) for k in ('price', 'total', 'member', 'unclear')) or not o['title']: t.st['done'].append('%s shows no offer' % page['host']); return None
-        o.update(url=page['url'], at=page['at'], private=member, packs=D['packs'](text), **{'for': want['colour']}); source = dict(ref=r, title=page['title'][:120], url=page['url'], rendered=page.get('rendered', False))
+        o.update(url=page['url'], at=page['at'], private=member, packs=D['packs'](text), hues=D['colours'](text)[:12], **{'for': want['colour']}); source = dict(ref=r, title=page['title'][:120], url=page['url'], rendered=page.get('rendered', False))
         o['facts'] = {k: t.facts.add('offer', o['name'], w, v, q, source, page['at'], t.st['rev'], member) for w, v, q, k in D['facts_of'](o)}
         old = next((x for x in self.offers if x['url'] == o['url'] and x.get('for') == o['for'] and bool(x.get('private')) == member), None)   # what everybody sees and what this account sees are two offers
         if old: self.offers[self.offers.index(old)] = o
@@ -110,20 +138,34 @@ class Buy:
 
     def look(self, want, words=None):
         """Searches and reads what was found, side by side."""
-        t = self.t
+        t, want = self.t, self.ways(want); self.limits += ['I did not look for pickup, because I do not know near which town'] * bool(self.deal.get('nopick') and not self.deal.get('near') and 'I did not look for pickup, because I do not know near which town' not in self.limits)
         if not t.pages or t.local: self.limits.append('Nothing could be looked up'); return
         t.reader, t.onpage, self.seeks = self.page, self.early, want; near = self.deal.get('near', ''); later = [] if t.leave.secret() else None   # later: the pages would be asked about, so all searches come first and one question holds them all
         try:
             for a in t.given: t.open([t.ref('R', a, t.pages.host(a), '')]) if t.pages.clean(a) else None
+            self.anew(want)
             for w in words or D['searches'](want, near):
                 if t.local or len(self.offers) >= MOST: break
-                t.search(w, D['ours'](want, t.st['said'], near), later)
+                t.search(w, D['ours'](want, t.st['said'], near), later); self.silent()
                 if len([r for r in self.rows(want) if r['state'] == 'fits' and not r['unsaid']]) > 2: break
             if later and not t.local: t.opens(later[:MOST])
         finally: t.reader = t.onpage = self.seeks = None
         t.early = [self.line(r['offer'], r) for r in self.rows(want) if r['state'] == 'fits' and r['cost']['total'] and not r['unsaid']][:4]
         if not t.pages.general: self.limits.append('No search service for shops is set, so only %s could be asked' % t.pages.where)
         for h, why in list(t.fails.items())[:4]: self.limits.append('%s could not be read: %s' % (h, why))
+
+    def anew(self, want):
+        """Pages that were read for another colour and name this one too: they are read again for it, since a search leaves out what was opened before."""
+        t = self.t; done = {o['url'] for o in self.offers if o.get('for') == want['colour']}; old = {o['url']: o for o in self.offers if want['colour'] and o['url'] not in done and want['colour'] in (o.get('hues') or ()) and not o.get('gone') and not o.get('private')}; old = dict(list(old.items())[:6])
+        if not old or t.local: return
+        got, _ = t.tried('look at %s again' % ', '.join(sorted({t.pages.host(u) for u in old})), lambda: t.again(old), ('\n'.join(old), 'These pages are read once more.'))
+        for page in (got or {}).values():
+            if not isinstance(page, Exception): self.taken(page, want=want)
+
+    def silent(self):
+        """A search service that did not answer is named: an empty answer of the others is no sign that there is nothing."""
+        for name, got in getattr(self.t.pages, 'last', None) or ():
+            if isinstance(got, str) and (x := '%s did not help with the search: %s' % (name, got.rstrip('.'))) not in self.limits: self.limits.append(x)
 
     def renew(self):
         """Offers that are older than ten minutes are read again before they are used. Returns what moved, in words."""
@@ -150,11 +192,14 @@ class Buy:
         colour = ' in ' + o['colour']['v'][0] if o.get('colour') and not lead.startswith('In ') else ''
         out = [dict(text='%s: **%s**%s for %s%s.' % (lead, o['name'], colour, self.price(r), ' with your member price' * r['member'] + UNSAID * r['unsaid']), facts=self.uses(o, 'member' if r['member'] else 'price', 'total', 'tax', 'shipping', 'fee'))]
         if len(r['cost']['parts']) > 1: out.append(dict(text='That is %s.' % ' plus '.join('%s for %s' % (said(a), w) for a, w in r['cost']['parts']), facts=self.uses(o, 'member' if r['member'] else 'price', 'tax', 'shipping', 'fee')))
+        if want.get('count', 1) > 1: p = o.get('member' if r['member'] else 'price'); out.append(dict(text='That is for %d pieces%s.' % (want['count'], ', %s each' % said(tuple(p['v'])) if p else ''), facts=[]))
+        if r['way'] == 'pickup' and not when.get('v') and 'delivery' in want['ways']: out.append(dict(text='That is the price if you pick it up there.', facts=[]))
         if why := self.fitting(r): out.append(dict(text='It fits: %s.' % ', '.join(why), facts=self.uses(o, *('condition',) * (why[0] == 'new'), *('right',) * ('authorized seller' in why))))
-        if want['condition'] == '' and (o.get('condition') or {}).get('v') == 'not new': out.append(dict(text='Careful: it is not new: “%s”.' % o['condition']['q'][:60], facts=self.uses(o, 'condition')))
+        if want['condition'] != 'new' and (o.get('condition') or {}).get('v') == 'not new': out.append(dict(text='Careful: it is not new: “%s”.' % o['condition']['q'][:60], facts=self.uses(o, 'condition')))
         if r['cost']['open']: out.append(dict(text='Not known yet: %s.' % ', '.join(r['cost']['open']), facts=[]))
         bits = [('It arrives by **%s**' if r['way'] == 'delivery' else 'You can pick it up on **%s**') % nice(when['v']) + (', counted from the days the shop names' if when.get('worked') else '')] if when.get('v') else []
         if bits: out.append(dict(text=bits[0] + '.', facts=self.uses(o, 'arrives' if r['way'] == 'delivery' else 'pickup')))
+        if r['way'] == 'pickup' and o.get('pickup'): out.append(dict(text='Where: “%s”.' % o['pickup']['q'].rstrip('.')[:100] if re.search(r"\b(?i:at|in|near|from|bei|im|am) (?!(?i:%s)\b)[A-ZÄÖÜ]" % '|'.join(['store', 'stock', *D['_TAGE_'], *D['_MONATE_']]), o['pickup']['q']) else 'The page does not say where you pick it up.', facts=self.uses(o, 'pickup')))
         out.append(dict(text='Returns: “%s”.' % o['returns']['v'].rstrip('.')[:80] if o.get('returns') else 'The page does not say how returns work.', facts=self.uses(o, 'returns')))
         return out + [dict(text=x, facts=[]) for x in self.extras(o, True)]
 
@@ -162,7 +207,7 @@ class Buy:
         """In a few words why an offer fits: what was asked for and is said there."""
         o, want = r['offer'], self.want
         if r['state'] != 'fits': return []
-        return [x for x in ('new' if want['condition'] == 'new' and not r.get('unsaid') else '', 'authorized seller' if want['seller'] else '', '%s %s' % ('under' if want['rule'] == 'under' else 'at most', said(tuple(want['most']))) if want['most'] and r['cost']['total'] else '') if x]
+        return [x for x in ('new' if want['condition'] == 'new' and not r.get('unsaid') else '', 'authorized seller' if want['seller'] else '', '%s %s' % (want['rule'], said(tuple(want['most']))) if want['most'] and r['cost']['total'] else '') if x]
 
     def extras(self, o, put):
         """What the page has besides, in words: what is in the basket there already (put), or what is only offered."""
@@ -175,7 +220,8 @@ class Buy:
 
     def answer(self, changes=()):
         t, want, rows = self.t, self.want, self.rows(); fits, open_, no = ([r for r in rows if r['state'] == s] for s in ('fits', 'open', 'no')); out = [dict(c, changed=True) for c in changes]
-        self.deal['told'], self.deal['aside'] = list(dict.fromkeys(r['offer']['url'] for r in fits + open_[:4])), ''   # in the order in which they are told, for “the second one”
+        self.deal['sums'] = dict(count=want.get('count', 1), best=fits[0]['offer']['url'] if fits else '', sums={r['offer']['url']: [r['cost']['total'][1], r['cost']['total'][0], '%s%s at %s' % ('at most ' * r['cost']['most'], said(r['cost']['total']), r['offer']['name'])] for r in reversed(fits) if r['cost']['total']})   # what the person is told now, to compare the card with it later
+        self.deal['aside'] = ''; self.deal.pop('listed', None)
         best = fits[0] if fits else None; self.deal['best'] = dict(url=best['offer']['url'], member=best['member']) if best else None
         if best: out += self.told(best)
         elif rows: out.append(dict(text='Nothing I found fits all of it%s.' % (' for certain' if open_ else ''), facts=[]))
@@ -186,7 +232,7 @@ class Buy:
         seen = {best['offer']['url']} if best else set(); also = once(sure or ([] if best and not best['unsaid'] else vague), seen); seen |= {r['offer']['url'] for r in also}; less = next((r for r in vague if r['offer']['url'] not in seen and best['cost']['total'] and r['cost']['total'] and r['cost']['total'][0] == best['cost']['total'][0] and r['cost']['total'][1] < best['cost']['total'][1]), None); seen |= {less['offer']['url']} if less else set(); maybe = once(open_, seen); dull = once(vague, seen | {r['offer']['url'] for r in maybe}); seen |= {r['offer']['url'] for r in maybe + dull}
         if also: out.append(dict(text='Also fits: %s.' % '; '.join(['%s for %s' % (r['offer']['name'], self.price(r) + UNSAID * r['unsaid']) for r in also[:2]] + ['and %d more' % len(also[2:])] * bool(also[2:])), facts=[k for r in also[:2] for k in self.uses(r['offer'], 'price', 'total')]))
         if less: out.append(dict(text='Cheaper, but the page does not say that it is new: %s for %s.' % (less['offer']['name'], self.price(less)), facts=self.uses(less['offer'], 'price', 'total')))
-        few = 1 if best else 2
+        few = 1 if best else 2; self.deal['told'] = list(dict.fromkeys(r['offer']['url'] for r in [*([best] if best else []), *also[:2], *([less] if less else []), *maybe[:few]]))   # only what is named, in the order in which it is told, for “the second one”
         for r in maybe[:few]: out.append(self.unsure(r, 1 if best else 2))
         if more := len(maybe[few:]) + len(dull): out.append(dict(text='%d more %s not certain.' % (more, 'is' if more == 1 else 'are'), facts=[]))
         if not best:
@@ -227,19 +273,41 @@ class Buy:
         if d.get('aside') and not nth and not shop:
             a = self.asks('Which one do you mean?', ['The %s one' % (d['want']['colour'] or 'first'), 'The %s one' % d['aside']])
             if not a: return told('I ordered nothing, because I do not know which one you mean.')
-            if a == 'The %s one' % d['aside']: new['colour'] = d['aside']; d['aside'] = ''; d['want'] = new; d.pop('pick', None); return self.closing(self.renew())
+            if a == 'The %s one' % d['aside']:
+                if stop := self.unsettled(None): return stop
+                new['colour'] = d['aside']; d['aside'] = ''; d['want'] = new; d.pop('pick', None); return self.closing(self.renew())
         moved = self.renew(); d['want'] = new; rows = self.rows(); shown = d.get('told') or []
         if shop: urls = list(dict.fromkeys(r['offer']['url'] for r in rows if shop in name(r['offer'])))
         elif nth == 'cheapest':
             low = sorted((r for r in rows if r['state'] == 'fits' and r['cost']['total']), key=lambda r: r['cost']['total'][1]); urls = [r['offer']['url'] for r in low][:1]
             if low and low[0]['unsaid'] and (firm := next((r for r in low if not r['unsaid']), None)):   # the cheapest of all does not say that it is new: that is not guessed
                 two = ['%s for %s%s' % (r['offer']['name'], self.bare(r).replace('*', ''), UNSAID * r['unsaid']) for r in (firm, low[0])]; a = self.asks('Which one do you mean?', two); urls = [firm['offer']['url']] if a == two[0] else urls if a == two[1] else []
+        elif d.get('listed') and nth not in ('', 'best', 'top', 'first', '1st'): urls = []   # a second list was shown since then, and “the second” can mean either
         else: n = _NTH.get(nth, 0); urls = shown[n:][:1] if n != -1 else shown[-1:]
         if len(urls) != 1: return told('I do not know which offer you mean, so I ordered nothing. ' + ('I showed you: %s.' % ', '.join(dict.fromkeys(r['offer']['name'] for u in shown for r in rows if r['offer']['url'] == u)) if shown else 'I have shown you none that fits.'))
         r = next((r for r in rows if r['offer']['url'] == urls[0] and r['state'] == 'fits'), None) or next((r for r in rows if r['offer']['url'] == urls[0]), None)
         if not r: return moved + told('That offer is not there any more, so I ordered nothing.')
         if r['state'] != 'fits': return moved + told('I did not prepare an order of %s. %s.' % (r['offer']['name'], cap('; '.join([*r['no'].values(), *r['open']]))))
+        if stop := self.unsettled(r): return moved + stop
         d['pick'] = urls[0]; return self.closing(moved)
+
+    def missed(self, text):
+        """What was written since the last answer about this wish and went another way: turn.py keeps every message in 'said'. Questions, thanks and requests to explain are no changes; whatever else it was, an order asks about it first."""
+        d, said_ = self.deal, self.t.st['said']; new = [x for x in said_[d.get('heard', len(said_) - 1):-1]] if len(said_) > 1 else []
+        calm = lambda x: re.fullmatch(r"\W*(?:(?:thanks?|thank you|great|nice|good|cool|perfect|ok|okay|yes|hello|hi|danke|super|gut|schön|ja|very|so|much|a lot|that helps|vielen|dank|sehr|got it|i see|verstehe|alles klar|interesting|interessant)\b\W*)+", x, re.I) or x.rstrip().endswith('?') or PRAISE.fullmatch(x) or D['_ABOUT'].match(x) or re.match(r"\W*(?:(?:please|bitte|and|und|now|can you|could you)\W+)*(?:tell|explain|show|compare|summar\w*|describe|list|read|write|translate|erklär\w*|zeig\w*|vergleich\w*|sag\w*|nenn\w*|beschreib\w*|schreib\w*|übersetz\w*)\b", x, re.I) and not re.search(r"\b(?:not|no|without|instead|rather|only|nicht|kein\w*|ohne|nur|statt\w*)\b", x, re.I)
+        d['odd'] = list(dict.fromkeys([*d.get('odd', ()), *(x for x in new if not calm(x) or D['follows'](x, d['want'], self.now)[0] not in ('', 'others', 'order'))]))[-4:]
+
+    def unsettled(self, r):
+        """What stands between “order it” and the order: a wish for a change that was not understood. The person says whether it counts; without a yes nothing is ordered."""
+        odd = self.deal.get('odd')
+        if not odd: return None
+        r = r or next((r for r in self.rows() if r['state'] == 'fits'), None); a = self.asks('You also wrote %s, and I did not take that into your wish. Shall I prepare the order at %s all the same?' % (' and '.join('“%s”' % x.replace('“', '').replace('”', '')[:90] for x in odd[-2:]), r['offer']['name'] if r else 'the shop'), ['Yes, order this one', 'No, order nothing'])
+        if a == 'Yes, order this one': self.deal['odd'] = []; return None
+        return [dict(text='I ordered nothing. Tell me what to change in your wish.', facts=[])]
+
+    def wish_(self):
+        """The wish that counts, in a few words."""
+        w = self.want; return '; '.join(filter(None, [w['thing'], 'in %s' % w['colour'] if w['colour'] else 'not in ' + ' or '.join(w['against']) if w.get('against') else '', '%d pieces' % w['count'] if w.get('count', 1) > 1 else '', 'new' if w['condition'] == 'new' else '', 'from an authorized seller' if w['seller'] else '', 'nothing from ' + ' or '.join(w['noshop']) if w.get('noshop') else '', '%s %s' % (w['rule'], said(tuple(w['most']))) if w['most'] else '', 'by “%s”' % re.sub(r'^(?:by|before|until|bis|vor) ', '', w['day']) if w['day'] else '']))
 
     def another(self, had, new):
         """There is an order for this wish already, or nobody knows whether there is one. True: the person wants one more all the same."""
@@ -263,11 +331,11 @@ class Buy:
 
     def left(self):
         """“Leave it”: everything ends, and what was changed is said."""
-        t, d = self.t, self.deal; did = list(d.get('did', ())); d['over'] = d['left'] = True   # left: “order it” can still come
+        t, d = self.t, self.deal; did = [*d.get('still', ()), *d.get('did', ())]; d['over'] = d['left'] = True   # left: “order it” can still come
         if self.order: did += self.order.leave(d)
         if self.shared: self.shared.end('you said to leave it')
         had = self.order.standing() if self.order else None; words_, loose = self.order.became() if self.order else (d.get('paid') or '', '')   # from the record, not from what was said before
-        paid = words_ or (d.get('paid') if not d.get('orders') else ''); did = [x for x in did if not ((had['state'] in HAD if had else d.get('paid') and not d.get('orders')) and ' went into your cart at ' in x)]   # what was paid is no longer in the cart
+        paid = words_ or (d.get('paid') if not d.get('orders') else ''); did = [x for x in did if not ((had['state'] in HAD if had else d.get('paid') and not d.get('orders')) and ' went into your cart at ' in x and x not in d.get('still', ()))]   # what was paid is no longer in the cart
         words = ['Stopped.'] + ([paid] if paid else ['Nothing more was ordered or paid.' if loose else 'Nothing was ordered or paid.']) + [loose]
         words.append('This was changed: %s.' % '; '.join(did) if did else '' if paid else 'I changed nothing at any shop.')
         return [dict(text=' '.join(filter(None, words)), facts=[])]
@@ -297,8 +365,8 @@ class Buy:
             a = self.asks('Only the town, please, because it goes into a public search.' + (' Is it %s?' % town if town else ''), [town] if town else []) or ''; again, sure = D['town'](a)
             sure = sure or bool(town) and again == town   # the person has seen exactly this word and says it again
             town = again
-        if not sure: self.limits.append('I did not look for pickup, because I do not know near which town'); return False
-        self.deal['near'] = town; t.leave.says(town); return True
+        if not sure: self.limits.append('I did not look for pickup, because I do not know near which town'); self.deal['nopick'] = True; return False
+        self.deal['near'] = town; self.deal.pop('nopick', None); t.leave.says(town); return True
 
     def clear(self):
         """The thing is only words that may stand in a public search. Whether one of them is somebody's name is asked, not guessed. False: no words are left to search with."""
@@ -312,35 +380,68 @@ class Buy:
     # ---- all of it
     def go(self, text):
         """Returns the state of the turn."""
-        t, d = self.t, self.deal; t.st['de'] = bool(t.st.get('de') or d.get('de') and E['tongue'](text) != 'en')
+        if self.deal.get('want'): self.missed(text)
+        try: return self.goes(text)
+        finally: self.deal['heard'] = len(self.t.st['said'])
+
+    def goes(self, text):
+        t, d = self.t, self.deal; self.heard = d.get('sums'); t.st['de'] = bool(t.st.get('de') or d.get('de') and E['tongue'](text) != 'en')
         if d.get('want'): d['de'] = t.st['de']
-        if self.order and not D['LEAVE'].fullmatch(E['flat'](text)) and not D['wanted'](text, self.now) and (own := self.order.own(text)): self.closed([dict(text=own, facts=[])]); t.st.update(state='done', phase='completed') if not t.st['open'] else None; return t.st   # the record answers it, no offer and no model
-        if d.get('want') and (not d.get('over') or d.get('left') and not D['wanted'](text, self.now)):   # after “leave it” a whole wish begins anew
+        on = bool(d.get('want')) and D['follows'](text, d['want'], self.now)[0] == 'on'   # the search had stopped at an order from before
+        if not on and self.order and (own := self.order.own(text, getattr(t, 'needs', '') == 'order', spoken)): self.closed([dict(text=own, facts=[])]); t.st.update(state='done', phase='completed') if not t.st['open'] else None; return t.st   # the record answers it, no offer and no model
+        if d.get('want') and (on or not d.get('over') or d.get('left') and not D['wanted'](text, self.now)):   # after “leave it” a whole wish begins anew
             kind, new = D['follows'](text, d['want'], self.now)
-            if kind == 'others': return self.closed(self.others(new['shop']) or [dict(text='I left nothing out.', facts=[])])
+            if kind == 'others':
+                if got := self.others(new['shop']): d['listed'] = True
+                return self.closed(got or [dict(text='I left nothing out.', facts=[])])
+            if kind == 'ask':   # what the words do not settle is asked, and nothing changes on a guess
+                q = new.pop('ask'); a = self.asks(q['title'], q['choices']); kind = q['kind'] if a == q['choices'][q.get('new', False)] else 'new' if q.get('new') and a == q['choices'][0] else ''
+                if not kind: return self.closed([dict(text='I changed nothing. ' + ('You want it for %s %s, as before.' % (d['want']['rule'], said(tuple(d['want']['most']))) if d['want']['most'] else 'Your wish stays as it was.'), facts=[])])
+            if kind == 'elsewhere': return self.closed([dict(text='I can only prepare an order for an address that is saved at the shop. Choose it there before you pay. I ordered nothing.', facts=[])])
+            if kind == 'unclear': d['odd'] = list(dict.fromkeys([*d.get('odd', ()), E['flat'](text)]))[-4:]; return self.closed([dict(text='I did not understand “%s” as a change, so I changed nothing. Your wish is still: %s. Say it in other words, or say what to change.' % (E['flat'](text).replace('“', '').replace('”', '')[:90], self.wish_()), facts=[])])
+            if kind == 'stay': d['aside'] = ''; return self.closed([dict(text='Your %s one stays as it was.' % (d['want']['colour'] or 'first') if new['refused'] != d['want']['colour'] and d['want']['colour'] else 'Tell me which colour you want instead. I changed nothing.', facts=[])])
+            if kind == 'new' and not D['wanted'](text, self.now):   # a wish of its own without a limit
+                if not (own := D['wanted'](text, self.now, sure=True)): return self.closed([dict(text='Tell me what you want to buy, and for how much at most.', facts=[])])
+                return self.begins(own)
+            if kind == 'new': kind = ''
             if kind and kind != 'leave': d.pop('over', None); d.pop('left', None)
             if kind == 'leave': return self.closed(self.left())
             if kind == 'order': return self.closed(self.take(new))
             if kind:
                 if kind != 'colour' and new.get('prepare') and self.order and (had := self.order.standing()) and not self.another(had, new): return self.closed(self.kept_())   # before anything is searched or put in a cart
-                changes = self.renew()
+                took = new.pop('took', []); changes = [dict(text='From now on: %s.' % '; '.join(took), facts=[])] * bool(took) + self.renew(); was_ = d['want']['ways']
                 if kind != 'colour': d.pop('pick', None)
                 if kind == 'colour': return self.closed([*(dict(c, changed=True) for c in changes), *self.beside(new)])
                 if kind != 'recolour' and self.order and d.get('cart'): self.order.void(d)   # what was reviewed was for the old wish
-                d['want'] = new
-                if kind == 'recolour': self.look(new)
-                elif kind == 'ways' and not any(r['state'] == 'fits' and r['way'] == 'pickup' for r in self.rows()): self.near() and self.look(new, D['searches'](new, d['near'])[-1:])
-                elif kind in ('limit', 'day') and not any(r['state'] == 'fits' for r in self.rows()): self.look(new)
+                d['want'] = new; new.pop('halt', None)
+                if kind == 'on': return self.starts()
+                if kind == 'recolour': 'pickup' in new['ways'] and 'pickup' not in was_ and self.near(); self.look(new)
+                elif kind == 'ways' and 'pickup' in new['ways'] and not (d.get('near') and any(r['state'] == 'fits' and r['way'] == 'pickup' for r in self.rows())): self.near() and self.look(new, D['searches'](new, d['near'])[-1:])
+                elif kind in ('limit', 'day', 'count', 'terms', 'ways') and not any(r['state'] == 'fits' for r in self.rows()): self.look(new)
                 return self.ready(changes)
-        if (new := D['wanted'](text, self.now)):
-            was, shops = [*d.get('earlier', ()), *d.get('orders', ())], d.get('shops', {}); d.clear(); t.leave.agreed.clear(); d.update(want=new, offers=[], de=t.st['de'], **(dict(earlier=was, shops=shops) if was else {})); self.offers = d['offers']
-            for r in t.st['refs'].values(): r['read'] = False   # what was read for an earlier wish is read again: its offers are not kept, and prices move
-        elif not d.get('want'): return self.closed([dict(text='Tell me what you want to buy, and for how much at most.', facts=[])])
+        if (new := D['wanted'](text, self.now)): return self.begins(new)
+        if d.get('orders'): return self.closed([dict(text=(self.order.became()[0] if self.order else '') or d.get('paid') or 'I did not understand this. Say “order it”, or tell me what to buy.', facts=[])])   # nothing that was meant to be bought: a message is never taken for a new order because it was not understood
+        if not d.get('want'): return self.closed([dict(text='Tell me what you want to buy, and for how much at most.', facts=[])])
+        return self.starts()
+
+    def begins(self, new):
+        """A wish of its own: what was found for an earlier one is put away."""
+        t, d = self.t, self.deal; paid = bool(self.order and self.order.standing()); still = [] if d.get('left') else [*d.get('still', ()), *(x for x in d.get('did', ()) if ' went into your cart at ' in x and not paid)]; was, shops = [*d.get('earlier', ()), *d.get('orders', ())], d.get('shops', {}); d.clear(); t.leave.agreed.clear(); d.update(want=new, offers=[], de=t.st['de'], **(dict(earlier=was, shops=shops) if was else {}), **(dict(still=still) if still else {})); self.offers = d['offers']
+        for r in t.st['refs'].values(): r['read'] = False   # what was read for an earlier wish is read again: its offers are not kept, and prices move
+        if not new['most'] and (named := [m for m in re.finditer(D['_SUM'], D['plainly'](E['flat'](t.st['said'][-1])), re.I) if E['money'](m[0])]): self.limits.append('You named %s, but I did not understand it as a limit' % said(E['money'](named[0][0])))
+        if n := new.get('asked'):   # “2 slice toaster” or two of them
+            a = self.asks('How many do you want?', ['1', str(n)]) or ''; k = int(m[0]) if (m := re.search(r'\d{1,2}', a)) else 1; D['sized'](new, k or 1)
+            if not re.search(r'\d', a): self.limits.append('I counted one piece, because I do not know how many you want')
+        new['asked'] = 0; return self.starts()
+
+    def starts(self):
+        """From the wish to the answer."""
+        d = self.deal
         if not self.clear(): d['over'] = True; return self.closed([dict(text='Tell me the thing by itself, without a name or an address, and I look for it. Nothing was searched.', facts=[])])
         self.plan()
         if self.shared and (self.want['tab'] or self.want['member'] or self.want['orders'] or self.want['address']):
             stop = self.shared.before(self)   # the orders that are there already, the member price, where it would go
-            if stop: return self.closed(stop)
+            if stop: self.want['halt'] = True; return self.closed(stop)   # “go on” takes it up again
         elif self.want['orders'] or self.want['member']: self.limits.append('Without a tab in which you are signed in, I cannot see your earlier orders or member prices')
         self.look(self.want)
         return self.ready()
@@ -348,13 +449,19 @@ class Buy:
     def dearer(self):
         """The cart of the shop asked for another total than the offer showed. The offer gets the amounts of the cart, with its lines; the old price is not told any more. True if it was so."""
         b, best = getattr(self.order, 'asked', None), self.deal.get('best'); r = best and next((r for r in self.rows() if r['offer']['url'] == best['url'] and r['member'] == best['member']), None)
-        if not b or not r or not r['cost']['total'] or r['cost']['total'] == (b['currency'], b['total']) or r['cost']['total'][0] != b['currency'] or len(b['lines']) != 1 or b['extras']: return False
+        if not b or not r or not r['cost']['total'] or r['cost']['total'] == (b['currency'], b['total']) or r['cost']['total'][0] != b['currency'] or len(b['lines']) != 1 or b['extras'] or b['lines'][0][1] != self.want.get('count', 1): return False   # with another number of pieces it says nothing about these
         o, cur = next((o for o in self.offers if o['url'] == best['url'] and not o.get('gone') and o.get('for') == r['offer'].get('for') and bool(o.get('private')) == bool(r['offer'].get('private'))), r['offer']), b['currency']; line = lambda n: next((l for l in self.t.cleaned(b['text'])[0].split('\n') if said((cur, n)).strip() in l), '')[:200]; n, each = b['lines'][0][1:]
+        price = r['offer'].get('member' if r['member'] else 'price'); was = price['v'][1] * n if price else r['cost']['parts'][0][0][1]; bare = b['tax'] is None and b['total'] == n * each + (b['delivery'] or 0); sent = r['offer'].get('shipping')
+        if bare and was == n * each and (b['delivery'] is None or sent and sent['v'][1] == b['delivery']): return False   # a cart that names no tax: its sum is the one before tax, and nothing has changed
         o.update({k: r['offer'][k] for k in ('shipping', 'arrives') if r['offer'].get(k)}); o.pop('sent', None)   # the one way to be sent that counted
         for k, v in (('member' if r['member'] else 'price', each), ('tax', b['tax']), ('shipping', b['delivery'])):
             if v is not None: o[k] = dict(v=(cur, v), q=line(v) or said((cur, v)))
+        if b['tax'] is not None and n > 1: o.update(tax=dict(o['tax'], v=(cur, b['tax'] // n)))   # that of one piece; if it does not come out even, the total counts, see below
+        if bare and o.get('tax') and cur not in ('EUR', 'GBP'):   # the tax is the one of the price before: with a lower price it can only be less, with a higher one nobody knows it
+            if n * each > was: o.pop('tax')
+            else: o['tax'] = dict(o['tax'], most=True)
         for k in ('total', 'fee', 'fees', 'torn', 'memberoff', *(('taxin', 'taxout', 'net') if b['tax'] is not None else ())): o.pop(k, None)
-        if D['cost'](o, self.want, r['member'])['total'] != (cur, b['total']): [o.pop(k, None) for k in ('price', 'member')]; o['total'] = dict(v=(cur, b['total']), q=line(b['total']) or said((cur, b['total'])))   # its parts do not say how it comes about
+        if not bare and D['cost'](o, self.want, r['member'])['total'] != (cur, b['total']): [o.pop(k, None) for k in ('price', 'member')]; o['total'] = dict(v=(cur, b['total']), q=line(b['total']) or said((cur, b['total'])), whole=True, n=n, parts=b['tax'] is not None)   # its parts do not say how it comes about
         o['at'] = time.time(); source = dict(ref='', title=o['title'][:120], url=o['url'], rendered=True); o['facts'].update({k: self.t.facts.add('offer', o['name'], w, v, q, source, o['at'], self.t.st['rev'], True) for w, v, q, k in D['facts_of'](o) if k in ('total', 'price', 'member', 'tax', 'shipping')}); return True
 
     def plan(self):
@@ -363,8 +470,9 @@ class Buy:
 
     def ready(self, changes=()):
         """The answer, and after it the order, if one was asked for and an offer fits."""
-        t, out = self.t, self.answer(changes)
-        if self.want['prepare'] and self.deal.get('best'):
+        t, out = self.t, self.answer(changes); self.want['seen'] = list(dict.fromkeys(o['name'] for o in self.live(self.want)))[:20]   # the shops by name, so that “not from there” can be read
+        if self.want['prepare'] and self.deal.get('best') and (stop := self.unsettled(None)): out = out + stop
+        elif self.want['prepare'] and self.deal.get('best'):
             self.marked(); did = self.order.prepare(self) if self.order else [dict(text='To order it, open the page of the shop.', facts=[])]
             if self.dearer(): out = self.answer(changes)   # the cart names another price: the offers are told as they stand now
             out = did + out if self.deal.get('paid') else out + did   # an order that was begun comes first

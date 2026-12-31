@@ -11,13 +11,19 @@ New in 0.4.0; buying and one shared tab are new in 0.5.0. There is one place to 
 | Find me the cheapest black Sony WH-1000XM5, new, from an authorized seller, for under $300 including tax and shipping | It asks before it looks, compares offers by their whole price, and says which one fits, what was left out and why ([below](#buying)). |
 | How much did I pay? · What is my order number? | It answers from its own record of the order, not from a model. |
 | What is the score of the Packers game? · What is new today? | It reads scores and news, with the source and the time ([below](#scores-and-news)). |
+| What is 19% of 1,250.50? · Convert 72 °F to Celsius · What day is it? | The calculator and the clock of this PC answer, not a model. English and German. What only looks like a sum (“9/11”) goes to the model. |
+| Leave it | While a question of DENBOX AI stands in the chat: a no to it. |
 | Watch this for 15 minutes and tell me if it drops below $80 | It looks again at the same pages, shows the last look and the end, and tells you once, in any chat. If another program is in front, the button in the taskbar blinks. It never buys. |
 | Fill in the form at https://… for me | A draft in the message, then a last look, then one press. |
 | Multiply 24 by 7 in Calculator | The panel for a task in a window opens in the message ([COMPCONTROL.md](COMPCONTROL.md)). |
 | Give these files better names | “Do the rest” opens in the message: you show one, and it makes named copies of the others. |
 | Explain how search engines work | A plain answer, as before. |
 
-“Don't go online” in a message is kept before anything goes out, also the look-up of a name. Temporary chats and legal cases are never looked up. Preferences, Privacy has **Ask first**, **Always** and **Never**.
+Before a search goes out, DENBOX AI asks about words that stand earlier in the chat and neither in your message nor in what the web brought, and about every word that is not yours once something private was in the chat. Usual words, short dates, translations and other spellings are not checked in this way. The same goes for the address of a link, except for the first five results of a search. Known kinds of keys, long random words and what you clearly call a password are not searched for; other languages and unusual wordings can be missed.
+
+This needs the app's own model. With Ollama or LM Studio nothing is looked up, filled in or bought, and an answer about something current says so. If a model says that it looked something up and nobody did, DENBOX AI takes that sentence out and says so.
+
+“Don't go online” in a message is kept before anything goes out, also the look-up of a name. If a message may as well only speak of the internet (“find me a radio without internet”), DENBOX AI asks first, also with **Always**. English and German are understood best, and an unusual wording can be missed: **Never** is the sure way. Temporary chats and legal cases are never looked up. Preferences, Privacy has **Ask first**, **Always** and **Never**.
 
 **Without a connection** it says “There is no internet connection”, offers to answer without it, and goes on when the connection is back. The sign below the message box shows how fast DENBOX AI uses the internet and which address it is at. The plane beside it is flight mode, for DENBOX AI only.
 
@@ -32,9 +38,13 @@ You say what you want, the most it may cost, and by when. DENBOX AI then:
 5. **Shows the order once**: things, tax, shipping, total, shop, way to pay, place by its short name, day, returns. An earlier order of the same thing stands there too. Your yes is for exactly this order, for two minutes, also if the clock of the PC is set back. If anything in it changes, the yes is void and you are asked again.
 6. **You pay.** The button says “Go to the checkout page of …”. You sign in, choose the card and press the button of the shop yourself. DENBOX AI does not look at the page meanwhile. It looks again when you say that you are done, and says “paid” only if the page of the shop says so.
 
+**What is in the cart.** If you take another colour, DENBOX AI asks to take out what it put in for the first one, by the shop's own **Remove** button. If it cannot see what came of “Add to cart”, it says that the thing may be in your cart, and looks into the cart before it adds anything again. If the total in the review is higher than what you were told before, it names both.
+
+**Several pieces.** It writes the number into the one field for it, and asks before it types. How many there are is then read from the cart. If the shop does not take the number, DENBOX AI stops at the cart and says how many are in it.
+
 **DENBOX AI cannot pay on Windows or on the Mac.** No payment service is joined to it. If nobody knows whether an order went through, it says what is known and where to look, and does not order again. “Leave it” ends it at any time, and then it says what it changed, for example that the thing is still in the cart.
 
-**Afterwards** “how much did I pay?”, “what is my order number?” or “when will it arrive?” is answered from the record of orders, never by a model. The record knows only orders that went through DENBOX AI, and what the shop said on that day. While nobody knows how an order ended, every answer says so.
+**Afterwards** “how much did I pay?”, “what is my order number?” or “when will it arrive?” is answered from the record of orders, never by a model. In a chat that has an order, “did it work?” is about that order. If a model says something about the order all the same, that sentence is left out. The record knows only orders that went through DENBOX AI, and what the shop said on that day. In a temporary chat nothing of it is used. “Cancel the order” cancels nothing; that is done at the shop. While nobody knows how an order ended, every answer says so.
 
 [One order from the message to the end](examples/order-from-a-message.md), with made-up shops.
 
@@ -54,7 +64,7 @@ The page is opened in a browser window of its own, which is signed in nowhere. A
 
 Paying, passwords, codes, cards, files, signatures and every “yes, I agree” are yours. **DENBOX AI cannot pay**, and no payment service is joined to it. Card numbers, codes and passwords that it knows as such are left out of a message before it is stored.
 
-The **Secure Folder** (Preferences, Privacy) keeps your name, address and phone number for forms, and receipts. It is off until you switch it on. It is one file, encrypted by Windows for your account together with a key in the Credential Manager. Unlike on the Mac, Windows does not ask again who is there when it is opened, so it does not keep out somebody who uses your account while it is unlocked. It is in no backup, no export and no search, and no model gets it.
+The **Secure Folder** (Preferences, Privacy) keeps your name, address and phone number for forms, and receipts. It is off until you switch it on. It is one file, encrypted by Windows for your account together with a key in the Credential Manager. Unlike on the Mac, Windows does not ask again who is there when it is opened, so it does not keep out somebody who uses your account while it is unlocked. It closes after five minutes without use, and then Preferences show nothing of it any more. It is in no backup, no export and no search, and no model gets it.
 
 ## How it is made
 
@@ -86,6 +96,7 @@ The modules in the middle are the files of the Mac app, byte for byte (`tests/co
 
 - The model proposes, and never permits. An unknown name, an address or number that DENBOX AI did not give it, or two commands is refused.
 - Text of pages is given to the model as data, apart from the rules. An order in it has no way to a tool.
+- Before the window for pages goes on to another site or address that a page sends it to, the rules for that address are asked first, as for the one before.
 - If the window for pages ends while a page is only read, it is started once more. If it ends again, the answer says that DENBOX's own browser ended, and not that the site is at fault.
 - The window for pages opens public https addresses only. Its connections go through a small gate of our own, which looks up the name, refuses private addresses, and connects to the very address that it has looked at.
 - Prices, times and limits are compared by the program, not by the model. The chosen model of the chat does all of it, and no other one is loaded.

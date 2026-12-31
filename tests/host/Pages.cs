@@ -41,6 +41,8 @@ static partial class Checks {
       ("CONNECT localhost:443 HTTP/1.1\r\n\r\n", null), ("GET http://example.com/ HTTP/1.1\r\n\r\n", null), ("CONNECT a@example.com:443 HTTP/1.1\r\n\r\n", null), ("CONNECT example.com:443:80 HTTP/1.1\r\n\r\n", null), ("", null) })
       Is(PagesRules.Connect(head) == host, "the gate hears: " + head.Split('\r')[0], PagesRules.Connect(head));
 
+    foreach (var (a, b, same) in new[] { ("https://example.com", "https://example.com/", true), ("https://example.com/a#b", "https://example.com/a", true), ("https://example.com/a", "https://example.com/a?b", false), ("https://example.com/a", "https://example.com/A", false), ("https://example.com/a", "https://example.com/a/", false) })
+      Is(PagesRules.Bare(a) == PagesRules.Bare(b) == same, $"{a} and {b} are {(same ? "one address" : "two addresses")}");
     foreach (var s in new[] { "", "nothing", "{", "[1]", "\"open\"", "1", "null", "{\"id\":1}{\"id\":2}", "{\"id\":1,\"op\":\"\\ud83d\"}" }) Is(PagesRules.Line(s) == null, "no request: " + s);
     var q = Said("{\"id\":7,\"op\":\"open\",\"allow\":[\"example.com\"],\"ref\":3,\"value\":\"a \\\"b\\\" \\u2028 ü\"}");
     Is(PagesRules.Line(q.GetRawText()) is { } line && PagesRules.Text(line, "op") == "open" && PagesRules.Text(line, "id") == null && PagesRules.Text(line, "url") == null, "a request, and what is no text counts as missing");
@@ -147,6 +149,18 @@ static partial class Checks {
       Is(Of(v, "blocked") == "localhost" && !visits.Contains("/steal"), "nor when a page goes there by itself", Of(v, "blocked") + " " + string.Join(" ", visits));
       v = Ask("open", ("allow", here), ("url", home + "/near"));
       Is(Of(v, "blocked") == "" && Of(v, "url") == home + "/there", "a site may send the browser on within itself", v);
+      // DENBOX wants to be asked where a page sends on to, before that address hears of it.
+      foreach (var from in new[] { "/near", "/moves" }) {
+        var before = visits.Count(path => path == "/there");
+        v = Ask("open", ("allow", here), ("url", home + from), ("ask", true));
+        Is(Of(v, "onward") == home + "/there" && Of(v, "blocked") == "" && visits.Count(path => path == "/there") == before, "asked first, the next address is told and not opened: " + from, v);
+        v = Ask("open", ("allow", here), ("url", home + "/there"), ("ask", true));
+        Is(Of(v, "onward") == "" && Of(v, "failed") == "" && Of(v, "url") == home + "/there" && visits.Count(path => path == "/there") == before + 1, "and opens when it is asked for itself: " + from, v);
+      }
+      v = Ask("open", ("allow", here), ("url", home + "/part"), ("ask", true));
+      Is(Of(v, "onward") == "" && Of(v, "url") == home + "/part#more", "another place in the same page is no other address", v);
+      v = Ask("open", ("allow", here), ("url", home + "/jump"), ("ask", true));
+      Is(Of(v, "blocked") == "localhost" && Of(v, "onward") == "" && !visits.Contains("/steal"), "another site stays closed in this way, too", v);
       foreach (var (address, kind) in new[] { ("http://192.168.1.1/", "http page"), ("https://10.0.0.1/", "public https"), ("javascript:document.title='ran'", "public https"), ("file:///C:/Windows/win.ini", "public https") }) Is(Of(Ask("open", ("url", address)), "blocked").Contains(kind), "stopped: " + address);
       v = Ask("open", ("allow", here), ("url", home + "/file"));
       Is(Of(v, "failed") == "" && Of(v, "notes").Contains("prices.csv") && Directory.GetFiles(folder).Length == 0, "a file is not saved, and a note says so", v);
@@ -180,6 +194,8 @@ static partial class Checks {
           "/jump" => ("302 Found", $"Location: http://localhost:{port}/steal\r\n", ""),
           "/leave" => ("200 OK", "", $"<title>leaving</title><script>location='http://localhost:{port}/steal'</script>"),
           "/near" => ("302 Found", "Location: /there\r\n", ""),
+          "/moves" => ("200 OK", "", "<title>moves</title><script>location.replace('/there')</script>"),
+          "/part" => ("200 OK", "", "<title>part</title>part<script>location.hash = 'more'</script>"),
           "/there" => ("200 OK", "", "<title>there</title>there"),
           "/file" => ("200 OK", "Content-Disposition: attachment; filename=\"prices.csv\"\r\n", "a,b\n"),
           "/pressed" or "/steal" => ("200 OK", "", "thanks"),

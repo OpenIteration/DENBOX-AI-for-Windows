@@ -26,12 +26,12 @@ function draw() {
     says = grant.why || (mine ? 'DENBOX AI can read this tab until you stop it.' : 'DENBOX AI reads that tab, not this one.')
     facts = { site: grant.site, purpose: grant.purpose, access: MAY[grant.access], until: clock(grant.until) }; first = 'stop'
   }
-  if (!grant && app === 'open' && !ask) says = 'DENBOX AI has not asked for a tab. Ask it something in its chat first. Nothing is shared.'
+  if (!grant && app === 'open' && !ask) says = 'DENBOX AI has not asked for a tab. Ask it something in its chat first. Nothing is shared in this browser.'
   if (ask) {
     if (!here) { head = 'This page cannot be shared'; says = 'Only pages whose address begins with https can be shared. Go to the page you want to share, and press this button there.' }
     else {
       head = 'Share this tab with DENBOX AI?'; first = 'share'
-      says = grant ? (mine ? 'It is shared for something else now. That ends then.' : 'Then the other tab is not shared any more.') : ask.site && ask.site !== here.host ? 'DENBOX AI asked for ' + ask.site + '. This is another site.' : 'DENBOX AI on this computer asks to use this one tab.'
+      says = grant ? (mine ? 'It is shared for something else now. That ends then.' : 'Then the other tab is not shared any more.') : ask.site && ask.site.replace(/^www\./, '') !== here.host.replace(/^www\./, '') ? 'DENBOX AI asked for ' + ask.site + '. This is another site.' : 'DENBOX AI on this computer asks to use this one tab.'
       facts = { site: here.host, purpose: ask.purpose, access: MAY[ask.access], until: ask.minutes + ' minutes from now, or until you stop it, close the tab, or go to another site' }
     }
   }

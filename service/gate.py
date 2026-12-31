@@ -10,7 +10,7 @@ the window shows, never from what the model says:
   declined   the owner said no
 The record holds no typed text, only its length. It stays on this Mac.
 """
-import contextlib, hashlib, json, os, pathlib, posixpath, re, runpy, threading, time, unicodedata, urllib.parse
+import contextlib, datetime, hashlib, json, os, pathlib, posixpath, re, runpy, threading, time, unicodedata, urllib.parse
 
 P = pathlib.Path
 FOLDER = 'agent-journal'
@@ -334,14 +334,26 @@ class Gate:
 # ---- a task that works by itself (work.py). One yes at its start covers these harmless kinds of step; everything else is asked about each time
 COVER = dict(search='search the web', read='read public web pages', write='write new files in the folder of this task', run='run small AI-written programs on copies of this task’s files, without internet')
 SEARCHES = 20   # for one yes on the card. A service of the owner may cost money for each
+PLACES = 5      # the first results of a search, which are opened side by side, in their order
 ALONE = 5       # results that are opened without a question once the task holds private text: the first of each search, and no more than these
 EACH = dict(signin='sign in', send='send or post something', buy='buy something', delete='delete your files', overwrite='change or replace your files',
             command='run a command outside the sandbox', app='use another app on this Mac', connection='use a connected tool that can change something')
+SECRET = runpy.run_path(str(pathlib.Path(__file__).resolve().with_name('redact.py')))   # what looks like a key or a password: the same for a task, a chat and a report
 LABELS = runpy.run_path(str(pathlib.Path(__file__).resolve().with_name('labels.py')))   # what words say, in many languages: the common rule with browse.py and control.py
 SAFE = re.compile(LABELS['pattern'](LABELS['PASSWORDS']))
 ENDS = ' .,;:!?\'"()/-–—‘’“”„…'       # around a word
 BASIC = ENDS + '&%+'                   # signs that say nothing by themselves
 SIGNS = set(' +=$€£¥°')                  # of the symbols, those that people search for
+USUAL = set("""what which who whom whose when where why how will would can could may might must should shall have has had having if then than so as also just only very much many more most less least some any all each every both other another same such
+ there here up down out off over under between into onto through during before after since until while because though per via vs versus or nor now today tonight tomorrow yesterday current currently latest newest recent recently new old still yet already soon next last first second
+ day days week weeks weekend month months year years hour hours minute minutes time times date morning evening night monday tuesday wednesday thursday friday saturday sunday january february march april june july august september october november december
+ news update updates version release price prices cost costs cheap cheaper cheapest best better good top buy sale offer offers open opening closed close closing hours shop shops store stores near nearby address online weather forecast rain status list compare comparison review reviews official info information guide help
+ question answer owner says said say tell know get got make made use used using need find found give go going come see one two three four five ten number about like really way thing things people someone something
+ wer was wie wo wann warum welche welcher welches welchen wieviel viel viele mehr weniger auch noch schon jetzt heute morgen gestern abend nacht aktuell aktuelle aktueller aktuelles neu neue neuer neues neueste neuesten letzte letzten nächste nächsten bei bis seit vor nach aus auf an als wenn dann weil dass sich man kann können muss soll will wird werden wurde war waren hat haben hatte gibt es
+ dieser diese dieses diesem jede jeder jedes alle alles etwas sehr nur aber doch zum zur beim ab um tag tage woche wochen monat monate jahr jahre uhr zeit stunden montag dienstag mittwoch donnerstag freitag samstag sonntag januar februar märz mai juni juli oktober dezember
+ preis preise kosten kostet günstig günstiger günstigste billig billiger beste besten besser gut kaufen geöffnet offen öffnungszeiten geschlossen laden geschäft adresse wetter vorhersage regen nachrichten version stand liste vergleich test frage antwort""".split())   # words that tell nothing about anybody: they may stand in a search though an earlier text holds them
+
+
 KINDS = ('.txt', '.md', '.csv', '.tsv', '.json')   # files that only show something when they are opened
 SHOWN = 60000   # characters of a file that the question before writing it shows
 LITTLE = set('a an the of in on at for and or to by with from is are was were be it its this that these those not no never do does did dont don t s i me my we our you your he she his her they them their anybody anyone any anything nothing about ever allowed want again up him please send open search look write read file page web internet '
@@ -563,18 +575,21 @@ class Leave:
       show a page, a link of a page and what the model picks are asked about one by one as before, and a site that sends on is held to the same rules;
     - a yes to a search holds for the same words at the same place as long as this message is worked on (`once`).
     `ask(**shown)` puts a question to the owner and returns (yes, always, note). Nothing else is a yes: no text from a page, a file or the model."""
-    no = no_names = no_pairs = no_places = no_typed = no_files = noted = granted = frozenset()
+    no = no_names = no_pairs = no_places = no_typed = no_files = noted = granted = steady = frozenset()
+    earlier, public, keys = '', '', ()
     once = False   # whether a yes to a search holds for the same words again. Not for a task that works by itself
 
-    def __init__(self, gate, ask, said, folder=None, secrets=lambda text: []):
-        self.gate, self.ask, self.folder, self.secrets = gate, ask, folder and P(folder), secrets
+    def __init__(self, gate, ask, said, folder=None, secrets=None):
+        self.gate, self.ask, self.folder, self.secrets = gate, ask, folder and P(folder), secrets or SECRET['secrets']   # finds what looks like a key: the same for a task and a chat
         self.covered, self.private, self.own, self.addresses, self.made, self.refused = frozenset(), [], set(), {}, set(), set()
         self.typed, self.labels, self.named, self.foreign, self.sent = '', {}, set(), False, ''   # foreign: something from the web was read. sent: the words of the last search as they went out
         self.searches, self.order, self.results, self.opened = 0, {}, [], set()   # order: the owner's words as they typed them, by their plain form. results: of the last search
         self.shown, self.alone, self.bits, self.pairs = False, 0, set(), set()   # bits, pairs: the names of the files in parts (`lists`). shown: a result of the last search was opened. alone: how many were, without a question, since the task holds private text
         self.no, self.no_names, self.no_pairs, self.no_places, self.no_files = set(), set(), set(), set(), set()   # what was declined (`refuses`)
         self.no_typed, self.noted = set(), set()   # addresses that the owner forbade in their own words (`bars`). noted: those of `no` that only stood in a note beside a no
+        self.steady = set()   # pages that a watch looks at again and again (`returns`)
         self.taken, self.granted, self.agreed = set(), set(), {}   # taken: addresses that code took as they were found. granted: those of them that the owner said yes to in one question, until they are read. agreed: {(words, place): a search as the owner saw it and said yes to}
+        self.earlier, self.public, self.keys = '', '', []   # earlier: what the model reads of the chat before this message. public: what of it came from the web, or went there. keys: passwords and keys of the owner (redact.py)
         self.says(said)
 
     def refuses(self, title, sent='', note='', yes=False):
@@ -620,7 +635,7 @@ class Leave:
         """Something the owner typed for this task: the request, an answer to a question, or what they added."""
         self.own |= set(words(text))
         self.refused = {r for r in self.refused if not bare(text) & bare(r[1] if isinstance(r[1], str) else ' '.join(r[1]))}   # they speak of it again: it is asked about once more
-        self.typed += '\n' + str(text)
+        self.typed += '\n' + str(text); self.keys += [v for v in SECRET['values'](text) if v not in self.keys]
         for w in str(text).split():
             if (w := w.strip(ENDS)) and not strange(w): self.order.setdefault(fold(w), w)
         for w in words(text): self.order.setdefault(w, w)
@@ -631,6 +646,28 @@ class Leave:
         if what not in self.private:
             if not self.private: self.shown = False   # what was opened before cannot have told anything of it
             self.private.append(what)
+
+    def hears(self, texts, public=()):
+        """What the model reads of the chat before this message, and what of it is known from the web already. Whatever is noted about the chat: only from here a word that the owner did not write now can come."""
+        for t in texts: self.earlier += '\n' + str(t); self.keys += [v for v in SECRET['values'](t) if v not in self.keys]
+        self.public += ''.join('\n' + str(t) for t in public)
+
+    def went(self, text):
+        """The owner saw these words and let them go out: they are not asked about again."""
+        self.public += '\n' + str(text)
+
+    def told(self, text, ours=None):
+        """The words of a text that stand earlier in the chat and neither in this message nor in anything that the web brought, as they stand in the text. ours: words that code vouches for (search)."""
+        if not self.earlier: return []
+        year = datetime.date.today().year; usual = lambda w: len(w) < 2 or w in USUAL or w in LITTLE or w in (str(year - 1), str(year), str(year + 1))
+        before = bare(self.earlier, False); fine = bare(' '.join((self.typed, self.public, *(ours or ()))), False) | self.own; free = {spelt(w) for w in fine} | {spelt(w).rstrip('s') for w in fine}
+        theirs = {w for w in before if not usual(w) and spelt(w) not in free and spelt(w).rstrip('s') not in free}; out = []
+        for m in re.finditer(r'\w+', unicodedata.normalize('NFC', str(text))):
+            w = fold(unmarked(m[0])); s = spelt(w)
+            if usual(w) or s in free or s.rstrip('s') in free or m[0] in out: continue
+            if w in theirs or any(near(w, t) for t in theirs) and not any(len(f) > 3 and near(w, f) for f in fine if f not in LITTLE and f not in USUAL): out.append(m[0])
+        joined = spelt(''.join(words(unmarked(text)))); out += [t for t in sorted(theirs) if len(t) > 5 and spelt(t) in joined and not any(near(fold(unmarked(o)), t) for o in out)]   # cut into parts
+        return out + sorted((pairs(text) & pairs(self.earlier)) - pairs(self.typed) - pairs(self.public) - pairs(' '.join(out)))
 
     def lists(self, names):
         """The task has seen the names of the owner's files."""
@@ -673,15 +710,27 @@ class Leave:
     def risk(self, address):
         """Why an address that is known is asked about by itself, whatever the task holds, or ''."""
         if self.turned_down(address): return 'You said no to this address, or to one like it, before.'
+        if address in self.steady: return ''
         how = self.addresses.get(address)
         label = self.labels.get(address, '') if how == 'page' else ''
         why = acting(address, label) or ('Its name on the page is “%s”.' % LABELS['tidy'](label, 60) if label and LABELS['on_link'](label) else '')
         return 'This address may do more than show a page. ' + why if why and (how != 'result' or urllib.parse.urlsplit(address).query) else ''   # also one that the owner wrote: “do not open …” names it too
 
+    def returns(self, address, how='result'):
+        """For a page that was opened in an answer and is looked at again by itself (watch.py): why that is not done, or ''. how: as it was known when it was opened."""
+        if why := repeats(address): return why
+        self.knows(address, how); self.steady.add(address); return ''
+
+    def spelt(self, address):
+        """The words of an address, with those of its site unless that one was opened or stands among the first results."""
+        u = urllib.parse.urlsplit(address); seen = {urllib.parse.urlsplit(a).hostname for a in (*self.opened, *self.results[:PLACES])}
+        return urllib.parse.unquote_plus(' '.join((*(() if u.hostname in seen else re.split(r'[.-]', u.hostname or '')), *u[2:])))
+
     def doubt(self, address):
         """Why opening an address that is known has to be asked about, or ''."""
         if why := self.risk(address): return why
         how = self.addresses.get(address)
+        if self.earlier and how != 'owner' and (address in self.results[PLACES:] or address not in self.taken) and (words_ := self.told(self.spelt(address))): return 'This address holds words that stand earlier in this chat and not in your message: %s.' % ', '.join(words_)   # which link is taken can tell as much as a search
         if not (secret := self.secret()) or how == 'owner': return ''
         if how == 'page': return 'This task holds text from %s, and this address comes from a web page.' % secret
         if address != next((a for a in self.results if a not in self.opened), ''): return 'This task holds text from %s, and this address was picked from the results of a search, not in their order.' % secret
@@ -754,11 +803,12 @@ class Leave:
     def shows(self, web, text, ours=None):
         """Why this search would be asked about because of private text, for a card that shows its words anyway, or ''. A yes on that card is told with `saw`."""
         text = unicodedata.normalize('NFC', ' '.join(str(text).split())); secret = self.secret(); more = self.foreign_words(text, ours) if secret else []
-        return 'This chat holds text from %s. These words did not come from you: %s.' % (secret, ', '.join(more)) if more else ''
+        if more: return 'This chat holds text from %s. These words did not come from you: %s.' % (secret, ', '.join(more))
+        return 'These words stand earlier in this chat and not in your message: %s.' % ', '.join(old) if (old := self.told(text, ours)) else ''
 
     def saw(self, where, text):
         """The owner saw exactly these words, and that they go there, and said yes."""
-        text = unicodedata.normalize('NFC', ' '.join(str(text).split())); self.agreed[frozenset(words(text)), where] = text
+        text = unicodedata.normalize('NFC', ' '.join(str(text).split())); self.agreed[frozenset(words(text)), where] = text; self.went(text)
 
     def search(self, web, text, ours=None):
         """A search with words the model proposed. ours: only for one that code put together, the plain words that this code vouches for."""
@@ -767,8 +817,8 @@ class Leave:
         if not 2 <= len(text) <= 180 or TURNS.search(text): raise Refused('A search has 2 to 180 characters.')
         if odd := strange(text): raise Refused('Nothing was searched for: a search has letters, figures and usual signs only, not %s.' % ', '.join(dict.fromkeys('U+%04X' % ord(c) for c in odd[:5])))
         rules = runpy.run_path(str(P(__file__).with_name('research.py'))); long_number = rules['long_number']   # one rule with the search in a chat
-        looks = 'Nothing was searched for: the words look like an address, a long number or a password.'
-        if re.search(rules['UNFIT'], text, re.I) or long_number(text) or rules['handed'](text, bool(SAFE.search(LABELS['words'](text)))) or self.secrets(text): raise Refused(looks)
+        looks = 'Nothing was searched for: the words look like an address, a long number, a key or a password.'
+        if re.search(rules['UNFIT'], text, re.I) or long_number(text) or rules['handed'](text, bool(SAFE.search(LABELS['words'](text)))) or self.secrets(text) or SECRET['random_words'](text) or SECRET['repeats'](text, self.keys): raise Refused(looks)
         if self.searches >= SEARCHES: raise Refused('This task has used up its %d searches. Go on with what was found.' % SEARCHES)
         why, self.sent = '', text
         named = self.like(text)
@@ -781,10 +831,11 @@ class Leave:
             elif len(mine) < 2: raise Refused('A search has 2 to 180 characters.')
             elif long_number(mine): raise Refused(looks)   # the owner's words, put in the owner's order, are what goes out
             else: self.sent = text = mine
+        if not why and (words_ := self.told(text, ours)): why = 'These words stand earlier in this chat and not in your message: %s.' % ', '.join(words_)
         if not why and (found := self.declined(text)): why = ('You said no to these words before: %s.' if self.declined(text, self.noted) else 'You wrote these words when you said no before: %s.') % ', '.join(found)
 
         def send():
-            self.searches += 1
+            self.searches += 1; self.went(text)
             return web.search(text)
         found = self._do('search', 'Search the web', web.where, send, lambda v: ('verified', '%d results' % len(v)), why, text, 'The words go to %s.' % web.where)
         self.results, self.foreign, self.shown = [r['url'] for r in found], self.foreign or bool(found), False
@@ -812,6 +863,8 @@ class Leave:
             if note: self.refuses('', note=note, yes=True)
         else: self.refused |= {('read', a, web.host(a)) for a in some}; self.refuses(title, sent, note); self.gate.declined(title, where)
 
+    def betrays(self, address): return self.addresses.get(address) != 'owner' and SECRET['repeats'](urllib.parse.unquote(address), self.keys)   # the owner may write such an address themselves
+
     def let(self, address): return address in self.granted and not self.risk(address)
 
     def onward(self, address, to, yes=False):
@@ -823,6 +876,7 @@ class Leave:
         """A page, by an address that did not come from the model. again: a page that shows something and had trouble for the moment may be asked for a third time."""
         if 'read' not in self.covered: raise Refused('Reading web pages was not allowed for this task.')
         if address not in self.addresses: raise Refused('That address was neither written by the owner nor found by a search or on a page, so it was not opened.')
+        if self.betrays(address): raise Refused('That address holds a key or a password of yours, so it was not opened.')
         let = self.let(address); why = '' if let else self.doubt(address)
         if not why and not let and address in self.results and address not in self.opened and self.secret() and not again: self.alone += 1   # also if it cannot be read: the site has seen it
         try: page = self._do('read', 'Open this link' if why else 'Read a web page', web.host(address), lambda: web.read(address, self.gate.stop.is_set, lambda to: self.onward(address, to, bool(why))), lambda v: ('verified', 'The page was read.'), why, address, 'The site sees this address and that you visit it.', before='%s %d' % (address, again) if again and not why else '', risk='asked' if let else '')
@@ -843,7 +897,7 @@ class Leave:
         in it; a question is still asked for one address at a time. seen(page): called for each page as soon as it is there, only to show it."""
         out, free = {}, []
         for a in dict.fromkeys(addresses):
-            if 'read' in self.covered and a in self.addresses and (self.let(a) or not self.doubt(a) and not self.secret()) and ('read', a, web.host(a)) not in self.refused: free.append(a)
+            if 'read' in self.covered and a in self.addresses and not self.betrays(a) and (self.let(a) or not self.doubt(a) and not self.secret()) and ('read', a, web.host(a)) not in self.refused: free.append(a)
             else:
                 try: out[a] = self.read(web, a)
                 except Exception as e:
@@ -979,6 +1033,13 @@ def acting(address, label=''):
         elif why := word(v): return why
         elif not re.fullmatch(r'[\w .,:-]{0,60}', v): return 'It hands over a long or unusual text to the site.'
     return ''
+
+
+def repeats(address):
+    """Why a page that was read once is not opened again and again by itself, or ''. A size or a colour in its query shows the same page each time; a word there that does something would do it each time."""
+    query = urllib.parse.urlsplit(str(address)).query
+    if m := re.search(r'(?i)(?:^|[&;?_-])(?:cart|basket|bag|warenkorb|token|session|auth|otp)(?=[=&;_-]|$)', query): return 'It has the word “%s”.' % re.sub(r'\W|_', '', m[0]).lower()
+    return acting('https://a.example/' + re.sub('[=&;?#+]', ' ', query)) if query else ''
 
 
 def changed(before, after):

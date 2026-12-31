@@ -42,6 +42,16 @@ class Mac(Home):
     def test_the_same_thing_only_once(self): self.assertIn('PASS', self.run_('test_onceonly'))
     def test_questions_about_an_order(self): self.assertIn('PASS', self.run_('test_orders'))
 
+    def test_words_of_a_wish(self): self.assertIn('PASS', self.run_('test_wishwords'))
+    def test_a_watched_page_is_looked_at_again(self): self.assertIn('PASS', self.run_('test_lookagain'))
+    def test_what_a_model_says_that_it_did(self): self.assertIn('PASS', self.run_('test_said'))
+    def test_sums_days_and_measures(self): self.assertIn('PASS', self.run_('test_calc'))
+    def test_when_the_tab_may_not_be_read_any_more(self): self.assertRegex(self.run_('test_tabagain', DENBOX_TEST_PIPES='1'), r'\nOK')
+
+    def test_one_browser_is_taken_back(self):
+        part = self.home / 'tab' / 'DENBOX Tab.app' / 'Contents' / 'MacOS' / 'DENBOX Tab'; part.parent.mkdir(parents=True); part.write_bytes(b'a made-up program')   # nobody starts it
+        self.assertRegex(self.run_('test_tabdesk', DENBOX_TEST_PIPES='1'), r'\nOK')
+
     def test_the_shared_tab(self):
         """What the app accepts from the browser side, against peers that lie: here over the named pipe, on another system over the socket."""
         text = (TESTS / 'test_tabshare.py').read_text('utf-8')

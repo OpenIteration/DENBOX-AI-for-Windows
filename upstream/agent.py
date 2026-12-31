@@ -632,7 +632,7 @@ class Agent:
     def view(self):
         root = str(self.dev.root) if self.dev.root else ''
         far = [*self.far] + [''] * (4 - len(self.far))
-        runs = [dict(id=i, task=t, mode=m, state=s, started=b, answer=a, steps=stored(st) or [], saved=[[x['path'], x['existed'], x.get('undone', False)] for x in stored(sv) or [] if x.get('after') != x.get('before')], noted=noted(m, s, known(s, st, k), stored(sv))) for i, t, m, s, b, a, st, sv, k in self.db.execute('select id,task,mode,state,started,answer,steps,saved,noted from agent_runs where folder in (%s) order by id desc limit 20' % ','.join('?' * (1 + len(far))), (root, *far))]
+        runs = [dict(id=i, task=t, mode=m, state=s, started=b, answer=a, steps=stored(st) or [], saved=[[x['path'], x['existed'], x.get('undone', False)] for x in stored(sv) or [] if x.get('after') != x.get('before')], noted=noted(m, s, known(s, st, k), stored(sv))) for i, t, m, s, b, a, st, sv, k in self.db.execute('select id,task,mode,state,started,answer,steps,saved,noted from agent_runs where mode<>\'Chat\' and folder in (%s) order by id desc limit 20' % ','.join('?' * (1 + len(far))), (root, *far))]
         live = None
         if self.run:
             r = self.run
@@ -651,6 +651,7 @@ class Agent:
     @staticmethod
     def told(s):
         what = {'use_app': 'Use {app}', 'open_page': 'Open {address}', 'go_back': 'Go back', 'click': 'Press “{label}”', 'press': 'Press “{label}”', 'type_text': 'Type “{text}” into “{label}”', 'press_enter': 'Send the form at “{label}”', 'choose_menu': 'Choose {menu}', 'press_key': 'Press the {key} key', 'pick_item': 'Choose “{item}” in “{label}”'}
+        what['press'], what['type_text'] = 'Switch “{label}” {want}' if s.get('want') else what['press'], 'Add “{text}” to “{label}”' if s.get('add') else what['type_text']
         return what[s['name']].format(**{k: tidy(v) if isinstance(v, str) else v for k, v in s.items()})   # names from a page or a window
 
     def before(self, run, mode):
@@ -729,7 +730,7 @@ class Agent:
         state, sure = 'done', 0
         self.hands(run)
         for n, s in enumerate(steps):
-            args = {k: s[k] for k in ('address', 'app', 'text', 'menu', 'key', 'item') if k in s}
+            args = {k: s[k] for k in ('address', 'app', 'text', 'menu', 'key', 'item', 'want', 'add') if k in s}
             gate = getattr(run['hand'], 'gate', None)
             while True:   # a step that was dropped by a pause is done anew, with its questions, after the owner goes on
                 why, held = '', getattr(gate, 'held', 0)
@@ -851,6 +852,8 @@ class Agent:
                     continue
                 if 'answer' in v:
                     answer, state = v['answer'], 'stopped' if v.get('stopped') else 'done'
+                    if run['mode'] == 'Computer' and hasattr(run.get('hand'), 'hushed'):   # a password that stands in the task is not repeated
+                        answer = run['hand'].hushed(answer)
                     if v.get('verdict'):
                         answer += self.verdict(run, v['verdict'])
                     break
@@ -952,6 +955,8 @@ class Agent:
         else:
             says = 'it is not certain that everything was reached. ' + (missing or ('Not done: %s.' % '; '.join(no[:3]) if no else 'Look at the result yourself.'))
         run['verdict'] = met
+        if v.get('checked') is False:   # nobody looked a second time: the task ended before, and its answer says why
+            return ''
         return '\n\n*Checked separately by the AI model: %s*' % says.strip().replace('*', '')
 
     def question(self, run, step, kind, **shown):

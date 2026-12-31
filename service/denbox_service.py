@@ -191,7 +191,8 @@ class Service:
         if own := self.chat.itself(x['q']):
             text, pages = own
             return note + self.chat.write(self.asked(x['q']), text, dict(mode='Chat', chat=dict(clauses=[dict(text=text, places=[])], places=[], open=[], remarks=[]))) + pages
-        if restdesk.wanted(x['q']):
+        last = self.store.db.execute('select stats from turns where room=? order by slot desc,id desc limit 1', (self.store.current,)).fetchone()
+        if restdesk.wanted(x['q'], bool(last) and not str(last[0] or '').startswith('{"rest"')):   # after an ordinary answer “do the rest” means that answer
             self.over('rest')
             return note + self.chat.write(self.asked(x['q']), SHOW, dict(rest=dict(over=0)))
         return note + self.question(x)
@@ -261,6 +262,7 @@ class Service:
         if not contract.whole(id): return []
         try:
             v = {}
+            if do == 'still': return [{'dev': dict(id=id, ok=dict(state='open' if safe.opened else 'closed' if safe.exists else 'off', left=safe.left))}]   # the page asks by itself; that is no use of the folder
             if do == 'on': safe.on()
             elif do == 'open': safe.open()
             elif do == 'close': safe.close()

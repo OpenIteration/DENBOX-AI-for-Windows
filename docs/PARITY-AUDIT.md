@@ -30,12 +30,12 @@ download of a model over a home or a metered connection, a signed build.
 
 ## Counts
 
-63 rows.
+64 rows.
 
 | Result for Windows | Rows |
 |---|---|
 | unbuilt | 16 |
-| untested | 8 |
+| untested | 9 |
 | partial | 39 |
 | implemented | 0 |
 | verified | 0 |
@@ -125,7 +125,7 @@ A run on Windows saw part of the feature. What is under "Open" was not seen ther
 - **X20 Secure Folder for details of forms and receipts (0.23)** (run 52929452994)
   Open: Windows does not ask who is there when it is opened, and that is said in the app. The Credential Manager and DPAPI were tried by tests/test_vault.py for other keys, not by hand for this one.
 
-## There, and unproven on Windows (8)
+## There, and unproven on Windows (9)
 
 The code is in the app. No run on Windows has used it.
 
@@ -137,6 +137,7 @@ The code is in the app. No run on Windows has used it.
 - **X22 One shared tab of the own browser, Chrome or Edge (0.24)**. The pipe, the program and the entry in the registry have tests that run only there (tests/test_tabwin.py, tests/host/Tab.cs). The extension was not tried in a real Chrome or Edge, and nobody has set it up by hand.
 - **X23 An order prepared, shown once, and paid by the person on the page of the shop (0.24)**. No payment service is joined, so DENBOX AI cannot pay. No real order was made.
 - **X24 Search without a key, the rules of sites, scores and news (0.24)**. DuckDuckGo was not asked from there, and it has not agreed to be asked by a program. A search service of the person's own cannot be set up.
+- **X25 Sums, conversions, the day and the time without a model (0.24)**. The Mac's own test passed on a Mac with the copies that are here (tests/test_mac.py).
 
 ## Not built for Windows (16)
 

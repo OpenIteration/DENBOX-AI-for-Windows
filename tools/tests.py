@@ -19,11 +19,11 @@ def connect(*a, **k):
 sqlite3.connect, os.fsync = connect, lambda f: None
 unittest.main(module=None)"""
 # How many tests each file has at least. The ones that take longest come first, so that no long one is left for the end.
-FILES = dict(test_rest=8, test_backup=24, test_removal=13, test_door_long=14, test_door=25, test_door_kept=12, test_spare_torn=10, test_spare=20, test_answers=31, test_prompt=8, test_danger=10, test_download=40, test_late=6, test_chats=26, test_servers=22, test_attach=28, test_places=31, test_engine=5, test_cloud=34, test_knowledge=40, test_page=19,
+FILES = dict(test_rest=10, test_backup=24, test_removal=13, test_door_long=14, test_door=25, test_door_kept=12, test_spare_torn=10, test_spare=20, test_answers=31, test_prompt=8, test_danger=10, test_download=40, test_late=6, test_chats=26, test_servers=24, test_attach=28, test_places=31, test_engine=5, test_cloud=36, test_knowledge=40, test_page=19,
              test_shared=9, test_service=13, test_backends=9, test_guard=16, test_parts=24, test_vault=3, test_health=8, test_doctor=12, test_engines=3, test_upstream=10, test_linked=13, test_scene=14, test_package=34, test_memory=7, test_hub=9, test_online=8,
              test_engine_build=7, test_parity=8, test_perflimiter=4, test_pick=5, test_checks=6,
-             test_files=46, test_container=8, test_hardware=7, test_companion=19, test_compcontrol=33, test_turnwin=40,
-             test_tabwin=21, test_mac=12, test_mac_pages=3, test_mac_orders=1, test_talks=2)
+             test_files=46, test_container=8, test_hardware=7, test_companion=19, test_compcontrol=33, test_turnwin=45,
+             test_tabwin=24, test_mac=18, test_mac_pages=4, test_mac_orders=1, test_talks=2, test_beforelookup=8)
 # These run by themselves, when the others have ended.
 ALONE = dict(test_mac_pages='a window for pages that has only some seconds to load each', test_mac_orders='many such windows at once', test_talks='the same window', test_files='the container of the reader, its limit for memory, and readers that get only a few seconds', test_container='a container, and programs that are ended',
              test_hardware='compares the free memory with what Windows says a moment later', test_companion='there is one pipe for each person, and its answers are timed')

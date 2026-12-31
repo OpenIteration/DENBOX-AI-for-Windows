@@ -98,7 +98,8 @@ class Quote:
                 *([('The discount rests on', self.member)] if self.member else []), *([('Comes again', self.recurring)] if self.recurring else [])]
 
 
-_bare = lambda t: re.sub(r'[\W_]+', '', unicodedata.normalize('NFKC', t).casefold())
+_plus = lambda t: re.sub(r'(?<=\w)\+(?![\w+])', ' Plus', t)   # “S24+” is another thing than “S24”
+_bare = lambda t: re.sub(r'[\W_]+', '', _plus(unicodedata.normalize('NFKC', t)).casefold())
 
 
 _mark = lambda n: hashlib.sha256(_bare(str(n)).encode()).hexdigest()[:16]   # of the number of an order: it can be known again, and not read
@@ -199,7 +200,7 @@ class Orders:
         v = self.all(); old = v.pop(name, None)
         if old: v['%s|%s' % (name, (old.get('key') or secrets.token_hex(4))[:8])] = old
         v[name] = dict(dict(state='pending', digest=q.digest(), basket=q.basket(), things=[l[0][:160] for l in q.lines], total=q.money(q.total), host=q.host, order=q.order, tax=q.money(q.tax), delivery=q.money(q.delivery), by=q.by,
-                            **{k: '' if ADDRESS.search(re.sub(r'\b20\d\d\b', '', getattr(q, k))) else getattr(q, k)[:160] for k in ('promise', 'returns', 'cancel')}), **what)   # what the shop said then, for a question about it later (orders.py)
+                            **{k: '' if ADDRESS.search(re.sub(r'\b20\d\d\b', '', getattr(q, k))) else getattr(q, k)[:160] for k in ('promise', 'returns', 'cancel', 'member')}), **what)   # what the shop said then, for a question about it later (orders.py)
         try: self.write(v)
         except OSError: raise No('The order could not be written down on this computer, so nothing was paid.')
         return v[name]
@@ -352,7 +353,7 @@ def told(row):
     s, host, hand = row['state'], row.get('host') or 'the shop', row.get('way') == 'hand'
     if s in OPEN:
         look = 'Look at the page of the shop or your bank before you try again.'
-        if row.get('released'): look = 'You told me that nothing was charged, so the same things can be ordered again.'
+        if row.get('released'): look = 'You looked, and told me that it did not go through, so the same things can be ordered again.'
         if hand: return '%s Confirmed: I opened the checkout page of %s for you, for an order over %s. Not known: whether you paid there. %s' % ('I couldn’t confirm whether your order went through. I won’t repeat it.' if s == 'unknown' else 'This order was in your hands.', host, row['total'], row.get('saw') or look) + ('' if not row.get('saw') else ' ' + look)
         return '%s. Confirmed: I sent this payment once, over %s. Not known: whether %s took it. %s' % (SAYS[s], row['total'], host, look)
     if s == 'ordered': return 'The page of %s confirms your order: number %s, %s. %sIt does not say that you have paid. Your bank or the email of the shop shows that.' % (host, row['number'], row['total'], 'You told me that this is the new one. ' if row.get('word') == 'you' else '')
@@ -421,7 +422,7 @@ def _names(t):
 
 def kin(a, b):
     """How two titles of shops stand to each other: 'same', 'near' (it can be the same thing, or the same in another colour or size: a person has to look at it) or 'other'."""
-    a, b = (' '.join(unicodedata.normalize('NFKC', str(x)).split()) for x in (a, b))
+    a, b = (' '.join(_plus(unicodedata.normalize('NFKC', str(x))).split()) for x in (a, b))
     if _bare(a) == _bare(b): return 'same'
     ma, mb = _names(a), _names(b); here = lambda m, t: same(dict(model=m, kind='\0'), t); found = {frozenset((here(m, a), here(m, b))) for m in {*ma, *mb}}   # no kind: a title without any model is judged by its words below
     tints = [{COLOURS[c] for c in re.findall(r'[^\W\d_]+', x.casefold()) if c in COLOURS} for x in (a, b)]; sizes = [{(n, u.casefold()) for n, u in SIZE.findall(x)} for x in (a, b)]
@@ -482,12 +483,17 @@ def at(url, local=False):
     return host.removeprefix('www.') + (':%d' % port if port and port != 443 else '')
 
 
-PAID = re.compile(r'(?<!postage )(?<!shipping )\b(?:paid|payment (?:was |is |has been )?(?:received|successful|accepted|complete[d]?|confirmed)|(?:was|were|been|have) charged|bezahlt)\b', re.I)
-UNPAID = re.compile(r"\b(?:not|n['’]t|un\w*|will|when|once|until|before|to be|due|pending|nicht|noch)\b", re.I)
+PAID = re.compile(r'(?<!postage )(?<!shipping )(?<!orders )\b(?:paid|payment (?:was |is |has been )?(?:received|successful|accepted|complete[d]?|confirmed)|(?:was|were|been|have) charged|bezahlt)\b', re.I)
+PUTOFF = re.compile(r"\b(?:not|un(?:til|less|able|paid|successful\w*|confirmed|complete\w*|processed)|will|when|once|if|as soon as|before|after|within|must|should|has to|have to|needs? to|to be|due|pending|awaiting|outstanding|nicht|noch|wenn|sobald|falls|bevor|nachdem|bis|innerhalb|muss|müssen|sollte?|wird|werden|ausstehend|offen)\b|n['’]t\b", re.I)
+OWED = re.compile(r"\b(?:amount|balance|payment|total|sum|invoice) (?:is |still )*(?:due|outstanding|pending|open)\b|\b(?:awaiting|waiting for) (?:your |the )?(?:payment|transfer)\b|\b(?:please|must|have to|has to|need to|needs to|to) (?:be paid|pay|transfer|settle)\b|\bpay(?:able)? (?:within|by (?:invoice|bank)|on delivery|later|the invoice)\b|\b(?:invoice|rechnung)\b[^.!?]{0,60}\b(?:paid within|bezahlen|zahlen|begleichen|fällig)\b|\b(?:bitte|muss|müssen|sollte?)\b[^.!?]{0,60}\b(?:überweis\w*|(?:be)?zahl(?:en|t|ung)|begleichen)\b|\bzahlungseingang\b|\bnoch (?:nicht bezahlt|offen)\b|\b(?:zahlung|betrag|rechnung) (?:ist |noch )*(?:offen|ausstehend|fällig)\b", re.I)   # it is still to be paid, wherever on the page that stands
+LATER = re.compile(r"\b(?:invoice|rechnung|bank transfer|wire transfer|überweisung|vorkasse|prepayment|cash on delivery|pay on delivery|nachnahme)\b", re.I)   # paid only after the order
+FINISH = re.compile(r"\b(?:(?:place|submit|complete|confirm|finish) (?:my |your |the )?(?:order|purchase|payment)|order and pay|confirm and pay|pay(?! ?pal)|bezahlen|zahlungspflichtig\w*|kostenpflichtig\w*|jetzt bestellen)\b", re.I)   # ends this order; “Buy now” or “Subscribe” can stand beside anything
+RULE = re.compile(r"\b(?:cannot|can['’]?t|could not|no longer|not|nicht)\b[^.!?]{0,40}\b(?:cancel+ed|returned|changed|refunded|exchanged|combined|merged|modified|edited|amended|applied|redeemed|storniert|geändert|kombiniert|zusammengefasst|umgetauscht|eingelöst)\b", re.I)   # what the shop does not do with orders is no failure of this one
 PLACED = re.compile(r"\border\b[^.!?]{0,40}\b(?:placed|confirmed|received|complete)\b|\b(?:thank you|thanks) for your (?:order|purchase)\b|\bwe(?:['’]ve| have)? (?:received|got|confirmed) your order\b|\bdank für (?:ihre|deine) bestellung\b|\bbestellung\b[^.!?]{0,40}\b(?:eingegangen|bestätigt)", re.I)   # a mere “thank you” can stand on every page of a shop
 TOTAL = re.compile(r'(?<!sub)(?<!sub-)(?<!sub )\b(?:total(?! (?:savings?|discount|before))|amount (?:paid|charged)|you paid|gesamt\w*|summe)\b', re.I)
 MONEYWORD = re.compile(r'\b(?:payment|paid|card|order|charge\w*|transaction|bank)\b', re.I)
 KEPT = re.compile(r'\b(?:cancel+ed|returned|changed|refunded|exchanged)\b|\breply\b', re.I)   # “cannot be cancelled any more” is no failure of the order
+AWAY = re.compile(r'\b(?:link|button|heading|image|img|menuitem|tab)\b', re.I)   # nothing can be typed into it
 LABEL = re.compile(r'(?:your )?(?:order|confirmation|reference|booking)(?: ?(?:number|no\.?|id|code|#))?\s*:?', re.I)
 DAY = re.compile(r'\d{4}-\d\d-\d\d|\d{1,2}-\d{1,2}-\d{2,4}')
 
@@ -519,13 +525,21 @@ def _age(lines, now):
     return 'old' if any(not any(map(near, d)) for d in days) else 'new' if days else ''
 
 
+def says_so(rx, sentence, no=()):
+    """Whether a sentence states what rx looks for as a fact: nothing before it or right with it puts it off (“once your order is confirmed”). What follows after “and” or a comma is another statement (“… and will email you when it ships”)."""
+    for m in rx.finditer(sentence):
+        part = sentence[:m.end()] + re.split(r',|;|\s(?:and|und|&)\s', sentence[m.end():])[0]
+        if not PUTOFF.search(part) and not any(x.search(part) for x in no): return True
+    return False
+
+
 def confirms(text, q, known=(), title='', links=(), now=None, whole=True):
     """What a page of the shop says about this one order: dict(kind, number, total, paid). kind: 'yes', 'refused', 'unclear' (an order is confirmed, and not surely this one), 'list' (the list of orders, on which an old one stands
     like a new one) or '' (no word of any order). known: numbers of the orders that were there before the yes, or None if nobody could look; then no order is surely the new one. whole: that list was
     read to its end; else the page has to thank for the order or date it, because an older one could be among those that were not read. now: the time of the yes. title, links: of the page;
     links are names, so that a link “Your orders” is not taken for the heading of the list. Nothing else of the page is given back: an address, a name or the end of a card can stand on it."""
     W = _webforms(); lines = [l for l in (E['flat'](x) for x in str(text).split('\n')) if l]
-    wrong = [l for l in lines if W['FAILED'].search(l)]; good = any(PLACED.search(s) and not UNPAID.search(s) and not W['WENT'].search(s) for l in lines for s in re.split(r'(?<=[.!?])\s+', l))
+    wrong = [l for l in lines if W['FAILED'].search(l) and not RULE.search(l)]; good = any(says_so(PLACED, s, (W['WENT'],)) for l in lines for s in re.split(r'(?<=[.!?])\s+', l))
     bad = any(MONEYWORD.search(l) and not KEPT.search(l) for l in wrong) if good else bool(wrong)
     seen = [l + ' ' + lines[n + 1] if LABEL.fullmatch(l) and n + 1 < len(lines) else l for n, l in enumerate(lines)]; own = _bare(' '.join(l[0] for l in q.lines))
     numbers = list(dict.fromkeys(m[1] for l in seen for m in W['NUMBER'].finditer(l) if re.search(r'\d', m[1]) and number(m[1]) and not DAY.fullmatch(m[1]) and _bare(m[1]) not in own)); had = {_bare(str(x)) for x in known or ()}; old = [n for n in numbers if _bare(n) in had or _mark(n) in had]; fresh = [n for n in numbers if n not in old]   # “your order: WH-1000XM5” is no number
@@ -537,7 +551,7 @@ def confirms(text, q, known=(), title='', links=(), now=None, whole=True):
     if not good or bad: return dict(kind='refused' if bad and not good else 'unclear' if bad else '', number='', total='', paid=False)
     mine = q.order in fresh; pick = q.order if mine else fresh[0] if len(fresh) == 1 else ''; right = totals == {(q.currency, q.total)}
     there = ' '.join(lines).casefold(); named = all(all(w in there for w in ws) for name, *_ in q.lines if (ws := [w for w in re.findall(r'[\w-]{3,}', name.casefold()) if re.search(r'\d', w)] or [name.casefold()]))
-    paid = any(PAID.search(s) and not UNPAID.search(s) for l in lines for s in re.split(r'(?<=[.!?])\s+', l))
+    paid = not LATER.search(q.method or '') and not any(OWED.search(l) and not any(v == 0 for _, v, _ in moneys(l)) for l in lines) and any(says_so(PAID, s) for l in lines for s in re.split(r'(?<=[.!?])\s+', l))
     one = next(iter(totals)) if len(totals) == 1 else None
     if age == 'old': return dict(kind='', number='', total='', paid=False)
     sure = pick and right and (mine or named) and not (old and not mine); blind = not mine and (known is None or not whole and age != 'new' and not THANKS.search(' '.join(lines)))
@@ -606,8 +620,10 @@ class Handoff:
             if not isinstance(page, dict): return self.unclear('I could not read the page any more.') if done else self.now()
             if not self.home(page): return self.now('The page went on to another site, so I did not use what was there. When the shop shows its confirmation, say it once more.' if done else '')
             W = _webforms()
-            if page.get('private') or any(W['CARD'].search(str(c)) or 'private:' in str(c) for c in page.get('controls') or ()): return self.now(closed if done else '')
-            if any(re.search(r'\bbutton\b', str(c[1])) and W['PAYS'].search(str(c[2])) and not re.search(r'\bagain\b', str(c[2]), re.I) for c in page.get('controls') or () if len(c) > 2): return self.now('The page still has a button that pays, so the order is not finished there. When the shop shows its confirmation, say it once more.' if done else '')
+            if page.get('private') or any('private:' in str(c) or W['CARD'].search(str(c)) and not (len(c) > 2 and AWAY.search(str(c[1]))) for c in page.get('controls') or ()): return self.now(closed if done else '')
+            pays = [str(c[2]) for c in page.get('controls') or () if len(c) > 2 and re.search(r'\bbutton\b', str(c[1])) and W['PAYS'].search(re.sub(r'\bsubscribe\b(?! and pay)', '', str(c[2]), flags=re.I)) and not re.search(r'\bagain\b', str(c[2]), re.I)]
+            unfinished = lambda: self.now('The page still has a button that pays, so the order is not finished there. When the shop shows its confirmation, say it once more.' if done else '')
+            if any(FINISH.search(n) for n in pays): return unfinished()
             knew = None if self.known is None else {*self.known, *self.orders.numbers(self.name)}   # an order that another window has made meanwhile is not this one
             links = [str(c[2]) for c in page.get('controls') or () if len(c) > 2 and re.search(r'\blink\b', str(c[1]))] + [str(l[0]) for l in page.get('links') or ()]
             got = confirms(page.get('text') or '', self.q, knew, str(page.get('title') or ''), links, datetime.datetime.fromtimestamp(self.orders.all()[self.name].get('at') or self.clock()), self.whole); mine = self.orders.numbers(self.name); page = None
@@ -616,6 +632,7 @@ class Handoff:
                 self.orders.put(self.name, state='captured' if got['paid'] else 'ordered', number=got['number'], reference=got['number'], done=self.clock()); self.state = 'confirmed'
                 self.log('%s confirms the order' % self.q.host); return self.now()
             if not done: return self.now()
+            if pays and got['kind'] == '': return unfinished()   # “Buy now” on a page that confirms nothing: it can be the last one before paying
             if got['kind'] == 'refused': return self.now('The page of the shop says that something did not work. I cannot see whether you were charged. Read it, and go on there or stop here.')
             if got['kind'] == 'unclear' and (got['number'] or got['total']):
                 over = got['total'] and got['total'] != self.q.said(self.q.total); self.maybe = (got['number'], got['total'], got['paid']) if got.get('blind') and got['number'] else None

@@ -21,6 +21,12 @@ _SHAPES = [
     ('Slack token', r'xox[baprs]-[A-Za-z0-9-]{10,}'),
     ('AWS access key', r'(?:AKIA|ASIA)[0-9A-Z]{16}'),
     ('Google key', r'AIza[0-9A-Za-z_-]{30,}'),
+    ('SendGrid key', r'SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}'),
+    ('npm token', r'npm_[A-Za-z0-9]{30,}'), ('PyPI token', r'pypi-[A-Za-z0-9_-]{30,}'), ('DigitalOcean token', r'do[opr]_v1_[a-f0-9]{40,}'), ('Docker token', r'dckr_pat_[A-Za-z0-9_-]{20,}'),
+    ('Shopify token', r'shp(?:at|ca|pa|ss)_[A-Fa-f0-9]{24,}'), ('Slack app token', r'xapp-[A-Za-z0-9-]{20,}'), ('Groq key', r'gsk_[A-Za-z0-9]{30,}'), ('Replicate token', r'r8_[A-Za-z0-9]{30,}'),
+    ('Google secret', r'GOCSPX-[A-Za-z0-9_-]{20,}'), ('Mailgun key', r'key-[a-f0-9]{32}'), ('Notion token', r'(?:secret|ntn)_[A-Za-z0-9]{40,}'), ('Stripe key', r'whsec_[A-Za-z0-9+/=]{24,}'),
+    ('Perplexity key', r'pplx-[A-Za-z0-9]{30,}'), ('xAI key', r'xai-[A-Za-z0-9]{30,}'), ('Tavily key', r'tvly-[A-Za-z0-9-]{20,}'), ('Linear key', r'lin_(?:api|oauth)_[A-Za-z0-9]{30,}'),
+    ('Telegram token', r'(?<!\d)\d{8,10}:[A-Za-z0-9_-]{35}'), ('Discord token', r'[MNO][A-Za-z0-9_-]{22,27}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,}'),
     ('sign-in token', r'eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}(?:\.[A-Za-z0-9_-]+)?'),   # JSON web token
 ]
 _TOKENS = re.compile('|'.join(shape for _, shape in _SHAPES))
@@ -79,3 +85,56 @@ def secrets(text):
         if value.startswith(MARK) or value == '[e-mail' or any(value in known for known in out): continue   # our own marks; part of one already named
         out[value] = dict(id=hashlib.sha256(value.encode()).hexdigest()[:24], kind=kind, hint='%d characters, starting with “%s”' % (len(value), value[:2]))
     return list(out.values())
+
+
+# ---------- what is never searched for on the web (gate.py, research.py)
+# A password, a PIN or a key that the person names as one, in more ways than a report ever holds: “my password for the shop: …”, “die PIN lautet …”
+_NAME = r"(?:pass ?words?|passwd|pass ?code|pass ?phrase|passwort|passwörter|kennwort|kennwörter|zugangs(?:code|daten)|geheimzahl|pin(?:[ -]?(?:code|nummer|number))?|puk|tan|cvv|cvc|pw|pwd|(?:login|unlock|entry|door|alarm|security|access|safe|entsperr|tür)[ -]?code|(?:api|secret|access|private|auth|license|geheimer|privater)[ _-]?(?:key|token|schlüssel)|token|secret)"
+_TELLS = re.compile(r"(?<!\w)" + _NAME + r"(?!\w)(?! (?:manager|generator|hash\w*|polic\w*|strength|reset|length|rules?|requirements?)\b)(?P<gap>(?:[ \t]+(?!(?:is|was|are|ist|war|lautet|heißt|sind)\b)[\w’'.@-]{1,30}){0,5}?)[ \t]*(?P<how>[:=]|(?<=\s)(?:is|was|are|ist|war|lautet|heißt|sind)(?=\s))(?: (?:now|still|currently|jetzt|noch|immer noch|also|always|immer))?[ \t]*[\"'“„‘*`]*(?P<value>[^\s\"”“„’`,;]{3,})", re.I)
+_BESIDE = re.compile(r"(?<!\w)(?:pin(?:[ -]?code)?|puk|tan|cvv|cvc|geheimzahl|pass ?code|passwort|password|kennwort|pw)[ \t]+[\"'“„]?(?P<value>(?=[^\s,;]*\d)[^\s\"”“„,;]{3,})", re.I)   # “PIN 4711”, “password Hunter2x”
+_STATE = re.compile(r"(?:not|no|too|wrong|incorrect|invalid|expired|rejected|refused|denied|blocked|locked|lost|gone|forgotten|forgot|required|needed|necessary|missing|empty|weak|strong|short|long|broken|working|changed|reset|safe|secure|unsafe|stolen|leaked|hacked|compromised|the|a|an|in|on|at|for|to|from|of|used|being|asked|what|why|always|never|only|very|so|still|accepted|correct|right|valid|unknown|case-sensitive|recommended|better|stored|saved|encrypted|hashed|"
+                    r"nicht|kein\w*|zu|falsch|ungültig|abgelaufen|gesperrt|weg|vergessen|verloren|nötig|notwendig|erforderlich|leer|schwach|stark|kurz|lang|kaputt|geändert|sicher|unsicher|gestohlen|der|die|das|ein\w*|im|in|auf|für|von|immer|nie|nur|sehr|noch|richtig|korrekt|gültig|unbekannt|gespeichert|verschlüsselt|wrong[.!?]*)[.!?:]*", re.I)
+_WORDS = re.compile(r"(?i)(?<!\w)(?:(?:seed|recovery|backup|secret|wallet|mnemonic|pass)[ _-]?(?:phrases?|words?|seed)|mnemonic|seed|wiederherstellungs-?(?:phrase|wörter|satz)|seed-?wörter|sicherungs-?(?:phrase|wörter)|(?:my|meine) (?:12|24|twelve|twenty-four|zwölf) (?:words|wörter))(?!\w)[^\n:=]{0,40}?(?:[:=]|\b(?:is|are|was|ist|sind|lautet|lauten)\b)[\s\"'“„*`]*((?:[a-zäöüß]{3,12}[ ,\t]+){2,}[a-zäöüß]{3,12})")
+_plain = lambda t: re.sub(r'[\W_]', '', str(t)).lower()
+
+
+def _random(word):
+    """Whether a long run of signs without a gap looks as if a machine had made it: letters and figures, or small and capital letters, that change all the time. Not a name of a product or a model, which is made of words and numbers."""
+    w = re.sub(r'[^A-Za-z0-9]', '', word); n = len(w)
+    if n < 12 or w.isdigit(): return False
+    if n >= 32 and re.fullmatch('[0-9a-fA-F]+', w): return True
+    runs = re.findall(r'[A-Z]?[a-z]+|[A-Z]+|[0-9]+', ' '.join(re.findall('[A-Za-z0-9]+', word))); named = sum(len(r) for r in runs if len(r) > 3 and re.search('[aeiouyAEIOUY]', r) and not r.isdigit())
+    if any(len(x) >= 20 and len(re.findall(r'\d+', x)) > 3 and re.search('[A-Za-z]', x) for x in re.findall('[A-Za-z0-9]+', word)): return True   # one piece with figures all over it
+    kinds = len({'0' if c.isdigit() else c.isupper() for c in w})
+    if n >= 20: return kinds > 1 and sum(c.isalpha() for c in w) > 4 and n / len(runs) < (3.4 if kinds == 3 else 2.9) and named < .35 * n or n >= 40 and kinds > 1 and named < .5 * n and not re.search(r'[a-z]{4,}[-_./][A-Za-z]?[a-z]{3,}[-_./]', word)
+    return kinds == 3 and n / len(runs) < 2 and named < .35 * n
+
+
+def random_words(text):
+    """The words of a text that look like a key, whatever kind it is, also one that was cut into parts. Known kinds are found by their form (secrets)."""
+    ws = re.findall(r'[^\s"“”„,;()<>\[\]{}|]+', str(text)); out = [w for w in ws if _random(w)]
+    part = lambda w: len(w) > 5 and len({'0' if c.isdigit() else c.isupper() for c in w if c.isalnum()}) == 3 and len(w) / len(re.findall(r'[A-Z]?[a-z]+|[A-Z]+|[0-9]+', w)) < 2
+    return out + [a + b for a, b in zip(ws, ws[1:]) if part(a) and part(b)]
+
+
+def values(text):
+    """The keys, passwords, PINs and phrases that stand in a text of the person, themselves: only to compare them with words that are about to leave. In doubt a word counts as one."""
+    s, out = str(text)[:200_000], []
+    out += [m.group() for m in _PEM.finditer(s)] + [m.group() for m in _TOKENS.finditer(s)] + [m.group() for m in _URL_AUTH.finditer(s)] + [m.group()[len(m.group(1)):] for m in _QUERY.finditer(s)]
+    out += [m.group().split(None, 1)[1] for m in _BEARER.finditer(s) if re.search(r'\d', m.group())] + [m.group()[len(m.group(1)) + len(m.group(2)):] for m in _NAMED.finditer(s)]
+    out += [m['value'] for p in (_TELLS, _BESIDE) for m in p.finditer(s) if not _STATE.fullmatch(m['value'])] + random_words(s)
+    out += [m.group(2) for m in _PHRASE.finditer(s)] + [m.group(1) for m in _WORDS.finditer(s)]
+    return list(dict.fromkeys(v for v in (v.strip(' .!?*`\'"') for v in out) if len(v) > 2 and MARK not in v))
+
+
+def repeats(words, kept):
+    """Whether words that are about to leave hold one of these values, or a part of it, however it is written: in small letters, cut into pieces, without its beginning."""
+    text, whole = _plain(words), re.findall(r'[^\W_]+', str(words).lower())
+    for v in kept:
+        parts, p = re.findall(r'[^\W_]+', v.lower()), _plain(v)
+        if len(parts) > 2 and all(x.isalpha() and len(x) < 13 for x in parts):   # several words that together are one secret
+            if len(set(parts) & set(whole)) > 2: return True
+        elif len(p) > 11:
+            if any(p[i:i + 8] in text for i in range(len(p) - 7)): return True
+        elif p and (p in whole or len(p) > 5 and p in text or any(''.join(whole[i:j]) == p for i in range(len(whole)) for j in range(i + 2, min(len(whole), i + 6) + 1))): return True
+    return False

@@ -49,6 +49,12 @@ def german(text, st):
         for n in {o['name'] for o in st['deal']['offers']}: left = left.replace(n, ' ')
         assert not (m := ENGLISH.search(left)) and not re.search(r'[$€£]\d', left), (m, x)
 
+# what stands in quotation marks are the words of a page: they stay as they are, also when a sentence that is German already comes by a second time
+for q in ('Arrives Wednesday, December 30', 'Free shipping over $35.00', 'Pickup Monday, December 28, for $1,204.50', 'under $300.00', 'Returns: by Friday, January 15', 'Lieferung bis Mittwoch, 30. Dezember'):
+    for x in ('Als Sie bestellten, stand bei Hausrat Nord: „%s“.', 'When you ordered, Hausrat Nord said: “%s”.', 'Hausrat Nord: "%s"', 'Es passt nicht: „%s“; und “%s”', 'It fits: „%s“, “%s”.'):
+        x = x.replace('%s', q); y = T.BUY['D']['german'](x); assert y.count(q) == x.count(q) and T.BUY['D']['german'](y) == y, (x, y)
+assert T.BUY['D']['german']('It arrives by **Wednesday, December 30**.') == 'Es kommt bis **Mittwoch, 30. Dezember** an.' and '12,00\u00a0$ und „$3.00“' in T.BUY['D']['german']('$12.00 und „$3.00“')
+
 kettles = dict(eins=('Wasserkocher 1,7 l Edelstahl | Küchenhaus', ['Wasserkocher 1,7 l Edelstahl', '34,99 €', 'inkl. MwSt. zzgl. Versand 4,95 €', 'Auf Lager', 'Lieferung bis Mittwoch, 30. Dezember', 'In den Warenkorb']), zwei=('Wasserkocher 1,7 l Edelstahl | Topfladen', ['Wasserkocher 1,7 l Edelstahl', '36,99 €', 'inkl. MwSt., versandkostenfrei', 'Auf Lager', 'Lieferung bis Mittwoch, 30. Dezember', '30 Tage Rückgaberecht', 'In den Warenkorb']),
                drei=('Wasserkocher 1,7 l Edelstahl | Hausrat Nord', ['Wasserkocher 1,7 l Edelstahl', '31,99 €', 'inkl. MwSt. zzgl. Versandkosten', 'Auf Lager', 'In den Warenkorb']))
 (a, st), (b, st2), (c, st3) = talk(town_(kettles), P.WK, 'Warum nicht die anderen?', 'Lass es')
@@ -100,7 +106,7 @@ class Order:   # the real choice of the offer and the real notes of the card, wi
     def __init__(self, st): self.deal, self.past, self.host = st, {}, lambda: ''
     def best(self, buy): return next(iter([r for r in buy.rows() if r['state'] == 'fits' and r['offer']['url'] == (self.deal.get('pick') or r['offer']['url'])]), None)
     def standing(self): return None   # as the real one says it when nothing is on record
-    def own(self, text): got = O['OWN']['about'](text, {}, self.deal); return got and 'taken for a question about an order: ' + text or ''   # the real rule, with nothing on record
+    def own(self, text, *more): got = O['OWN']['about'](text, {}, self.deal); return got and 'taken for a question about an order: ' + text or ''   # the real rule, with nothing on record
     def prepare(self, buy): seen.append((self.best(buy)['offer']['name'], O[KIND].notes(self, buy.want))); return [dict(text='Shown.', facts=[])]
 KIND = next(k for k, v in O.items() if isinstance(v, type) and hasattr(v, 'notes') and hasattr(v, 'prepare')); LINE = 'The page of the shop does not say that it is new.'
 def ordered(pages, *texts, answer=None):

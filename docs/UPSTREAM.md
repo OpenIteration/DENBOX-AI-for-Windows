@@ -17,12 +17,13 @@ The app's icon, `host/app.ico`, shows Denbo too, and the same holds for it. The 
 | `flow.js`, `flow.css` | The movement of the page itself |
 | `turn.js`, `netuse.js`, `flight.js`, `safe.js`, `rest.js`, `rest.css`, `compcontrol.js` | The parts of the chat agent in the page: questions in a message, the sign of the internet, flight mode, the Secure Folder, “Do the rest” |
 | `extension/` | The extension DENBOX Tab for Chrome and Edge, the same as for the Mac. `service/tabwin.py` copies it into the data folder when a browser is allowed |
+| `outgoing.py`, `cloud.py`, `servers.py`, `redact.py`, `resolve.py` | What may leave the PC, how the answers of other programs are read, and which words look like keys |
 | `rescue.py` | Reads the projects out of a damaged history for `service/spare.py`. Its reader of single pages is for the Mac only |
 | `docs/ARTWORK-LICENSE.md`, `licences/texts/katex/` | The licences of Denbo's artwork and of the fonts for formulas, which are both in the page |
 | `shared/fixtures/`, `tests/made_by_0.16.0.json` | Test data that both apps must pass |
 | The other files of `tests/` | The Mac's own tests of the modules for buying, orders, the shared tab, scores and news, with their made-up shops and pages. `tests/test_mac.py` and `tests/test_mac_pages.py` run them on the copies in `service/`, and `tests/talks.py` has whole conversations with the same shops |
 
-Some modules of the Mac's service run here unchanged, too. They are in `service/`, because that is what the app is made of, and `tests/copies.json` and `tests/test_rest.py` have their SHA-256. `service/macparts.py` puts in what is different on Windows when it loads them.
+Some modules of the Mac's service run here unchanged, too. They are in `service/`, because that is what the app is made of, and `tests/copies.json` has their SHA-256. `service/macparts.py` puts in what is different on Windows when it loads them.
 Two have another name here, because ours had it first: the Mac's `online.py` is `offline.py`, and its `orders.py`, which answers from the record of orders, is `ownorders.py`. `host/page.js` is the Mac's `browser/page.js`.
 `tab/Program.cs` is written new for Windows. It does what `tab/main.swift` of the Mac app does, by the protocol in the Mac's `docs/TAB_SHARING.md`. When that changes there, it has to change here.
 `service/skydive.py` stays at the one of 0.22.0: the newer one has steps that the host here cannot do yet.
@@ -33,6 +34,7 @@ records in `vendor/*.npm` are left out too, because they list the mail addresses
 ## Rules
 
 - Nobody edits `upstream/`. `python tools/upstream.py check` fails if a file differs, is missing or was added.
+- Two answers come from a module and not from a model: the record of orders (`ownorders.py`), and sums, conversions, the day and the time (`calc.py`, by `worked()` in `service/turnwin.py`).
 - Windows code goes in the other folders. If a shared file has to change, the change is proposed to the Mac project and comes back
   with the next import.
 - Nothing goes from here into the Mac project by itself.

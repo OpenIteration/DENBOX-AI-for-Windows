@@ -36,6 +36,9 @@ class Pages:
     where = property(lambda s: s.web.where)
     general = property(lambda s: s.web.general)
     last = property(lambda s: s.web.last)
+    missing = property(lambda s: s.web.missing)
+    asked = property(lambda s: s.web.companies)
+    known = property(lambda s: any(x.get('general') and x['name'] not in s.web.missing for x in s.web.services))   # whether another service for the whole web did search
     same_site = staticmethod(PUBLIC['PAGE']['same_site'])
     here = lambda self, a: self.local and bool(re.match(r'http://(127\.0\.0\.1|localhost):\d+(/|$)', str(a)))
 
@@ -97,7 +100,14 @@ class Pages:
         w = self.take(address)
         try:
             def once():
-                v = self.look(w, 'open', host, url=address)
+                def go(to):
+                    """Opens it. Where the page sends on to is asked about before it is loaded, each time."""
+                    for _ in range(10):
+                        v = self.look(w, 'open', host, url=to, ask=True)
+                        if v.get('blocked') or not v.get('onward'): return v
+                        to = v['onward']; may(to)
+                    raise Refused('The page sends you on again and again.')
+                v = go(address)
                 if v.get('blocked'): raise Refused('The page sends you on to %s, which is another site, so it was not opened.' % v['blocked'])
                 if v.get('failed'):
                     e = Refused('The page could not be loaded: ' + v['failed']); e.busy = True; raise e
@@ -108,6 +118,7 @@ class Pages:
                 text, before, until = '', None, time.monotonic() + SETTLE
                 while True:
                     v = self.look(w, 'read', host)
+                    if v.get('onward') and time.monotonic() < until: may(v['onward']); go(v['onward']); before = None; continue   # a page that goes on by itself after it was drawn
                     text = v.get('text') or ''
                     if text == before and len(text) > 20 and not BUSY.search(text) or time.monotonic() > until: break
                     before = text

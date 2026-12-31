@@ -19,11 +19,11 @@ function reach() {
   mine.onDisconnect.addListener(() => {
     const why = chrome.runtime.lastError?.message || ''
     if (host !== mine) return
-    host = null; ask = null; drop()
+    host = null; ask = null; if (grant) halt(grant); drop()
     if (app === 'opening' || app === 'open') app = /not found|forbidden|failed to start/i.test(why) ? 'missing' : 'away'
     show()
   })
-  say({ op: 'hello', v: VERSION, version: chrome.runtime.getManifest().version })
+  say({ op: 'hello', v: VERSION, version: chrome.runtime.getManifest().version, browser: /\bEdg\//.test(navigator.userAgent) ? 'edge' : 'chrome' })
 }
 /// When nothing is shared and nobody looks, there is no connection.
 function rest() { if (!popups.size && !grant && !sharing && host) { const was = host; host = null; ask = null; app = 'closed'; was.disconnect() } }
@@ -33,7 +33,9 @@ function drop() {
   const was = grant; grant = null; if (!was) return
   chrome.action.setBadgeText({ tabId: was.tab, text: '' }).catch(() => {}); chrome.action.setTitle({ tabId: was.tab, title: '' }).catch(() => {})
 }
-function end(why) { const was = grant; if (!was) return; drop(); say({ op: 'gone', grant: was.id, tab: was.tab, why }); show(); rest() }
+/// What was begun in the tab and has not been pressed or typed yet does not happen any more.
+function halt(g) { chrome.scripting.executeScript({ target: { tabId: g.tab }, func: id => globalThis.denboxTab?.halt(id), args: [g.id] }).catch(() => {}) }
+function end(why) { const was = grant; if (!was) return; halt(was); drop(); say({ op: 'gone', grant: was.id, tab: was.tab, why }); show(); rest() }
 
 // ---- what DENBOX AI says
 function hear(m) {
@@ -42,11 +44,12 @@ function hear(m) {
   if (!Number.isSafeInteger(m.n) || m.n <= heard) return   // an old message, or one that was there before
   heard = m.n
   if (m.op === 'waiting') { app = 'open'; ask = m.ask && typeof m.ask.id === 'string' ? { id: m.ask.id, purpose: text(m.ask.purpose, 300), access: ['fill', 'open'].includes(m.ask.access) ? m.ask.access : 'read', minutes: Number(m.ask.minutes) || 0, site: text(m.ask.site, 200), salt: text(m.ask.salt, 100) } : null; return show() }
+  if (m.op === 'off') { app = 'missing'; ask = null; return show() }   // the person did not allow this browser, or took it back
   if (m.op === 'update') { app = 'update'; return show() }
   if (m.op === 'no') { note = text(m.why, 300); if (pending?.ask === m.ask) pending = null; sharing = 0; show(); return rest() }
   if (m.op === 'granted') return granted(m)
   if (!grant || m.grant !== grant.id) return m.op === 'read' || m.op === 'act' ? say({ op: 'answer', re: m.n, grant: text(m.grant, 100), over: true }) : undefined
-  if (m.op === 'end') { note = text(m.why, 300); drop(); show(); return rest() }
+  if (m.op === 'end') { note = text(m.why, 300); halt(grant); drop(); show(); return rest() }
   if (m.op === 'state') { grant.why = text(m.why, 300); mark(); return show() }
   if (m.op === 'read' || m.op === 'act') return answer(m)
 }
@@ -66,7 +69,7 @@ async function offer(m) {
   let v; try { v = await inside(m.tab, 'look', { salt: a.salt }) } catch { v = null }
   if (!v || v.origin !== m.origin) { note = 'This page cannot be read by the browser extension, so it was not shared.'; return false }
   if (!host || ask !== a) return false
-  pending = { ask: a.id, tab: m.tab, origin: m.origin, access: a.access, purpose: a.purpose, minutes: a.minutes, salt: a.salt }
+  pending = { ask: a.id, tab: m.tab, origin: m.origin, access: a.access, purpose: a.purpose, minutes: a.minutes, salt: a.salt, marks: v.marks }
   say({ op: 'share', ask: a.id, tab: m.tab, origin: m.origin, marks: v.marks }); return true
 }
 function granted(m) {
@@ -74,7 +77,7 @@ function granted(m) {
   if (!p || p.ask !== m.ask || typeof m.grant !== 'string') return say({ op: 'gone', grant: text(m.grant, 100), tab: p?.tab ?? 0, why: 'stopped' })
   drop(); ask = null; note = ''
   const until = Math.min(Number(m.until) || 0, Date.now() + Math.min(p.minutes, 30) * 60000)
-  grant = { id: m.grant, tab: p.tab, origin: p.origin, site: new URL(p.origin).host, access: p.access, purpose: p.purpose, salt: p.salt, until, why: '', end: performance.now() + until - Date.now() }   // end: by a clock that nobody sets back
+  grant = { id: m.grant, tab: p.tab, origin: p.origin, site: new URL(p.origin).host, access: p.access, purpose: p.purpose, salt: p.salt, marks: p.marks, until, why: '', end: performance.now() + until - Date.now() }   // end: by a clock that nobody sets back
   const id = grant.id; setTimeout(() => { if (grant?.id === id) end('over') }, Math.max(0, until - Date.now()))
   mark(); show(); checked()   // it may have gone on while DENBOX AI was asked
 }
@@ -92,35 +95,47 @@ const wait = ms => new Promise(r => setTimeout(r, ms))
 async function settled(g, most = 20000) {
   for (let end = Date.now() + most; ; await wait(150)) {
     let t; try { t = await chrome.tabs.get(g.tab) } catch { return 'closed' }
-    if (t.status === 'complete') return !t.url || site(t.url) !== g.origin ? 'elsewhere' : ''
+    if (t.status === 'complete') return t.url ? site(t.url) !== g.origin ? 'elsewhere' : '' : g.aim ? 'lost' : 'elsewhere'
     if (Date.now() > end) return 'slow'
   }
 }
 /// After each page that was loaded, and each change of the address: still this site, and which account now. No text of the page goes out here.
 let looks = 0
+/// A name can come late, or come back. Until then the app says that nobody is known; it takes that back as soon as the page does.
+async function later(g, mine, marks) {
+  for (const ms of [1500, 1500, 2000, 3000, 5000, 8000, 10000]) {
+    await wait(ms); if (grant !== g || mine !== looks) return
+    let v; try { v = await inside(g.tab, 'look', { salt: g.salt, marks: g.marks }) } catch { return }
+    if (grant !== g || mine !== looks || v.origin !== g.origin) return
+    if (JSON.stringify(v.marks) !== JSON.stringify(marks)) { marks = v.marks; say({ op: 'moved', grant: g.id, tab: g.tab, origin: v.origin, marks }) }
+    if (!v.why) return
+  }
+}
 async function checked() {
   const g = grant, mine = ++looks; if (!g) return
   const now = await settled(g); if (grant !== g || mine !== looks) return
-  if (now === 'closed' || now === 'elsewhere') return end(now)
+  if (['closed', 'elsewhere', 'lost'].includes(now)) return end(now)
   if (now) return
-  let v; try { v = await inside(g.tab, 'look', { salt: g.salt }) } catch { return }   // the next reading looks again before it says anything
+  let v; try { v = await inside(g.tab, 'look', { salt: g.salt, marks: g.marks }) } catch { return }   // the next reading looks again before it says anything
   if (grant !== g || mine !== looks) return
   if (v.origin !== g.origin) return end('elsewhere')
   say({ op: 'moved', grant: g.id, tab: g.tab, origin: v.origin, marks: v.marks })
+  if (v.why) later(g, mine, v.marks)
 }
 async function answer(m) {
   const g = grant, back = v => { if (host && (v.over || grant === g)) { let a = { ...v, op: 'answer', re: m.n, grant: g.id }; if (new TextEncoder().encode(JSON.stringify(a)).length > MOST) a = { op: 'answer', re: m.n, grant: g.id, big: true }; say(a) } }
   if (Date.now() >= g.until || performance.now() >= g.end) { back({ over: true }); return end('over') }
   if (m.tab !== g.tab || m.origin !== g.origin || m.op === 'act' && !(g.access === 'fill' || g.access === 'open' && ['open', 'back', 'read', 'describe', 'form'].includes(m.act))) return back({ over: true })
   let now = await settled(g); if (grant !== g) return
-  if (now === 'closed' || now === 'elsewhere') return end(now)
+  if (['closed', 'elsewhere', 'lost'].includes(now)) return end(now)
   if (now) return back({ failed: 'The page is still loading.' })
-  const given = { origin: g.origin, marks: m.marks, salt: g.salt, op: m.act, ref: m.ref, value: m.value, expect: m.expect, ...m.act === 'open' && { url: text(m.url, 8000) } }
+  if (m.marks) g.marks = m.marks
+  const given = { origin: g.origin, grant: g.id, marks: m.marks, salt: g.salt, op: m.act, ref: m.ref, value: m.value, expect: m.expect, ...m.act === 'open' && { url: text(m.url, 8000) } }
   let v
   try {
     if (m.op === 'read') v = await inside(g.tab, 'read', given)
     else if (m.act === 'open' || m.act === 'back') {
-      v = await inside(g.tab, 'may', given)   // the same looks as before any other step
+      v = await inside(g.tab, 'may', given); if (grant !== g) return   // the same looks as before any other step
       if (v.ok && m.act === 'open') { if (site(m.url) !== g.origin) v = { blocked: text(m.url, 200) }; else { await chrome.tabs.update(g.tab, { url: m.url }); v = { ok: true } } }
       else if (v.ok) v = await chrome.tabs.goBack(g.tab).then(() => ({ ok: true, can: true }), () => ({ ok: true, can: false }))
     } else v = await inside(g.tab, 'act', given)
@@ -128,16 +143,23 @@ async function answer(m) {
   if (grant !== g) return
   if (m.op === 'act' && ['open', 'back', 'click', 'enter', 'fill'].includes(m.act) && v.ok) {   // what it led to: still this site, still this account
     await wait(m.act === 'fill' ? 50 : 300); now = await settled(g); if (grant !== g) return
-    if (now === 'closed' || now === 'elsewhere') return end(now)
-    try { v = { ...v, ...await inside(g.tab, 'look', { salt: g.salt }) } } catch { delete v.marks }
+    if (['closed', 'elsewhere', 'lost'].includes(now)) return end(now)
+    const look = () => inside(g.tab, 'look', { salt: g.salt, marks: g.marks })
+    try { v = { ...v, ...await look().catch(async () => { await wait(500); const at = await settled(g); if (at) throw new Error(at); return look() }) } } catch { v = { lost: true } }   // the browser shows that it could not load the page: there is nothing to look at
+    if (grant !== g) return
   }
   if (v.elsewhere) return end('elsewhere')
   let t; try { t = await chrome.tabs.get(g.tab) } catch { return end('closed') }
+  delete v.why
+  if (v.account && v.account !== 'other') later(g, looks, v.marks)
+  if (v.private || v.account) return back({ ...v, at: g.origin + '/' })   // nothing of the page, so not its name or its whole address either
   back({ ...v, at: text(t.url, 4000), title: text(t.title, 300) })
 }
 
 // ---- what happens to the shared tab. For all others nothing is looked at
-chrome.tabs.onUpdated.addListener((id, change) => { if (grant?.tab === id && (change.status || change.url)) { mark(); checked() } })
+chrome.tabs.onUpdated.addListener((id, change, tab) => { if (grant?.tab !== id || !(change.status || change.url)) return
+  if (change.status === 'loading') grant.aim = site(change.url ?? tab?.url ?? '') === grant.origin   // where it goes to can be seen only for this site. If the tab cannot be seen any more after that, the page did not load, or the shop sent it on
+  mark(); checked() })
 chrome.tabs.onRemoved.addListener(id => { if (grant?.tab === id) end('closed') })
 chrome.tabs.onReplaced.addListener((now, before) => { if (grant?.tab === before) end('closed') })
 

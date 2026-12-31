@@ -50,7 +50,29 @@ const shown = e => (drawn(e) || faces(e).length > 0) && placed(e)
 const holds = e => shown(e) || !sized(e) && drawn(e) && placed(e, true)
 // What stands inside a part as a person sees it: a slot of a web component shows what was put into it, and only else what it holds itself.
 const inside = n => n.localName === 'slot' && n.assignedNodes().length ? n.assignedNodes() : (n.shadowRoot || n).childNodes
-const said = e => !e.shadowRoot && e.localName !== 'slot' && !e.querySelector?.('slot') ? e.innerText : [...inside(e)].map(c => c.nodeType === 3 ? c.data : c.nodeType !== 1 || ['script', 'style', 'template'].includes(c.localName) || getComputedStyle(c).display !== 'contents' && !drawn(c) ? '' : said(c) ?? c.textContent).join(' ')
+const said = e => !e.shadowRoot && e.localName !== 'slot' && !e.querySelector?.('slot') ? small(e) ? shows(e) : e.innerText : [...inside(e)].map(c => c.nodeType === 3 ? c.data : c.nodeType !== 1 || ['script', 'style', 'template'].includes(c.localName) || getComputedStyle(c).display !== 'contents' && !drawn(c) ? '' : said(c) ?? c.textContent).join(' ')
+// A small figure that is raised or lowered beside another one is no more of its digits: $39<sup>99</sup> is 39.99, 10<sup>3</sup> is 10^3, 1<sup>1</sup>/<sub>2</sub> is 1 1/2, and 120<sup>3</sup> metres have a note.
+// How it is written in plain text after `before`, or null if it is nothing of the kind. Only signs that stay apart when a text is brought into one form (NFKC makes ³ a 3).
+const SMALL = 'sup,sub,small,span,b,strong,i,em,font,div,p,bdi,a', COIN = '[$€£¥₹₽₩₺₫฿₴₦]|\\b(?:USD|EUR|GBP|CHF|CAD|AUD|NZD|SEK|NOK|DKK|PLN|CZK|INR|JPY|kr|zł|Kč|Fr)\\b\\.?'
+const PRICED = new RegExp(`(?:${COIN})\\s*\\d[\\d.,'’\\u00a0\\u202f ]*$`, 'i'), COINED = new RegExp(`^\\s*(?:${COIN})`, 'i')
+function raised(e, before) {
+  if (!/\d\s*$/.test(before) || !e.matches(SMALL)) return null
+  before = before.replace(/\s+/g, ' ')
+  let t = e.textContent.trim(); if (!/^(?:[-−–+]?\d[\d., ]{0,7}|[a-z*†‡])$/.test(t) || !/\d/.test(t) && !/^su[pb]$/.test(e.localName)) return null
+  let s = getComputedStyle(e), p = e.parentElement, small = parseFloat(s.fontSize) <= .85 * parseFloat(getComputedStyle(p).fontSize), up_ = e.localName === 'sup' || /^(?:super|top|text-top)$/.test(s.verticalAlign) || parseFloat(s.verticalAlign) > 0 || parseFloat(s.top) < 0 && s.position === 'relative', low = e.localName === 'sub' || s.verticalAlign === 'sub'
+  if (!small && !up_ && !low || e.querySelector('sup,sub,small')) return null
+  let after = '', x = e; for (let n = 0; n < 3 && !after.trim() && x; n++) { while (x && !x.nextSibling && x.parentElement && /^(?:inline|contents|flex|inline-flex|block)/.test(getComputedStyle(x.parentElement).display) && x.parentElement.textContent.length < 60) x = x.parentElement; x = x?.nextSibling; after += x?.textContent.slice(0, 20) ?? '' }
+  let digits = before.match(/[\d.,'’\u00a0\u202f ]*\d\s*$/)[0].trim(), note = !!e.querySelector('a') || e.localName === 'a' || !!e.closest('a[href^="#"]')
+  if (/^\d\d$/.test(t) && !low && !note && (PRICED.test(before) || COINED.test(after)) && !/[.,]\d{1,2}$/.test(digits)) return (/^(?:de|fr|es|it|nl|pt|pl|cs|sk|da|sv|no|nb|nn|fi|tr|ru|uk|ro|hu|bg|el|hr|sl|lt|lv|et|id)\b/i.test(document.documentElement.lang) || !PRICED.test(before) || /\.\d{3}$/.test(digits) ? ',' : '.') + t
+  if (!up_ && !low) return / $/.test(before) ? null : ' ' + t
+  if (low) return '_' + t
+  if (/^\s*[/⁄]/.test(after) && /^\d+$/.test(t)) return ' ' + t   // the upper half of a fraction
+  let power = !note && (/^[-−–+a-z]/.test(t) || /(?:^|[^\d.,])(?:10|2|e)$/.test(before) || /[×x*·^=]\s*[\d.,]+$/.test(before) || !/^\s*\p{L}{2}/u.test(after) && !PRICED.test(before) && !COINED.test(after))
+  return power && !/[*†‡]/.test(t) ? '^' + t.replace(/[−–]/, '-') : ` [${t}]`
+}
+const small = e => { let t = e.innerText ?? ''; return t.length < 2000 && /\d/.test(t) && !!e.querySelector?.('sup,sub,small,span,b,strong,i,em,font,div,p') && splits(e) }
+// Whether such a figure stands somewhere in e: then its words are put together one by one.
+function splits(e) { let before = '', hit = false; const go = n => { for (let c of n.childNodes) { if (hit) return; if (c.nodeType === 3) before = (before + c.data).slice(-40); else if (c.nodeType === 1) { if (raised(c, before) !== null) { hit = true; return } go(c) } } }; go(e); return hit }
 // What the browser skips because it is far away (content-visibility: auto) has no innerText: a label would not name its field as private, and a text box would seem
 // empty. While the page is looked at, all of it is laid out; then every such part is set back as it was. The same holds for what faded in when it was scrolled to
 // and has faded out again (reveal): it is looked at as it was seen there.
@@ -91,7 +113,7 @@ function shows(e, aside = []) {
   let out = drawing(e, '::before')
   for (let c of inside(e)) {
     if (c.nodeType === 3) out += c.data
-    else if (c.nodeType === 1 && !['script', 'style', 'template', 'noscript', 'svg'].includes(c.localName)) { let t = shows(c, aside); out += c.localName === 'br' ? ' ' : /^(inline|contents)$/.test(getComputedStyle(c).display) ? t : ` ${t} ` }
+    else if (c.nodeType === 1 && !['script', 'style', 'template', 'noscript', 'svg'].includes(c.localName)) { let r = raised(c, out); if (r !== null && !veiled(c)) { out = out.trimEnd() + r; continue } let t = shows(c, aside); out += c.localName === 'br' ? ' ' : /^(inline|contents)$/.test(getComputedStyle(c).display) ? t : ` ${t} ` }
     else if (c.localName === 'svg') { for (let t of c.querySelectorAll('text')) out += ` ${t.textContent} `; for (let t of c.querySelectorAll('title,desc')) aside.push(squash(t.textContent)) }
   }
   return out + drawing(e, '::after')
@@ -118,7 +140,7 @@ const WRITES = 'input:not([type="hidden" i]):not([type="checkbox" i]):not([type=
 const MILD = /discount|promo|coupon|voucher|gift|referral|referr|invit|affiliate|offer|campaign|zip|postal|post.?code|pin.?code|country|area|region|product|article|item|sku|\bean\b|\bqr\b|bar.?code|store|branch|language|currency|dial|colou?r|tracking|delivery|shipping|error|status|gutschein|rabatt|aktion|\bplz\b|postleitzahl|länder|vorwahl|artikel|filial|réduction|postal|pays|descuento|cup[oó]n|sconto|desconto|cupom|korting|kortings|rabat|промо|купон|индекс|郵便|邮编|郵遞|优惠|優惠|折扣|クーポン|우편|쿠폰|할인|quellcode|source|class|course|member|loyalty|booking|reservation/i
 const DIGITS = /\b\d\s*-?\s*(?:digits?|numbers?|characters?)\b|\bdigits?\b|\b\d\s*-?\s*(?:stellig|ziffern|chiffres|d[ií]gitos|cifre|cijfers|siffror|sifre|cyfr|číslic|číslice|цифр|ψηφ)|[0-9０-９]\s*(?:位|桁|자리)|\bziffern\b|\bchiffres\b/i
 const CODE = /(?:^|[^\p{L}])(?:code|kode|kod|kód|codice|c[oó]digo|codigo|koodi|код\p{L}{0,2}|κωδικ\p{L}*|otp|mfa|2fa)(?![\p{L}])|(?:^|[a-z])Code(?![a-z])|(?:sms|einmal|zugangs|login|bestätigungs|prüf).?code|コード|代码|代碼|코드/iu
-const UNTIL = /\bmm\s*[/\-. |]\s*(?:yy|jj|aa|гг|rr|åå)|\bexpir(?:y|es|ation|ed)?\b|\bexp\.?\s*(?:date|month|year|mm)\b|good.?thr|valid.?(?:thr|until|to\b)|ablaufdatum|g[üu]ltig bis|date d.?expiration|caducidad|vencimiento|scadenza|validade|vervaldatum|udløb|utgångsdatum|срок действия|有効期限|有效期|유효기간/i
+const UNTIL = /(?<!(?:\b(?:d{1,2}|t{1,2}|j{1,4}|y{2,4}|a{2,4})|\d)\s*[/\-. |]\s*)\bmm\s*[/\-. |]\s*(?:yy|jj|aa|гг|rr|åå)|\bexpir(?:y|es|ation|ed)?\b|\bexp\.?\s*(?:date|month|year|mm)\b|good.?thr|valid.?(?:thr|until|to\b)|ablaufdatum|g[üu]ltig bis|date d.?expiration|caducidad|vencimiento|scadenza|validade|vervaldatum|udløb|utgångsdatum|срок действия|有効期限|有效期|유효기간/i
 const HOLDER = /name.{0,20}\bon (?:the |your )?card|card.?holder|name of (?:the )?card|karteninhaber|name auf der karte|titulaire de la carte|nom sur la carte|titular de la tarjeta|nombre en la tarjeta|titolare della carta|intestatario|titular do cart|nome no cart|kaarthouder|kortinnehav|kortholder|posiadacz|держател|カード名義|持卡人/i
 const BOX = /^\W*(?:please enter |enter )?(?:the )?(?:verification |security |one.?time |otp |pin )?(?:digit|character|code|otp|pin|box|ziffer|stelle|chiffre|d[ií]gito|cifra|cijfer|цифра)\W*(?:no\.?\s*|character |digit |code )?\d{1,2}\b/i
 // Words beside a field that has no name of its own: what stands just before it.
@@ -164,11 +186,12 @@ function rich(e) {
 }
 const valueOf = e => e.type === 'checkbox' || e.type === 'radio' ? (e.checked ? 'on' : 'off') : e.localName === 'select' ? squash(e.selectedOptions[0]?.text) : squash(whole(e), 20000)
 const refOf = e => { let n = S.ids.get(e); if (!n) { n = ++S.n; S.ids.set(e, n); S.refs.set(n, new WeakRef(e)) } return n }
+const OPTIONS = 1000   // of one list: all countries, years, stations of a line
 function describe(e) {
   let kind = kindOf(e), d = { kind, label: labelOf(e) }, form = e.form || e.closest('form')
   if (kind === 'link') { d.href = e.href; return d }
   if (kind === 'text field' || kind === 'list' || kind === 'tick box') { d.secret = secretField(e); d.value = d.secret ? (valueOf(e) ? '[hidden]' : '') : valueOf(e); if (kind === 'text field' && !d.secret) { if (whole(e).length > MOST) d.long = true; if (rich(e)) d.rich = true } }
-  if (kind === 'list') d.options = [...e.options].slice(0, 80).map(o => squash(o.text, 80))
+  if (kind === 'list') d.options = [...e.options].slice(0, OPTIONS).map(o => squash(o.text, 80))
   if (kind === 'button' && e.getAttribute('role') === 'combobox') { let now = squash(said(e)); if (now && now !== d.label) d.value = now }   // a drop-down of the page's own making: what is chosen in it
   if (form) {
     d.submit = kind !== 'button' || (e.localName === 'input' ? ['submit', 'image'].includes(e.type) : e.localName === 'button' && e.type === 'submit')
@@ -211,12 +234,20 @@ function conditions() {
   for (let e of [...document.querySelectorAll('[itemprop~="itemCondition"]')].slice(0, 60)) { let n = e.closest('[itemtype*="schema.org/Product"]')?.querySelector('[itemprop~="name"]'); add(n?.getAttribute('content') || n?.textContent, e.getAttribute('href') || e.getAttribute('content') || e.textContent) }
   return out
 }
+// Whether the page asks here and now whether a person is there. Many pages only carry the sign of such a service in a corner, or a check that nobody sees: that asks nothing.
+function asksWho() {
+  const quiet = e => /invisible/i.test(e.dataset?.size || '') || !!e.closest('.grecaptcha-badge')
+  const big = f => { let r = f.getBoundingClientRect(); return r.width >= 100 && r.height >= 40 && shown(f) }
+  let asks = f => /recaptcha|hcaptcha|turnstile|challenges\.cloudflare|arkoselabs|captcha/i.test(f.src) && !/[?&#]size=invisible/i.test(f.src) && !quiet(f) && big(f)
+  const find = root => { for (let e of root.querySelectorAll('*')) { if (e.localName === 'iframe' && asks(e)) return true; if (e.matches('.g-recaptcha,.h-captcha,.cf-turnstile') && !['button', 'input'].includes(e.localName) && !quiet(e) && e.dataset.appearance !== 'interaction-only' && e.checkVisibility({ visibilityProperty: true })) return true; if (e.shadowRoot && find(e.shadowRoot)) return true } return false }
+  return find(document)
+}
 function read() {
-  let edge = [], within = false, out = [], frames = new Set(), gate = false, links = []
+  let edge = [], within = false, out = [], frames = new Set(), links = []
   const walk = n => {
     if (n.nodeType === 3) { let t = n.data.replace(/\s+/g, ' '), p = n.assignedSlot || n.parentElement || n.parentNode.host; if (!t.trim()) { if (t && !/\s$/.test(out.at(-1) ?? ' ')) out.push(' ') } else if (!(p && parseFloat(getComputedStyle(p).fontSize) < 5)) out.push(t); return }   // too small to be seen
     if (n.nodeType !== 1 || ['script', 'style', 'noscript', 'template', 'svg', 'head', 'canvas'].includes(n.localName)) return
-    if (n.localName === 'iframe') { let h = ''; try { h = new URL(n.src).host } catch { } if (/recaptcha|hcaptcha|turnstile|challenges\.cloudflare|arkoselabs|captcha/i.test(n.src)) gate = true; if (h && sized(n) && shown(n)) frames.add(h); return }
+    if (n.localName === 'iframe') { let h = ''; try { h = new URL(n.src).host } catch { } if (h && sized(n) && shown(n)) frames.add(h); return }
     if (getComputedStyle(n).display !== 'contents' && !holds(n)) return
     let k = kindOf(n), around = k && wraps(n, k)
     if (k && !around && getComputedStyle(n).display !== 'contents' && !shown(n)) return
@@ -224,9 +255,10 @@ function read() {
     if (k && !(around && n === document.body)) {
       let d = describe(n), r = refOf(n); if (!d.label && k === 'button' && !sized(n) && !around) return
       if (k === 'link' && d.label && (links.length < 600 || links.length < 900 && ONWARD.test(d.label))) links.push([d.label, d.href])
-      out.push(` [${r} ${k} "${d.label}"` + (d.secret ? ', private: only the owner fills it' : k === 'text field' ? held(whole(n)) : d.value ? ` = "${d.value.slice(0, 200).toWellFormed()}"` : '') + (k === 'list' ? ' options: ' + d.options.slice(0, 25).join(' | ') : '') + (d.off ? ', switched off' : '') + '] ')
+      out.push(` [${r} ${k} "${d.label}"` + (d.secret ? ', private: only the owner fills it' : k === 'text field' ? held(whole(n)) : d.value ? ` = "${d.value.slice(0, 200).toWellFormed()}"` : '') + (k === 'list' ? ' options: ' + d.options.slice(0, 25).join(' | ') + (n.options.length > 25 ? ` | and ${n.options.length - 25} more` : '') : '') + (d.off ? ', switched off' : '') + '] ')
     }
     if (k && !around) return
+    if (!k) { let was = out.slice(-6).join('').slice(-40), r = /\n\s*$/.test(was) && !/flex/.test(getComputedStyle(n.parentElement || n).display) ? null : raised(n, was); if (r !== null && shown(n)) { while (out.length && !out.at(-1).trim()) out.pop(); if (out.length) out[out.length - 1] = out.at(-1).trimEnd(); out.push(r); return } }
     let from = !within && edged(n) ? out.length : -1, block = !/^(inline|contents)/.test(getComputedStyle(n).display)
     if (block) out.push('\n'); if (/^h[1-6]$/.test(n.localName)) out.push('# '); else if (n.localName === 'li') out.push('- '); else if (n.localName === 'img' && n.alt) out.push(`[picture: ${squash(n.alt)}]`)
     if (from >= 0) within = true
@@ -235,7 +267,7 @@ function read() {
   }
   if (document.body) walk(document.body)
   const lines = parts => parts.join('').replace(/[ \t]*\n[ \t]*/g, '\n').replace(/\n{2,}/g, '\n').replace(/\u2028/g, '\n').trim().toWellFormed()
-  return { text: lines(out), edge: lines(edge), offers: conditions(), frames: [...frames], links, gate: gate || !!document.querySelector('.g-recaptcha,.h-captcha,.cf-turnstile') }
+  return { text: lines(out), edge: lines(edge), offers: conditions(), frames: [...frames], links, gate: asksWho() }
 }
 const found = r => { let e = S.refs.get(r)?.deref(); return e?.isConnected && shown(e) ? e : null }
 // Many pages let a part fade in only once it has been scrolled to, and some let it fade out again when it is left. If something waits like that outside what is
@@ -359,7 +391,7 @@ function form() {
     if (kind === 'button') { if (d.submit || !f && !d.off) sends.push({ ref: refOf(e), of, label: d.label.slice(0, 160), to: d.to || '', off: !!d.off, form: !!d.submit, names: (n => [n.seen, ...n.others].filter(Boolean))(namesOf(e)), gives: d.submit ? givesOf(e, f) : [], get: !!f && (e.getAttribute('formmethod') || f.method) === 'get' }); continue }
     if (d.off) continue
     let q = { ref: refOf(e), of, under: above && (!f || f.contains(above)) ? squash(said(above), 120) : '', kind, label: d.label.slice(0, 200), type: e.localName === 'textarea' ? 'long' : e.type || '', auto: e.autocomplete || '', group: group(e), required: !!e.required || e.getAttribute('aria-required') === 'true' || /\*\s*$|\((?:required|pflichtfeld)\)/i.test(caption(e.labels?.[0])), secret: !!d.secret, value: (d.value || '').slice(0, 6000).toWellFormed(), hint: squash([e.placeholder, told(e)].filter(Boolean).join(' '), 200), wrong: wrong(e), max: e.maxLength > 0 ? e.maxLength : 0, low: e.min || '', high: e.max || '', long: !!d.long, rich: !!d.rich }
-    if (kind === 'list') { q.options = d.options; if (e.options[0] && !e.options[0].value) q.empty = d.options[0] }
+    if (kind === 'list') { q.options = d.options; if (e.options.length > OPTIONS) { q.more = true; if (q.value && !q.options.includes(q.value)) q.options = [...q.options, q.value] }; if (e.options[0] && !e.options[0].value) q.empty = d.options[0] }
     if (e.type === 'radio') {
       let key = e.name || q.group, g = groups.get(key), o = { ref: q.ref, label: q.label, on: e.checked }
       if (g) { g.options.push(o.label); g.refs.push(o.ref); g.required ||= q.required; g.wrong ||= q.wrong; if (o.on) g.value = o.label; continue }
@@ -368,7 +400,7 @@ function form() {
     out.push(q)
   }
   let alerts = [...document.querySelectorAll('[role="alert"],[aria-live="assertive"]')].filter(shown).map(e => squash(said(e), 300)).filter(Boolean).slice(0, 5)
-  return { questions: out.slice(0, 150), sends: sends.slice(0, 60), alerts, more: out.length > 150 || all.length > 1200, gate: !!document.querySelector('.g-recaptcha,.h-captcha,.cf-turnstile'), born: performance.timeOrigin, at: location.href }
+  return { questions: out.slice(0, 150), sends: sends.slice(0, 60), alerts, more: out.length > 150 || all.length > 1200, gate: asksWho(), born: performance.timeOrigin, at: location.href }
 }
 if (op === 'private') return { private: laidOut(privacy) }
 if (op === 'form') return laidOut(form)
@@ -391,6 +423,7 @@ e.scrollIntoView({ block: 'center' }); let mark = faces(e)[0] || e, old = mark.s
 if (!same()) return { changed: true }
 e.scrollIntoView({ block: 'center' })   // looking at the page laid out all of it, which can have moved what is shown
 if (covered(e)) return { covered: true }
+if (S.halt?.()) return { over: true }
 if (op === 'click') {
   if (leads) { if (!same()) return { changed: true }; let no = barred(); if (no) return no; leadOn(e); return { ok: true } }
   if (S.may && kindOf(e) === 'link') { let to = e.href, no = barred(); if (no) return no; location.assign(to); return { ok: true } }   // its address as it was looked at, and nothing that the page does with the click
