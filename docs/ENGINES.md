@@ -197,14 +197,19 @@ DENBOX AI comes with a model of its own (Qwen3 4B, in the extended edition Qwen3
 
 Tried on 31 December 2026 on GitHub's Windows machine (an AMD EPYC with 2 cores and 4 threads, 16 GB, no graphics card), by an ordinary user without a network (`engines/second.ps1`): the real engine beside another one, each in its container, Stop, making room, and going back after a damaged update. With the true Qwen3 4B Q4_K_M and decisions of `brain.py` on made-up events:
 
-| | |
-|---|---|
-| Start | 3.0 s; the file may still have been in the memory of Windows |
-| First decision after a start | 40.8 s with the start. 1,344 tokens are read, 42 a second |
-| Later decisions, the middle one of five | 9.9 s. 192 tokens are read again, 39 a second, and 21 written, 8 a second |
-| Memory | 2.2 GB less were free; 3.0 GB are counted |
-| The smallest model of a person, Qwen3 0.6B | 44.5 tokens a second alone, 44.1 with the engine at rest beside it, 27.8 while it decides |
-| A decision while that model writes | 12.7 s |
+| | First run | Second run, the same day, another machine under the same name (its processor was not noted) |
+|---|---|---|
+| Loading for the first decision; the file may still have been in the memory of Windows | 3.0 s | 3.4 s |
+| First decision after a start, with it | 40.8 s; 1,344 tokens are read, 42 a second | 22.0 s; 85 a second |
+| Later decisions, the middle one of five | 9.9 s; 192 tokens are read again, 39 a second, and 21 written, 8 a second | 5.7 s; 75 and 12 a second |
+| Memory | 2.2 GB less were free; 3.0 GB are counted | 2.1 GB; 3.0 GB |
+| The smallest model of a person, Qwen3 0.6B | 44.5 tokens a second alone, 44.1 with the engine at rest beside it, 27.8 while it decides | 56.5, 56.4 and 33.2 |
+| A decision while that model writes | 12.7 s | 8.2 s |
+| The person asks for something in the middle of a decision: until the engine is quiet | not tried | 0.7 s; 0.9 s in the first one after a start |
+
+The two runs differ by nearly half, on machines that GitHub gives the same name. That is why the limits are not written down anywhere but measured on each PC: in the second run a first decision got 60 seconds, a later one 25, one event 93, and a new start of the app still knew it.
+
+An answer of the person's model would come at about 60 % of its speed beside a decision, so a decision gives way to it. That is what the lower priority of the built-in engine is worth: in a run before, where both had the same one, it was a third (34.8 and 12.1 tokens a second). It is one kind of machine, and two runs. Not tried: a PC of a person, one with a graphics card, a larger model of the person beside it, and the installer with the true file, which `installer/check.ps1` does.
 
 ### For what it is asked, and how often
 
@@ -223,8 +228,6 @@ Whether it is asked at all is decided by rules, without a model. In the Mac app,
 
 In the Mac app of 31 December 2026 only the last two can happen so far, because the parts that would report the others are not joined.
 
-How often that is on an ordinary day is **an estimate, nobody has counted it**: on most days never. After an installation or an update there is one decision as a trial. `errors` can come at most once an hour for one kind of error, with six decisions at most; on a PC like the one measured below that is one and a half minutes in the background. Once tasks report their steps, it would be a few events on a day with tasks.
+How often that is on an ordinary day is **an estimate, nobody has counted it**: on most days never. After an installation or an update there is one decision as a trial. `errors` can come at most once an hour for one kind of error, with six decisions at most; on a PC like the ones measured above that is one to one and a half minutes in the background. Once tasks report their steps, it would be a few events on a day with tasks.
 
 **On Windows nothing asks it yet.** The rules and the repairs are not in this app. What is here, the engine, its limits, the way it yields and the words on the page, was tried by tests and by `engines/second.ps1`.
-
-So on such a PC a first decision fits into 60 seconds, a later one into 30 and none into 10, and an answer of the person's model comes at about 60 % of its speed meanwhile. That is what the lower priority of the built-in engine is worth: in a run before, where both had the same one, it was a third (34.8 and 12.1 tokens a second). It is one kind of machine, and one run of each. Not tried: a PC of a person, one with a graphics card, a larger model of the person beside it, and the installer with the true file, which `installer/check.ps1` does.

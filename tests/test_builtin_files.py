@@ -49,7 +49,7 @@ class Files(unittest.TestCase):
         """As installer/trial.ps1 makes it, only smaller: it goes the whole way of a real one, says what the manifest says, and cannot be made smaller."""
         at = self.root / 'engine/manifest.json'; at.write_text((ROOT / 'engine/manifest.json').read_text('utf-8'), 'utf-8'); size = (5 << 20) + 7
         with unittest.mock.patch.dict(E, inside=INSIDE):
-            B['stand_in'](self.cache, size, at); m = json.loads(at.read_text('utf-8')); x, = m['models']; file = self.cache / x['file']; raw = file.read_bytes()
+            B['stand_in'](self.cache, size, at); m = json.loads(at.read_text('utf-8')); x = m['models'][0]; file = self.cache / x['file']; raw = file.read_bytes()
             self.assertEqual((len(raw), x['bytes'], x['sha256'], x['quantization'], x['context']), (size, size, hashlib.sha256(raw).hexdigest(), 'Q4_K_M', 40960)); self.assertGreater(len(zlib.compress(raw, 9)), size)
             self.assertEqual(self.put('standard'), []); self.assertEqual(E['check'](self.app)['kind'], 'ok')
             with self.assertRaisesRegex(SystemExit, 'no room'): B['stand_in'](self.cache, 100, at)

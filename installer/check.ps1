@@ -35,11 +35,14 @@ Add-Type 'using System; using System.Collections.Generic; using System.Runtime.I
 # How little room was left on the disk while something ran.
 Add-Type 'using System.IO; using System.Threading; public static class Disk {
   static long low; static Timer timer; static long Free() { return new DriveInfo("C").AvailableFreeSpace; }
-  public static long Begin() { low = Free(); timer = new Timer(x => { long f = Free(); if (f < low) low = f; }, null, 0, 50); return low; }
-  public static long End() { timer.Dispose(); long f = Free(); return f < low ? f : low; } }'
+  public static string Begin() { low = Free(); timer = new Timer(x => { long f = Free(); if (f < low) low = f; }, null, 0, 50); return low.ToString(); }
+  public static string End() { timer.Dispose(); long f = Free(); return (f < low ? f : low).ToString(); } }'   # words, because PowerShell stumbled over a number from here
 function Measure-It($name, $what) {
-  $free = [Disk]::Begin(); $watch = [Diagnostics.Stopwatch]::StartNew(); try { . $what } finally { $seconds = [math]::Round($watch.Elapsed.TotalSeconds, 1); $low = [Disk]::End() }
+  $free = [long][Disk]::Begin(); $watch = [Diagnostics.Stopwatch]::StartNew(); $wrong = $null
+  try { . $what } catch { $wrong = $_ }
+  $seconds = [math]::Round($watch.Elapsed.TotalSeconds, 1); $low = [long][Disk]::End()
   Write-Host "  info  ${name}: $seconds s, $($free - $low) bytes more in use at most, $($free - [IO.DriveInfo]::new('C').AvailableFreeSpace) afterwards"
+  if ($wrong) { throw $wrong }
 }
 function Screen($name) {
   $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $image = New-Object Drawing.Bitmap $b.Width, $b.Height
@@ -67,15 +70,15 @@ function Start-AsThem($program, $arguments = '') {
 }
 function Install($file, $name) { Measure-It $name { $null = Invoke-AsThem $file "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=`"$place\logs\$name.txt`"" 10 }; Is ($theirs.ExitCode -eq 0) $name $theirs.ExitCode }
 function Theirs { @(Get-CimInstance Win32_Process | Where-Object { "$($_.ExecutablePath)".StartsWith("$folder\", 'OrdinalIgnoreCase') -or "$($_.CommandLine)".Contains("$data\webview") }) }
-function Starts { if (Test-Path "$data\host.log") { @((Get-Content "$data\host.log") -match 'page has the chats').Count } else { 0 } }
+function Starts { if (Test-Path "$data\host.log") { @(@(Get-Content "$data\host.log") -match 'page has the chats').Count } else { 0 } }   # the inner @: one line alone would give yes or no, and that counts as one
 function Wait-Open($before, $name) {
-  Is (Wait-For { (Starts) -gt $before } 90) "$name opens and has the chats" $(if (Test-Path "$data\host.log") { (Get-Content "$data\host.log")[-1] })
+  Is (Wait-For { (Starts) -gt $before } 90) "$name opens and has the chats" $(if (Test-Path "$data\host.log") { @(Get-Content "$data\host.log")[-1] })
   $script:window = [Win]::Find('DENBOX AI', ''); Start-Sleep 1; Screen $name
 }
 function Close-It($name) {
   $null = [Win]::PostMessageW([Win]::Find('DENBOX AI', ''), 0x10, [IntPtr]::Zero, [IntPtr]::Zero)
   Is (Wait-For { !(Theirs) } 30) "$name closes and leaves no program" ((Theirs).Name -join ', ')
-  Is ((Get-Content "$data\host.log")[-1] -match '  end$') 'in order' (Get-Content "$data\host.log")[-1]
+  Is (@(Get-Content "$data\host.log")[-1] -match '  end$') 'in order' @(Get-Content "$data\host.log")[-1]
 }
 function Draft { "$(& $py -X utf8 -B -c "import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute('select draft from rooms').fetchall())" "$data\data\history.db")" }
 function Compare-List($where, $name) { $watch = [Diagnostics.Stopwatch]::StartNew(); $said = (& $py -X utf8 -B "$root\tools\package.py" verify $where) -join '; '; Is (!$LASTEXITCODE) "${name}: the files are those of SHA256SUMS.txt" "$said  $([math]::Round($watch.Elapsed.TotalSeconds, 1)) s" }

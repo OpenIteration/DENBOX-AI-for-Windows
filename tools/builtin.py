@@ -129,7 +129,7 @@ def stand_in(folder, size, manifest_file):
         if left < 0: raise SystemExit('A file of this size has no room for what it says about itself')
         while part: f.write(part); sha.update(part); part = os.urandom(min(E['PIECE'], left)); left -= len(part)
     f = dict(bytes=size, sha256=sha.hexdigest()); x.update(f, file=name, name='A made-up model', get=['https://example.org/' + name], changes=[], adapter=None, source=x['source'] | f | dict(file=name), **E['inside'](folder / name))
-    m.update(engine='made-up-full-size', models=[x], editions=dict(standard=[x['level']], extended=[x['level']])); manifest_file.write_text(json.dumps(E['read'](json.dumps(m)), indent=1) + '\n', 'utf-8', newline='\n')
+    m['engine'] = 'made-up-full-size'; manifest_file.write_text(json.dumps(E['read'](json.dumps(m)), indent=1) + '\n', 'utf-8', newline='\n')
 
 
 def made_up(to, number):
