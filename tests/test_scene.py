@@ -54,7 +54,7 @@ class WithoutTheStore(unittest.TestCase):
 
     def test_graphics_are_not_switched_off(self):
         """WebGL2 is on in WebView2 unless a switch takes it away, and a lost graphics process is no reason to load the page again."""
-        host = '\n'.join(f.read_text('utf-8') for f in (ROOT / 'host').glob('*.cs'))
+        host = '\n'.join(f.read_text('utf-8') for f in (ROOT / 'host').glob('*.cs') if f.name != 'PagesWindow.cs')   # that one shows pages of the web, not this app
         for switch in ('AdditionalBrowserArguments', 'disable-gpu', 'disable-webgl', 'disable-3d-apis', 'swiftshader'): self.assertNotIn(switch, host)
         self.assertIn('ProcessFailedKind.GpuProcessExited) GraphicsLost();', host)
         self.assertNotIn('Reload', host[host.index('void GraphicsLost()'):host.index('void NewChat()')])

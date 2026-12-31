@@ -216,17 +216,20 @@ static partial class Checks {
     finally { try { using var p = Process.GetProcessById(chosen.Process); p.Kill(); } catch (ArgumentException) { } }   // the one that this test has opened
   }
 
-  /// The button and the panel in the real window, with the real service, which has no model here.
+  /// Sends a message as the person does: into the message box, and Enter.
+  internal static string Message(string text) => $"q.value={JsonSerializer.Serialize(text)};q.dispatchEvent(new Event('input'));q.dispatchEvent(new KeyboardEvent('keydown',{{key:'Enter',bubbles:true}}))";
+
+  /// A task from a message, and its panel in the real window, with the real service, which has no model here.
   static async Task Panel(MainWindow window, List<string> refused) {
     if (!await Loaded(window)) return;
     Task<string> Run(string script) => window.View.CoreWebView2.ExecuteScriptAsync(script);
     async Task Comes(string script, string name) => Is(await Until(async () => await Run(script) == "true"), name, await Run("comppanel.innerText.slice(0,600)"));
-    await Comes("compuse.checkVisibility()&&!agentuse.checkVisibility()", "the button is there");
-    await Run("compuse.click()");
-    await Comes("comppanel.checkVisibility()&&compwindow.options.length===3&&compwindow.options[2].textContent==='<b>Cards</b> · Cards'", "the panel lists the windows, and their names are only text");
+    await Comes("!document.getElementById('compuse')&&!document.getElementById('restuse')&&q.checkVisibility()", "there is no button for it, only the message box");
+    await Run(Message("Computer use: multiply 24 by 7"));
+    await Comes("typeof comppanel!='undefined'&&comppanel.checkVisibility()&&thread.contains(comppanel)&&comptask.value==='multiply 24 by 7'&&compwindow.options.length===3&&compwindow.options[2].textContent==='<b>Cards</b> · Cards'", "the panel stands in the message and lists the windows, and their names are only text");
     await Comes("compmodel.options.length>0&&[...document.querySelectorAll('#comppanel [role=alert]')].some(e=>!e.hidden&&e.textContent!=='')", "without a model it says why nothing can start");
-    await Run("compuse.click()");
-    await Comes("!comppanel.checkVisibility()", "and closes again");
+    await Run("[...comppanel.querySelectorAll('button')].find(b=>b.textContent==='Close').click()");
+    await Comes("typeof comppanel=='undefined'||!comppanel.checkVisibility()", "and closes again");
     Is(refused.Count == 0, "no message was refused", string.Join(", ", refused));
   }
 }

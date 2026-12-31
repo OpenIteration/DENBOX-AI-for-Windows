@@ -12,7 +12,7 @@ function routeNow(row){
 }
 function routeSend(v,row,fresh){   // fresh: a new message that goes on with the answer in this row
  let pick=fresh&&route?.picks[row[0]],r=fresh?pick||route?.[route.plain]:routeNow(row)
- return{...v,...(r?.key?{shown:r.key}:{}),...(pick?{model:pick.key}:!row&&routeOnce?{model:routeOnce==='-'?'':routeOnce}:{})}
+ return{...v,...(r?.key?{shown:r.key}:{}),...(pick?{model:pick.key}:!row&&routeOnce?{model:routeOnce==='-'?'':routeOnce}:{}),...(row?{}:computeTake())}
 }
 function routeTake(v){route=v;if(v.room===current)routeShow();if(!$('agentpane').hidden)agentBar()}
 // The line below the message box and the chip in it: which model answers, or how far the first one is. Also called for each step of a download.
@@ -32,7 +32,7 @@ function routeShow(){
   let row=rows.find(r=>r[0]===+b.dataset.retry),a=row&&routeNow(row);if(!a)continue
   let by=row[8]?JSON.parse(row[8]).model:'',small=b.querySelector('small')||el(b,'small');small.textContent=a.name&&(a.why||a.source==='once'||by&&by!==a.name)?'with '+a.name:'';small.hidden=!small.textContent;b.setAttribute('aria-description',a.name?'Asks '+a.name:'')
  }
- memLook()
+ memLook();computeChip()
 }
 async function routeMenu(e){
  let at={preventDefault(){},stopPropagation(){},currentTarget:e.currentTarget};e.stopPropagation()
@@ -41,7 +41,7 @@ async function routeMenu(e){
  if(!hubState.active&&!hubState.installed.some(m=>m.state==='READY'))return easyShow()
  let r=routeNow(),pick=k=>()=>{routeOnce=k;routeShow();$('q').focus()}
  menu(at,[...(agentFor?[]:hubState.installed.filter(m=>m.state==='READY').map(m=>[r?.source==='once'&&r.key===m.key?'check':'cpu','Only this message: '+modelName(m),pick(m.key),false,r?.source==='once'&&r.key===m.key])),
-  !agentFor&&r?.source==='once'&&['rotate-ccw','Use the usual model',pick(editing&&route.picks[editing]?'-':'')],'-',['folder-cog','Models for projects and tasks…',()=>routePage()]])
+  !agentFor&&r?.source==='once'&&['rotate-ccw','Use the usual model',pick(editing&&route.picks[editing]?'-':'')],'-',['folder-cog','Models for projects and tasks…',()=>routePage()],['flask-conical','Model Lab…',()=>labOpen()]])
 }
 function routePage(){settings('Model');setTimeout(()=>$('routes')?.scrollIntoView({block:'start'}),400)}
 // Preferences, Models: a table of choices. A place without a choice of its own uses the one for all projects, and that the model chosen above.

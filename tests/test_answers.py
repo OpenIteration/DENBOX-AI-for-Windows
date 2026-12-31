@@ -13,6 +13,7 @@ SECRET = 'zimtstern'
 class StandIn:
     """Speaks as guard.Model does. What it says depends on the last question."""
     asked, how, open, loads, last = [], [], 0, 0, None   # `how`: what else the engine was told, see engine.Model.stream()
+    needs, first = 'answer', []
     pace = None   # a semaphore: every word waits for it, so that a test can look at one step after the other, however slow the machine is
 
     def __init__(self, path, context): self.gone, self.halt, self.closed, self.context, self.dead, self.busy = threading.Event(), threading.Event(), False, context, False, False
@@ -29,6 +30,8 @@ class StandIn:
 
     def stream(self, messages, limit, think=False, **how):
         q, self.busy = messages[-1]['content'], True
+        if 'schema' in how and self.needs is not None:   # what a message needs (turnwin.py) is asked first, and only for some messages
+            StandIn.first.append(messages); yield engine.Step(json.dumps(dict(needs=self.needs)), False, 1, 20.0, 5); self.busy = False; return
         StandIn.how.append(how)
         self.halt.clear()
         try: yield from self.words(q, messages, limit, think)
@@ -45,9 +48,10 @@ class StandIn:
             time.sleep(.1)
             yield engine.Step(word, False, n, 20.0, 5)
         if 'broken' in q: raise engine.EngineError(engine.BROKEN)
+        further = 0   # new words each time: one that goes round in circles is ended by the app (said.py), and then the next question that waits gets its turn
         while 'endless' in q:
             if self.halt.wait(.02): raise engine.Stopped()
-            yield engine.Step('on ', False, 4, 20.0, 5)
+            further += 1; yield engine.Step(f'on {further} ' if 'circles' not in q else 'on ', False, 4, 20.0, 5)
         yield engine.Step('', False, 3, 20.0, 5, 'cut' in q)
 
 
@@ -180,7 +184,7 @@ class Answers(unittest.TestCase):
 
     def test_continue_goes_on_from_the_end(self):
         """The model needs the end of its answer, and the end of a long question. What is in the message box is another message and stays."""
-        t = self.talk(); long = 'word ' * 1100 + 'the last word'
+        t = self.talk(); long = ' '.join('word%d' % n for n in range(900)) + ' the last word'
         with unittest.mock.patch.object(StandIn, 'words', lambda this, q, messages, limit, think: iter([engine.Step(long, False, 1, 20.0, 5)])): self.ask(t, 'start ' + 'x ' * 2500 + 'What does it say?'); t.done()
         t.do(action='typing', id=self.room, text='not sent yet')
         t.do(action='ask', q='Continue exactly where your last answer stopped.'); t.done(); q, a = StandIn.asked[-1][-3:-1]
@@ -315,9 +319,9 @@ class Answers(unittest.TestCase):
         with unittest.mock.patch.object(backends, 'chosen', side_effect=backends.NoEngine(backends.NONE)):
             t = self.talk(); t.waits('endless one', self.room); two = t.do(action='new')[0]['current']; t.waits('endless two', two)
         with unittest.mock.patch.object(denbox_service.download, 'AWAKE', .8):
-            t.do(action='load'); t.until(lambda p: 'rows' in p) if not StandIn.asked else None; self.until(lambda: StandIn.open == 1)
+            t.do(action='load'); self.until(lambda: StandIn.open == 1 and len(StandIn.asked) == 1)   # the page with the question may come with the reply or after it, so nothing is read here
             t.do(action='sleep'); self.assertEqual((StandIn.open, StandIn.loads), (0, 1))
-            time.sleep(.3); self.assertEqual((StandIn.open, len(StandIn.asked)), (0, 1))
+            time.sleep(.3); self.assertEqual((StandIn.open, len(StandIn.asked)), (0, 1), [a[-1]['content'] for a in StandIn.asked])
             self.until(lambda: len(StandIn.asked) == 2); self.assertEqual(StandIn.asked[1][-1]['content'], 'endless two')
         t.end()
 

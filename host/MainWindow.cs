@@ -11,6 +11,7 @@ namespace Denbox;
 /// The window: one WebView2 that shows the app's own page, and the wires between that page and the service.
 sealed class MainWindow : Form {
   const string Readable = "*.pdf;*.docx;*.xlsx;*.pptx;*.txt;*.md;*.csv;*.bat;*.bmp;*.c;*.cpp;*.cs;*.css;*.go;*.h;*.heic;*.heif;*.hpp;*.html;*.ini;*.java;*.jpeg;*.jpg;*.js;*.json;*.jsx;*.kt;*.log;*.lua;*.markdown;*.mjs;*.php;*.png;*.ps1;*.py;*.r;*.rb;*.rs;*.scss;*.sh;*.sql;*.swift;*.tex;*.tif;*.tiff;*.toml;*.ts;*.tsv;*.tsx;*.webp;*.xml;*.yaml;*.yml;*.zsh";
+  const string Named = "*.pdf;*.txt;*.md;*.csv;*.docx;*.xlsx;*.pptx;*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.tif;*.tiff;*.heic;*.heif";
   readonly Paths paths;
   readonly Log log;
   readonly Contract contract = new();
@@ -29,14 +30,17 @@ sealed class MainWindow : Form {
   internal Func<string, bool>? MayClose;   // the tests answer here whether the window may close
   static readonly string[] Editing = ["undo", "redo", "cut", "copy", "paste", "pasteAsPlainText", "pasteAndMatchStyle", "selectAll", "spellCheck"];
   readonly CompControl comp;   // a task in the window of another program
+  readonly RestWindow rest;    // what “Do the rest” shows in another program
   internal static Func<ITarget> Windows = () => new DesktopTarget();   // the tests put made-up ones here
   internal string Limiter = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "PerfLimiter", "PerfLimiter.exe");   // where its installer puts it
+  internal Action<string>? Linked;   // and here which address
   internal Action<string>? Opened;   // the tests hear here what would be opened, and then nothing is
   internal event Action<string>? Refused, Picked;   // for the tests: why a message or an address was not let through, and the file a person chose
 
   public MainWindow(Paths paths, Log log) {
     this.paths = paths; this.log = log;
     comp = new(Windows(), contract, (action, body) => service!.Send(action, body), json => ToPage(json), log.Write) { Keys = StopKeys };
+    rest = new(Windows(), (action, body) => service!.Send(action, body), text => Notice(text), log.Write);   // with a reading of its own, so that a task in another window keeps its numbers
     service = Connect();
     Text = "DENBOX AI";
     try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch (ArgumentException) { }   // it does not take a path on another computer
@@ -50,7 +54,7 @@ sealed class MainWindow : Form {
 
   Service Connect() {
     var made = new Service(paths, contract, log);
-    made.Pages += pages => OnWindow(() => { if (made == service) foreach (var p in pages) if (Heard(p) && p.TryGetProperty("openFile", out var file)) OpenCopy(file.GetString()); else if (!comp.FromService(p)) ToPage(p.GetRawText(), p.TryGetProperty("rooms", out _)); });
+    made.Pages += pages => OnWindow(() => { if (made == service) foreach (var p in pages) if (Heard(p) && p.TryGetProperty("openFile", out var file)) OpenCopy(file.GetString()); else if (p.TryGetProperty("openLink", out var link)) OpenLink(link.GetString()); else if (!comp.FromService(p) && !rest.FromService(p)) ToPage(p.GetRawText(), p.TryGetProperty("rooms", out _)); });
     made.Ended += why => OnWindow(() => { if (made == service) Ended(why); });
     return made;
   }
@@ -257,6 +261,13 @@ sealed class MainWindow : Form {
     if (picking != null) return;   // pressed twice
     picking = action;
     try {
+      if (action == "restFolder") {
+        using var folder = new FolderBrowserDialog { Description = "Choose where the copies go. No file there is replaced.", ShowNewFolderButton = true };
+        if (folder.ShowDialog(this) != DialogResult.OK) { RestAsBefore(body); return; }
+        Picked?.Invoke(folder.SelectedPath);
+        Try(() => service.Send(action, contract.Picked(action, body, [folder.SelectedPath])));
+        return;
+      }
       var html = body.TryGetProperty("format", out var format) && format.ValueKind == JsonValueKind.String && format.ValueEquals("html");
       using FileDialog window = action switch {
         // The endings of files.KNOWN in service/files.py; tests/test_attach.py compares them.
@@ -275,6 +286,9 @@ sealed class MainWindow : Form {
         // The endings of IMPORTS in scene_store.py; tests/test_scene.py compares them.
         "sceneImport" => new OpenFileDialog { Title = "Bring a file into the scene", Filter = "Scenes, models, points and pictures|*.glb;*.ply;*.xyz;*.png;*.jpg;*.jpeg;*.json" },
         "sceneSave" => Scene(body),
+        // The kinds of restdesk.KINDS, and pictures, which the reader here recognises; tests/test_rest.py compares them.
+        "restPick" => new OpenFileDialog { Title = body.GetProperty("op").ValueEquals("learn") ? "Choose files that you have already named well" : "Choose the files that should get better names", Multiselect = contract.Several(action), Filter = "Documents, tables, text and pictures|" + Named },
+        "restRule" => new OpenFileDialog { Title = "Choose a rule file of DENBOX", Filter = "Rules (*.json)|*.json" },
         "exportChats" => new SaveFileDialog { Title = "Export chats", FileName = "DENBOX chats.json", Filter = "Exported chats (*.json)|*.json" },
         _ => new SaveFileDialog { Title = "Export conversation", FileName = html ? "Conversation.html" : "Conversation.md", Filter = html ? "Web page (*.html)|*.html" : "Markdown (*.md)|*.md" }
       };
@@ -283,6 +297,7 @@ sealed class MainWindow : Form {
       if (window is SaveFileDialog) window.DefaultExt = Regex.Match(window.Filter, @"\|\*\.(\w+)").Groups[1].Value;
       if (window.ShowDialog(this) != DialogResult.OK) {
         if (action is "modelPick" or "modelCheck" or "modelReport" or "knowledgeAdd") ToPage(JsonSerializer.Serialize(new { dev = new { id = body.GetProperty("id").GetInt64(), ok = new { } } }));   // the page waits for an answer
+        if (action is "restPick" or "restRule") RestAsBefore(body);
         if (action == "sceneImport") ToPage(JsonSerializer.Serialize(new { scene = new { imported = new { id = body.GetProperty("id").GetInt64(), cancelled = true } } }));
         if (action == "sceneSave") {
           ToPage(JsonSerializer.Serialize(new { scene = new { saved = new { id = body.GetProperty("id").GetInt64(), format = body.GetProperty("format").GetString(), cancelled = true } } }));
@@ -298,6 +313,9 @@ sealed class MainWindow : Form {
     }
     finally { picking = null; }
   }
+
+  /// Nothing was picked, so the page gets “Do the rest” as it is.
+  void RestAsBefore(JsonElement body) => Try(() => { var (view, _, asked) = contract.Page($"{{\"action\":\"rest\",\"id\":{body.GetProperty("id").GetInt64()},\"op\":\"view\"}}"); service.Send(view, asked); });
 
   /// The window for one document of a project. The page names only the kind, and an unknown one is refused by the service.
   static SaveFileDialog Document(JsonElement body) {
@@ -321,6 +339,13 @@ sealed class MainWindow : Form {
   static SaveFileDialog Saving(string action) => action == "saveText"
     ? new() { Title = "Save the answer", FileName = "Answer.md", Filter = "Markdown (*.md)|*.md|Text (*.txt)|*.txt" }
     : new() { Title = "Export notes", FileName = "DENBOX notes and character settings.json", Filter = "Notes (*.json)|*.json" };
+
+  /// Opens a source of an answer in the person's own browser, after a press on it.
+  void OpenLink(string? address) {
+    if (!Policy.Link(address)) { Notice("This address was not opened."); return; }
+    try { Linked?.Invoke(address!); if (Linked == null) { var start = new ProcessStartInfo(address!) { UseShellExecute = true }; Process.Start(start)?.Dispose(); } }
+    catch (Exception x) when (x is Win32Exception or FileNotFoundException) { Notice("Windows did not open the page. It may have no browser set."); }
+  }
 
   /// Opens our own copy of a document of Knowledge in the program that Windows has for it. Only a name that the service gives to such a copy is opened, only from
   /// that folder, and no kind of file that is a program. The window does it and not the service, because everything the service starts ends with it.

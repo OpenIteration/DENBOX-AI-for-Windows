@@ -22,15 +22,20 @@ Nothing is released. Only the newest state of `main` gets corrections. Nothing i
   WebRTC, a way for pages to connect directly, does not pass the host. The app takes it out of the page. On GitHub's server nothing came through, neither from the page nor from an empty frame in it.
 - **Keys** for Ollama and LM Studio are kept by the Windows Credential Manager, and are in no backup or report.
 - **No cloud models in this version.** The app as it is built has no part that sends a question to a provider of cloud models, and it says so where the page offered them.
-- **Computer use** reads and works in the one window that you choose, and only during a task that you start. It asks before it presses or types, and the part that does it checks your yes itself, so neither the model nor the text of a
-  window can give one. Only the app's own model is used. Browsers, terminals, and programs for passwords, money or the system are left out, as far as their names are known. This is new, and was tried only on GitHub's Windows Server 2025: [docs/COMPCONTROL.md](docs/COMPCONTROL.md#what-was-tried).
+- **Looking something up** asks first and names what goes out and who gets it, unless you chose **Always** in Preferences, Privacy. A yes is for one step, for 60 seconds, and is used once. Pages are opened in a window of their own with an empty profile
+  that is not kept. It takes public https addresses only, saves no files, gets no camera, microphone or place, and its connections go through a gate of the app that looks up each name itself and refuses private addresses. Text of a page is handed to the model as data; what may be done is decided by the program.
+- **Forms** are drafted in the chat. A site gets something only after your yes, and a form is sent once, after a last look at what stands in the page. Passwords, codes, cards, files and consent are left to you, and the app has no way to pay.
+- **Card numbers, codes and passwords** in a message are left out before it is stored, where the app knows them as such. It does not know all of them, so do not write any into a chat.
+- **The Secure Folder** is encrypted with a key in the Credential Manager and by Windows for your account (DPAPI). Another program that you start could open it as the app does. It is in no backup, export or search.
+- **A task in another program** reads and works in the one window that you choose, and only during a task that you start. It asks before it presses or types, and the part that does it checks your yes itself, so neither the model nor the text of a
+  window can give one. Only the app's own model is used. Browsers, terminals, and programs for passwords, money or the system are left out, as far as their names are known. This was tried only on GitHub's Windows Server 2025: [docs/COMPCONTROL.md](docs/COMPCONTROL.md#what-was-tried).
 - **Model downloads** come from huggingface.co over HTTPS, and their SHA-256 is compared before they are used.
 
 The details, with what was tried and what was not, are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## What the app does not protect
 
-- **A wrong step in another program.** With Computer use a model can misread a window and propose something wrong, and what a program does after a press cannot always be taken back. Read the steps before you agree.
+- **A wrong step in another program.** In a task there a model can misread a window and propose something wrong, and what a program does after a press cannot always be taken back. Read the steps before you agree.
 - **Chats and backups are not encrypted** by the app. Whoever uses your Windows account, an administrator, or somebody with the disk in hand may read them. On a disk that keeps no rights, as most USB
   sticks, every user of the PC can. The app tells you when it finds that.
 - **Temporary chats** are not saved by the app, and take no files. Windows can still put memory into its page file or its file for hibernation, and after a crash WebView2 can leave a file with parts of its memory in the
@@ -45,6 +50,7 @@ The details, with what was tried and what was not, are in [docs/ARCHITECTURE.md]
 - **Another program that you start** has the same rights as DENBOX AI, and can read what you can read.
 - **Ollama and LM Studio** are programs of others. What they do with your question is up to them.
 - **Hugging Face** sees your internet address and what you ask it for: the model you download, and the words you browse its catalogue with.
-- **WebView2 is Microsoft's.** The app switches SmartScreen off, because this window opens no website, and tells WebView2 not to send crash files to Microsoft. It cannot switch off the rest: Microsoft writes that
+- **Sites that you agree to** see your internet address and what is asked: the weather service the place, Wikipedia and Crossref the words, a page its address and what a form has in it.
+- **WebView2 is Microsoft's.** The app switches SmartScreen off for the window of the chat, because that one opens no website. In the window for pages it stays as Windows has it. The app tells WebView2 not to send crash files to Microsoft. It cannot switch off the rest: Microsoft writes that
   WebView2 always collects required diagnostic data, and optional data by the setting *Diagnostic data* of Windows
   ([Data and privacy in WebView2](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/data-privacy), read on 2026-12-23). We have not measured what is sent.

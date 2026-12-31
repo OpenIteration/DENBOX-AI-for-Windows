@@ -1,6 +1,6 @@
 # Parity audit: DENBOX AI for Windows against the Mac app
 
-Made from [parity.json](../parity/parity.json) by `parity/audit.py`, table of 2026-12-30. Do not change this file by hand.
+Made from [parity.json](../parity/parity.json) by `parity/audit.py`, table of 2026-12-31. Do not change this file by hand.
 
 ## What this rests on
 
@@ -19,8 +19,10 @@ Made from [parity.json](../parity/parity.json) by `parity/audit.py`, table of 20
 - Run 52873418855: commands, windows-2025, commit 4c4c504: Qwen3 4B passed the test for Computer use three times and Qwen3 1.7B failed it twice; Qwen3 4B did two of three sums in the calculator, and pressed nothing for the third, and typed into Notepad, in the real window; the run counts as failed because of the third sum.
 - Run 52875383864: check, windows-2025, commit 6d10f54, with the shared files of 0.19.0: the same as run 52873493355; passed.
 - Run 52875386422: commands, windows-2025, commit 6d10f54: Qwen3 4B passed the test for Computer use twice and failed it once, in the window, so no task was started; Qwen3 1.7B passed once and failed once; the run counts as failed because of the test in the window.
+- Run 52929452994: check, windows-2025, commit f3b5736, with the shared files of 0.23.0: every test file, the fence, the real window without a model, the window for pages, and tasks in Notepad and the calculator without a model; passed.
+- Run 52929600122: commands, windows-2025, commit f3b5736: Qwen3 4B gave the real weather of a place and the newest finished version from a real page of python.org, after a yes each; and it worked in the real calculator (2 of 3 sums) and Notepad.
 
-Run 52343088196 (the main checks) used the shared files of the Mac app 0.19.0, which are the ones here now. A row that names an older run was not tried again by hand with them.
+Run 52929452994 (the main checks) used the shared files of the Mac app 0.23.0, which are the ones here now. A row that names an older run was not tried again by hand with them.
 
 A pass is a pass of the commit that its run names; a row that names an older run was not read again. All runs were on rented Windows Server 2025 machines without
 a graphics card. Never done: a PC that people use, Windows 11 or 10 itself, a screen reader, a real cloud account, the real Ollama, LM Studio or PerfLimiter, a
@@ -28,19 +30,19 @@ download of a model over a home or a metered connection, a signed build.
 
 ## Counts
 
-55 rows.
+59 rows.
 
 | Result for Windows | Rows |
 |---|---|
-| unbuilt | 17 |
+| unbuilt | 16 |
 | untested | 4 |
-| partial | 34 |
+| partial | 39 |
 | implemented | 0 |
 | verified | 0 |
 | blocked | 0 |
 | unavailable | 0 |
 
-## Partly checked on Windows (34)
+## Partly checked on Windows (39)
 
 A run on Windows saw part of the feature. What is under "Open" was not seen there.
 
@@ -77,7 +79,9 @@ A run on Windows saw part of the feature. What is under "Open" was not seen ther
 - **F22 Cloud answers after consent** (run 51555873133)
   Open: The page and the question before sending were not seen in the window, and it never ran with a real account or provider. The text of attached files goes along only if the person asks to see it in the question; pictures and temporary chats never. A cloud model that reasons without being asked gets no extra room for it, which the Mac gives since 0.17. The app that build.ps1 makes does not hold upstream/cloud.py, outgoing.py and redact.py, so there it only says that cloud answers are not a part of this copy.
 - **F26 Computer use** (run 52873418855, 52873493355)
-  Open: Not tried on Windows 11 or a PC that people use, in large windows, with a program that really hangs, or with locking and sleep during a task. Qwen3 1.7B passed the test once in eight times, and the smallest model was not tried. Without voice, pictures of a window and a pause when the person uses the other program (docs/COMPCONTROL.md).
+  Open: Not tried on Windows 11 or a PC that people use, in large windows, with a program that really hangs, or with locking and sleep during a task. Qwen3 1.7B passed the test once in twelve times, and the smallest model was not tried. Without voice, pictures of a window and a pause when the person uses the other program (docs/COMPCONTROL.md).
+- **F27 Browsing with approval** (run 52929452994, 52929600122)
+  Open: Not tried on Windows 11 or a PC that people use, behind the proxy of a company, or with the window in the hands of a person. Forms were tried with a stand-in for the window only (docs/CHAT_AGENT.md). Without a search service it cannot search the web in general.
 - **F30 Help before a model is there** (run 51555873133)
   Open: The text and the search of Help come from the shared page, with articles of Windows (host/adapter.js) for what goes wrong before and after the start and for what Windows is asked for. Their search passes tests/test_page.py on a Mac; searching and reading articles were never tried in the window.
 - **F32 Diagnostics, safe mode, report** (run 51555873133)
@@ -112,6 +116,14 @@ A run on Windows saw part of the feature. What is under "Open" was not seen ther
   Open: There is no PDF on Windows: the Mac app draws it with a part of macOS, so the page offers Word, Excel, PowerPoint and web page only. The service is tested with stand-ins for the model and the reader's container; not seen on Windows: a real model at work, a source that is replaced through its file window, Word, PowerPoint and web page files, and any of them in Office. Only one kind of gathering can be made.
 - **X16 3D workspace: a scene with a time axis, saved in its chat** (run 52343088196)
   Open: The page has it since the files of 0.19.0. Never seen in WebView2: a graphics card, a lost graphics process and the return of the scene after it, the two file windows, large scenes in parts, sleep, speed and memory. The suggested file name is always Scene, not the title of the scene.
+- **X17 Ordinary messages that need more: lookups, the weather, watches, forms (0.23)** (run 52929452994, 52929600122)
+  Open: Watches and forms ran with stand-ins only, and nobody has used them by hand. The models are small and the context is 4,096 tokens (docs/CHAT_AGENT.md).
+- **X18 Do the rest: names for files by one example (0.23)** (run 52929452994)
+  Open: The file windows and the reading of the index in another program were not tried with real programs there. No microphone.
+- **X19 Flight mode and the sign of the internet (0.22, 0.23)** (run 52929452994)
+  Open: No real network was switched off, and nobody has compared the figures of the sign with those of Windows.
+- **X20 Secure Folder for details of forms and receipts (0.23)** (run 52929452994)
+  Open: Windows does not ask who is there when it is opened, and that is said in the app. The Credential Manager and DPAPI were tried by tests/test_vault.py for other keys, not by hand for this one.
 
 ## There, and unproven on Windows (4)
 
@@ -122,7 +134,7 @@ The code is in the app. No run on Windows has used it.
 - **X12 A chat from a damaged history stays on the computer until it is allowed (0.17)**. tests/test_chats.py, tests/test_servers.py and tests/test_spare_torn.py pass on a Mac. The button was never pressed in a window. A damaged history is read with the spare copy, not with the page by page reader of the Mac (rescue.py uses calls that Windows does not have), and damage to an index alone is not looked for.
 - **X13 The licences of everything in the app, from the app (0.17)**. The button only says where the folder with the licences is; it does not open it.
 
-## Not built for Windows (17)
+## Not built for Windows (16)
 
 There is nothing to try.
 
@@ -134,7 +146,6 @@ There is nothing to try.
 - **F23 Code workspace**. Recycle Bin instead of the Trash.
 - **F24 Terminal**. ConPTY instead of a Unix terminal.
 - **F25 Coding agent with approvals**. macOS sandbox-exec has no direct equivalent.
-- **F27 Browsing with approval**. A separate WebView2 profile.
 - **F28 Connections, skills, plugins**. Needs the sandbox first.
 - **F29 Scheduled tasks**. Not built.
 - **F31 Modes and readings**. No modes and no readings. What a model needs in memory is worked out before it is loaded (service/memory.py), from one measured model.
@@ -142,4 +153,4 @@ There is nothing to try.
 - **X02 File library, versions, edit and compare files**. Pages made in a chat need their own address in WebView2.
 - **X09 Repairs that show first what they change**. Not built.
 - **X10 Measure two models**. Not built.
-- **X14 Tasks that DENBOX works through alone (0.18)**. Its ways in, and the setting for a search service, are hidden (host/adapter.js); no run on Windows has seen that yet.
+- **X14 Tasks that DENBOX works through alone (0.18)**. Its ways in, and the setting for a search service, are hidden (host/adapter.js).

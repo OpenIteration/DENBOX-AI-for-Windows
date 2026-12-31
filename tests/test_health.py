@@ -57,7 +57,7 @@ class Health(Data):
             for text in re.findall(r"print\('([^']+):', type\(e\)", file.read_text('utf-8')):
                 n += 1
                 with self.subTest(file=file.name, text=text): self.assertTrue(health.KNOWN.fullmatch(f'service: {text}: OSError') or health.KNOWN.fullmatch(f'service: {text}: OSError 5'))
-        self.assertGreater(n, 7)
+        self.assertGreater(n, 8)
         self.assertTrue(health.KNOWN.fullmatch('service: history: put right, 12'))
         self.assertTrue(health.KNOWN.fullmatch('service restore'))   # what host/Service.cs writes after a restore that was cut off
 

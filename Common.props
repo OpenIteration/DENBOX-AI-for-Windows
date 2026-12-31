@@ -1,6 +1,6 @@
 <Project>
   <PropertyGroup>
-    <Version>0.3.0</Version>
+    <Version>0.4.0</Version>
     <!-- The one that is part of Windows since Windows 10 1903, so nobody has to install a .NET. host/Net48.cs has the little that it lacks. -->
     <TargetFramework>net48</TargetFramework>
     <LangVersion>14.0</LangVersion>
@@ -37,6 +37,8 @@
     <Reference Include="WindowsBase" />
     <Using Remove="System.Net.Http" />
     <EmbeddedResource Include="$(MSBuildThisFileDirectory)host\adapter.js" LogicalName="adapter.js" />
+    <!-- Byte for byte the one of the Mac's DENBOX Browser, for host/PagesWindow.cs. -->
+    <EmbeddedResource Include="$(MSBuildThisFileDirectory)host\page.js" LogicalName="page.js" />
     <EmbeddedResource Include="$(MSBuildThisFileDirectory)contracts\bridge.json" LogicalName="bridge.json" />
   </ItemGroup>
   <!-- The package also adds its part for WPF, which this app does not use. -->

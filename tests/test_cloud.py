@@ -251,7 +251,7 @@ class Cloud(unittest.TestCase):
         self.assertTrue(issubclass(cloud.Secure, servers.Line)); made = []
         with unittest.mock.patch.object(online.urllib.request, 'build_opener', side_effect=lambda *h: made.append(real(*h)) or unittest.mock.Mock()):
             send = cloud.shared.__wrapped__().inside['_open']; made.clear()   # the Mac's file makes one of its own while it is read, which is not used
-            send(None, timeout=1); opener, = made
+            send(urllib.request.Request('https://router.huggingface.co/'), timeout=1); opener, = made
         self.assertEqual([type(h).__name__ for h in opener.handle_open['https'] if 'https_open' in vars(type(h)) or type(h).__name__ == 'HTTPSHandler'], ['ByHTTPS'])
         self.assertEqual([type(h).__name__ for h in opener.handlers if isinstance(h, urllib.request.HTTPRedirectHandler)], ['_NoRedirect'], 'the token follows no redirect')
 

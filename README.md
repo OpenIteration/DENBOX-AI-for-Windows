@@ -1,6 +1,6 @@
 # DENBOX AI for Windows
 
-> **The previews are on the [Releases page](https://github.com/OpenIteration/DENBOX-AI-for-Windows/releases).** The files here are those of v0.3.0.
+> **The previews are on the [Releases page](https://github.com/OpenIteration/DENBOX-AI-for-Windows/releases).** The files here are those of v0.4.0.
 > It is not signed, so Windows warns before running it. It was tested only on GitHub's Windows Server 2025, and on no real PC.
 
 A private AI workspace that runs language models on your own PC. This is the Windows version of
@@ -9,7 +9,7 @@ A private AI workspace that runs language models on your own PC. This is the Win
 **Status: an early preview, still being built.** Before you use any of it, please know:
 
 - **Tested only on GitHub's Windows Server 2025 on x64.** There the checks of this repository build the app, test it, use the real window and ask a real model.
-- **The shared files are those of the Mac app 0.19.0.** With them the main checks passed on that server: run 52343088196, with documents and a 3D scene in the real window. The speed and memory figures, and the answers of the three models, are from earlier builds with the files of 0.17.1.
+- **The shared files are those of the Mac app 0.23.0.** With them the main checks passed on that server: run 52929452994, with documents and a 3D scene in the real window. The speed and memory figures, and the answers of the three models, are from earlier builds with the files of 0.17.1.
 - **Nobody has tried it on a real PC.** Not on Windows 11, and not on Windows 10.
 - **Nothing is signed.** Windows warns before running it, and **Smart App Control blocks it**: with Smart App Control on, it cannot run.
 - **It needs Microsoft's Visual C++ Redistributable**, which many PCs have. DENBOX AI does not come with it; if it is missing, the app says so and names Microsoft's page.
@@ -32,13 +32,15 @@ A private AI workspace that runs language models on your own PC. This is the Win
 | 3D workspace: a scene with a time axis and movements, saved in its chat | Built. Tested on a Mac with stand-ins only, and never seen on Windows |
 | Knowledge: answers from your own documents, with file and page below them. It finds documents by their words, not yet by meaning | Tested there with a stand-in for the model. In the window only earlier. No real model has answered from a document there yet |
 | Answers from Ollama or LM Studio, if you run one on the same PC and connect it | Built. Tried with made-up servers only |
-| Computer use: a model works in one window of another program, after your yes to the steps ([how](docs/COMPCONTROL.md)) | New in v0.3.0. A real model worked in the calculator and in Notepad there. Only the largest of the three models is good enough for it as a rule; [what was tried](docs/COMPCONTROL.md#what-was-tried) |
+| From an ordinary message, after a yes: the weather, a page you name, looking again later, forms ([how](docs/CHAT_AGENT.md)) | New in v0.4.0. On that server Qwen3 4B gave the real weather and read a real page of python.org. Watching and forms were tried with stand-ins and made-up pages only |
+| Named copies of files by one example ([how](docs/DO_THE_REST.md)) | New in v0.4.0. Tested there with eight made-up receipts, real copies and undo. The file windows were not tried by hand |
+| A task in one window of another program, after your yes to the steps ([how](docs/COMPCONTROL.md)) | Since v0.3.0, now from a message. A real model worked in the calculator and in Notepad there. Only the largest of the three models is good enough for it as a rule; [what was tried](docs/COMPCONTROL.md#what-was-tried) |
 | Answers from a cloud model through Hugging Face, with your own account, after your yes to the exact text each time | Written, but not yet part of the app as it is built, which says so. Tried on a Mac and in a check on Windows with a made-up provider only, never with a real account |
 
 ## What does not work on Windows yet
 
 Saving a PDF, answers from legal cases, understanding or making pictures, film and music, voice, plugins and connections, the coding agent, the
-code workspace and the terminal, browsing, scheduled tasks, and the tasks that DENBOX does alone, which are being built for the Mac app. Buttons for these are not shown, and pages of
+code workspace and the terminal, a general search of the web, scheduled tasks, paying, and the long tasks that DENBOX does alone, which are in the Mac app. Buttons for these are not shown, and pages of
 Preferences about them say so. In the app, Help lists them under **What Windows cannot do yet**.
 
 Every feature has a row in [parity/parity.json](parity/parity.json), with what was seen on Windows and what is missing;
@@ -48,7 +50,9 @@ systems are in [docs/SUPPORT.md](docs/SUPPORT.md), and how the app is made is in
 ## What leaves your PC
 
 Your chats are kept on your PC, and the answers of the app's own model are made there. The app goes online to get the model, after you press the button or send a message
-while there is none, and when you open the catalogue of models. Both are at huggingface.co, which then sees your internet address. A connected Ollama or LM Studio gets your question and may pass it on. Cloud models are not part of this version,
+while there is none, and when you open the catalogue of models. Both are at huggingface.co, which then sees your internet address.
+It also goes online to look something up: it asks first and shows what goes out, unless you chose **Always** for that in Preferences, Privacy. The weather comes from open-meteo.com, which gets the name of the place, other things from Wikipedia, Crossref or the page you name.
+Flight mode stops all of it. A connected Ollama or LM Studio gets your question and may pass it on. Cloud models are not part of this version,
 so no question goes to a provider of one. The window is drawn by Microsoft Edge
 WebView2, a part of Windows that can send diagnostic data to Microsoft. More about this is in [SECURITY.md](SECURITY.md).
 

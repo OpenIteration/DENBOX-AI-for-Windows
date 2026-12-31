@@ -1,5 +1,5 @@
 """The check of upstream/ finds every kind of difference, and an import that fails changes nothing."""
-import json, os, pathlib, re, runpy, shutil, subprocess, tempfile, unittest
+import json, os, pathlib, re, runpy, shutil, subprocess, sys, tempfile, unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 U = runpy.run_path(str(ROOT / 'tools/upstream.py'))
@@ -34,16 +34,18 @@ class Upstream(unittest.TestCase):
         shipped = set(re.findall(r'upstream\\(\w+\.py)', line))
         mac_only = {'agentworker.py', 'gate.py', 'llamacpp.py', 'health.py', 'models.py', 'ocr.py'}   # loaded only for what Windows does not do
         self.assertLessEqual({p.name for p in (ROOT / 'upstream').glob('linked*.py')}, shipped)   # linked.py puts these names together, so the search below does not see them
+        here_ = {p.name for p in (ROOT / 'service').glob('*.py')}   # service/macparts.py takes them from there
         for name in shipped:
             for loaded in re.findall(r"'(\w+\.py)'", (ROOT / 'upstream' / name).read_text('utf-8')):
-                with self.subTest(file=name, loads=loaded): self.assertIn(loaded, shipped | mac_only)
-        app = self.root / 'app'; app.mkdir()
+                with self.subTest(file=name, loads=loaded): self.assertIn(loaded, shipped | mac_only | here_)
+        app = self.root / 'app' / 'upstream'; app.mkdir(parents=True); shutil.copytree(ROOT / 'service', app.parent / 'service', ignore=shutil.ignore_patterns('__pycache__')); shutil.copytree(ROOT / 'contracts', app.parent / 'contracts')
         for name in shipped: shutil.copy(ROOT / 'upstream' / name, app)
-        here = os.getcwd(); os.chdir(self.root)
-        try:
-            store, _ = runpy.run_path(str(app / 'store.py'))['opened'](); store.db.close()
-            self.assertEqual(runpy.run_path(str(app / 'servers.py'))['window']([dict(role='user', content='1;2;3')], 100, None), 8192)
-        finally: os.chdir(here)
+        text = '''import runpy, sys; up, sys.path[:0] = sys.argv[1], [sys.argv[2]]
+import denbox_service, turnwin   # these load every other one
+store, _ = runpy.run_path(up + '/store.py')['opened'](); store.db.close()
+assert runpy.run_path(up + '/servers.py')['window']([dict(role='user', content='1;2;3')], 100, None) == 8192'''
+        p = subprocess.run([sys.executable, '-I', '-B', '-X', 'utf8', '-c', text, str(app), str(app.parent / 'service')], cwd=self.root, env=os.environ | dict(DENBOX_NO_KEYCHAIN='1'), capture_output=True, text=True, encoding='utf-8')
+        self.assertEqual((p.returncode, p.stderr), (0, ''))
 
     def test_every_shared_file_of_the_app_was_looked_at(self):
         """tools/parts.py refuses an app with a file that is not in licences/files.txt. Here that is seen before a build."""

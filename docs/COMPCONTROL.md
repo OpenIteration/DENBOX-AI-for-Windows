@@ -1,13 +1,13 @@
 # DENBOX CompControl on Windows
 
-**Computer use**, below the message box, opens a small panel: write what is to be done, choose the window and the model, press Start. A model of DENBOX AI works in that one window, step by step, and you agree first.
+Write a task for another program into the message box, such as “Multiply 24 by 7 in Calculator”. A small panel opens in that message: look at the task, choose the window and the model, press Start. A model of DENBOX AI works in that one window, step by step, and you agree first. The button of 0.3.0 is gone.
 
 **It was tried only on GitHub's Windows Server 2025, and on no PC that people use.** What happened there is under [What was tried](#what-was-tried). What the Mac app can do, and how it did with a real model, is in the Mac
 project's own `docs/COMPCONTROL.md`; those results say nothing about Windows.
 
 ## Using it
 
-1. Choose **Computer use**, or write it in the message box: “Computer use, multiply 24 by 7 in Calculator” opens the panel with that task. Nothing starts by itself.
+1. Write the task and name the program. If DENBOX AI is not sure that you want something done there, the model of the chat is asked. “Computer use: …” before the task always opens the panel. Nothing starts by itself. When the task has ended, the message says how.
 2. Choose the **window**. Another **model** can be taken for this one task; the usual one stays as it is.
 3. If the model was not tested, choose **Test this model**: twelve made-up tasks, all of which have to be right. Nothing on the PC is read or pressed by it.
 4. **Start.** DENBOX AI reads the window and shows the steps. One yes covers the plain ones in that list, in their order and once each. Sending, deleting, saving, buying, links, controls without a name or with a name that is there twice, and fields that already hold text ask by themselves, always. DENBOX AI knows such steps by their names: a button with a name it does not know, such as “Convert”, counts as plain, so read the list. The yes ends when a step fails, when you pause, and when anything else is done in between.
@@ -18,7 +18,7 @@ project's own `docs/COMPCONTROL.md`; those results say nothing about Windows.
 
 Only a model that DENBOX AI runs itself, and only when it passed the test on this PC. The record belongs to exactly this model, its file, the engine and its settings, the rules, the test and the PC. The size of the context is not
 part of it. A model without the record says so and does not start, and no other one is loaded instead. Models in the cloud, in Ollama or in LM Studio cannot be used here: what a window shows does not leave the app.
-The tasks are new each time, so a model can pass once and fail another time. On GitHub's Windows Server 2025, Qwen3 4B passed 9 of 11 tests and Qwen3 1.7B 1 of 8; Qwen3 0.6B was not tried. So use it
+The tasks are new each time, so a model can pass once and fail another time. On GitHub's Windows Server 2025, Qwen3 4B passed 14 of 17 tests and Qwen3 1.7B 1 of 12; Qwen3 0.6B was not tried. So use it
 with Qwen3 4B, which needs a PC with about 12 GB of memory. A model that passes after several tries was lucky: a pass is no promise, and what protects you is that you read the steps before you say yes. One answer of that model took 6 to 11 seconds there, on 4 processor threads.
 
 ## How one step is done
@@ -64,7 +64,8 @@ settings and system tools, remote control, passwords, finance, other AI apps, an
 
 | File | What it does |
 |---|---|
-| `host/adapter.js` | the button and the panel, only for Windows; `upstream/` is unchanged |
+| `host/adapter.js` | the panel in the message, only for Windows; `upstream/` is unchanged |
+| `service/orders.py` | whether a message is such a task, by its words and the names of the open programs |
 | `host/CompControl.cs` | the session on the side of the host: answers of the person, what a yes covers, Stop, lock, sleep |
 | `host/DesktopTarget.cs` | which windows can be chosen, reading, one step, looking again |
 | `service/compcontrol.py` | the session in the service: model, states, questions, record, result |
@@ -80,7 +81,11 @@ two larger models the test and lets Qwen3 4B work in the real calculator and Not
 
 ## What was tried
 
-On GitHub's Windows Server 2025, a rented machine without a graphics card, as an ordinary user and without a network:
+**With 0.4.0**, run 52929600122: started from ordinary messages in the real window, Qwen3 4B passed the test in the panel. In the calculator it worked out 24 times 7 and 96 divided by 8, and the calculator showed 168 and 12. For 350 plus 275 it made no whole
+plan again, nothing was pressed, and the message said so. It typed three words into Notepad after a yes. It asked after 5 to 30 seconds. Stop and Ctrl+Alt+F10 ended a task before anything was pressed. The test itself was given twice more to each of the two larger models: Qwen3 1.7B failed both, Qwen3 4B passed one
+and failed the other at its ninth task. So the 4B model passes often, not always, and the panel lets you take the test again.
+
+The runs below are those of 0.3.0. On GitHub's Windows Server 2025, a rented machine without a graphics card, as an ordinary user and without a network:
 
 - **The test of models**, runs 52869178250, 52871591613, 52873418855 and 52875386422: the numbers are under [Which model](#which-model). The app starts no task with a model that failed; the test can be taken again.
 - **Real tasks with Qwen3 4B in the real window**, runs 52871591613 and 52873418855: the model was chosen as a file and passed the test in the panel. In the calculator it worked out 24 times 7 twice and 96 divided by 8 once. For 350 plus 275 it made no whole

@@ -6,11 +6,14 @@ The token comes from the macOS Keychain through the app and a pipe to this one w
 argument. Only text is sent, and only the text the owner saw and said yes to for this one answer (outgoing.py): without that
 yes, `allow` was not called and nothing is sent, whichever worker asks. Pictures are not sent.
 """
-import http.client, json, os, ssl, urllib.error, urllib.request
+import http.client, json, os, pathlib, runpy, ssl, urllib.error, urllib.request
 import outgoing, redact, servers
 
+FLIGHT = runpy.run_path(str(pathlib.Path(__file__).with_name('flight.py')))['shared']()
+ONLINE = __import__('runpy').run_path(str(__import__('pathlib').Path(__file__).with_name('online.py')))   # what to say when there is no internet
 ROUTER = 'https://router.huggingface.co/v1/chat/completions'
 MOST = 4096   # tokens of one answer, what the model thinks included: they are paid by the owner
+CUT = 'Going online was switched off, so the connection to the provider was ended in the middle of the answer.'
 LOST = 'The connection to the provider was lost in the middle of the answer. Check your internet connection and try again.'
 
 
@@ -47,17 +50,20 @@ def request(model, messages, limit, temperature, token, stream=True):
                            max_tokens=int(limit), temperature=float(temperature), stream=stream)).encode()
     req = urllib.request.Request(ROUTER, data=body, method='POST',
                                  headers={'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json', 'User-Agent': 'DENBOX-AI/1.0'})
+    try: go = FLIGHT.out('D1', to=ROUTER)
+    except FLIGHT.Grounded as e: raise CloudError(str(e))
     try:
-        return _open(req, timeout=120)
+        r = _open(req, timeout=120); FLIGHT.hold(go, r, lambda r: r.fp.raw._sock); go.check(); return r
+    except FLIGHT.Grounded as e: r.close(); raise CloudError(str(e))
     except urllib.error.HTTPError as e:
-        detail = e.read(400).decode('utf-8', 'replace')
+        go.close(); detail = e.read(400).decode('utf-8', 'replace')
         raise CloudError({401: 'Hugging Face did not accept your token. Check it in Preferences, Models.',
                           402: 'Your Hugging Face account has no credit left for this provider. Add credit on huggingface.co or choose a model on this Mac.',
                           403: 'Your token is not allowed to use Inference Providers, or this model needs access approval.',
                           404: 'This model is not available from any inference provider right now.',
                           429: 'The provider is limiting requests. Wait a moment and try again.'}.get(e.code, 'The provider answered %d: %s' % (e.code, redact.redact(detail.replace(token, '[removed]'))[:160])))
     except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
-        raise CloudError('The connection to Hugging Face failed, so no answer arrived. Check your connection and try again.')
+        go.close(); raise CloudError(str(FLIGHT.Grounded('D1')) if go.cut else ONLINE['why']('The connection to Hugging Face failed, so no answer arrived. Check your connection and try again.'))
 
 
 class Model(servers.Told):
@@ -96,5 +102,6 @@ class Model(servers.Told):
                     c = v['choices'][0] if isinstance(v.get('choices'), list) and v['choices'] and isinstance(v['choices'][0], dict) else {}
                     d = c['delta'] if isinstance(c.get('delta'), dict) else {}; why = words(c.get('finish_reason')) or why
                     yield words(d.get('reasoning_content')) or words(d.get('reasoning')), words(d.get('content')), None, {}
-            except (OSError, http.client.HTTPException): raise CloudError(LOST)
+            except (OSError, http.client.HTTPException): raise CloudError(CUT if FLIGHT.was_cut(r) else LOST)
+            if FLIGHT.was_cut(r) and not done: raise CloudError(CUT)
         if done or why: yield '', '', why or 'stop', {}

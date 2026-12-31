@@ -20,9 +20,10 @@ static partial class Checks {
     Console.OutputEncoding = Encoding.UTF8;
     var folder = Path.Combine(Path.GetTempPath(), "denbox tést " + Guid.NewGuid().ToString("N")[..8]);
     if (a.Length == 0) { File.WriteAllText("opened.txt", "without a switch"); return 0; }   // it plays PerfLimiter, see Files()
+    if (a[0] == "--pages") return PagesWindow.Run(Environment.GetEnvironmentVariable("DENBOX_BROWSER_TEST"));   // the browser window, which may open pages of this PC only here
     if (a[0] == "--hold") return Hold(a[1], a[2]);
     if (a[0] == "--answer") return Answer(a[1], a[2], a[3], a[4]);
-    if (a[0] == "--desk") return RealTasks(a[1], a[2], a[3]);
+    if (a[0] is "--desk" or "--live") return RealTasks(a[1], a[2], a[3], a[0] == "--live");
     if (a[0] == "--download") return Fetch(a[1], a[2], a[3], a[4]);
     if (a[0] == "--installer") {   // only what the installer relies on, for installer/check.ps1
       Uninstalling(Path.Combine(folder, "uninstalling"));
@@ -35,12 +36,15 @@ static partial class Checks {
     var log = new Log(paths.LogFile);
     Shared(cases.RootElement);
     Addresses();
+    PageRules();
+    Task.Run(PageGate).GetAwaiter().GetResult();   // away from the thread for windows
     Older();
     Runtime();
     CRuntime(paths, Path.Combine(folder, "c"), log);
     Crashes(paths);
     Copies(Path.Combine(folder, "copies"));
     LongLines();
+    PageProgram(Path.Combine(folder, "pages"));
     Trips(cases.RootElement.GetProperty("trips"), paths, log);
     Flood(new Paths(Path.GetFullPath(a[0]), Path.Combine(folder, "flood")));
     Killed(a[0], Path.Combine(folder, "killed"));
@@ -104,6 +108,9 @@ static partial class Checks {
     Is(Policy.Resource("data:font/woff2;base64," + new string('A', 200000)), "a long font inside the page");
     foreach (var s in new[] { "http://app.denbox.example/x", "https://example.com/x", "https://app.denbox.example:8443/x", "file:///C:/x", "ws://127.0.0.1/" }) Is(!Policy.Resource(s), "no file from: " + s);
     Is(Policy.Resource("https://app.denbox.example/page.js"), "the page's own files");
+    foreach (var s in new[] { "https://www.python.org/downloads/", "http://example.com/a?b=c#d", "https://example.com:443/" }) Is(Policy.Link(s), "a source to open: " + s);
+    foreach (var s in new[] { null, "", "example.com", "file:///C:/Windows/notepad.exe", "C:\\Windows\\notepad.exe", "\\\\server\\share\\a.exe", "javascript:alert(1)", "ms-settings:", "https://a:b@example.com/", "https://example.com:8443/", "http://127.0.0.1/", "http://localhost/", "https://[::1]/",
+      "https://example.com/\" --x", "https://example.com/\r\nx", " https://example.com/\t", "https://example.com/" + new string('a', 2000) }) Is(!Policy.Link(s), "never opened: " + (s is { Length: > 60 } ? "a very long one" : s));
   }
 
   /// The parts of host/Net48.cs that newer .NET brings itself.

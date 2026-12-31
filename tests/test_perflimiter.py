@@ -18,7 +18,7 @@ class PerfLimiter(unittest.TestCase):
     def test_the_hand_over(self):
         """The app starts it by its file alone, and names the same profiles as the document. The other two starts open a document of Knowledge and the data folder."""
         host, page = ((ROOT / 'host' / n).read_text('utf-8') for n in ('MainWindow.cs', 'adapter.js'))
-        self.assertEqual(re.findall(r'new ProcessStartInfo\((.*?)\)', host), ['file', 'folder', 'Limiter', f'"{FACTS["repository"]}/releases"'])
+        self.assertEqual(re.findall(r'new ProcessStartInfo\((.*?)\)', host), ['address!', 'file', 'folder', 'Limiter', f'"{FACTS["repository"]}/releases"'])
         self.assertNotRegex(host, r'\bstart\.(Arguments|ArgumentList|Verb|Environment)|Process\.Start\((?!start\))')
         names = {p['id']: p['name'] for p in FACTS['profiles']} | {None: ''}
         self.assertEqual(re.findall(r"^    \['([^']+)', '([^']*)', '[^']+'\]", page, re.M), [(w['work'], names[w['profile']]) for w in FACTS['workloads']])

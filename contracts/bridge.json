@@ -9,7 +9,7 @@
  "about_sleep": "The host sends this by itself just before the PC sleeps. It ends an answer and unloads the model; the next question loads it again.",
  "service": {
   "load": {},
-  "ask": {"q": "text?", "waited": "value?", "room": "id?", "files": "texts?", "replace": "id?", "edit": "value?", "style": "text?", "skill": "text?", "model": "text?", "shown": "text?", "anyway": "flag?", "made": "id?"},
+  "ask": {"q": "text?", "waited": "value?", "room": "id?", "files": "texts?", "replace": "id?", "edit": "value?", "style": "text?", "skill": "text?", "model": "text?", "shown": "text?", "anyway": "flag?", "made": "id?", "plain": "id?"},
   "stageData": {"room": "id", "tokens": "texts", "name": "text", "data": "text", "at": "id?", "last": "flag?"},
   "unstage": {"id": "text", "room": "id"},
   "licences": {},
@@ -27,6 +27,9 @@
   "compControl": {"op": "text", "session": "text?", "task": "text?", "model": "text?", "target": "text?"},
   "compPlan": {"session": "text", "ask": "id", "answer": "text"},
   "compStop": {"session": "text?", "why": "text?"},
+  "rest": {"id": "id", "op": "text", "item": "text?", "text": "text?", "n": "int?", "name": "text?", "keys": "texts?", "names": "texts?", "rule": "text?", "app": "text?", "model": "text?"},
+  "agent": {"op": "text", "id": "id?", "ask": "id?", "ok": "flag?", "always": "flag?", "note": "text?", "on": "flag?", "run": "id?", "turn": "id?", "n": "id?", "ref": "text?", "to": "text?"},
+  "net": {},
   "typing": {"id": "id", "text": "text"},
     "unsent": {"text": "text"},
   "draft": {"id": "id", "text": "text"},
@@ -70,24 +73,30 @@
   "removeInfo": {},
   "about": {},
   "removeConfirm": {"groups": "texts"},
-  "health": {"op": "text", "id": "id?", "what": "text?", "token": "text?", "key": "text?", "pictures": "int?", "page": "text?", "do": "text?"}
+  "health": {"op": "text", "id": "id?", "what": "text?", "token": "text?", "key": "text?", "pictures": "int?", "page": "text?", "do": "text?", "on": "flag?", "others": "flag?", "group": "text?", "may": "flag?", "values": "texts?", "kind": "text?", "which": "text?"}
  },
  "about_opened": "The page sends this right after new, branch and select, and keeps what is typed until the answer comes: by then the other chat is there, or the reason why it is not.",
  "about_stageData": "A file that was dropped or pasted, as Base64. host/adapter.js sends a larger one in parts: at is the byte at which this one begins, last is false until the last one. The answer nextPart asks for the next part.",
  "about_scenePart": "What a message about a 3D scene has in data can be larger than one message. host/adapter.js then sends it first in parts, as Base64: part is a number for all of them, at the byte at which this one begins. Each answer, scenePart with part and whole, asks for the next one. The message itself follows with part in place of data. A large answer about a scene or a linked project comes the other way as steps with scenePart: key, at, data and last, parts of its text. The page sees neither.",
  "about_cloud": "The three answers to the question before each answer of a cloud model: send it, do not, or show it once more with the text of the attached files. mark stands for the text that was shown.",
+ "about_rest": "Do the rest (docs/DO_THE_REST.md). rest is one press or one sentence in the panel; item is the number of a file in the batch, and keys with names are the names that the page showed when the copies were approved. restPick, restFolder and restRule open a window of Windows first, and only their paths are used. The service asks the host with restOpen to open the finished index and read the window that shows it, and with restShow to show a folder; the page gets neither. restSeen is what the host read.",
  "about_comp": "DENBOX CompControl, a task in one window of another program (docs/COMPCONTROL.md). compControl opens the panel, starts, pauses and goes on; compPlan is the person's answer to the question with this number; compStop ends the task. The host looks at each of them first and then sends it on. The service asks the host for one step at a time with a step of its own, compStep, which the page never gets.",
+ "about_agent": "Messages that need something current (docs/CHAT_AGENT.md). decide answers the question with the number ask; ok false declines; note holds words or, for a form, its fields as JSON. turnopen asks for a source in the person's own browser: the service then sends the host openLink, which the page never gets. net asks what is connected now. In health, flight turns flight mode, and folder is the Secure Folder; values are names and values in turn.",
  "about_added": "Fields that only the host can add to a message of the page, because only it knows them: the program and the window that the person chose. When the page sends one, the message is refused.",
  "added": {"compControl": {"app": "text?", "title": "text?"}},
  "about_native": "What only the host itself says to the service. The page cannot send these: for it they are unknown. compResult is what came of the one step with this session and number; text is what the window shows now.",
  "native": {
-  "compResult": {"session": "text", "step": "id", "state": "text", "said": "text", "text": "text?"}
+  "compResult": {"session": "text", "step": "id", "state": "text", "said": "text", "text": "text?"},
+  "restSeen": {"step": "id", "state": "text", "app": "text?", "text": "text?"}
  },
  "about_picked": "For these the host first opens a file window of Windows. Only then it adds the field path, a text, and sends the message to the service. The page can never name a path. Those in several may be more than one file: the field is paths, a list of texts.",
- "several": ["stage", "knowledgeAdd"],
+ "several": ["stage", "knowledgeAdd", "restPick"],
  "picked": {
   "stage": {"tokens": "texts?"},
   "knowledgeAdd": {"id": "id"},
+  "restPick": {"id": "id", "op": "text", "text": "text?"},
+  "restFolder": {"id": "id"},
+  "restRule": {"id": "id"},
   "exportChats": {"ids": "ids?"},
   "exportChat": {"id": "id?", "format": "text?"},
   "saveText": {"text": "text"},
@@ -114,7 +123,7 @@
  },
  "about_edited": "The page sends this when something in it begins or ends to have changes that are not saved, such as a 3D scene: n is 1 or 0. The window asks before it closes.",
  "about_unavailable": "Their fields are not looked at, because the service does nothing with them but answer. Of models it knows the operations that Service.act names; import and doctor only for the file that was checked last.",
- "unavailable": ["agent", "companionWindow", "compareFiles", "dev", "donate", "drop", "editFile", "export",
+ "unavailable": ["companionWindow", "compareFiles", "dev", "donate", "drop", "editFile", "export",
   "hands", "import", "link", "models", "preview",
   "saveEdit", "schedule", "show",
   "supportlink", "talk", "tools", "trashFile", "voice", "web"]

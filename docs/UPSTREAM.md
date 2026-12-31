@@ -15,9 +15,13 @@ The app's icon, `host/app.ico`, shows Denbo too, and the same holds for it. The 
 | `linked*.py`, `linked.js` | Projects with linked documents (Make something). `service/linkedwin.py` brings them the text of files and the replies of the model |
 | `scene.js`, `scene/`, `scene_store.py` | The 3D workspace and its movements: its page, whose parts `bundle.py` packs together, and its place in the database. `service/scenewin.py` calls the store, and the host opens the windows for files |
 | `flow.js`, `flow.css` | The movement of the page itself |
+| `turn.js`, `netuse.js`, `flight.js`, `safe.js`, `rest.js`, `rest.css`, `compcontrol.js` | The parts of the chat agent in the page: questions in a message, the sign of the internet, flight mode, the Secure Folder, “Do the rest” |
 | `rescue.py` | Reads the projects out of a damaged history for `service/spare.py`. Its reader of single pages is for the Mac only |
 | `docs/ARTWORK-LICENSE.md`, `licences/texts/katex/` | The licences of Denbo's artwork and of the fonts for formulas, which are both in the page |
 | `shared/fixtures/`, `tests/made_by_0.16.0.json` | Test data that both apps must pass |
+
+Some modules of the Mac's service run here unchanged, too. They are in `service/`, because that is what the app is made of, and `tests/copies.json` and `tests/test_rest.py` have their SHA-256. `service/macparts.py` puts in what is different on Windows when it loads them.
+`service/skydive.py` stays at the one of 0.22.0: the newer one has steps that the host here cannot do yet.
 
 Not taken: Swift programs, Mac packaging, built files, models, and every part that needs macOS or MLX. The published package
 records in `vendor/*.npm` are left out too, because they list the mail addresses of strangers.

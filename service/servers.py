@@ -6,7 +6,7 @@ silent, and the words. Nothing is searched for, and nothing is asked before the 
 pass it on, so the chats that stays() names are never sent."""
 import contextlib, functools, http.client, pathlib, queue, runpy, socket, sqlite3, sys, threading, time, types
 
-import engine, vault
+import engine, macparts, vault
 
 CAN = frozenset(('text', 'stop'))   # as in backends.ENGINES
 HERE = ('http://127.0.0.1:', 'http://[::1]:')

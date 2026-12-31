@@ -76,7 +76,8 @@ function pluginLook(p){let u=p.update;modalStart(shown(u?'Update “'+p.name+'�
 toolsDo('view')
 
 PAGES['Computer use']=()=>{
- el(pane,'p','In Computer mode the agent works in Mac apps you allow. A small helper, DENBOX Control, does this through macOS Accessibility. It never moves your pointer, and it runs only during such a task.','muted')
+ el(pane,'p','Write what should be done in an app as an ordinary message, for example “Multiply 24 by 7 in Calculator”. DENBOX shows its plan there and presses nothing without your yes. A small helper, DENBOX Control, does this through macOS Accessibility, and it runs only during such a task.','muted')
+ for(let [id,name,on,to] of [['comporder','Do what my messages ask for in apps',prefs.comporder!=='Off',c=>setPref('comporder',c?'':'Off')],['compsay','Say the result of a task aloud',prefs.compsay==='On',c=>setPref('compsay',c?'On':'')]]){let l=el(pane,'label','','compsay'),c=el(l,'input');c.type='checkbox';c.id=id;c.checked=on;c.onchange=()=>to(c.checked);el(l,'span',name)}
  let error=el(pane,'p','','toolerror'),box=el(pane,'div','','toolbox');error.setAttribute('role','alert');error.hidden=true
  const ask=(op,args={})=>new Promise((ok,no)=>{let id=dev.next++;dev.waiting.set(id,[ok,no]);post('hands',{op,id,args})}),act=async(op,args)=>{error.hidden=true;try{let v=await ask(op,args);if(v&&'access' in v&&box.isConnected)draw(v)}catch(e){error.textContent=e.message;error.hidden=false}}
  const draw=v=>{box.replaceChildren()

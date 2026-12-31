@@ -23,6 +23,13 @@ its licence, the file with the text, and where that text comes from. What we cou
 
 These files are unmodified upstream releases. The matching `vendor/*.npm` files record each package's published metadata.
 
+## Code adapted for DENBOX AI
+
+`skydive.py`, the command language of Computer use for smaller models, is adapted from **MiniSkydive**
+(https://github.com/MiG-NJU/MiniSkydive), commit `534249bbfd4bccb3e56d906384c21806aca17037`, under the Apache License 2.0. The text is
+in `vendor/miniskydive.license`. The file says at its top what was changed; [docs/COMPCONTROL.md](docs/COMPCONTROL.md) says it part by
+part. No pictures, sounds, models or programs of MiniSkydive are included.
+
 ## The Python runtime inside the app
 
 The app contains Python 3.12.16 (python-build-standalone) with 87 packages, built by `package/runtime.command`. Python,
@@ -108,6 +115,11 @@ Four licence texts in 0.16.3 were not those of the versions it contains. They ca
 
 The conditions are the same in both. The next version has the text of exactly the version inside, and names the versions of libffi and mpdecimal,
 which 0.16.3 called "not stated".
+
+## Data from the internet
+
+Weather in the chat: weather data by [Open-Meteo.com](https://open-meteo.com/), under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). It is asked only for a message about the weather, and is
+free for non-commercial use ([terms](https://open-meteo.com/en/terms)). None of its data is in the app.
 
 ## AI models
 

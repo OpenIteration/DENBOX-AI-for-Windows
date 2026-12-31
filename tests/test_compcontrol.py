@@ -245,6 +245,7 @@ class Sessions(Service):
         self.assertEqual((len(c.asks), c.asks[0]['title'], c.asks[0]['answers']), (1, 'Do these steps?', ['yes', 'each', 'no']))
         self.assertTrue(all(s for s in Model.schemas), 'every answer is held to a schema')
         self.assertEqual(len(end['result']['outstanding']), 5, 'no key could be verified by itself, and that is said')
+        self.assertEqual(end['result']['head'], 'What the window showed after each step', 'and it is no list of doubts when the result is there')
         self.assertEqual(t.do(action='load')[0]['rows'], [], 'nothing of it is in the chat')
 
     def test_two_fields_and_planted_words(self):
@@ -364,6 +365,7 @@ class Sessions(Service):
         end = c.drive(self.begin(c, 'Press “Bold” and press “Zoom in”', t))
         self.assertEqual(([d[2] for d in c.did].count('Bold'), end['result']['met'] != 'yes'), (1, True))
         self.assertIn('The program did not answer in time.', str(end['result']['outstanding']))
+        self.assertEqual(end['result']['head'], 'Not certain or not done')
         c = Cards(); c.session, c.act = 's3', lambda s: ('gone', 'That program is no longer running.')
         end = c.drive(self.begin(c, 'Press “Bold” and press “Zoom in”', t))
         self.assertEqual((end['state'], end['result']['said'], len(c.did)), ('blocked', 'That program is no longer running.', 1))
@@ -447,7 +449,14 @@ class Sessions(Service):
     def test_words_in_the_message_box(self):
         t = self.talk()
         page = t.do(action='ask', q='Computer use, multiply 24 by 7 in Calculator.', room=self.room, files=[])
-        self.assertEqual((page[1], page[0]['rows'], StandIn.asked), (dict(comp=dict(opened='multiply 24 by 7 in Calculator.')), [], []))
+        self.assertEqual((page[-1], StandIn.asked), (dict(comp=dict(opened='multiply 24 by 7 in Calculator.')), []))
+        turn, box = lambda: page[-2]['rows'][-1], lambda r: json.loads(r[8])['win']
+        self.assertEqual((turn()[1], box(turn())), ('Computer use, multiply 24 by 7 in Calculator.', dict(over=0, text='multiply 24 by 7 in Calculator.')))
+        id = turn()[0]; got = t.do(action='agent', op='compover', id=3, turn=id)
+        self.assertEqual((got[0], box(next(p for p in got if 'rows' in p)['rows'][-1])['over']), ({'dev': dict(id=3, ok=True)}, 1))
+        got = t.do(action='agent', op='compagain', id=4, turn=id)
+        self.assertEqual((got[-1], box(next(p for p in got if 'rows' in p)['rows'][-1])['over']), (dict(comp=dict(opened='multiply 24 by 7 in Calculator.')), 0))
+        self.assertIn('not there any more', t.do(action='agent', op='compagain', id=5, turn=999)[0]['dev']['error'])
         self.ask(t, 'Computer use is growing in schools'); t.done()
 
 

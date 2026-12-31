@@ -1,0 +1,91 @@
+// Ordinary messages that need something current (turnroom.py). They stay one message with one answer: what is being looked at, a question or Stop stand in that message, and the finished
+// answer looks like any other, with a small number at each sentence for the page it stands on. This file goes around functions of agent.js, like work.js.
+const turnInfo=stats=>{try{let v=JSON.parse(stats);return v.mode==='Chat'?v:null}catch{return null}}
+const TURN_PHASE={planning:'Thinking',observing:'Looking',waiting:'Asking you',awaiting:'Waiting for you',verifying:'Checking the answer'}
+const turnHost=u=>{try{return new URL(u).host.replace(/^www\./,'')}catch{return ''}}
+AWAY.push('Chat')
+// ---- while it works
+function turnFound(box,found){
+ let list=box.querySelector(':scope>.turnfound');if(!found.length)return void list?.remove()
+ if(!list){list=document.createElement('ul');list.className='turnfound';list.setAttribute('aria-label','Found so far');box.prepend(list)}
+ let key=JSON.stringify(found);if(list.dataset.key===key)return;list.dataset.key=key;let back=keepFocus(list);list.replaceChildren()
+ for(let f of found){let li=el(list,'li');el(li,'b',f.what==='other'?f.value:(f.name?f.name+': ':'')+f.value);el(li,'small',' '+(f.url?turnHost(f.url)||f.title:f.title)+', '+f.at);if(f.url)btn(li,'eye','',()=>agentTry('turnshow',{id:f.id}),'Show this page: '+f.title).className='ghost'}
+ back();icons()
+}
+function turnAsk(end,w){
+ let a=el(end,'div','','approval turnask');a.setAttribute('role','group');a.setAttribute('aria-label',w.kind==='chatline'?'No connection':'DENBOX asks');let done=false
+ const reply=(ok,always,note='')=>{if(done)return;done=true;if(a.contains(document.activeElement)){a.tabIndex=-1;a.focus({preventScroll:true})}for(let b of a.querySelectorAll('button'))b.disabled=true;askAgent('decide',{ask:w.ask,ok,always,note})}
+ if(w.kind==='chatline'){let h=el(a,'b');icon(h,'wifi-off');h.append(' '+w.title);if(w.note)el(a,'small',w.note);let r=el(a,'div','','row');btn(r,'message-square','Answer without the internet',()=>reply(true,false,'offline'));return}
+ el(a,'b',w.title)
+ if(w.kind==='chatweb'){let t=el(a,'div',w.sent,'turnsent');t.setAttribute('aria-label','What is sent');if(w.note)el(a,'small',w.note);let r=el(a,'div','','row');btn(r,'check',w.yes,()=>reply(true,false)).className='primary';btn(r,'x',w.no,()=>reply(false,false));if(w.always){let b=btn(a,'repeat',w.always,()=>reply(true,true));b.className='always'}return}
+ if(w.kind==='chatform')return turnForm(a,w,reply)
+ if(w.kind==='chatsend')return turnSend(a,w,reply)
+ if(w.kind==='chatyours'){el(a,'small',w.note);let r=el(a,'div','','row');btn(r,'check',w.yes,()=>reply(true,false)).className='primary';btn(r,'x',w.no,()=>reply(false,false));return}
+ let r=el(a,'div','','row');for(let c of w.choices||[])btn(r,'check',c,()=>reply(true,false,c))
+ let line=el(a,'div','','row'),i=el(line,'input');i.placeholder='Your answer';i.maxLength=600;i.setAttribute('aria-label',w.title);let go=()=>{if(i.value.trim())reply(true,false,i.value.trim())};btn(line,'arrow-up','Answer',go).className='primary';i.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();go()}};btn(line,'x','Skip',()=>reply(false,false))
+}
+// ---- a form on a page (webforms.py): the draft, where each answer comes from, and one more look before it is sent
+const TURN_FROM={said:'from your message',saved:'from your Secure Folder',found:'from what I looked up',page:'was there already',guess:'my guess, please check',you:'from you'}
+const TURN_ONLY={secret:'Only you fill this in, on the page itself.',file:'Only you choose a file, on the page itself.',consent:'Yours to decide.',identity:'Only you can say this.'}
+let turnIds=0   // a question can be drawn in two places at a time
+function turnForm(a,w,reply){
+ a.classList.add('turnform');if(w.note){let n=el(a,'p',w.note,'turnnote');n.setAttribute('role','status')}el(a,'small','For '+w.host+'. Nothing has been typed there or sent yet.');if(w.fields.some(f=>f.origin==='page'))a.lastChild.textContent='For '+w.host+'. Nothing has been sent yet.'
+ let list=el(a,'div','','turnfields'),take={},group=''
+ for(let f of w.fields){
+  if(f.group&&f.group!==group&&f.kind!=='choice')el(list,'b',f.group);group=f.group
+  let r=el(list,'div','','turnfield'),id='tf'+ ++turnIds,only=f.role==='secret'||f.role==='file',tick=f.kind==='tick box',i
+  let l=el(r,'label',f.label+(f.required?' (needed)':''));l.htmlFor=id
+  if(only){el(r,'small',TURN_ONLY[f.role]);continue}
+  if(f.options?.length){i=el(r,'select');i.add(new Option(f.required?'Choose':'No answer',''));for(let o of f.options)i.add(new Option(o,o));i.value=f.options.includes(f.value)?f.value:''}
+  else if(tick){i=el(r,'input');i.type='checkbox';i.checked=f.value==='on';r.prepend(i);r.classList.add('tick')}
+  else{i=el(r,f.long?'textarea':'input');i.value=f.value;if(f.max)i.maxLength=f.max;if(f.long)i.rows=3}
+  i.id=id;i.dataset.form=f.id;take[f.id]=()=>tick?(i.checked?'on':'off'):i.value
+  let s=el(r,'small',f.why||(f.value&&f.origin?TURN_FROM[f.origin]:TURN_ONLY[f.role]||(f.required?'I do not know this.':'')));s.id=id+'s';i.setAttribute('aria-describedby',s.id);if(f.why||f.required&&!f.value&&!tick||f.origin==='guess')s.className='turnopen';if(f.why)i.setAttribute('aria-invalid','true')
+  i.addEventListener('input',()=>{if(!f.why&&!tick)s.textContent=TURN_FROM.you;s.className='';i.removeAttribute('aria-invalid')})
+ }
+ let keep=null;if(w.keeps){let l=el(a,'label','','tick');keep=el(l,'input');keep.type='checkbox';l.append(' Keep my details in the Secure Folder for next time')}
+ el(a,'small','When you go on, the answers are typed into the page. From then on '+w.host+' can see them. Before anything is sent I ask you again.')
+ let r=el(a,'div','','row');btn(r,'pencil-line','Fill in the page',()=>reply(true,false,JSON.stringify({values:Object.fromEntries(Object.entries(take).map(([k,v])=>[k,v()])),keep:!!keep?.checked}))).className='primary';btn(r,'x','Do not fill it in',()=>reply(false,false))
+ let first=list.querySelector('[aria-invalid],.turnopen');if(first)first.closest('.turnfield').scrollIntoView?.({block:'nearest'})
+}
+function turnSend(a,w,reply){
+ a.classList.add('turnform');let d=el(a,'dl','','turnreview');for(let [k,v] of w.fields){el(d,'dt',k);el(d,'dd',v)}if(!w.fields.length)el(a,'small','Nothing is filled in.')
+ if(w.empty.length)el(a,'small','Still empty, though the page needs it: '+w.empty.join(', '),'turnopen')
+ el(a,'small',w.note);let r=el(a,'div','','row');btn(r,'send','Press “'+w.yes+'”',()=>reply(true,false)).className='primary';btn(r,'pencil-line','Change something',()=>reply(true,false,'change'));btn(r,'x','Do not send',()=>reply(false,false))
+}
+workAround('agentApproval',was=>(box,w)=>/^chat(web|line|ask|form|send|yours)$/.test(w.kind)?turnAsk(box,w):was(box,w))
+workAround('agentData',was=>v=>{if(!v.watch)return was(v);let w=v.watch,r=rows.find(r=>r[0]===w.turn);if(r)try{r[8]=JSON.stringify({...JSON.parse(r[8]||'{}'),watch:w})}catch{}let box=document.querySelector('#t'+w.turn+' .turnwatch');if(box)turnWatch(box,w,w.turn);if(v.news)announceText(v.news)})
+workAround('chatLive',was=>()=>{
+ let v=agentUI.live,box=$('agentchat');if(v?.mode!=='Chat')return was();if(!box||!v.turn||box.parentElement.id!=='t'+v.turn)return
+ v={...v,steps:[],stream:'',status:v.status||TURN_PHASE[v.chat?.phase]||'Thinking'};let live=agentUI.live;agentUI.live=v;box.classList.add('turnlive');try{liveInto(box,$('chat'))}finally{agentUI.live=live}
+ turnFound(box,v.waiting?.kind==='chatline'?[]:v.chat?.found||[]);let says=v.paused?'Paused':v.waiting?'Waiting for you':v.status;$('statusText').textContent=says;if(turnUI.said!==says){turnUI.said=says;announceText(v.waiting?v.waiting.title:says)}
+})
+const turnUI={said:'',section:null}
+workAround('guardInto',was=>(box,v)=>{was(box,v);if(v?.mode==='Chat'&&!v.paused){let t=box.querySelector('.grow');if(t)t.textContent='Working on your message'}})
+// ---- the finished answer
+workAround('agentTurn',was=>(section,answer,stats)=>{let info=turnInfo(stats);if(!info)return was(section,answer,stats);section.dataset.chat=stats})
+workAround('agentReport',was=>(box,reply,facts,own,imported)=>{let info=!imported&&turnInfo(box.dataset?.chat||'');if(!info)return was(box,reply,facts,own,imported);if(info.chat)turnDraw(box,reply,info)})
+workAround('agentTold',was=>(b,kind,stats)=>{let info=turnInfo(stats||'');if(!info)return was(b,kind,stats);let s=info.chat?.places||[];return b+(s.length?'\n\nSources:\n'+s.map(x=>x.n+'. '+(x.title||x.url)+(x.url?', '+x.url:'')+' (checked at '+x.at+')').join('\n'):'')})
+// What is looked at again later: until when, the last look, times in which nobody looked, and its own Stop.
+function turnWatch(box,w,turn){
+ let on=w.state==='on'&&w.turn===turn,back=keepFocus(box);box.replaceChildren();box.dataset.is=on?w.note?'waits':'on':w.state;icon(box,on?w.note?'clock-alert':'eye':w.state==='met'?'bell-ring':'eye-off');let t=el(box,'div','','grow');el(t,'span',w.state==='on'&&!on?'This is watched in the chat it was asked in.':w.said);if(w.gap)el(t,'small',w.gap)
+ if(on)btn(box,'square','Stop watching',()=>agentTry('watchstop',{turn})).className='ghost';back();icons()
+}
+function turnDraw(section,reply,info){
+ let v=info.chat;reply.replaceChildren();reply.classList.add('turnanswer');const open=n=>{d.open=true;let row=d.querySelectorAll('li')[n-1];row?.scrollIntoView({block:'nearest'});row?.focus({preventScroll:true})}
+ for(let c of v.clauses){let p=el(reply,'div','','turnclause'+(c.changed?' changed':''));renderText(p,c.text);if(!c.places.length)continue;let last=p.lastElementChild||p;for(let n of c.places){let s=v.places[n-1],b=document.createElement('button');b.type='button';b.className='turnmark';b.textContent=n;b.setAttribute('aria-label','Source '+n+': '+(s.title||s.url));b.title=(s.title||s.url)+'\n“'+(s.quotes[0]||'')+'”\nChecked at '+s.at;b.onclick=()=>open(n);last.append(b)}}
+ if(info.watch){let w=document.createElement('div');w.className='turnwatch';reply.append(w);turnWatch(w,info.watch,+section.id.slice(1))}
+ if(v.open.length)el(reply,'p','Not settled: '+v.open.map(o=>o.replace(/\.$/,'')).join('; ')+'.','turnopen')
+ let d=document.createElement('details');d.className='turnsources';if(!v.places.length&&!v.remarks.length)return;reply.after(d);let latest=v.places.map(s=>s.at).at(-1)
+ el(d,'summary',v.places.length?(v.places.length===1?'1 source':v.places.length+' sources')+' · checked at '+latest:'Notes');let list=el(d,'ol')
+ for(let s of v.places){let li=el(list,'li');li.tabIndex=-1;let h=el(li,'div','','row'),t=el(h,'span','','grow');el(t,'b',s.title||s.url);el(t,'small',' '+(s.url?turnHost(s.url):s.private?'stays on this Mac':'')+' · '+s.at+(s.url&&!s.rendered?' · plain text only':''));if(s.url)btn(h,'external-link','Open',()=>agentTry('turnopen',{run:info.run,n:s.n}),'Open this page in your browser: '+s.url);for(let q of s.quotes)el(li,'small','“'+q+'”','quote')}
+ for(let r of v.remarks)el(d,'small',r,'quote')
+}
+// ---- Preferences, Privacy
+const turnPrivacy=PAGES.Privacy;PAGES.Privacy=()=>{turnPrivacy();let box=el(pane,'section','','linkcard turnweb');pane.insertBefore(box,pane.querySelector('.websearch'));turnSetting(box)}
+SETTINGS_INDEX.Privacy+=' look up messages current prices news web ask always never'
+async function turnSetting(box){
+ let v;try{v=await askAgent('turnweb')}catch(e){return void el(box,'p',e.message,'toolerror')}if(!box.isConnected)return;box.replaceChildren();el(box,'h3','Looking things up for a message')
+ el(box,'p','When a message needs something current, such as a price or opening hours, the chosen AI model can look it up in a separate browser that is signed in nowhere. Your files, chats and windows are never used as search words without asking.')
+ let r=el(box,'div','','row');r.setAttribute('role','group');r.setAttribute('aria-label','Looking things up for a message');for(let o of ['Ask first','Always','Never']){let b=btn(r,'',o,async()=>{try{await askAgent('turnweb',{to:o});await turnSetting(box);message(o==='Never'?'Messages are answered without the web':o==='Always'?'Messages may use the web':'DENBOX asks before it uses the web')}catch(e){message(e.message)}});b.setAttribute('aria-pressed',v.now===o)}
+}

@@ -84,6 +84,11 @@ const LINK_TEXT={
  denied:'DENBOX did not use this copy of PerfLimiter.',hung:'PerfLimiter did not answer within 5 seconds. Choose Read again to try once more.',
  malformed:'PerfLimiter gave an answer that cannot be a memory limit of this Mac, so DENBOX did not use it. Update PerfLimiter, then choose Read again.'}
 const LINK_WORD={asking:'Asking…',ready:'Connected',missing:'Not found',old:'Too old',denied:'Not trusted',hung:'No answer',malformed:'Answer not usable'}
+// The other direction: the assistant in PerfLimiter may use the models of DENBOX. It has to ask, and this page can say no.
+const LEND_TEXT={none:'The assistant in PerfLimiter does not use your models. If you connect it there, it is listed here.',
+ on:'The assistant in PerfLimiter may use the models on this Mac. It gets answers and the list of models, never your chats, files or notes. The model you chose for DENBOX stays as it is.',
+ off:'You switched this off. The assistant in PerfLimiter cannot use your models until you allow it again and connect it there.',
+ damaged:'The record of this permission cannot be read, so the assistant in PerfLimiter cannot use your models. Connect it again there.'}
 const linkText=v=>LINK_TEXT[v.state]+(v.state==='denied'?' '+v.why+' Install PerfLimiter again, then choose Read again.':'')+(['off','asking','ready'].includes(v.state)?'':' Everything else in DENBOX works as usual.')
 // Model processes of DENBOX that began under another limit. A program keeps the limit from its start, so this says who is affected and offers to load only what is idle.
 const OLDER_TEXT={voice:n=>'The model kept ready for voice chat was loaded when the limit was '+n+'. It keeps that limit until it is loaded again.',answer:n=>'An answer is being written. It may keep the earlier limit of '+n+' until it is finished. It is not interrupted, and the next answer uses the new limit.',agent:n=>'The agent is working. It may keep the earlier limit of '+n+' until it is finished. It is not interrupted, and the next task uses the new limit.'}
@@ -98,9 +103,11 @@ function drawLink(here){
  el(pane,'h3','PerfLimiter (optional)');let about=el(pane,'p','','muted'),rows=el(pane,'div','','healthtop'),older=drawOlder(pane),acts=el(pane,'div','','healthacts'),turn=0,on=null;about.id='linkabout';about.setAttribute('role','status')
  const row=a=>{let r=el(rows,'div','','shortcut');el(r,'span',a);return el(r,'small','')},state=row('Connection'),limit=row('Memory limit'),read=row('Last good reading')
  const say=(n,t)=>{if(n.textContent!==t)n.textContent=t}   // unchanged text is left alone, so VoiceOver does not repeat it
- const show=v=>{on=v.on;prefs.perflimiter=on?'1':'0';say(about,linkText(v));rows.hidden=again.hidden=off.hidden=!v.on;join.hidden=v.on;older(v);if(!v.on)return;say(state,LINK_WORD[v.state]);say(limit,v.mb===null?'Not known':mbText(v.mb)+' of '+mbText(v.total)+(v.used?'':' · not used now'));say(read,v.age===null?'Never':agoText(v.age))}
- const ask=async(what,focus)=>{let mine=++turn;if(what)say(about,LINK_TEXT.asking);try{let v=await healthAsk('companion',{do:what});if(mine!==turn||!here.isConnected||pane!==here)return;show(v);if(focus)(v.on?again:join).focus()}catch(e){if(mine===turn&&here.isConnected)say(about,e.message)}}
+ const show=v=>{let a=v.assistant;lend.hidden=!a;refuse.hidden=!a||a.state!=='on';allow.hidden=!a||a.state!=='off';if(a)say(lend,LEND_TEXT[a.state]||LEND_TEXT.damaged);on=v.on;prefs.perflimiter=on?'1':'0';say(about,linkText(v));rows.hidden=again.hidden=off.hidden=!v.on;join.hidden=v.on;older(v);if(!v.on)return;say(state,LINK_WORD[v.state]);say(limit,v.mb===null?'Not known':mbText(v.mb)+' of '+mbText(v.total)+(v.used?'':' · not used now'));say(read,v.age===null?'Never':agoText(v.age))}
+ const ask=async(what,focus)=>{let mine=++turn;if(what)say(about,LINK_TEXT.asking);try{let v=await healthAsk('companion',{do:what});if(mine!==turn||!here.isConnected||pane!==here)return;show(v);if(focus==='lend')(allow.hidden?refuse.hidden?lend:refuse:allow).focus();else if(focus)(v.on?again:join).focus()}catch(e){if(mine===turn&&here.isConnected)say(about,e.message)}}
  const join=btn(acts,'plug','Connect PerfLimiter',()=>ask('connect',true)),again=btn(acts,'refresh-cw','Read again',()=>ask('read')),off=btn(acts,'unplug','Disconnect',()=>ask('disconnect',true))
+ let lend=el(pane,'p','','muted'),lendacts=el(pane,'div','','healthacts');lend.id='lendabout';lend.setAttribute('role','status')
+ const refuse=btn(lendacts,'unplug','Stop lending models',()=>ask('refuse','lend')),allow=btn(lendacts,'plug','Allow it to ask again',()=>ask('lend','lend'))
  again.setAttribute('aria-label','Read again: the memory limit from PerfLimiter');off.setAttribute('aria-label','Disconnect PerfLimiter')
  show(prefs.perflimiter==='1'?{on:true,state:'asking',mb:null,age:null}:{on:false,state:'off'});ask();return()=>on&&ask()   // while the page is open; PerfLimiter is not asked while disconnected
 }
