@@ -1,6 +1,6 @@
 # DENBOX AI for Windows
 
-> **The previews are on the [Releases page](https://github.com/OpenIteration/DENBOX-AI-for-Windows/releases).** The files here are those of v0.4.0.
+> **The previews are on the [Releases page](https://github.com/OpenIteration/DENBOX-AI-for-Windows/releases).** The files here are those of v0.4.1. **Please replace v0.4.0:** it has faults of privacy that v0.4.1 corrects ([who is affected, and what to do](SECURITY.md#corrected-in-041)).
 > It is not signed, so Windows warns before running it. It was tested only on GitHub's Windows Server 2025, and on no real PC.
 
 A private AI workspace that runs language models on your own PC. This is the Windows version of
@@ -9,7 +9,7 @@ A private AI workspace that runs language models on your own PC. This is the Win
 **Status: an early preview, still being built.** Before you use any of it, please know:
 
 - **Tested only on GitHub's Windows Server 2025 on x64.** There the checks of this repository build the app, test it, use the real window and ask a real model.
-- **The shared files are those of the Mac app 0.23.0.** With them the main checks passed on that server: run 52929452994, with documents and a 3D scene in the real window. The speed and memory figures, and the answers of the three models, are from earlier builds with the files of 0.17.1.
+- **The shared files are those of the Mac app 0.23.1.** The main checks passed on that server with those of 0.23.0: run 52929452994, with documents and a 3D scene in the real window. Between the two, only what is looked up from a chat changed. The speed and memory figures, and the answers of the three models, are from earlier builds with the files of 0.17.1.
 - **Nobody has tried it on a real PC.** Not on Windows 11, and not on Windows 10.
 - **Nothing is signed.** Windows warns before running it, and **Smart App Control blocks it**: with Smart App Control on, it cannot run.
 - **It needs Microsoft's Visual C++ Redistributable**, which many PCs have. DENBOX AI does not come with it; if it is missing, the app says so and names Microsoft's page.

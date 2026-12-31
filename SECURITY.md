@@ -8,7 +8,18 @@ Say which version or commit you used, what you did, and what happened. Leave out
 
 ## Supported versions
 
-Nothing is released. Only the newest state of `main` gets corrections. Nothing is signed. This source has been tested only on GitHub's Windows Server 2025 and on no PC that people use; where this page says that something was seen on GitHub's server, it may have been with an earlier version.
+There are previews only, and only the newest one gets corrections. Nothing is signed. This source has been tested only on GitHub's Windows Server 2025 and on no PC that people use; where this page says that something was seen on GitHub's server, it may have been with an earlier version.
+
+## Corrected in 0.4.1
+
+These problems are in 0.4.0 only. Please update.
+
+- **Looking things up from a chat with your files.** Affected: Preferences, Privacy lets DENBOX AI always look things up, and there was an attached file or an answer from Knowledge in the same chat, also in a chat that came from the Mac app.
+  Words from it could go out with a search to Wikipedia and Crossref without the question that is asked for private things. With **Ask first**, the default, you saw the words before the first search of a message. What was sent cannot be called back.
+- **Access keys in a message.** Affected: you wrote or pasted one into a message that was looked up. It could go out with the search. Make a new key where it came from.
+- **“Do not go online.”** Affected: you wrote this in a message, and DENBOX AI looked something up all the same. More wordings are understood now; **Never** in Preferences, Privacy is the sure way.
+- **Temporary chats.** Affected: in a temporary chat you asked for a task in another program. That message, and what came of the task, stood in the history on your disk while the chat was open; other messages did not.
+  They were removed when you left the chat, or at the next start if DENBOX AI had ended without that. There is nothing to do after the update, but whoever could read your disk meanwhile could read them.
 
 ## What the app is designed to do
 
@@ -25,6 +36,7 @@ Nothing is released. Only the newest state of `main` gets corrections. Nothing i
 - **Looking something up** asks first and names what goes out and who gets it, unless you chose **Always** in Preferences, Privacy. A yes is for one step, for 60 seconds, and is used once. Pages are opened in a window of their own with an empty profile
   that is not kept. It takes public https addresses only, saves no files, gets no camera, microphone or place, and its connections go through a gate of the app that looks up each name itself and refuses private addresses. Text of a page is handed to the model as data; what may be done is decided by the program.
 - **Forms** are drafted in the chat. A site gets something only after your yes, and a form is sent once, after a last look at what stands in the page. Passwords, codes, cards, files and consent are left to you, and the app has no way to pay.
+- **Before a search from a chat**, everything of yours in the whole chat counts as private: files, answers from Knowledge, and what came with a chat from the Mac app. If words of a search do not come from you, you are asked, also with **Always**. What looks like an access key is never searched for.
 - **Card numbers, codes and passwords** in a message are left out before it is stored, where the app knows them as such. It does not know all of them, so do not write any into a chat.
 - **The Secure Folder** is encrypted with a key in the Credential Manager and by Windows for your account (DPAPI). Another program that you start could open it as the app does. It is in no backup, export or search.
 - **A task in another program** reads and works in the one window that you choose, and only during a task that you start. It asks before it presses or types, and the part that does it checks your yes itself, so neither the model nor the text of a
