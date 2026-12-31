@@ -1,0 +1,152 @@
+"""The seven demonstrations that were asked for the built-in engine, as far as they can be played on GitHub's Windows machine (engines/second.ps1 -Real): the real service with its real history, the true built-in
+engine of this app and the smallest model of the list as the person's, both in their containers. The page and the host are played (tests/pageplay.py): the real window is tried by tests/host. Every line says
+what was seen; what was played or left out is said by "made up" and "not here".
+    python -I -X utf8 -B demos.py <app folder> <model file> <new folder for data> offline     no program has a network
+    python -I -X utf8 -B demos.py <app folder> <model file> <the same folder> online          afterwards, with a network: what waited goes on
+    python -I -X utf8 -B demos.py <app folder> <model file> <the same folder> update          last: an update of the engine that does not work. The app folder has to belong to this user"""
+import collections, ctypes, hashlib, json, os, pathlib, re, shutil, socket, struct, sys, threading, time
+
+APP, MODEL, HOME = (pathlib.Path(a).resolve() for a in sys.argv[1:4]); PART = sys.argv[4]
+sys.path[:0] = [str(APP / 'service'), str(pathlib.Path(__file__).resolve().parent.parent / 'tests')]
+import backends, builtin, download, enginefile, engine, enginewin, guard, macparts, memory, places
+from pageplay import Page
+
+bad, asked, began = 0, collections.Counter(), time.monotonic()   # asked: how many answers each container was asked for
+STREAM = guard.Model.stream
+def counted(self, *a, **k): asked[self.box] += 1; return STREAM(self, *a, **k)
+guard.Model.stream = counted
+
+
+def ok(good, name, got=''):
+    global bad
+    bad += not good; print(f'  {"ok  " if good else "FAIL"}  {name}  {got}', flush=True)
+def info(text): print(f'  info  {text}', flush=True)
+def title(n, text): print(f'\nDemonstration {n}: {text}  ({time.monotonic() - began:.0f} s)', flush=True)
+def short(text, n=150): return ' '.join(str(text).split())[:n]
+def chosen(): return hashlib.sha256(pathlib.Path(backends.ACTIVE).read_bytes()).hexdigest()
+def person(): return asked[guard.NAME]
+def own(): return asked[guard.BUILTIN]
+
+
+def online():
+    try: socket.create_connection(('en.wikipedia.org', 443), 8).close(); return True
+    except OSError: return False
+
+
+class Person:
+    """Somebody who sits at the app."""
+    def __init__(self): self.t = t = Page(APP / 'upstream/store.py'); t.do(action='load'); t.until(lambda: t.room)
+    def ask(self, q, seconds=300, wait=True, **more):
+        t = self.t; n = len(t.rows); t.do(**(dict(action='ask', q=q, room=t.room, files=[], typed=True) | more)); s = t.service; t.until(lambda: s.answers.job or t.rows and t.rows[-1][2] is not None, 30)
+        if not wait: return s.answers.job.turn if s.answers.job else None
+        t.until(lambda: not s.answers.job, seconds); t.until(lambda: t.rows and t.rows[-1][2] is not None, 30); return t.rows[-1]
+    def new(self): t = self.t; was = t.room; t.do(action='new'); t.until(lambda: t.room != was or not t.rows, 10)
+    def view(self): return self.t.engine_does('view')['ok']
+    def flight(self, on):
+        t = self.t; t.dev.pop(7, None); t.send(action='health', op='flight', id=7, on=on); t.until(lambda: 7 in t.dev, 30); t.until(lambda: enginewin.flight.state()['on'] == on, 30)
+    def loaded(self): return self.t.service.answers.loaded
+    def mind(self): return self.t.care.mind
+    def end(self): self.t.end()
+
+
+def trouble(p, words, seconds=420):
+    """The same made-up failure five times, in two places, as when a part of the app is stuck, and as if the last time were an hour ago: the rule speaks once in an hour. Gives what the built-in engine did about it."""
+    t, store = p.t, p.t.service.store; real = store.manage; before = own(); t.until(p.mind, 60); p.mind().done = None; d = t.care.desk; d.tries.clear(); d.crowds.clear(); d.spoke.clear(); d.counts.pop('errors', None); since = time.monotonic()
+    def broken(x):
+        if x.get('action') in ('feedback', 'select'): raise RuntimeError(words)
+        return real(x)
+    store.manage = broken
+    try:
+        for n in range(5): t.do(**(dict(action='select', id=t.room) if n % 2 else dict(action='feedback', id=t.rows[-1][0], value='helpful')))   # in turn, because the same one at the same place within a minute counts once (events.py)
+    finally: store.manage = real
+    t.until(lambda: t.fired('errors')[0], 30); t.until(lambda: not t.care.desk.running, seconds); return dict(p.mind().done or {}, asked=own() - before, took=time.monotonic() - since)
+
+
+def decisions(got): return ', '.join(f'{x["do"]} {x["name"] or ""} {x["seconds"]} s ({x["outcome"]})'.replace('  ', ' ') for x in got.get('trace') or ()) or 'none'
+
+
+def offline():
+    p = Person(); t = p.t; m = min(backends.MODELS, key=lambda m: m['size'])
+    title(1, 'a clean installation without a network')
+    ok(not online(), 'no program of this user reaches the internet'); t.until(lambda: p.view()['engine']['state'] != 'unknown', 60); v = p.view()['engine']; ok(v['state'] in ('resting', 'checking') and v['model'], 'the built-in engine is there at the first start, and nothing was set up', f'{v["model"]}, {(v["bytes"] or 0) / 1e9:.2f} GB, {v["state"]}, {v["why"]}')
+    ok(not os.path.exists(backends.ACTIVE), 'no model of the person is chosen yet')
+    os.makedirs(os.path.dirname(download.file(m)), exist_ok=True); shutil.copyfile(MODEL, download.file(m)); t.send(action='models', op='use', id=1, key=download.key(m)); t.until(lambda: 1 in t.dev, 120); ok('ok' in t.dev[1], 'the person chooses a model of their own', short(t.dev[1].get('error') or m['name'])); held = chosen()
+    row = p.ask('What is the capital of Japan? Answer in one word.'); ok('tokyo' in row[2].lower(), 'and it answers', short(row[2])); ok(p.loaded().held is not None, 'it stays loaded')
+    free = memory.free()[0]; got = trouble(p, 'made up: a part is stuck')
+    info(f'the engine was asked {got["asked"]} times in {got["took"]:.0f} s: {decisions(got)}; its own word: {got.get("state")}, seen by the app: {got.get("proven")}')
+    ok(got['asked'] > 0 and got.get('trace'), 'a decision of the true engine about it'); fired, mended = t.fired('errors'); ok(mended == 1, 'it chose a repair that the rule allows, the app carried it out and saw that it worked', t.care.desk.counts.get('errors'))
+    ok(p.loaded().held is None, 'the unused model has left the memory', f'{(memory.free()[0] - free) / 2 ** 20:.0f} MB more are free'); ok(chosen() == held, 'the choice of the person is as it was')
+
+    title(2, 'the model of the person stays theirs')
+    n, k = person(), own(); row = p.ask('Remember that the gate of our garden is painted green.'); t.until(lambda: p.view()['memory'], 30); p.new(); row = p.ask('Which colour does the gate of our garden have? Answer in one word.'); stats = json.loads(row[8])
+    ok('green' in row[2].lower(), 'a question for which the app looked something up in what it remembers', short(row[2])); ok((person() - n, own() - k) == (2, 0) and stats['model'] == m['name'], 'both answers are by the model of the person', stats['model'])
+    info('a stronger internal route is not here: this edition has one engine, and a service outside is not chosen')
+    p.end(); p = Person(); t = p.t; ok(chosen() == held and p.loaded().held is None, 'after a new start the same model is chosen'); row = p.ask('What is 17 + 25? Answer with the number only.'); ok('42' in row[2], 'and answers', short(row[2]))
+
+    title(3, 'recovery by itself')
+    n = person(); t.draws = False; p.ask('What is the capital of Canada? Answer in one word.', wait=False); t.until(lambda: t.fired('not_shown')[1], 120); t.draws = True; row = t.rows[-1]
+    ok('ottawa' in row[2].lower() and person() - n == 1, 'an answer that was saved and did not reach the page (made up) came back, and the model was asked once', short(row[2]))
+    for q in ('Write the word "tree" again and again without an end, and nothing else.', 'List a hundred thousand different animals, one in each line. Do not stop before the end.', 'Write out all decimals of 1/7 and never stop.', 'Write a poem in which every line is the same line, for ever.'):
+        p.new(); n = person(); row = p.ask(q, 900); t.until(lambda: not t.care.desk.running, 120); did = t.care.made(row[0], t.room)['did']; circle = any('repeated itself' in d['text'] for d in did)
+        info(f'{"a circle" if circle else "no circle"}: {len(row[2])} characters kept, the model was asked {person() - n} time(s): {short(row[2][-120:])}')
+        if circle: break
+    ok(circle, 'a real circle of the model was ended by the app, and what came before it stands there', f'{len(row[2])} characters'); ok(circle and person() - n <= 2, 'and nothing went on without an end')
+
+    title(4, 'learning from a correction')
+    ask = 'Suggest one title for the next issue of our newsletter. Use the name of the newsletter in it.'; p.new(); before = p.ask(ask)[2]; p.new(); p.ask('Remember that our newsletter is called Zimtstern.'); t.until(lambda: any('Zimtstern' in m['text'] for m in p.view()['memory']), 30); p.new(); after = p.ask(ask)
+    ok('zimtstern' not in before.lower() and 'zimtstern' in after[2].lower(), 'one correction reaches a request that it was not said for, in another chat', f'before: {short(before, 60)} | after: {short(after[2], 60)}')
+    ok(after[2] and not p.view()['allowed']['training'], 'by the memory alone: nothing was trained, and the switch for it is off'); info('not here: a training. This app has none, on no PC, so nothing was measured about one')
+
+    title(5, 'from offline to online, first half')
+    learn = t.service.engine.learn; ok(t.engine_does('allow', what='research', on=True)['ok']['allowed'] == dict(research=True, outside=False, training=False), 'the person switches on that public questions may be looked up, and nothing else')
+    p.flight(True); p.new(); a = p.ask('What is the capital of Australia? Answer in one word.')[0]; learn.wait('capital city of Australia', a); room = t.room; p.new(); b = p.ask('What is the highest mountain of Austria? Answer in a few words.')[0]; learn.wait('highest mountain of Austria', b); binned = t.room
+    p.new(); c = p.ask('What is the longest river of France? Answer in a few words.')[0]; learn.wait('longest river of France', c); gone = t.room; p.new(); t.do(action='trash', ids=[binned, gone]); t.do(action='purge', ids=[gone]); learn.tick(); time.sleep(3); v = p.view()['waiting']; ok(len(v) == 2 and {x['state'] for x in v} == {'waiting'}, 'in flight mode two questions wait: one, and one whose chat is in the trash since. A third went with its chat', [x['question'] for x in v]); ok(chosen() == held, 'the choice of the person is as it was'); p.end()
+
+
+def connected():
+    title(5, 'from offline to online, second half'); ok(online(), 'there is a network now'); info('not here: the browser window of the app. Without it, it reads the plain text of a page, as it does for a person whose window does not start')
+    import http.client; sent = []; real = http.client.HTTPConnection.putrequest
+    def putrequest(self, method, url, *a, **k): self.host == '127.0.0.1' or sent.append((method, self.host, url)); return real(self, method, url, *a, **k)
+    http.client.HTTPConnection.putrequest = putrequest
+    p = Person(); t = p.t; learn = t.service.engine.learn; learn.tick(); time.sleep(3); ok(not sent and len(p.view()['waiting']) == 2, 'flight mode still counts after the new start: nothing went out'); p.flight(False); learn.tick(); t.until(lambda: not p.view()['waiting'], 240); t.until(lambda: not learn.looking.locked(), 60); v = p.view(); told = [x['said'] for x in t.steps_of('engine') if x.get('said')]
+    for s in sent: info(f'left this PC: {s[0]} {s[1]} {short(s[2], 160)}')
+    whole = ' '.join(s[1] + s[2] for s in sent).lower(); ok(sent and not {'austria', 'mountain', 'river', 'france'} & set(re.split('[^a-z]+', whole)), 'only the question that is still wanted went out'); ok(not any(w in whole for w in ('zimtstern', 'garden', 'newsletter', os.environ.get('USERNAME', 'x' * 9).lower())), 'with nothing of the chats in it')
+    for s in told: info(short(s, 400))
+    k = v['knowledge'] or []; ok(k and all(x['source'] and x['fetched'] and x['until'] > x['fetched'] for x in k), 'what was found has its source, its time and an end', [(x['source'], time.strftime('%Y-%m-%d', time.gmtime(x['fetched'])), time.strftime('%Y-%m-%d', time.gmtime(x['until']))) for x in k][:3]); http.client.HTTPConnection.putrequest = real
+
+    title(7, 'a failure that nobody described before'); held = chosen(); row = p.ask('What is the capital of Japan? Answer in one word.'); got = trouble(p, 'made up: something without a rule of its own')
+    info(f'asked {got["asked"]} times in {got["took"]:.0f} s: {decisions(got)}'); ok(got.get('trace'), 'the engine looked at what the app sees and at what it may do, and decided'); ok(t.fired('errors')[1] == 1 and got.get('proven') is not None, 'one of the allowed repairs, and the app looked whether it worked', t.care.desk.counts.get('errors'))
+    event = dict(id='e-demo', kind='app.error', origin=f'turn:{row[0]}', turn=row[0], revision=0); card = []
+    def yes():
+        c = t.until(lambda: p.t.service.engine.learn.open()['outside'], 60); card.append(c); t.engine_does('outside', id=c['id'], mark=c['mark'], ok=True)
+    y = threading.Thread(target=yes); y.start(); found = learn.look_up(event, 'llama.cpp GGUF file format'); y.join(70)
+    ok(card and 'llama.cpp GGUF file format' in str(card[0]['parts']), 'the person sees the exact words before anything is looked up', card and (card[0]['provider'], card[0]['place'])); ok(found['state'] == 'seen' and found['quoted'], 'and the pages come back as quotations with their place', short([q['from'] for q in found['quoted']], 200) or found['says'])
+    info(f'procedures that were kept: {len(p.view()["procedures"] or [])}. One failure is no procedure yet; the app offers none by itself'); ok(chosen() == held, 'the choice of the person is as it was'); p.end()
+
+
+def adapter():
+    """A file of changes to the weights in the right form, for another model: its one pair of tables has a wrong size."""
+    text = lambda s: struct.pack('<Q', len(s)) + s.encode(); kv = lambda k, v: text(k) + (struct.pack('<If', 6, v) if isinstance(v, float) else struct.pack('<I', 8) + text(v))
+    pairs = [kv('general.type', 'adapter'), kv('general.architecture', 'qwen3'), kv('adapter.type', 'lora'), kv('adapter.lora.alpha', 8.0)]
+    tensors = [text(f'blk.0.attn_q.weight.lora_{k}') + struct.pack('<IQQIQ', 2, *size, 0, at) for k, size, at in (('a', (64, 8), 0), ('b', (8, 64), 2048))]; head = b'GGUF' + struct.pack('<IQQ', 3, len(tensors), len(pairs)) + b''.join(pairs + tensors)
+    return head + b'\0' * (-len(head) % 32) + b'\0' * 4096
+
+
+def update():
+    title(6, 'an update of the engine that does not work'); held = chosen(); p = Person(); t = p.t; row = p.ask('What is the capital of Japan? Answer in one word.'); kept = t.service.builtin.kept
+    t.until(lambda: kept.look()['ok'], 200); ok(True, 'the engine that has worked is kept beside the app', kept.look()['manifest']['engine']); p.end()
+    folder = APP / builtin.FOLDER; file = folder / enginefile.NAME; v = json.loads(file.read_text('utf-8')); raw = adapter(); (folder / 'candidate.gguf').write_bytes(raw)
+    v['engine'] = 'candidate-1'; v['models'][0]['adapter'] = dict(file='candidate.gguf', bytes=len(raw), sha256=hashlib.sha256(raw).hexdigest(), base_sha256=v['models'][0]['sha256'], get=['https://example.org/candidate.gguf'], made='For this trial, and for another model'); enginefile.read(json.dumps(v)); file.write_text(json.dumps(v), 'utf-8')
+    p = Person(); t = p.t; at = t.service.builtin.found(); ok(at['ok'] and at['manifest']['engine'] == 'candidate-1' and not at['kept'], 'the update is in its place, and its files are whole (made up)', at['manifest']['engine'])
+    p.ask('What is the capital of Canada? Answer in one word.'); got = trouble(p, 'made up: a part is stuck'); info(f'asked {got["asked"]} times in {got["took"]:.0f} s: {decisions(got)}')
+    t.until(lambda: t.service.builtin.found()['kept'], 240); at = t.service.builtin.found(); ok(at['ok'] and at['manifest']['engine'] != 'candidate-1', 'it was not taken: the one from before is used', short(at['say'])); info(f'the page says: {p.view()["engine"]["state"]}, {short(p.view()["engine"]["why"])}')
+    t.care.desk._forget(lambda r, e: True); p.ask('What is 17 + 25? Answer with the number only.'); d = t.service.builtin.brain('.').decide(dict(enginewin.H['TRY']), time.monotonic() + 300); ok(bool(d), 'and it decides', d.took if d else d.kind)
+    row = p.ask('What is the capital of Japan? Answer in one word.'); ok('tokyo' in row[2].lower() and chosen() == held, 'the model of the person answers, and is the one they chose', short(row[2])); p.end()
+
+
+ctypes.windll.kernel32.SetPriorityClass(ctypes.c_void_p(-1), 0x20)   # NORMAL, as when a person opens the app
+HOME.mkdir(exist_ok=True); os.chdir(HOME)
+try: dict(offline=offline, online=connected, update=update)[PART]()
+except Exception as x:
+    import traceback; traceback.print_exc(limit=-3, file=sys.stdout); ok(False, 'it went through to its end', f'{type(x).__name__}: {short(x, 600)}')
+print(f'{bad} wrong' if bad else 'all of it works', flush=True); os._exit(bool(bad))   # also when something still waits

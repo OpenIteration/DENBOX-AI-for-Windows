@@ -260,7 +260,7 @@ class Chat:
             try: self.agent.finish(run, answer, state)
             except sqlite3.Error as e: said(e)
         _, pages = self.pages(do)
-        turn = run['turn']
+        turn = run['turn']; self.answers.engine.task(run)
         if self.store.db.execute('select 1 from turns where id=? and response is null', (turn,)).fetchone():
             stats = dict(run=run['id'], mode=run['mode'], state=state, steps=len(run['steps']), noted=AGENTS['noted'](run['mode'], state, run['steps'], run['saved']), **(run.get('stats') or {}))
             pages += self.write(turn, answer or 'This answer could not be finished.', stats)

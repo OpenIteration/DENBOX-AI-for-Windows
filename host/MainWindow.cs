@@ -17,7 +17,7 @@ sealed class MainWindow : Form {
   readonly Contract contract = new();
   readonly List<long> restarts = [], reloads = [], graphics = [];   // when the service was started again, when the page was loaded again after a crash, and when the part that draws was lost, in milliseconds
   Service service;
-  bool shown, stuck;   // stuck: the page keeps crashing, and only the button goes on
+  bool shown, stuck, inSight = true;   // stuck: the page keeps crashing, and only the button goes on
   internal readonly WebView2 View = new() { Dock = DockStyle.Fill };
   // Covers the empty window until the page has the chats. The first start of WebView2 on a PC can take several seconds.
   readonly Label opening = new() { Dock = DockStyle.Fill, Text = "Opening DENBOX AI…", TextAlign = ContentAlignment.MiddleCenter, Font = new Font("Segoe UI", 12) };
@@ -127,6 +127,14 @@ sealed class MainWindow : Form {
   }
 
   [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr window);
+
+  /// The page cannot tell by itself that its window lies in the taskbar, where nobody sees an answer.
+  protected override void OnSizeChanged(EventArgs e) {
+    base.OnSizeChanged(e);
+    if (inSight == (WindowState != FormWindowState.Minimized)) return;
+    inSight = !inSight;
+    ToPage(JsonSerializer.Serialize(new { inSight }));
+  }
 
   protected override async void OnLoad(EventArgs e) {
     base.OnLoad(e);
@@ -279,6 +287,7 @@ sealed class MainWindow : Form {
         "backupRestore" => new OpenFileDialog { Title = "Restore a backup", Filter = "Backups (*.zip)|*.zip|All files (*.*)|*.*" },
         "modelReport" => new SaveFileDialog { Title = "Save the model report", FileName = "DENBOX model report.txt", Filter = "Text (*.txt)|*.txt" },
         "healthReport" => new SaveFileDialog { Title = "Save the report", FileName = "DENBOX report.txt", Filter = "Text (*.txt)|*.txt" },
+        "engineSave" => new SaveFileDialog { Title = "Save what DENBOX remembers", FileName = "What DENBOX remembers.json", Filter = "What is remembered (*.json)|*.json" },
         "importChats" => new OpenFileDialog { Title = "Import chats", Filter = "Exported chats (*.json)|*.json|All files (*.*)|*.*" },
         "saveText" or "memoryExport" => Saving(action),
         "linkedSource" => new OpenFileDialog { Title = "Replace a source", Filter = "Text, tables and documents|*.txt;*.md;*.csv;*.tsv;*.pdf;*.docx;*.xlsx;*.pptx" },
@@ -297,6 +306,7 @@ sealed class MainWindow : Form {
       if (window is SaveFileDialog) window.DefaultExt = Regex.Match(window.Filter, @"\|\*\.(\w+)").Groups[1].Value;
       if (window.ShowDialog(this) != DialogResult.OK) {
         if (action is "modelPick" or "modelCheck" or "modelReport" or "knowledgeAdd") ToPage(JsonSerializer.Serialize(new { dev = new { id = body.GetProperty("id").GetInt64(), ok = new { } } }));   // the page waits for an answer
+        if (action == "engineSave") ToPage(JsonSerializer.Serialize(new { dev = new { id = body.GetProperty("id").GetInt64(), ok = new { saved = false } } }));
         if (action is "restPick" or "restRule") RestAsBefore(body);
         if (action == "sceneImport") ToPage(JsonSerializer.Serialize(new { scene = new { imported = new { id = body.GetProperty("id").GetInt64(), cancelled = true } } }));
         if (action == "sceneSave") {

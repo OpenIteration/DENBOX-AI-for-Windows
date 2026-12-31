@@ -29,7 +29,7 @@ def load(path, *a, **k):
     return names
 
 
-OTHER = {'online.py': 'offline.py', 'flight.py': 'flight.py'}   # what the Mac calls online.py says what to tell when there is no internet; ours loads files. Flight mode is one for the whole program
+OTHER = {'online.py': 'offline.py', 'flight.py': 'flight.py', 'macpace.py': 'winpace.py'}   # what the Mac calls online.py says what to tell when there is no internet; ours loads files. Flight mode is one for the whole program. What a computer says about itself, each system says in its own way
 
 
 # ---- what is different
@@ -96,13 +96,17 @@ def sky(names):
     return dict(region=region)
 
 
+def inner(name): return next((p for p in (HERE.parent / 'builtin' / name, HERE.parent / 'engine' / name) if p.is_file()), HERE / 'engine' / name)   # a small file of the built-in engine. `engine` is llama.cpp in the Windows app; in the source it is as on the Mac
+
+
 EXE = next((str(f) for f in [HERE.parent / 'DENBOX AI.exe'] if f.is_file()), '')   # the program that shows pages; '' where only the service is there, as in the tests
 CHANGED = {
     'browse.py': browser,
     'weather.py': sky,
     'webpage.py': lambda names: dict(request=lambda url, host, ip: fetched(names, url, host, ip)),
     'research.py': lambda names: dict(get=webfetch.asked(load(HERE / 'webpage.py'))),
-    'brain.py': lambda names: dict(TEXT=next((p for p in (HERE.parent / 'builtin/instructions.txt', HERE.parent / 'engine/instructions.txt') if p.is_file()), names['TEXT'])),   # `engine` is llama.cpp in the Windows app; in the source it is as on the Mac
+    'brain.py': lambda names: dict(TEXT=inner('instructions.txt')),
+    'enginectx.py': lambda names: dict(TEXT=inner('instructions.txt'), BOOK=inner('abilities.json')),
     'turn.py': lambda names: dict(ROOM=4200),   # characters of one page for the model: the conversation has 4,096 tokens here, half of what it has on the Mac
 }
 

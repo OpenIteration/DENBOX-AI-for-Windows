@@ -75,6 +75,12 @@ static partial class Checks {
     var texts = Fill(chat);
     Window("documents and the 3D workspace", new Paths(Path.GetFullPath(a[0]), Path.Combine(folder, "making")), Making);
     Window("a chat with hostile text", chat, (window, _) => Hostile(window, texts));
+    Window("the page of the DENBOX engine", chat, OwnEngine);
+    Window("the same page after a new start", chat, async (window, _) => {
+      if (!await Loaded(window)) return;
+      await window.View.CoreWebView2.ExecuteScriptAsync("settings('DENBOX engine')");
+      Is(await Until(async () => await window.View.CoreWebView2.ExecuteScriptAsync(Allowed("true,false,false")) == "true"), "the one switch that was set is still on, and no other");
+    });
     Is(!Directory.EnumerateDirectories(folder, "models", SearchOption.AllDirectories).Any(), "no check has begun to download a model");
     Is(Freed(folder), "every file is let go in the end");
     Console.WriteLine(bad == 0 ? "All host checks passed" : $"{bad} host check(s) failed");
@@ -640,6 +646,38 @@ static partial class Checks {
     Is(await Run("window.hit===undefined&&!!document.getElementById('raw')") == "true", "and from running");
     Console.WriteLine($"  info  the page's own calls: {before} before the clicks, {await Run("testCalls.filter(c=>c.own).map(c=>c.action+' '+c.at+' ms').join(', ')")} in all");
     Is(Policy.IsPage(core.Source), "the page is still the app's");
+  }
+
+  /// The three switches in the page, in their order: looking up, an AI outside, learning.
+  static string Allowed(string want) => $"[...modal.querySelectorAll('#engineweb input,#engineout>label input,#enginetrain input')].map(i=>i.checked).join()==='{want}'&&!modal.querySelector('#engineweb input').disabled";
+
+  /// The page of the built-in engine with the real service. No engine works here: what it decides is tried by engines/demos.py.
+  static async Task OwnEngine(MainWindow window, List<string> refused) {
+    if (!await Loaded(window)) return;
+    Task<string> Run(string script) => window.View.CoreWebView2.ExecuteScriptAsync(script);
+    async Task Comes(string script, string name) => Is(await Until(async () => await Run(script) == "true"), name, await Run("(modal.open?modal.innerText:notice.textContent).slice(0,600)"));
+    await Run("{const b=webkit.messageHandlers.bridge,p=b.postMessage;window.told=[];b.postMessage=t=>{told.push(JSON.parse(t));p(t)}}");
+    const string Drawn = "told.some(m=>m.op==='drawn'&&m.args.turn===rows.at(-1)[0]&&m.args.chars===[...rows.at(-1)[2]].length&&!dev.waiting.has(m.id))";
+    await Run("drawnAsk([[rows.at(-1)[0],1]])");
+    await Comes(Drawn, "an answer that the app waits for is confirmed after it was drawn, with its true length");
+    window.WindowState = FormWindowState.Minimized;
+    await Task.Delay(1000);
+    Console.WriteLine($"  info  in the taskbar the page itself says hidden: {await Run("document.hidden")}");
+    await Run("told.length=0;drawnAsk([[rows.at(-1)[0],2]]);1");
+    await Task.Delay(1500);
+    Is(await Run(Drawn) == "false", "nothing is confirmed while the window lies in the taskbar");
+    window.WindowState = FormWindowState.Normal;
+    await Comes(Drawn, "and it is as soon as the window is back");
+    await Run("settings('DENBOX engine')");
+    await Comes("!!engineUI.view&&!engineUI.view.trouble&&engineUI.view.rules.length>20&&!!modal.querySelector('[data-part=rules]')", "its page in Preferences shows what the service says");
+    await Comes(Allowed("false,false,false"), "all three switches are off at the start");
+    await Run("modal.querySelector('#engineweb input').click()");
+    await Comes("engineUI.view.allowed.research===true&&" + Allowed("true,false,false"), "one of them can be switched on, and the others stay off");
+    await Run("window.saved='';engineAsk('export').then(v=>saved=JSON.stringify(v),e=>saved='error '+e.message)");
+    Is(await Choose("Save what DENBOX remembers", null) && await Until(async () => await Run("saved") != "\"\""), "the window for saving can be cancelled, and the page is told", await Run("saved"));
+    Is(await Run("saved") == "\"{\\\"saved\\\":false}\"", "nothing was saved then", await Run("saved"));
+    await Run("modal.close()");
+    Is(refused.Count == 0, "nothing was opened", string.Join(", ", refused));
   }
 
   /// Killed three times, the service comes back with the same chats, and what is being typed stays. The fourth time the app gives up.

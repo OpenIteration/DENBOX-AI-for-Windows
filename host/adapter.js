@@ -4,7 +4,8 @@
   // WebRTC and WebTransport can send without a request that the host sees, and the page needs neither. They go in every document, also in a frame.
   for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'WebTransport']) delete window[name]
   if (window !== window.top || location.href.split('#')[0] !== 'PAGE') return
-  const host = window.chrome.webview
+  const host = window.chrome.webview, unseen = []   // unseen: what the page confirmed as drawn while its window lay in the taskbar. It is said when the window is back
+  let inSight = true
   // A dropped or pasted file goes in parts, each small enough for one message. The service asks for every next one, so nothing else waits long.
   const PART = 900000   // characters of Base64; four of them are three bytes
   const sending = []
@@ -124,6 +125,8 @@
     if (text.startsWith('{"action":"models","op":"doctorSave"')) text = JSON.stringify({action: 'modelReport', id: JSON.parse(text).id})
     if (text.startsWith('{"action":"health","op":"export"')) text = JSON.stringify({action: 'healthReport', id: JSON.parse(text).id})   // the host asks where to save it
     if (text.startsWith('{"action":"knowledge"')) { const m = JSON.parse(text); text = JSON.stringify(m.op === 'add' ? {action: 'knowledgeAdd', id: m.id} : {action: m.action, op: m.op, id: m.id, ...m.args}) }   // the host opens the window for the documents
+    // The built-in engine has its arguments as one piece of JSON: service/enginepage.py looks at them. A file is chosen in a window of Windows, which the host opens.
+    if (/^{"action":"(engine|learn)"/.test(text)) { const {action, op, id, args = {}} = JSON.parse(text); if (op === 'drawn' && !inSight) return void unseen.push(text); text = JSON.stringify(op === 'export' ? {action: 'engineSave', id} : {action, op, id, data: JSON.stringify(args)}) }
     // The agent's questions and the Secure Folder have their fields in an object of their own; the bridge takes only plain ones.
     if (text.startsWith('{"action":"agent"')) {
       const {op, id, args} = JSON.parse(text), m = {action: 'agent', op, id}
@@ -308,7 +311,7 @@
       'Scheduled tasks, skills, plugins and connected tools.',
       'Legal cases.',
       'Cloud models. Answers come from this PC, or from Ollama or LM Studio on it.',
-      'Performance modes, readings of heat and battery, safe mode and repairs.',
+      'Performance modes, readings of heat and battery, and safe mode. The page [[DENBOX engine]] in Preferences lists what is looked after here. Not among it: drawing the whole window anew, a voice chat, the local API, downloads, and files that were made.',
       'Showing the assistant in a small window or beside the clock, and leaving a tip.',
       'Buttons for these things are not shown. A page of Preferences that is about one of them says so in its first line.'],
     steps: [], see: ['this-mac', 'no-model']
@@ -374,8 +377,34 @@
     inBack.id = 'inBack'; inBack.hidden = true
     statusText.after(inBack)
     const ownEngine = v => { inBack.hidden = v.state !== 'working'; inBack.textContent = inBack.hidden ? '' : ' · A check runs in the background'; inBack.title = inBack.hidden ? '' : v.why || '' }
+    // What the built-in engine asks this page, and what it says to the person: a sentence, or a question that stays until it is answered or over.
+    const seen = more => host.postMessage(JSON.stringify({action: 'seen', on: inSight && !document.hidden, ...more}))
+    const chatNow = () => typeof current === 'number' ? {room: current} : {}
+    const pageLook = ({ask, turn}) => {
+      const s = document.getElementById('t' + turn), a = s?.querySelector('.assistant')
+      seen({ask, ...chatNow(), there: !!s, done: !!s?.querySelector('.tools'), chars: a ? a.textContent.trim().length : 0})
+    }
+    const engineSays = v => {
+      if (!v) { if (noticeKept.delete('repair')) noticeRest(); return }
+      const press = n => postMessage(JSON.stringify({action: 'chosen', ask: v.ask, n}))
+      if (!v.options.length) message(v.text)
+      else if (v.options.length === 1) noticeKeep('repair', v.text, v.options[0][1], () => press(v.options[0][0]))
+      else noticeKeep('repair', v.text, 'Answer', () => {
+        modalStart('What happened?')
+        el(modal, 'p', v.text, 'muted')
+        for (const [n, words] of v.options) command('check', words, () => press(n))
+        command('x', 'I do not know', () => {})
+        icons()
+      })
+    }
+    document.addEventListener('visibilitychange', () => seen({}))
+    seen({})
     window.receive = v => { if (v.ownEngine) return ownEngine(v.ownEngine)
-      if (v.prefs) keep(v.prefs); opening ? opened(v, take) : take(v)
+      if (v.pageLook) return pageLook(v.pageLook)
+      if ('engineSays' in v) return engineSays(v.engineSays)
+      if ('inSight' in v) { inSight = v.inSight; seen({}); if (inSight) { drawnSoon(); unseen.splice(0).forEach(postMessage) } return }
+      if (v.prefs) keep(v.prefs)
+      try { opening ? opened(v, take) : take(v) } catch (e) { if ('rows' in v) seen({...chatNow(), refused: true}); throw e }
       if (v.stay === 'restart') ownEngine({})   // the service was started again, and nothing of it goes on
       if (v.stay === 'restart' && chatComing) { chatComing.count = 1; chatOpened() }   // the service was started again: the answer to `opened` will not come
       if (v.notice && !v.stay) { clearTimeout(timer); timer = setTimeout(noticeRest, Math.max(2300, Math.min(15000, v.notice.length * 60))) }   // time enough to read it

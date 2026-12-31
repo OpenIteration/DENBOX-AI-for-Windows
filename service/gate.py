@@ -787,9 +787,9 @@ class Leave:
         page['links'] = [(t, a) for t, a in page['links'] if web.same_site(web.host(a), page['host'])]   # a page cannot send the task to another site; only a search or the owner can
         for t, a in page['links']: self.knows(a, 'page', t)
 
-    def read_all(self, web, addresses):
+    def read_all(self, web, addresses, seen=None):
         """Several pages at the same time: {address: page or the error}. Every address is judged as in read(). Those that need no question are one step of the record, with each address
-        in it; a question is still asked for one address at a time."""
+        in it; a question is still asked for one address at a time. seen(page): called for each page as soon as it is there, only to show it."""
         out, free = {}, []
         for a in dict.fromkeys(addresses):
             if 'read' in self.covered and a in self.addresses and not self.doubt(a) and not self.secret() and ('read', a, web.host(a)) not in self.refused: free.append(a)
@@ -806,6 +806,7 @@ class Leave:
             def one(a):
                 try: got[a] = web.read(a, self.gate.stop.is_set, lambda to: self.onward(a, to))
                 except Exception as e: got[a] = e
+                if seen and not self.gate.stop.is_set(): seen(got[a])
             crew = [threading.Thread(target=one, args=(a,), daemon=True) for a in free]
             for t in crew: t.start()
             for t in crew:

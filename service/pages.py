@@ -22,11 +22,14 @@ def told(text):
 
 
 class Pages:
-    """web: the Web of publicweb.py, which searches and stands in for the browser. window(): a new one of browse.py (Window, quiet). browse: that module, for its rules of addresses."""
-    def __init__(self, web, window, browse, stop, public=None, local=False, most=MOST, clock=time.time):
+    """web: the Web of publicweb.py, which searches and stands in for the browser. window(): a new one of browse.py (Window, quiet). browse: that module, for its rules of addresses.
+    rules(address): whether the site lets a program open it (robots.py), asked before a page is opened. None: nobody is asked."""
+    def __init__(self, web, window, browse, stop, public=None, local=False, most=MOST, clock=time.time, rules=None):
         self.web, self.make, self.browse, self.stop, self.local, self.most, self.clock = web, window, browse, stop, local, most, clock
-        self.public = public or browse['WEB']['public']
+        self.public, self.rules = public or browse['WEB']['public'], rules
         self.free, self.all, self.lock, self.at, self.out = [], [], threading.Condition(), {}, ''   # at: {address: the window that shows it}. out: why the browser cannot be used
+        for s in web.services:
+            if 'bind' in s: s['bind'](self.raw, stop.wait)   # a search that is itself a page (searchpage.py)
 
     where = property(lambda s: s.web.where)
     general = property(lambda s: s.web.general)
@@ -50,7 +53,27 @@ class Pages:
     def give(self, w):
         with self.lock: self.free.append(w); self.lock.notify()
 
+    def raw(self, address):
+        """A page as the browser gives it, with its status and all links in their order: for searchpage.py, which reads a list of results. Nothing is thrown away or judged here."""
+        host = self.host(address)
+        if not self.here(address): self.public(host)
+        w = self.take(address)
+        try:
+            v = w.ask('open', self.stop, allow=[host], url=address); first = dict(status=v.get('status') or 0, blocked=v.get('blocked'), failed=v.get('failed'))
+            before, until = None, time.monotonic() + SETTLE
+            while not first['blocked'] and not first['failed']:
+                v = w.ask('read', self.stop, allow=[host])
+                if v.get('text') == before and before or time.monotonic() > until: break
+                before = v.get('text'); self.stop.wait(.35)
+            return dict(first, url=v.get('url') or address, title=v.get('title') or '', text=v.get('text') or '', links=v.get('links') or [], gate=bool(v.get('gate')))
+        except self.browse['Trouble'] as e: raise Refused('Stopped.' if self.stop.is_set() else str(e))
+        finally: self.give(w)
+
     def read(self, address, stopped=lambda: False, may=lambda url: None):
+        def allowed(a):
+            if self.rules and not self.here(a) and not self.rules(a): raise Refused('The rules of the site do not let a program open this page.')
+        if self.rules: known = may; may = lambda a: (known(a), allowed(a))   # also where the site sends on to
+        allowed(address)
         if self.out: return dict(self.web.read(address, stopped, may), rendered=False, why=self.out)
         host = self.host(address)
         if not self.here(address): self.public(host)   # looked up only now, after the permission

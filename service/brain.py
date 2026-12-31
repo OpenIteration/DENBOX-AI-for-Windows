@@ -15,6 +15,8 @@ REST, FALLS = 60, 3        # seconds without work after which the engine ends; h
 STEPS, SECONDS = 6, 90     # decisions and time for one event
 LEVELS = ('4b', '8b')
 KINDS = ('observe', 'request_context', 'return_evidence', 'propose_tool', 'run_workflow', 'request_research', 'request_deep', 'verify', 'recover', 'ask_user', 'wait', 'stop', 'complete')
+OWN = ('propose_tool', 'return_evidence', 'ask_user', 'stop')   # what is left to the engine in the app: it proposes, points to what answers, asks, or leaves it to the person. Looking, waiting, proving, repairs and workflows are decided by rules (docs/ENGINE.md)
+LEAVE = 'Leave it as it is'
 REASONS = ('not_needed', 'not_allowed', 'not_possible', 'unknown_outcome', 'person')
 CALM = ('network', 'permission', 'support', 'memory', 'busy')   # thinking harder does not help against these, so they never count as a failed attempt
 
@@ -68,9 +70,10 @@ def forms(request):
     out += [_form('request_research', question=_text(120)), _form('request_deep', why=say)]
     if checks: out.append(_form('verify', check=one(checks)))
     if mends := _have(request, 'repairs'): out.append(_form('recover', repair=one(mends)))
-    out.append(_form('ask_user', question=say, options=dict(type='array', items=_text(), minItems=0, maxItems=4, uniqueItems=True)))
+    pressed = [str(x['about'])[:240] for k in ('repairs', 'workflows') for x in request.get(k) or []] if not {'recover', 'run_workflow'} & set(may) else []   # then the buttons have the words of the app, and each is one of its repairs or workflows
+    out.append(_form('ask_user', question=say, options=dict(type='array', items=dict(enum=list(dict.fromkeys([*pressed[:7], LEAVE]))) if pressed else _text(), minItems=0, maxItems=4, uniqueItems=True)))
     if checks: out.append(_form('wait', seconds=dict(type='integer', minimum=1, maximum=60), check=one(checks)))
-    out.append(_form('stop', reason=one(list(REASONS)), say=say))
+    out.append(_form('stop', reason=one(list(request.get('reasons') or REASONS)), say=say))
     if checks: out.append(_form('complete', check=one(checks), say=say))
     return [f for f in out if f['properties']['do']['const'] in may]
 
@@ -117,7 +120,30 @@ def shown(request):
                 **{k: [pick(x, ks) for x in request[k]] for k, ks in FIELDS.items() if request.get(k)}, left=pick(request.get('left') or {}, ('steps', 'seconds')))
 
 
-def messages(request): return [dict(role='system', content=TEXT.read_text(encoding='utf-8').strip()), dict(role='user', content=json.dumps(shown(request), ensure_ascii=False))]
+def words(folder):
+    """What the engine is told, from this folder: exactly the text that the manifest beside it names (the build puts its sum there), or ValueError."""
+    raw = (pathlib.Path(folder) / TEXT.name).read_bytes()
+    try: want = json.loads((pathlib.Path(folder) / MANIFEST).read_bytes())['items']['instructions']
+    except (OSError, ValueError, RecursionError, KeyError, TypeError): want = None
+    if want and want.get('sha256') != hashlib.sha256(raw).hexdigest(): raise ValueError('The instructions of the engine are not the ones of this version.')
+    return raw.decode('utf-8').strip()
+
+
+def record(folder):
+    try: v = json.loads((pathlib.Path(folder) / RECORD).read_text(encoding='utf-8')); return v if isinstance(v, dict) else {}
+    except (OSError, ValueError, RecursionError): return {}   # it is written anew from the manifest
+
+
+def stamp(paths): return [[s.st_size, s.st_mtime_ns, s.st_ino] for p in paths for s in [os.stat(p)]]
+
+
+def barred(folder, sha, paths):
+    """Whether exactly these files were read before and are not what the manifest says. It holds over a restart, and ends with another copy of the file."""
+    try: return dict(sha256=sha, stamp=stamp(paths)) in (record(folder).get('bad') or [])
+    except (OSError, TypeError): return False
+
+
+def messages(request, text=None): return [dict(role='system', content=text or words(TEXT.parent)), dict(role='user', content=json.dumps(shown(request), ensure_ascii=False))]
 
 
 def less(request):
@@ -180,16 +206,22 @@ def _put(path, v):
     os.replace(tmp, path)
 
 
+DAMAGED = 'A file of the built-in engine is damaged. Install DENBOX AI again to repair it.'
+
+
 class Brain:
     """folder: the data folder. assets: the folder with manifest.json and the model file. clock: seconds that only go up. start(): an object like Process, or None for the one here.
-    pace(level, gb): (whether this engine may take so much memory now, why not), the word of enginepace.py. build(request): puts the request in order (enginectx.py). wait(stop, seconds): True if stopped meanwhile.
+    pace(level, gb): (whether this engine may take so much memory now, why not, and how many tokens if it is fewer), the word of enginepace.py. build(request): puts the request in order (enginectx.py). wait(stop, seconds): True if stopped meanwhile.
     decide() and solve() block and belong into a thread; all others return at once."""
     def __init__(self, folder, assets, clock=time.monotonic, start=None, pace=lambda level, gb: (True, ''), build=lambda request: request, wait=lambda stop, s: stop.wait(s)):
         self.folder, self.assets, self.clock, self.pace, self.build, self.wait = pathlib.Path(folder), pathlib.Path(assets), clock, pace, build, wait
         self.start = start or (lambda: Process([next((p for p in (self.folder / 'denbox-runtime/bin/python3',) if p.exists()), sys.executable), '-I', HERE / 'brainworker.py'], self.folder))
         self.one, self.whole, self.guard, self.over = threading.Lock(), threading.Lock(), threading.RLock(), threading.Event()
-        self.p = self.level = None; self.used = clock(); self.away = False; self.n = 0; self.falls = collections.deque(maxlen=FALLS); self.bad, self.checking, self.last = {}, set(), {}
+        self.p = self.level = None; self.room = WINDOW; self.used = clock(); self.away = False; self.n = 0; self.falls = collections.deque(maxlen=FALLS); self.bad, self.sound, self.checking, self.last = {}, {}, set(), {}
         self.known = self._register()
+        try: self.text = words(self.assets if (self.assets / TEXT.name).is_file() else TEXT.parent)
+        except (OSError, ValueError): self.text = None; self.bad['4b'] = self.bad['8b'] = 'The instructions of the built-in engine are damaged. Install DENBOX AI again to repair it.'
+        for l in self.known: barred(self.folder, self.known[l]['sha256'], [p for p, *_ in self.files(l)]) and self.bad.setdefault(l, DAMAGED)
 
     # ----- what is there
     def _register(self):
@@ -203,14 +235,12 @@ class Brain:
                         template=t.get('sha256') if isinstance(t, dict) else t, context=min(WINDOW, m['context']) if type(m.get('context')) is int else WINDOW, quant=str(m.get('quantization') or m.get('quant') or ''))
         known = {x['level']: r for x in (m.get('models') if isinstance(m, dict) and isinstance(m.get('models'), list) else []) if isinstance(x, dict) and x.get('level') in LEVELS and (r := row(x))}
         if '4b' in known:
-            old = self.record(); new = dict(known['4b'], previous=old.get('previous'), checked=old.get('checked') if isinstance(old.get('checked'), dict) else {}, **({'strong': known['8b']} if '8b' in known else {})); same = ('engine', 'sha256', 'adapter')
+            old = self.record(); new = dict(known['4b'], previous=old.get('previous'), checked=old.get('checked') if isinstance(old.get('checked'), dict) else {}, bad=old['bad'][-8:] if isinstance(old.get('bad'), list) else [], **({'strong': known['8b']} if '8b' in known else {}), **({'worked': old['worked']} if old.get('worked') == known['4b']['sha256'] else {})); same = ('engine', 'sha256', 'adapter')
             if old.get('sha256') and any(old.get(k) != new[k] for k in same): new['previous'] = {k: old.get(k) for k in ('engine', 'sha256', 'bytes', 'revision', 'adapter', 'template', 'context', 'quant')}
             if new != old: self._write(new)
         return known
 
-    def record(self):
-        try: v = json.loads((self.folder / RECORD).read_text(encoding='utf-8')); return v if isinstance(v, dict) else {}
-        except (OSError, ValueError, RecursionError): return {}   # it is written anew from the manifest
+    def record(self): return record(self.folder)
 
     def _write(self, v):
         with contextlib.suppress(OSError): _put(self.folder / RECORD, v)   # a full disk: the manifest still says it all
@@ -231,28 +261,58 @@ class Brain:
         """GB of memory that it takes: the file, the window and what it works with (measured in docs/ENGINE.md)."""
         r = self.known[level]; return round((sum(size for _, size, _ in self.files(level)) + r['context'] * KV) / GB + .5, 1)
 
-    def _check(self, level):
-        """The files are read once in full and compared with the manifest, piece by piece beside the work. It counts until a file changes."""
-        try: stamp = [[s.st_size, s.st_mtime_ns, s.st_ino] for p, *_ in self.files(level) for s in [p.stat()]]
+    def _mark(self, level): return dict(sha256=self.known[level]['sha256'], stamp=stamp([p for p, *_ in self.files(level)]))
+
+    def checked(self, level='4b'):
+        """When these files were read in full and found right (seconds since 1970), or None. It counts until a file changes."""
+        try: now = self._mark(level)
+        except (OSError, KeyError): return None
+        had = self.sound.get(level) or (self.record().get('checked') or {}).get(level); return had.get('at', 0) if isinstance(had, dict) and all(had.get(k) == now[k] for k in now) else None
+
+    def _whole(self, level, until, stop):
+        """Returns when the files were read in full and are the ones of the manifest. No engine is started before that, so a damaged one never decides. The reading goes on for the next time if there is no time left for it."""
+        tried = False
+        while self.checked(level) is None:
+            if (why := self.here(level)) is not None: raise _No(why)
+            if self.away or self.over.is_set(): raise _No(self._gone())
+            if stop.is_set(): raise _No(Refusal('stopped'))
+            if self.clock() >= until: raise _No(Refusal('late'))
+            if level not in self.checking:
+                if tried: raise _No(Refusal('broken', 'A file of the built-in engine cannot be read.'))
+                tried = True; self._check(level); continue
+            time.sleep(.01)
+        if (why := self.here(level)) is not None: raise _No(why)
+
+    def review(self, stop, then, level='4b'):
+        """Reads the files again although nothing changed: a disk can lose bytes without a sign. Slowly, and only until stop() says that somebody needs the computer. then() is called at the end."""
+        self._check(level, stop, then)
+
+    def _check(self, level, stop=None, then=None):
+        """The files are read in full in a thread of their own and compared with the manifest. What was found is written down, for the next start too."""
+        try: mark = self._mark(level)
         except OSError: return
-        want = self.known[level]['sha256']; had = self.record().get('checked') or {}
-        if had.get(level) == dict(sha256=want, stamp=stamp) or level in self.checking: return
-        self.checking.add(level)
+        with self.guard:
+            if level in self.checking: return
+            self.checking.add(level)
         def go():
             try:
                 for p, _, sha in self.files(level):
                     h = hashlib.sha256()
                     with open(p, 'rb') as f:
+                        if stop:
+                            with contextlib.suppress(Exception): import fcntl; fcntl.fcntl(f, fcntl.F_NOCACHE, 1)   # from the disk, not from memory
                         while part := f.read(1 << 22):
-                            if self.over.is_set(): return
-                            h.update(part)
+                            if self.over.is_set() or stop and stop(): return
+                            h.update(part); stop and time.sleep(.005)
                     if h.hexdigest() != sha:
-                        self.bad[level] = 'A file of the built-in engine is damaged. Install DENBOX AI again to repair it.'
+                        with self.guard: v = self.record(); v['bad'] = [x for x in v.get('bad') or [] if x != mark][-7:] + [mark]; v['checked'] = {k: x for k, x in (v.get('checked') or {}).items() if k != level}; self._write(v); self.sound.pop(level, None); self.bad[level] = DAMAGED
                         if self.level == level: self._drop()
                         return
-                with self.guard: v = self.record(); v['checked'] = {**(v.get('checked') or {}), level: dict(sha256=want, stamp=stamp)}; self._write(v)
+                with self.guard: v = self.record(); self.sound[level] = dict(mark, at=time.time()); v['checked'] = {**(v.get('checked') or {}), level: self.sound[level]}; self._write(v)
             except OSError: pass   # looked at again the next time
-            finally: self.checking.discard(level)
+            finally:
+                self.checking.discard(level)
+                if then: then()
         threading.Thread(target=go, daemon=True).start()
 
     def state(self):
@@ -299,15 +359,15 @@ class Brain:
         if p: return p, 0.0
         if len(self.falls) == FALLS and self.clock() - self.falls[0] < 600: raise _No(Refusal('broken', 'The built-in engine ended by itself several times, so it stays off for some minutes.'))
         self._drop()
-        ok, why = self.pace(level, self.need(level))
+        ok, why, *size = self.pace(level, self.need(level))
         if not ok: raise _No(Refusal('memory', why))
-        self._check(level); began = self.clock(); r = self.known[level]
+        self._whole(level, until, stop); began = self.clock(); r = self.known[level]; self.room = min([r['context'], *size]) if size and size[0] else r['context']
         try: p = self.start()
         except OSError: raise _No(Refusal('broken'))
         with self.guard: self.p, self.level = p, level
         if self.away: self._drop(); raise _No(self._gone())   # told to go while it was starting
         try:
-            p.send(dict(model=str(self.assets / r['file']), bytes=r['bytes'], context=r['context'], adapter=str(self.assets / r['adapter']['file']) if r['adapter'] else None))
+            p.send(dict(model=str(self.assets / r['file']), bytes=r['bytes'], context=self.room, adapter=str(self.assets / r['adapter']['file']) if r['adapter'] else None))
             v = self._next(p, until, stop, lambda v: 'ready' in v or 'error' in v)
         except Gone: self._drop(); raise _No(self._gone())
         except _No: self._drop(); raise
@@ -326,14 +386,14 @@ class Brain:
         try:
             self.away = False
             if stop.is_set(): return Refusal('stopped')
-            p, took['load'] = self._open(level, deadline, stop); talk = messages(request)
+            p, took['load'] = self._open(level, deadline, stop); talk = messages(request, self.text)
             for tries in (1, 2):
                 while True:
                     v = self._ask(p, talk, grammar(request), deadline, stop)
                     if 'long' not in v: break
                     request = less(request)
                     if request is None or tries > 1: raise _No(Refusal('format', LONG if request is None else 'There was too much to look at.'))
-                    talk = messages(request)
+                    talk = messages(request, self.text)
                 if v.get('error'):
                     if v['error'] == 'format': raise _No(Refusal('format'))
                     self._drop(); self.falls.append(self.clock()); raise _No(Refusal(v['error'] if v['error'] in ('memory', 'broken') else 'broken'))
@@ -348,7 +408,7 @@ class Brain:
 
     def _ask(self, p, talk, form, until, stop):
         self.n += 1; i = self.n
-        try: p.send(dict(id=i, messages=talk, form=form, limit=ANSWER, most=MOST))
+        try: p.send(dict(id=i, messages=talk, form=form, limit=ANSWER, most=min(MOST, self.room - ANSWER - 96)))
         except Gone: self._drop(); raise _No(self._gone())
         try: return self._next(p, until, stop, lambda v: v.get('id') == i)
         except _No as e:
@@ -361,19 +421,21 @@ class Brain:
             self._drop(); raise e
 
     # ----- one event
-    def solve(self, event, goal, limits, broker, stop=None, told=lambda **v: None, known=(), deep=False):
+    def solve(self, event, goal, limits, broker, stop=None, told=lambda **v: None, known=(), deep=False, may=OWN, here=()):
         """Looks, decides, does and proves, for one event: at most STEPS decisions and SECONDS seconds, without the time in which the person was asked something. limits: words of the person that always count: all of them, whole, or the work ends with state 'refused' and kind 'long'.
         known: observations that are there already. deep: this kind of work is known to need the stronger engine (said by the app, never by a text). Returns dict(state, proven, trace, used, …). state:
-        'complete' (the host saw it) · 'evidence' (refs: what the engine points to) · 'ask' (question, options) · 'stop' (reason) · 'unknown' (something may have happened outside) · 'refused' (kind) · 'spent'.
+        may: the kinds of decision that are left to the engine; what is not among them the host does by its rules. known: also dict(text, from) for words of others. here: the same, gathered by the app for this very event, so also what is private.
+        'complete' (the host saw it) · 'evidence' (refs: what the engine points to) · 'ask' (question, options, and `does`: for each option the repair or workflow that a press begins, or '') · 'stop' (reason) · 'unknown' (something may have happened outside) · 'refused' (kind) · 'spent'.
         proven: whether the host itself saw that what was done last worked. The words of the engine never set it."""
         if not self.whole.acquire(blocking=False): return dict(state='refused', kind='busy', say=Refusal.SAYS['busy'], proven=False, trace=[], used=dict(decisions=0, seconds=0, levels=[]))
-        try: return Case(self, event, str(goal), [str(l) for l in limits], broker, stop or threading.Event(), told, deep).go(known)
+        try: return Case(self, event, str(goal), [str(l) for l in limits], broker, stop or threading.Event(), told, deep, may).go(known, here)
         finally: self.whole.release()
 
 
 class Case:
     """The work on one event. broker: broker.py, or anything with the same functions."""
-    def __init__(self, brain, event, goal, limits, broker, stop, told, deep):
+    def __init__(self, brain, event, goal, limits, broker, stop, told, deep, may=OWN):
+        self.may = tuple(may); callable(getattr(broker, 'bound', None)) and broker.bound(limits)   # the host holds every step against them, not only the engine
         self.x, self.event, self.goal, self.limits, self.b, self.stop, self.told = brain, event, goal, limits, broker, stop, told
         self.began, self.waited, self.level, self.proven, self.deeper = brain.clock(), 0, '8b' if deep else '4b', False, False
         self.facts, self.others, self.trace, self.tried = [], [], [], []   # facts: the observations. others: quoted texts
@@ -406,11 +468,24 @@ class Case:
     def request(self, step):
         b, e = self.b, self.event; tools, checks = b.offer(e), b.checks(e)
         r = dict(goal=self.goal, limits=self.limits, event=e, observations=self.facts, quoted=self.others, tools=tools, repairs=b.repairs(e), workflows=b.workflows(e), context=b.context(e, self.goal), checks=checks, tried=self.tried[-8:], left=dict(steps=STEPS - step, seconds=round(SECONDS - self.at())))
+        r['context'] = r['context'] if 'request_context' in self.may else []; r['tools'] = [t for t in r['tools'] if 'observe' in self.may or t['args'] or t.get('effect', 'none') != 'none']   # looked at already, see looks()
         can = dict(request_research=b.researches(e, bool(self.held)), request_deep=self.level == '4b' and bool(self.facts or self.others) and (self.stronger() or b.consults(e)))
-        return self.x.build(dict(r, may=[k for k in self.only or KINDS if can.get(k, True) and k not in self.shut]))
+        r = self.x.build(dict(r, may=[k for k in self.only or self.may if k in self.may and can.get(k, True) and k not in self.shut]))
+        if 'verify' not in self.may: r['reasons'] = ['person']   # why it ends is found out by the rules; the engine can only leave it to the person
+        return r
 
-    def go(self, known):
-        for o in [*known, *self.b.known(self.event)][-12:]: self.add(dict(observation=o))
+    def looks(self):
+        """What the engine may not ask for is looked at before it is asked: the tools that only look and need no inputs, and the two parts of the help and the memory that fit best."""
+        if 'observe' not in self.may:
+            for t in self.b.offer(self.event):
+                if not t['args'] and t.get('effect', 'none') == 'none' and not self.stop.is_set(): self.add(self.b.run(t['n'], {}, self.stop), True)
+        if 'request_context' not in self.may:
+            for i in self.b.context(self.event, self.goal)[:2]: self.add(self.b.item(i['n']), True)
+
+    def go(self, known, here=()):
+        self.looks()
+        for o in [*known, *self.b.known(self.event)][-12:]: self.add(dict(quoted=[o]) if 'text' in o else dict(observation=o))
+        for o in here[-8:]: self.add(dict(quoted=[o]) if 'text' in o else dict(observation=o), True)
         for step in range(STEPS):
             if self.stop.is_set() or not self.b.current(self.event): return self.end('stop', reason='person')
             if self.at() >= SECONDS: break
@@ -445,7 +520,13 @@ class Case:
         do = d['do']; of = lambda k, lists: next((x for x in r.get(lists) or [] if x['n'] == d.get(k)), {})
         name = {'observe': lambda: of('tool', 'tools').get('name'), 'propose_tool': lambda: of('tool', 'tools').get('name'), 'recover': lambda: of('repair', 'repairs').get('name'), 'run_workflow': lambda: 'workflow', 'request_context': lambda: 'item',
                 'stop': lambda: d['reason']}.get(do, lambda: of('check', 'checks').get('name'))() or ''
-        if do == 'ask_user': self.note(do, name, 'asked', d.took); return self.end('ask', question=d['question'], options=d['options'])
+        if do == 'ask_user':
+            does = {str(x['about'])[:240]: x['name'] if k == 'repairs' else 'workflow' for k in ('workflows', 'repairs') for x in r.get(k) or []} if not {'recover', 'run_workflow'} & set(self.may) else {}
+            self.note(do, name, 'asked', d.took); return self.end('ask', question=d['question'], options=d['options'], does=[does.get(o, '') for o in d['options']])
+        if do == 'stop' and 'request_deep' not in self.may and 'request_deep' not in self.shut and self.b.consults(self.event):   # before it is left to the person: help from outside, if they allowed it, with their yes to the words
+            self.note(do, name, 'help from outside is asked for', d.took)
+            if self.outside()['state'] == 'seen': return None
+            if self.stop.is_set(): return self.end('stop', reason='person')
         if do == 'stop': self.note(do, name, 'ended', d.took); return self.end('unknown' if d['reason'] == 'unknown_outcome' else 'stop', reason=d['reason'], say=d['say'])
         if do == 'return_evidence': self.note(do, name, 'given', d.took); return self.end('evidence', refs=[{k: v for k, v in x.items() if k != 'needed'} for x in (*self.facts, *self.others) if x['n'] in d['refs']], say=d['say'])
         if do == 'request_deep' and self.stronger(): self.note(do, name, 'the stronger engine goes on', d.took); self.level = '8b'; return None
@@ -477,6 +558,7 @@ class Case:
             if do == 'propose_tool':   # the engine said what would prove it, and the host looks at that too
                 v = self.b.check(d['expect']); self.add(v)
                 if v['state'] == 'no': self.proven = False; self.wrong.add(sign); self.stuck.add(sign)
+            if self.proven and 'complete' not in self.may: return self.end('complete', say=got.get('says') or '')   # the host saw it: that is the end
             return None
         self.stuck.add(sign)
         if state != 'seen' and why not in CALM: self.wrong.add(sign)

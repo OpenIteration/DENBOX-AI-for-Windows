@@ -1,0 +1,171 @@
+"""The built-in engine joined to the service (service/enginewin.py): the real loop of the service, a real history and real threads, with a stand-in for the person's model (test_answers.py) and one for the page,
+which draws and answers as page/engine.js and host/adapter.js do (pageplay.py). Each time that a model was asked is counted, so “it came back without a new answer” is counted, not believed. What a real engine decides is in
+engines/demos.py; here none is asked."""
+import contextlib, io, json, pathlib, sqlite3, threading, time, unittest, unittest.mock
+
+import test_answers as base
+from test_answers import ROOT, StandIn
+import engine, enginewin, health
+from pageplay import Page
+
+
+class Case(base.Answers):
+    """The folder and the stand-ins of test_answers.py, with none of its tests."""
+    def start(self):
+        t = Page(ROOT / 'upstream/store.py'); self.addCleanup(lambda: t.out.closed or t.end()); t.do(action='load'); t.until(lambda: t.room); self.t = t; return t
+    def ask(self, q, **more):
+        t = self.t; t.do(**(dict(action='ask', q=q, room=t.room, files=[]) | more)); return self.saved('id')[-1][0]
+    def whole(self, turn): self.t.until(lambda: turn in self.t.stood); return next(r[2] for r in self.t.rows if r[0] == turn)
+    def fast(self, module, **names): p = unittest.mock.patch.multiple(module, **names); p.start(); self.addCleanup(p.stop)
+
+for name in [n for n in dir(Case) if n.startswith('test_')]: setattr(Case, name, None)
+
+
+class Repairs(Case):
+    def test_an_answer_that_is_not_on_the_page_comes_back_without_a_new_one(self):
+        t = self.start(); real = enginewin.page.Drawn.look; self.fast(enginewin.page.Drawn, look=lambda this, where: (setattr(this, 'late', 2), real(this, where))[1])
+        t.draws = False; turn = self.ask('one'); t.until(lambda: t.fired('not_shown')[1], 25); t.quiet()
+        self.assertEqual(self.whole(turn), 'You said one. And more.'); self.assertEqual((len(StandIn.asked), len(self.saved())), (1, 1)); self.assertEqual(t.fired('not_shown'), (1, 1)); self.assertEqual(t.says, [])
+        got = t.care.made(turn, t.room); self.assertEqual([v['state'] for v in got['did']], ['done'], got); t.end()
+
+    def test_an_answer_that_was_drawn_fires_nothing(self):
+        t = self.start(); turn = self.ask('one'); self.whole(turn); t.quiet(); time.sleep(1.5); self.assertEqual((t.care.desk.counts, t.says, len(StandIn.asked)), ({}, [], 1)); t.end()
+
+    def test_a_hidden_window_is_no_fault(self):
+        """The person sees nothing there, so nothing is late, and nothing is drawn again."""
+        t = self.start(); t.on = False; t.send(action='seen', on=False); t.draws = False; turn = self.ask('one'); t.until(lambda: not t.service.answers.job); time.sleep(1.5)
+        self.assertEqual((t.service.engine.drawings.open[turn]['waited'], t.care.desk.counts), (0, {})); t.end()
+
+    def test_a_model_that_broke_off_is_loaded_anew_and_goes_on_once(self):
+        t = self.start(); turn = self.ask('one broken'); t.until(lambda: len(self.saved()) == 2 and self.saved()[-1][1]); t.quiet(); q, a, partial, _ = self.saved()[-1]
+        self.assertEqual((StandIn.loads, t.fired('cut')[0]), (2, 1)); self.assertIn('You said one broken.', self.saved()[0][1], 'what was there stays'); t.end()
+
+    def test_a_failure_that_comes_again_is_not_tried_for_ever(self):
+        """The rules allow so many tries, and after some failures of the model nothing is asked by itself."""
+        t = self.start()
+        with unittest.mock.patch.object(StandIn, 'words', lambda this, *a: (StandIn.asked.append(1), (_ for _ in ()).throw(engine.EngineError(engine.BROKEN)))[1]):
+            self.ask('one'); t.until(lambda: t.says); t.quiet(); self.assertEqual(len(StandIn.asked), 2); self.assertIn('also at the second try', t.says[-1]['text']); time.sleep(4); self.assertEqual((len(StandIn.asked), len(self.saved())), (2, 2))
+        t.end()
+
+    def test_stop_of_the_person_is_never_repaired(self):
+        t = self.start(); self.ask('endless'); t.until(lambda: any('on ' in p.get('stream', '') for p in t.steps)); t.do(action='stop'); t.until(lambda: not t.service.answers.job); time.sleep(1)
+        self.assertEqual((len(StandIn.asked), len(self.saved()), t.care.desk.counts), (1, 1, {})); t.end()
+
+    def test_a_circle_keeps_what_was_said_and_nothing_is_asked_again(self):
+        """answers.py itself ends such an answer; the engine only knows of it."""
+        t = self.start(); turn = self.ask('endless circles'); t.until(lambda: not t.service.answers.job, 60); t.quiet(); text = self.whole(turn)
+        self.assertIn('You said endless circles.', text); self.assertEqual((len(StandIn.asked), t.fired('repeats'), t.fired('repeats_at_once')), (1, (0, 0), (0, 0)))
+        self.assertIn('Ended an answer that repeated itself', str(t.care.made(turn, t.room))); t.end()
+
+    def test_a_chat_that_the_page_cannot_draw_is_sent_again(self):
+        t = self.start(); turn = self.ask('one'); self.whole(turn); t.quiet(); t.rows = []; t.breaks = True; t.do(action='select', id=t.room); t.until(lambda: t.fired('page_refused')[0]); t.until(lambda: t.rows, 15)
+        self.assertEqual(len(StandIn.asked), 1); t.end()
+
+    def test_a_text_that_could_not_be_saved_is_saved_later(self):
+        t = self.start(); real, full = t.service.store.db, [True]
+        class Db:
+            def __getattr__(self, n): return getattr(real, n)
+            def __enter__(self): real.__enter__(); return self
+            def __exit__(self, *a): return real.__exit__(*a)
+            def execute(self, sql, *a):
+                if full[0] and sql.startswith('update turns set partial=null,response'): raise sqlite3.OperationalError('database is locked')
+                return real.execute(sql, *a)
+        t.service.store.db = Db(); turn = self.ask('one'); t.until(lambda: t.fired('unsaved')[0]); full[0] = False; t.until(lambda: self.saved()[-1][1]); t.quiet()
+        self.assertEqual((self.whole(turn), len(StandIn.asked)), ('You said one. And more.', 1)); t.service.store.db = real; t.end()
+
+    def test_what_windows_does_not_have_is_not_offered(self):
+        t = self.start(); care = t.care; have = set(care.mender.all)
+        for name in ('reload_page', 'restart_voice', 'restart_service', 'safe_mode', 'make_file_again', 'resume_download', 'test_model'): self.assertIsNone(getattr(care, name)); self.assertNotIn(name, have)
+        for name in ('show_again', 'save_again', 'continue_once', 'ask_again', 'restart_engine'): self.assertIn(name, have)
+        for r in t.engine_does('view')['ok']['rules']: self.assertIn(r['group'], 'ABCDEF')
+        t.end()
+
+    def test_the_engine_is_told_everything_that_it_may_choose_from(self):
+        """With the short list of what this app can do, too, no fact and no repair is left out of a request as too long."""
+        t = self.start(); t.until(lambda: t.care.mind); mind, care = t.care.mind, t.care; build = mind.X.Context(self.book(mind), lambda: dict(system='windows', online=False, off=[], also=[])).build; facts = [dict(v, n=n) for n, v in enumerate(mind.look(), 1)]
+        for rule in care.desk.all.values():
+            if not rule['wants_model']: continue
+            mends = [dict(n=300 + n, name=n_, about=care.M.ABOUT[n_]) for n, n_ in enumerate(('free_engine', 'show_again', 'save_again', 'restart_engine'), 1)]
+            r = build(dict(goal=rule['title'] + '. Find out what is stuck in the app and put it right with one of the repairs, or stop if nothing is.', limits=list(enginewin.H['LIMITS']), event=dict(kind=rule['on'], revision=0, seen=dict(place='other')), observations=facts, tools=[], repairs=mends,
+                           checks=[dict(n=201, what='The last step did what it was for, as the app itself sees it.')], left=dict(steps=6, seconds=180), may=list(mind.B.KINDS)))
+            self.assertEqual((len(r['observations']), len(r['repairs']), r.left_out), (len(facts), 4, []), rule['id'])
+        t.end()
+
+    def book(self, mind): book = mind.X.Book(ROOT / 'engine/abilities.json'); book.known |= enginewin.ordinary(); return book
+
+    def test_a_rule_that_is_off_does_nothing_after_the_next_start_too(self):
+        t = self.start(); self.assertIn('ok', t.engine_does('rule', id='cut', do='off')); t.end(); t = self.start()
+        self.assertEqual(next(r['state'] for r in t.engine_does('view')['ok']['rules'] if r['id'] == 'cut'), 'off'); self.ask('one broken'); t.quiet(); time.sleep(1); self.assertEqual((len(StandIn.asked), t.fired('cut')), (1, (0, 0))); t.end()
+
+    def test_a_copy_without_the_rules_answers_as_before(self):
+        real = pathlib.Path.is_file
+        with unittest.mock.patch.object(pathlib.Path, 'is_file', lambda p: p.name != 'triggers.json' and real(p)): t = self.start()
+        turn = self.ask('one'); self.assertEqual(self.whole(turn), 'You said one. And more.'); v = t.engine_does('view')['ok']; self.assertEqual((v['engine']['state'], v['rules']), ('off', None)); t.end()
+
+
+class Learning(Case):
+    def switches(self): return self.t.engine_does('view')['ok']['allowed']
+
+    def test_the_three_switches_are_off_at_the_start_and_none_stands_for_another(self):
+        t = self.start(); self.assertEqual(self.switches(), dict(research=False, outside=False, training=False))
+        for what in ('research', 'outside', 'training'):
+            self.assertEqual(t.engine_does('allow', what=what, on=True)['ok']['allowed'], dict(research=False, outside=False, training=False) | {what: True}); t.engine_does('allow', what=what, on=False)
+        t.engine_does('allow', what='research', on=True); t.end(); t = self.start(); self.assertEqual(self.switches(), dict(research=True, outside=False, training=False)); t.end()
+
+    def test_what_is_remembered_reaches_the_next_question_and_goes_with_its_chat(self):
+        t = self.start(); turn = self.ask('Remember that my dog is called Zimtstern.', typed=True); self.whole(turn); t.until(lambda: any('learn' in p for p in t.steps)); view = t.engine_does('view')['ok']['memory']; self.assertEqual(len(view), 1); self.assertIn('Zimtstern', view[0]['text'])
+        self.whole(self.ask('What is my dog called?')); self.assertIn('Zimtstern', base.told(StandIn.asked[-1]))
+        room = t.room; t.do(action='new'); t.do(action='trash', ids=[room]); t.do(action='purge', ids=[room]); self.assertEqual(t.engine_does('view')['ok']['memory'], []); self.assertEqual([f for f in self.holding('Zimtstern') if f.startswith(('m', 'c', 'e'))], []); t.end()
+
+    def test_a_question_that_waited_is_looked_up_once_and_only_if_somebody_still_wants_it(self):
+        """In flight mode nothing goes out. Afterwards only the words of the question do, and what comes back has its source, its time and an end. The web is made up."""
+        t, asked = self.start(), []; place = lambda *a, **k: [(0, 0, 0, '', ('93.184.216.34', 443))]; web = enginewin.turnwin.PUBLIC['Web']; page = b'<html><title>Canberra, the capital city of Australia</title><p>Canberra is the capital city of Australia since the year 1913.</p></html>'
+        found = lambda q: (asked.append(q), [('Canberra', 'x', 'https://en.wikipedia.org/wiki/Canberra')])[1]
+        made = lambda: web(services=[('Made up', found)], fetch=lambda *a: (200, {'content-type': 'text/html'}, page), resolve=place)
+        class Shut:
+            def __init__(self, *a, **k): pass
+            def ask(self, *a, **k): raise enginewin.turnwin.BROWSE['Trouble']('The browser could not be started.')
+            def close(self): pass
+        old = dict(enginewin.turnwin.PUBLIC), dict(enginewin.turnwin.BROWSE); self.addCleanup(lambda: (enginewin.turnwin.PUBLIC.update(old[0]), enginewin.turnwin.BROWSE.update(old[1]), enginewin.flight.turn(on=False))); enginewin.turnwin.PUBLIC['Web'], enginewin.turnwin.BROWSE['Window'] = made, Shut
+        load = enginewin.macparts.load; free = lambda n: (v := load(n)) and (v if n != 'robots.py' else dict(v, Robots=lambda: v['Robots'](fetch=lambda *a: (404, {}, b''), resolve=place))); self.fast(enginewin.macparts, load=free)   # nothing real is asked
+        learn = t.service.engine.learn; t.engine_does('allow', what='research', on=True); enginewin.flight.turn(on=True); rooms = []
+        for q in ('capital city of Australia', 'highest mountain of Austria', 'longest river of France'): learn.wait(q, self.ask(q)); t.quiet(); rooms.append(t.room); t.do(action='new'); t.until(lambda: t.room not in rooms)
+        t.do(action='trash', ids=rooms[1:]); t.do(action='purge', ids=rooms[2:]); self.assertEqual([q['question'] for q in t.engine_does('view')['ok']['waiting']], ['capital city of Australia', 'highest mountain of Austria']); self.assertEqual((learn.resume(), asked), ([], []))
+        enginewin.flight.turn(on=False)
+        with unittest.mock.patch.object(learn.research, 'connected', lambda: True), unittest.mock.patch('socket.create_connection', side_effect=AssertionError('something was contacted')): got = learn.resume()
+        self.assertEqual([r['state'] for r in got], ['found', 'dropped'], got);  self.assertEqual(asked, ['capital city of Australia']); v = t.engine_does('view')['ok']; self.assertEqual(v['waiting'], [])
+        self.assertEqual([k['source'] for k in v['knowledge']], ['https://en.wikipedia.org/wiki/Canberra'], v['knowledge']); self.assertTrue(all(k['fetched'] < k['until'] for k in v['knowledge'])); self.assertEqual(learn.resume(), []); t.end()
+
+    def test_words_that_were_put_in_are_not_the_person(self):
+        """Only what was typed by hand counts as said by the person; what was pasted does not switch anything on or stay by itself."""
+        t = self.start(); self.whole(self.ask('Remember that my dog is called Zimtstern.', typed=False)); t.quiet(); self.assertEqual(t.engine_does('view')['ok']['memory'], []); self.assertEqual(self.switches(), dict(research=False, outside=False, training=False)); t.end()
+
+    def test_the_file_of_what_is_remembered(self):
+        """Its place comes from the host, which asked for it in a window of Windows. The page can name none."""
+        self.fast(enginewin.places, write=lambda path, data, picked=False: pathlib.Path(path).write_bytes(data)); t = self.start(); self.assertEqual(t.engine_does('export')['ok'], dict(saved=False)); at = self.home / 'kept.json'; t.send(action='engineSave', id=7, path=str(at)); t.until(lambda: 7 in t.dev); self.assertEqual(t.dev[7].get('ok'), dict(saved=True), t.dev[7]); json.loads(at.read_text('utf-8')); t.end()
+
+    def test_a_message_that_is_not_understood_changes_nothing(self):
+        t = self.start()
+        for op, data in (('view', '[1]'), ('view', '{'), ('allow', '{"what":"all","on":true}'), ('allow', '{"what":"research","on":1}'), ('nothing', '{}'), ('__class__', '{}'), ('drawn', '{"turn":1}')):
+            t.send(action='engine', op=op, id=9, data=data); t.until(lambda: 9 in t.dev); self.assertIn('error', t.dev.pop(9), (op, data))
+        self.assertEqual(self.switches(), dict(research=False, outside=False, training=False)); t.end()
+
+
+class Around(Case):
+    def test_the_log_holds_no_text(self):
+        """A mistake inside is written down as its kind and its place."""
+        said = io.StringIO()
+        with contextlib.redirect_stderr(said):
+            try: raise ValueError(base.SECRET)
+            except ValueError as e: enginewin.noted(e)
+        line = said.getvalue().strip(); self.assertNotIn(base.SECRET, line); self.assertRegex(line, r'^engine: ValueError at test_enginewin\.py:\d+$'); self.assertTrue(health.KNOWN.fullmatch('service: ' + line))
+
+    def test_closing_in_the_middle_leaves_no_thread(self):
+        t = self.start(); self.ask('endless'); t.until(lambda: any('on ' in p.get('stream', '') for p in t.steps)); t.end(); self.assertTrue(t.service.engine.over.is_set())
+
+    def test_nothing_goes_on_when_nothing_happens(self):
+        """No look at a clock and no word to the page while the app stands open."""
+        t = self.start(); self.whole(self.ask('one')); t.quiet(); t.until(lambda: not [x for x in threading.enumerate() if isinstance(x, threading.Timer)]); n = len(t.steps); time.sleep(2); self.assertEqual(len(t.steps), n); self.assertFalse([x for x in threading.enumerate() if isinstance(x, threading.Timer)]); t.end()
+
+
+if __name__ == '__main__': unittest.main()

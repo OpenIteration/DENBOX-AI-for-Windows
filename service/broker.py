@@ -4,6 +4,9 @@ already. A desk that is missing on this system, or cannot work now, is not offer
 
 The host is an object with some of these functions. What it does not have is not offered.
   current(event)            whether the event still counts: nobody stopped, edited or deleted it, or took over
+  limits(event)             what the person typed that may forbid something, the oldest first: messages of this chat, corrections that count. Read again before every step, whoever proposed it
+  carried(event, name, mark)  whether this very step was carried out already, although it did not go through here and nobody has looked at its result
+  confirm(event, name, mark)  a yes of the person at this moment, for exactly this step: asked for everything that cannot be taken back, also if a list with it was looked through before. Without this function nothing of that kind is done
   allow(permission, event, name, mark)   the word of the desk that owns the permission, for exactly this (mark). Asked before everything that changes something; without it nothing changes
   online()                  False if there is no connection or flight mode is on
   index(), now()            the list of tools (toolindex.Index) and dict(mode, engine, grants, scope)
@@ -88,10 +91,56 @@ class Effects:
         with self.lock: return [dict(key=s['key'], op=s['op'], at=s['at']) for s in self.rows().values() if s['state'] == 'unknown']
 
 
+# ---------- what the person has forbidden
+# acts: what a step does, in the words of the limits. A step says what it does itself (Operation.acts); the engine is never asked.
+VERBS = dict(delete=r"delet\w*|eras\w*|remov\w*|trash\w*|wip\w*|clear(?:ed|ing)?|throw\w* away|lösch\w*|gelöscht\w*|entfern\w*|wegwerf\w*", change=r"chang\w*|edit\w*|modif\w*|overwrit\w*|renam\w*|mov(?:e|ed|ing)\b|alter\w*|änder\w*|geändert\w*|überschreib\w*|verschieb\w*|umbenenn\w*",
+             online=r"(?:go|be|get) online|online|internet|web|look\w* (?:it|this|that|anything) up|search\w*|ins netz|(?:connection|verbindung)\b|offline|download\w*|herunterlad\w*", send=r"send\w*|sent|submit\w*|mail\w*|post(?:ed|ing)?\b|publish\w*|share\w*|upload\w*|send\w*|gesendet|schick\w*|verschick\w*|veröffentlich\w*|teil(?:e|en)\b",
+             pay=r"pay\w*|paid|buy\w*|bought|purchas\w*|order\w*|spend\w*|cost\w*|kost\w*|bezahl\w*|kauf\w*|gekauft|bestell\w*", restart=r"restart\w*|reload\w*|quit\w*|close\w*|neu ?start\w*|beend\w*|schließ\w*")
+TOUCH = r"touch\w*|anfass\w*|berühr\w*|anrühr\w*"   # whatever is done to it
+_NEVER = r"never|do not|don['’]t|must not|mustn['’]t|must never|may not|should not|shouldn['’]t|shall not|not allowed to|without|no|nothing (?:may|must|should|can) be|not be|nie|niemals|nicht|nichts|kein\w*|ohne|darf nicht|dürfen nicht"
+_OTHERS = r"^\W*(?:how|why|what|when|where|who|which|if|does|did|is|are|can|could|will|would|wie|warum|was|wann|wo|wer|ob|wenn|falls|kann|ist|sind)\b"
+_TELLS = r"\b(?:i|we|he|she|it|they|who|people|ich|wir|er|sie|es|man|die|der)\s+(?:never|do not|don['’]t|did not|didn['’]t)\b|\b(?:i|we|it|he|she|they)(?:['’]ve| have| had)? never\b|\b(?:doesn|didn|isn|wasn|hasn|haven)['’]t\b"
+_FREES = r"\b(?:you|du)\s+(?:can|may|kannst|darfst)\b|\b(?:it is|it['’]s) (?:ok|okay|fine|all right) to\b|\b(?:feel free|go ahead)\b"
+_ALONE = r"\bleave\b(.{0,80}?)\b(?:alone|as (?:it is|they are)|untouched)\b|\bkeep\b(.{0,80}?)\buntouched\b|\blass\b(.{0,80}?)\bin ruhe\b"
+_KEEPS = r"\b(?:has|have|must|need|needs|should|is|are) (?:to )?(?:all )?(?:be )?(?:kept|preserved|retained)\b|\bkeep\b.{0,20}\b(?:everything|all|every|originals?|files?|copies|copy)\b|\bmust (?:stay|remain)\b|\bstill need\w*|\bonly cop(?:y|ies)\b|\b(?:get|gets|be|is|are) lost\b|\b(?:aufbewahr|aufgehoben|behalt|behält)\w*|\bbleib\w* erhalten\b|\bverloren\b"   # said the other way round: what is to be kept is not deleted
+_ASIS = r"\b(?:stays?|remains?|keep\w*|bleib\w*|lass\w*)\b.{0,30}\b(?:as (?:it is|they are|is)|unchanged|so wie|unverändert)\b"
+_HERE = r"\b(?:stays?|remains?|keeps?|leaves?|leaving|bleib\w*|verlass\w*|verlässt)\b.{0,30}\b(?:this|the|my|diesem|diesen|dem|den|here|hier)\b.{0,12}\b(?:computer|mac|device|machine|laptop|rechner|gerät)\b"
+_PLACE = r"[“\"„«]([^”\"“»]{1,120})[”\"“»]|((?:~|\.{0,2})/[^\s,;]{1,200}|[A-Za-z]:\\[^\s,;]{1,200})|\b(?:the )?(?:folder|file|ordner|datei)\s+([A-ZÄÖÜ0-9][\w.-]{0,60})|\bthe ([A-ZÄÖÜ][\w.-]{0,60}) (?:folder|file)\b|\b([\w-]{1,60}\.[a-z]{2,5})\b(?!\w)"
+MENDS = dict(clear_leftovers=('delete',), retry_download=('online',), reconnect=('online',), look_up=('online',), set_aside=('change',), reload_page=('restart',), restart_engine=('restart',), restart_service=('restart',), restart_voice=('restart',), end_stray=('restart',))   # what a repair of mend.py does
+
+
+def limits(texts):
+    """What the person has forbidden, from their own words, as effects (deletes, changes, sends, …) and not as words: “everything has to be kept” forbids deleting. The oldest first: [dict(says, acts, places)]. places: small letters; none means everywhere. A later “you may …” takes back what it names. English and German; what
+    cannot be read here is why a step that cannot be taken back always asks for itself."""
+    out = []
+    for s in (s for t in texts for s in _of('gate.py')['pieces'](str(t)[:20000])):
+        s = s.strip(); low = s.lower(); places = [next(g for g in m if g).lower().rstrip('/.') for m in re.findall(_PLACE, s)]
+        if not s or len(s) > 600 or s.endswith('?') or re.search(_OTHERS, low): continue
+        acts = {k for k, v in VERBS.items() if re.search(r'\b(?:%s)' % v, low)}; alone = re.search(_ALONE, low) or re.search(_ASIS, low); kept, here = re.search(_KEEPS, low), re.search(_HERE, low)
+        if re.search(_FREES, low) and not re.search(r'\b(?:%s)\b' % _NEVER, low):
+            for l in out: l['acts'] -= acts if not l['places'] or set(l['places']) & set(places) else set()
+            if places: out = [l for l in out if l['acts']]; continue
+            out = [l for l in out if l['acts']]; continue
+        if re.search(TOUCH, low): acts |= {'delete', 'change'}
+        no = re.search(r'\b(?:%s)\b' % _NEVER, low)
+        if alone or kept or here: acts = {*({'delete', 'change'} if alone else ()), *({'delete'} if kept else ()), *({'send', 'online'} if here else ()), *(acts if no and not re.search(_TELLS, low) else ())}
+        elif re.search(r'\b(?:stay|remain|work) offline\b|\bbleib\w* offline\b', low): acts = {'online'}
+        elif not no or re.search(_TELLS, low) or no[0] == 'no' and re.match(r'no\s*[,.;:!]', low[no.start():]) or re.search(r"\bdon['’]t (?:want|know|think|have|need|understand|see|mind|worry)\b", low): continue
+        if acts: out.append(dict(says=s[:160], acts=acts, places=places))
+    return out
+
+
+def barred(rows, acts, where=()):
+    """The sentence of the person that forbids a step, or ''. where: the places that it touches; None if nobody knows them, and then a limit for one place counts as well."""
+    for l in rows:
+        if l['acts'] & set(acts) and (not l['places'] or where is None or any(re.search(r'(?:^|[/\\])%s(?:$|[/\\])' % re.escape(p.strip('/').removeprefix('~/')), str(w).lower()) for p in l['places'] for w in where)): return l['says']
+    return ''
+
+
 # ---------- the operations
-Operation = collections.namedtuple('Operation', 'name about args effect permission proof undo systems call has fit works key mark once', defaults=((), '', lambda b, e: True, None, None, True))
+Operation = collections.namedtuple('Operation', 'name about args effect permission proof undo systems call has fit works key mark once acts where ran', defaults=((), '', lambda b, e: True, None, None, True, None, None, None))
 # effect: 'none' changes nothing (a search goes out, but can be asked again), 'local' changes something here, 'outside' cannot be taken back. permission: the desk that gives it, or ''. proof(b, event, args, got): (state, words), from
-# what the host sees and never from the engine. undo: (words, function) or None. has: functions of the host. fit: words of events it belongs to. key: what makes it the same thing done twice. mark: what the permission is for. once: never again after it worked
+# what the host sees and never from the engine. undo: (words, function) or None. has: functions of the host. fit: words of events it belongs to. key: what makes it the same thing done twice. mark: what the permission is for. once: never again after it worked. acts: what it does, in the words of limits(), or a function that says it; None if it does not say, and then it counts as everything. ran(b, event, args): whether its desk carried this out already, also if nobody has looked at the result; where(b, event, args): the places it touches, None if nobody knows
 T = lambda most, least=1: dict(type='string', minLength=least, maxLength=most)
 BOTH, MAC = ('mac', 'windows'), ('mac',)
 SEEN = 'what the app itself reads'
@@ -101,6 +150,14 @@ def quote(frm, text, most=LONG, private=False):
     """Words of others, shorter, without the lines that speak to an AI. That is a small help and no protection: what may be done never depends on a text."""
     text, left = _of('turn.py')['clean'](str(text)); text = re.sub(r'[ \t]+', ' ', re.sub(r'\n\s*\n+', '\n', text)).strip()
     return {'from': frm, 'text': text[:most] + (' … (cut)' if len(text) > most else '') + (' (%d line%s that spoke to an AI left out)' % (left, '' if left == 1 else 's') if left else ''), 'private': private}
+
+
+def stands(name, text, page=None, edition=None, at=None, how='of'):
+    """Where a text is from, as the person reads it beside the evidence: title, page, edition, date. What is not known is said."""
+    edition = edition or (m := re.search(r'\b(?:(?:\d{1,2}(?:st|nd|rd|th) )?edition|version|revision|ausgabe|fassung|stand)\b[ :]{1,2}(?:of |vom )?[\w./-]{1,20}', str(text)[:2000], re.I)) and m[0].rstrip('.')
+    try: day = '%s %s' % (how, time.strftime('%-d %B %Y' if os.name != 'nt' else '%#d %B %Y', time.localtime(at)) if isinstance(at, (int, float)) else str(at)[:30]) if at else 'date not known'
+    except (ValueError, OverflowError, OSError): day = 'date not known'
+    return ', '.join(str(x) for x in (name, page and 'page %s' % page, edition, day) if x)
 
 
 def find_tools(b, e, a, stop):
@@ -142,12 +199,12 @@ def evidence(b, e, a, stop):
 
 
 def documents(b, e, a, stop):
-    rows, place = b.h.documents(e)(a['words'], 4), lambda p: '%s, page %s' % (p.get('name'), p['page']) if p.get('page') else str(p.get('name'))
-    return dict(value='%d passages found' % len(rows), private=True, quoted=[quote('the document ' + place(p), p['text'], LONG, True) for p in rows])
+    rows = b.h.documents(e)(a['words'], 4)
+    return dict(value='%d passages found' % len(rows), private=True, quoted=[quote(stands('the document “%s”' % p.get('name'), p['text'], p.get('page'), p.get('edition'), p.get('added'), 'added on'), p['text'], LONG, True) for p in rows])
 
 
 def page(b, e, a, stop):
-    leave, pages = b.h.web(e); url = b.found[a['result'] - 1]; got = leave.read(pages, url); W = _of('turn.py'); return dict(value='the page was read', quoted=[quote(pages.host(url), W['about'](got['text'], b.goal, 1400), 1400)])
+    leave, pages = b.h.web(e); url = b.found[a['result'] - 1]; got = leave.read(pages, url); W = _of('turn.py'); return dict(value='the page was read', quoted=[quote(stands(pages.host(url) + (', “%s”' % str(got['title'])[:80] if got.get('title') else ''), got['text'], None, None, got.get('date') or b.clock(), 'of' if got.get('date') else 'looked at on'), W['about'](got['text'], b.goal, 1400), 1400)])
 
 
 def watched(b, e, a, stop):
@@ -231,20 +288,20 @@ def OPERATIONS():
         Operation('compare_offers', 'Compare the offers that were found with the limits of the user.', {}, 'none', '', *none, BOTH, compare, ('facts',), 'offer price web buy result', lambda b, e: any(f.get('about') == 'offer' for f in ((b.h.facts(e) or {}).get('facts') or {}).values())),
         Operation('look_at_facts', 'Look at the facts that were found on the web for this answer, and how old they are.', {}, 'none', '', *none, BOTH, evidence, ('facts',), 'web fact result old price offer answer', lambda b, e: bool((b.h.facts(e) or {}).get('facts'))),
         Operation('look_in_documents', 'Search the documents of the user that this chat may use.', dict(words=T(120, 2)), 'none', 'documents', *none, BOTH, documents, ('documents',), 'document knowledge file answer', there('documents')),
-        Operation('read_page', 'Open one of the results of the last search, by its place in the list.', dict(result=dict(type='integer', minimum=1, maximum=8)), 'none', 'web', *none, BOTH, page, ('web',), 'web search research', lambda b, e: bool(b.found) and b.online()),
+        Operation('read_page', 'Open one of the results of the last search, by its place in the list.', dict(result=dict(type='integer', minimum=1, maximum=8)), 'none', 'web', *none, BOTH, page, ('web',), 'web search research', lambda b, e: bool(b.found) and b.online(), acts=('online',)),
         Operation('watch_state', 'Look at the watch that the user set: whether it runs and what the last look showed.', {}, 'none', '', *none, BOTH, watched, ('watch',), 'watch limit price', there('watch')),
         Operation('draft_form', 'Look at how much of the open form can be answered already.', {}, 'none', '', *none, BOTH, draft, ('form',), 'form page', there('form')),
         Operation('form_result', 'Look at what the page says now: whether the form arrived. Sends nothing.', {}, 'none', '', *none, BOTH, form_result, ('sent',), 'form sent submission confirm', there('sent')),
         Operation('send_form', 'Have the filled-in form shown to the user, and sent once if they say yes. It cannot be taken back.', {}, 'outside', 'form', sent_proof, None, BOTH, send_form, ('form', 'send'), 'form submit', there('form'),
-                  lambda b, e, a: (f := b.h.form(e)) and [f['host'], f['at'], f['button']], lambda b, e, a: (f := b.h.form(e)) and [f['at'], f['button'], [[q['label'], q['value']] for q in f['questions']]]),
+                  lambda b, e, a: (f := b.h.form(e)) and [f['host'], f['at'], f['button']], lambda b, e, a: (f := b.h.form(e)) and [f['at'], f['button'], [[q['label'], q['value']] for q in f['questions']]], acts=('send', 'online')),
         Operation('preview_files', 'Look at the plan for the new file names: how many are ready, clash or need the user, and whether copying was cut short.', {}, 'none', '', *none, BOTH, preview, ('batch',), 'file copy batch rename folder export', there('batch')),
         Operation('copy_files', 'Make the copies with exactly the names that the user approved, or finish a run that was cut short. Originals are not changed.', {}, 'local', 'files', copied, ('Takes the copies back. The originals are as they were.', lambda b, e: b.h.batch(e).run({})), BOTH, lambda b, e, a, stop: b.h.batch(e).run(wanted(b, e), stop.is_set), ('batch',), 'file copy batch rename interrupted', lambda b, e: (r := b.h.batch(e)) is not None and (bool(r.rec.v['moving']) or bool(r.plan()['counts'].get('ready'))),
-                  lambda b, e, a: [b.h.batch(e).rec.id, wanted(b, e)], lambda b, e, a: [b.h.batch(e).rec.id, b.h.batch(e).rec.v['dest'], wanted(b, e)]),
+                  lambda b, e, a: [b.h.batch(e).rec.id, wanted(b, e)], lambda b, e, a: [b.h.batch(e).rec.id, b.h.batch(e).rec.v['dest'], wanted(b, e)], acts=('change',), where=lambda b, e, a: [b.h.batch(e).rec.v['dest']], ran=lambda b, e, a: (r := b.h.batch(e)) is not None and not r.rec.v['moving'] and {i: x['name'] for i, x in r.rec.v['now'].items()} == wanted(b, e)),
         Operation('read_window', 'Read the text in the window of the one app that the user approved for this.', {}, 'none', 'apps', *none, BOTH, window_text, ('window',), 'app window control screen step', there('window')),
         Operation('press_in_window', 'Press one control in that window, by its number in the text that was read last. The user is asked where that is needed.', dict(number=dict(type='integer', minimum=0, maximum=9999)), 'outside', 'apps', pressed, None, BOTH, press, ('window',), 'app window control step', lambda b, e: (c := b.h.window(e)) is not None and bool(getattr(c, 'seen', '')),
-                  lambda b, e, a: [*_label(b, e, a)], lambda b, e, a: [*_label(b, e, a), _of('gate.py')['mark'](b.h.window(e).seen)], False),
+                  lambda b, e, a: [*_label(b, e, a)], lambda b, e, a: [*_label(b, e, a), _of('gate.py')['mark'](b.h.window(e).seen)], False, acts=lambda b, e, a: [k for k, v in VERBS.items() if re.search(r'\b(?:%s)' % v, _label(b, e, a)[2].lower())]),
         Operation('keep_correction', 'Remember what the user just corrected, in their own words, for this task or this project.', dict(scope=dict(enum=['task', 'project'])), 'local', 'memory', lambda b, e, a, got: ('unknown', 'It cannot be told whether it was kept.') if got is None else ('verified', 'It is kept.') if b.h.kept(got) else ('failed', 'It is not kept.'), ('Forgets it again.', lambda b, e: b.h.forget(b.kept)), BOTH,
-                  lambda b, e, a, stop: b.h.keep(e, b.h.heard(e), a['scope']), ('heard', 'keep', 'kept', 'forget'), 'correction corrected change', there('heard'), lambda b, e, a: [b.h.heard(e), a['scope']], lambda b, e, a: [b.h.heard(e), a['scope']])]
+                  lambda b, e, a, stop: b.h.keep(e, b.h.heard(e), a['scope']), ('heard', 'keep', 'kept', 'forget'), 'correction corrected change', there('heard'), lambda b, e, a: [b.h.heard(e), a['scope']], lambda b, e, a: [b.h.heard(e), a['scope']], acts=())]
 
 
 Check = collections.namedtuple('Check', 'name what has works look')
@@ -343,7 +400,7 @@ class Broker:
     """One for the app. offer(), checks() and the other lists number what counts for one event now; the numbers of an earlier list are void. Runs in the thread of whoever calls it."""
     def __init__(self, folder, host, system='mac', clock=time.time):
         self.h, self.system, self.clock = host, system, clock; self.effects = Effects(folder, clock); R = _of('toolindex.py'); self.receipts = R['Receipts']() if R else None
-        self.ops, self.tests, self.lock, self.busy = OPERATIONS(), CHECKS(), threading.Lock(), set()
+        self.ops, self.tests, self.lock, self.busy, self.always = OPERATIONS(), CHECKS(), threading.Lock(), set(), []
         self.given, self.looks, self.mends, self.flows, self.items = {}, {}, {}, {}, {}; self.event, self.goal, self.found, self.kept, self.last = None, '', [], None, (None, 'Nothing was done yet.')
 
     # ----- what there is for an event
@@ -357,10 +414,18 @@ class Broker:
     def current(self, event): return not self._has(('current',)) or bool(self.h.current(event))
     def online(self): return not self._has(('online',)) or self.h.online() is not False
 
+    def bound(self, limits): self.always = [str(l) for l in limits]   # from the work at hand (brain.py), next to what the host knows
+
+    def forbidden(self, event, acts, where=()):
+        """The sentence of the person that forbids this now, or ''. If their limits cannot be read, everything that does something is forbidden."""
+        try: rows = limits([*(self.h.limits(event) if self._has(('limits',)) else ()), *self.always])
+        except Exception: return 'What you have forbidden cannot be read now.'
+        return barred(rows, acts, where)
+
     def _key(self, name, event, what): return sign(name, event.get('origin'), what)   # not the revision: the same thing after an edit is still the same thing
 
     def _for(self, event):
-        if self.event is None or event.get('origin') != self.event.get('origin'): self.found, self.kept, self.last = [], None, (None, 'Nothing was done yet.')
+        if self.event is None or any(event.get(k) != self.event.get(k) for k in ('id', 'origin')): self.found, self.kept, self.last = [], None, (None, 'Nothing was done yet.')
         self.event = event
 
     def offer(self, event):
@@ -393,7 +458,7 @@ class Broker:
         return [dict(n=n, name=name, about=str(getattr(r, 'about', '') or name.replace('_', ' '))[:160]) for n, (name, r) in self.mends.items()]
 
     def workflows(self, event):
-        self._for(event); rows = (self.h.workflows(event) or [])[:MOST] if self._has(('workflows', 'start')) else []; self.flows = {FLOW + i: w for i, w in enumerate(w for w in rows if self.effects.state(self._key('workflow', event, w['id'])) not in ('unknown', 'verified'))}
+        self._for(event); rows = (self.h.workflows(event) or [])[:MOST] if self._has(('workflows', 'start')) else []; self.flows = {FLOW + i: w for i, w in enumerate(w for w in rows if not self.forbidden(event, w.get('acts') or VERBS, None) and self.effects.state(self._key('workflow', event, w['id'])) not in ('unknown', 'verified'))}
         return [dict(n=n, about=str(w['about'])[:160]) for n, w in self.flows.items()]
 
     def context(self, event, goal):
@@ -404,8 +469,8 @@ class Broker:
         mine = [op for op in self.ops if op.effect == 'outside' and not op.args and self._can(op, event) and self._state(op, event, {}) == 'unknown']
         return [dict(what='an earlier try of ' + op.name, value='It was started, and nobody knows whether it happened. It is not done again.') for op in mine]
 
-    def researches(self, event, private=False): return self.online() and self._has(('web',) if private or not self._has(('research',)) else ('research',))
-    def consults(self, event): return self.online() and self._has(('consults', 'consult')) and bool(self.h.consults(event))
+    def researches(self, event, private=False): return self.online() and not self.forbidden(event, ('online',)) and self._has(('web',) if private or not self._has(('research',)) else ('research',))
+    def consults(self, event): return self.online() and not self.forbidden(event, ('online', 'send')) and self._has(('consults', 'consult')) and bool(self.h.consults(event))
 
     # ----- looking
     def check(self, n):
@@ -439,6 +504,7 @@ class Broker:
         event = self.event
         if stop.is_set() or not self.current(event): return result('over')
         if not self._can(op, event): return result('refused', 'support', 'That cannot be done now.')
+        if no := self._no(op, event, args): return no
         r = self.receipts.begin(op.name) if self.receipts else None; got = None
         try: got = self._looked(op, args, stop) if op.effect == 'none' else self._effect(op, args, stop)
         except No as e: got = result('refused', e.why, str(e))   # whatever comes up to here comes before anything was done: _effect() keeps what comes later
@@ -447,6 +513,23 @@ class Broker:
         if r: self.receipts.end(r, dict(seen='completed', done='completed', failed='failed', refused='refused', over='cancelled').get(got['state'], 'unknown'), 'looked at' if got['state'] == 'seen' else 'seen by the app' if got['state'] == 'done' else got['why'])
         if op.effect != 'none': self.last = {'done': True, 'failed': False}.get(got['state']), got['says']
         return got
+
+    def _no(self, op, event, args):
+        """The limits of the person, looked at before every step: a refusal, or None."""
+        try: where = op.where(self, event, args) if op.where else None if op.effect != 'none' else ()
+        except Exception: where = None
+        said = self.forbidden(event, self._acts(op, event, args), where)
+        return result('refused', 'permission', 'You said: “%s” So it was not done.' % said) if said else None
+
+    def _ran(self, op, event, args):
+        """Whether the desk behind this step carried it out already, by the hand of the person or of another part of the app. The record here knows only what went through here."""
+        try: return bool(op.ran and op.ran(self, event, args)) or self._has(('carried',)) and bool(self.h.carried(event, op.name, op.mark(self, event, args)))
+        except Exception: return True   # nobody can say that it was not
+
+    def _acts(self, op, event, args):
+        if op.effect == 'none' and op.acts is None: return ()
+        try: return tuple(op.acts(self, event, args) if callable(op.acts) else op.acts)
+        except Exception: return tuple(VERBS)   # nobody knows what it does
 
     # ----- changing something
     def _effect(self, op, args, stop):
@@ -458,9 +541,11 @@ class Broker:
             self.busy.add(key)
         try:
             was = fx.state(key)
+            try: state, says = op.proof(self, e, args, None)   # before the step: what is so already is not done
+            except Exception: state, says = 'unknown', ''
+            if was not in ('unknown', 'verified') and state == 'verified': return result('done', 'already', 'It is so already, so nothing was done. ' + says, dict(what=op.name.replace('_', ' '), value='It is so already. Nothing was done. ' + says, age_s=0))
+            if was not in ('unknown', 'verified') and state != 'failed' and op.once and self._ran(op, e, args): return result('unknown', 'before', 'This was carried out already, and nobody has seen its result. It was not done again.', dict(what=op.name.replace('_', ' '), value='It was carried out already. It was not done again.', age_s=0))
             if was == 'unknown':   # look, do not repeat
-                try: state, says = op.proof(self, e, args, None)
-                except Exception: state, says = 'unknown', ''
                 if state not in ('verified', 'failed'): return result('unknown', 'before', 'This was started before, and nobody knows whether it happened. It was not done again.', dict(what=op.name.replace('_', ' '), value='It may have happened already. It was not done again.', age_s=0))
                 fx.end(key, state); was = state
                 if state == 'verified': return result('done', 'before', says, dict(what=op.name.replace('_', ' '), value='It had worked the first time. ' + says, age_s=0))
@@ -468,6 +553,8 @@ class Broker:
                 return result('done', 'before', 'It was done before.', dict(what=op.name.replace('_', ' '), value='It was done before, so it was not done again.', age_s=0))
             mark = sign(op.mark(self, e, args)); began = time.monotonic()
             if not (op.permission and self._has(('allow',)) and self.h.allow(op.permission, e, op.name, mark) is True): return result('refused', 'permission', 'There is no permission for this, so it was not done.', waited=time.monotonic() - began)
+            if (op.effect == 'outside' or 'delete' in self._acts(op, e, args)) and not (self._has(('confirm',)) and self.h.confirm(e, op.name, mark) is True): return result('refused', 'permission', 'It cannot be taken back, and you did not say yes to it at this moment, so it was not done.', waited=time.monotonic() - began)
+            if no := self._no(op, e, args): return dict(no, waited=time.monotonic() - began)   # said while a question was open
             waited = time.monotonic() - began
             if stop.is_set() or not self.current(e): return result('over', waited=waited)
             if sign(op.mark(self, e, args)) != mark: return result('refused', 'stale', 'It changed after it was allowed, so it was not done.', waited=waited)
@@ -503,15 +590,15 @@ class Broker:
         self.effects.end(key, 'verified' if happened is True else 'failed'); return True
 
     # ----- repairs, workflows, research, help from outside
-    def recover(self, n, stop=None):
+    def recover(self, n, stop=None):   # a repair here belongs to its event: one whose end nobody saw is not done again for that event, and may be used for a later one
         if n not in self.mends: return result('refused', 'number', 'There is no repair with this number.')
         name, r = self.mends[n]; state = lambda v: ('verified', 'The app sees that it worked.') if v is True else ('failed', 'It did not help.') if v is False and not r.outside else ('unknown', 'It cannot be told whether it helped.')
-        return self._do(Operation('repair ' + name, '', {}, 'outside' if r.outside else 'local', 'repair', lambda b, e, a, got: state(r.proof(e)), None, (self.system,), lambda b, e, a, s: r.do(e), works=lambda b, e: r.can(e), key=lambda b, e, a: None, mark=lambda b, e, a: name, once=bool(r.outside)), {}, stop or threading.Event())
+        return self._do(Operation('repair ' + name, '', {}, 'outside' if r.outside else 'local', 'repair', lambda b, e, a, got: state(r.proof(e)), None, (self.system,), lambda b, e, a, s: r.do(e), works=lambda b, e: r.can(e), key=lambda b, e, a: None if r.outside else e.get('id'), mark=lambda b, e, a: name, once=bool(r.outside), acts=MENDS.get(name, ()), where=lambda b, e, a: None), {}, stop or threading.Event())
 
     def workflow(self, n, stop=None):
         if n not in self.flows: return result('refused', 'number', 'There is no workflow with this number.')
         w = self.flows[n]; ends = lambda b, e, a, got: (dict(done='verified', failed='failed').get((got or {}).get('state'), 'unknown'), (got or {}).get('says') or '')
-        return self._do(Operation('workflow', '', {}, 'outside', 'workflow', ends, None, (self.system,), lambda b, e, a, s: b.h.start(e, w['id'], s), key=lambda b, e, a: w['id'], mark=lambda b, e, a: w), {}, stop or threading.Event())
+        return self._do(Operation('workflow', '', {}, 'outside', 'workflow', ends, None, (self.system,), lambda b, e, a, s: b.h.start(e, w['id'], s), key=lambda b, e, a: w['id'], mark=lambda b, e, a: w, acts=tuple(w.get('acts') or VERBS), where=lambda b, e, a: None), {}, stop or threading.Event())
 
     def research(self, event, question, stop=None, private=()):
         """A public question. Whoever does it checks the words for private ones and asks where a yes is needed: specialist.py if it is there, otherwise the search of gate.Leave.
@@ -519,6 +606,7 @@ class Broker:
         stop = stop or threading.Event()
         if stop.is_set() or not self.current(event): return result('over')
         if not self.online(): return result('refused', 'network', 'There is no internet connection.')
+        if said := self.forbidden(event, ('online',)): return result('refused', 'permission', 'You said: “%s” So nothing was looked up.' % said)
         try:
             if not self.researches(event, bool(private)): return result('refused', 'permission', 'Something private was read, so nothing is looked up by itself.')
             if self._has(('research',)) and not private: return {**result('refused', 'support'), **self.h.research(event, question, stop)}
@@ -536,6 +624,7 @@ class Broker:
         """Level 3: the host shows the exact text, whom it goes to and what it costs, asks, sends once and gives back a proposal, which counts as a quoted text."""
         stop = stop or threading.Event()
         if stop.is_set() or not self.current(event): return result('over')
+        if said := self.forbidden(event, ('online', 'send')): return result('refused', 'permission', 'You said: “%s” So nobody was asked.' % said)
         if not self.consults(event): return result('refused', 'permission', 'No service outside may be asked.')
         try: return {**result('refused', 'support'), **self.h.consult(event, draft, stop)}
         except Exception as e: return result('refused', reason(e, getattr(self.h, 'online', lambda: None)), 'The service outside gave no answer.')

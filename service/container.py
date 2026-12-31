@@ -120,7 +120,7 @@ if sys.platform == 'win32':
     P = ctypes.c_void_p
     for f, back, takes in ((kernel.CreateProcessW, w.BOOL, [w.LPCWSTR, w.LPWSTR, P, P, w.BOOL, w.DWORD, P, w.LPCWSTR, P, P]), (kernel.InitializeProcThreadAttributeList, w.BOOL, [P, w.DWORD, w.DWORD, P]),
                            (kernel.UpdateProcThreadAttribute, w.BOOL, [P, w.DWORD, ctypes.c_size_t, P, ctypes.c_size_t, P, P]), (kernel.DeleteProcThreadAttributeList, None, [P]),
-                           (kernel.CreateJobObjectW, w.HANDLE, [P, w.LPCWSTR]), (kernel.SetInformationJobObject, w.BOOL, [w.HANDLE, ctypes.c_int, P, w.DWORD]),
+                           (kernel.CreateJobObjectW, w.HANDLE, [P, w.LPCWSTR]), (kernel.SetInformationJobObject, w.BOOL, [w.HANDLE, ctypes.c_int, P, w.DWORD]), (kernel.QueryInformationJobObject, w.BOOL, [w.HANDLE, ctypes.c_int, P, w.DWORD, P]),
                            (kernel.OpenProcess, w.HANDLE, [w.DWORD, w.BOOL, w.DWORD]), (kernel.CloseHandle, w.BOOL, [w.HANDLE]), (kernel.TerminateProcess, w.BOOL, [w.HANDLE, w.UINT]),
                            (kernel.WaitForSingleObject, w.DWORD, [w.HANDLE, w.DWORD]), (kernel.GetExitCodeProcess, w.BOOL, [w.HANDLE, P]), (kernel.GetProcessTimes, w.BOOL, [w.HANDLE, P, P, P, P]),
                            (kernel.GetCurrentProcess, w.HANDLE, []), (kernel.LocalFree, P, [P]), (advapi.OpenProcessToken, w.BOOL, [w.HANDLE, w.DWORD, P]), (advapi.GetTokenInformation, w.BOOL, [w.HANDLE, ctypes.c_int, P, w.DWORD, P]),
@@ -191,6 +191,15 @@ def job(memory=0):
     handle, limits = sure(kernel.CreateJobObjectW(None, None)), Limits(flags=0x2000 | (0x200 if memory else 0), memory=(0, memory, 0, 0))   # KILL_ON_JOB_CLOSE, JOB_MEMORY
     sure(kernel.SetInformationJobObject(handle, 9, ctypes.byref(limits), ctypes.sizeof(limits)))
     return handle
+
+
+class Spent(ctypes.Structure):   # JOBOBJECT_BASIC_ACCOUNTING_INFORMATION
+    _fields_ = [('user', ctypes.c_int64), ('kernel', ctypes.c_int64), ('user_now', ctypes.c_int64), ('kernel_now', ctypes.c_int64), *((n, w.DWORD) for n in ('faults', 'all', 'active', 'ended'))]
+
+
+def spent(job):
+    """Seconds of processor time that everything in a Job Object has used so far."""
+    out = Spent(); sure(kernel.QueryInformationJobObject(job, 1, ctypes.byref(out), ctypes.sizeof(out), None)); return (out.user + out.kernel) / 1e7
 
 
 class Process:

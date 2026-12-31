@@ -53,7 +53,9 @@ sys.exit(denbox_service.main(sys.argv[1]))
 def digest(path): return hashlib.sha256(pathlib.Path(path).read_bytes()).hexdigest()
 
 
-def files(folder='.', but=()): return {p.relative_to(folder).as_posix(): digest(p) for p in sorted(pathlib.Path(folder).rglob('*')) if p.is_file() and not p.name.startswith(but or '\0')}
+def files(folder='.', but=()):
+    """Without system-events.json, in which the built-in engine counts its starts: it changes with every start and holds nothing of the person."""
+    return {p.relative_to(folder).as_posix(): digest(p) for p in sorted(pathlib.Path(folder).rglob('*')) if p.is_file() and not p.name.startswith(but or '\0') and p.name != 'system-events.json'}
 
 
 def content(name='history.db'):

@@ -49,7 +49,7 @@ tar -xf $pypdf -C out\app\runtime\Lib\site-packages   # a wheel is a zip
 if ($LASTEXITCODE) { throw 'pypdf could not be unpacked' }
 
 New-Item out\app\service, out\app\contracts, out\app\licences, out\app\upstream\vendor -ItemType Directory -Force | Out-Null
-Copy-Item service\*.py out\app\service
+Copy-Item service\*.py, service\triggers.json out\app\service
 Copy-Item contracts\bridge.json out\app\contracts
 Copy-Item LICENSE, 'installer\READ ME.txt', installer\TERMS.txt out\app
 Copy-Item licences\* out\app\licences -Recurse

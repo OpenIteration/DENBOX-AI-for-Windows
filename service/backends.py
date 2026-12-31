@@ -60,6 +60,12 @@ def fault(entry):
     return ''
 
 
+def tokens(*texts):
+    """A careful count, for specialist.py: a price is named by it."""
+    import attach   # it is read when this is asked, because it needs parts that begin with this one
+    return min(1 << 15, sum(attach.tokens(t) for t in texts))
+
+
 def chosen(*needs):
     """The checked record of the chosen model, with its `name` and, unless another program has it, its real place. `needs`: what the engine must be able to do for this question."""
     try:

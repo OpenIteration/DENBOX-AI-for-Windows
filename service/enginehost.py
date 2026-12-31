@@ -1,0 +1,1001 @@
+"""Joins the events (events.py) and the repairs (mend.py) of the built-in engine to the app (docs/ENGINE_EVENTS.md): what studio.py saw goes in, and the functions that mend.py needs are here.
+
+studio.py calls begin(globals()) once, and then one short function at each place where something happens. Without triggers.json, and in safe mode, begin() gives an Off: every call does nothing and the
+app works as it did before. Everything here works with the live names of studio.py (self.g), so nothing is kept twice.
+
+Rules of this file. The engine never chooses a model: what is asked again goes the way that “Regenerate” and “Continue” go. By itself it asks only a model that DENBOX runs on this Mac, and only the newest
+message of a chat. After the breaker of health.py says DEGRADED nothing is asked again by itself. The Stop of the person is looked at on the main thread right before anything begins, so it always wins.
+There is no loop here: one timer, at most once a second, and only while something is open."""
+import collections, contextlib, ctypes, functools, json, os, pathlib, re, runpy, shutil, sqlite3, statistics, struct, subprocess, sys, threading, time, traceback, types, zipfile
+
+HERE = pathlib.Path(__file__).resolve().parent
+WENT = dict(mended=': put right', told=': you were told', asks=': you were asked', failed=': it could not be put right', unknown=': whether it was done is not known')
+CONTINUE = 'Continue exactly where your last answer stopped. Do not repeat what you already wrote.'   # as the button of the page
+ENDED = 'The AI model was ended, because it did not get any further.'                                 # stands for an answer without a word, until the new one takes its place
+SAID = dict(unsaved=('mended',), ended_badly=('told',), ended_often=('asks',), backup_left=('told',), database_damaged=('told',), model_unfit=('told',), import_failed=('told',), file_yours=('told',))   # the app says these already where they happen
+PLACES = dict(models='model', agent='tools', dev='files', knowledge='files', ask='chat', load='chat', select='chat', new='chat')
+# Whether an answer stands on the page: how many letters of it are drawn, whether it is the finished one (only below that are buttons), and which chat the page shows. It changes nothing.
+LOOK = "(()=>{let s=document.getElementById('t%d'),a=s&&s.querySelector('.assistant');return JSON.stringify({page:typeof receive==='function',room:typeof current==='undefined'?null:current,there:!!s,done:!!(s&&s.querySelector('.tools')),chars:a?a.textContent.trim().length:0})})()"
+
+
+BLANK = dict(state='unknown', why=None, model=None, bytes=None, memory=None, context=None, deep=None, revision=None)
+
+
+def parts(engine):
+    """Where each part adds what it knows for the page: view and made (Learn.page in enginelearn.py lays them together, whoever comes first)."""
+    if not hasattr(engine, 'parts'): engine.parts = dict(view=[], made=[])
+    return engine.parts
+
+
+class Off:
+    """Nothing is joined."""
+    def __init__(self, why=''): self.why = why
+    def __getattr__(self, name): return lambda *a, **k: None
+    def page(self, engine, wrong): parts(engine)['view'].append(lambda: dict(engine=dict(BLANK, state='off', why=self.why)))
+
+
+def leftover(path='history.db'):
+    """What was still open when the app ended: read before the history is opened, because opening it closes these answers. Only read; when that is not possible, nothing is known and nothing is said."""
+    out = dict(answers=[], tasks=[])
+    with contextlib.suppress(sqlite3.Error, OSError):
+        if not pathlib.Path(path).is_file(): return out
+        db = sqlite3.connect('file:%s?mode=ro' % path, uri=True, timeout=1)
+        try:
+            for i, room, chars, project, local in db.execute("select t.id,t.room,coalesce(length(t.partial),0),r.project,r.local from turns t join rooms r on r.id=t.room where t.response is null and t.active=1 and t.kind='' and r.temp=0 and r.trashed=0"):
+                out['answers'].append(dict(turn=i, room=room, chars=chars, case=(project or '').startswith('Case: ') or 'case' in (local or '')))
+            out['tasks'] = [i for i, in db.execute("select id from agent_runs where state='running' and mode<>'Chat'")]
+        finally: db.close()
+    return out
+
+
+def begin(g, left=None, path=None):
+    """The joined engine, or an Off."""
+    if g['boot']['safe']: return Off('DENBOX AI is in safe mode, so nothing is watched and nothing is repaired by itself.')
+    if not pathlib.Path(path or HERE / 'triggers.json').is_file(): return Off('The list of its rules is not in this copy of DENBOX AI.')
+    return Care(g, left or dict(answers=[], tasks=[]), path)
+
+
+# ------------------------------------------------------------------ whether a program still works
+class Pulse:
+    """Processor time, graphics time and bytes from the disk of a group of programs, as macOS counts them. Only looked at while an answer is silent."""
+    def __init__(self):
+        self.lib = None
+        with contextlib.suppress(OSError, AttributeError):
+            self.lib = ctypes.CDLL('/usr/lib/libproc.dylib'); self.lib.proc_listpgrppids; self.lib.proc_pid_rusage
+
+    def pids(self, group):
+        got = (ctypes.c_int * 512)(); n = self.lib.proc_listpgrppids(group, got, ctypes.sizeof(got))
+        return [p for p in got[:max(0, n)] if p > 0]
+
+    def read(self, group):
+        """(seconds of the processor, seconds of the graphics chip, bytes), each None if it cannot be read."""
+        cpu = disk = gpu = None; pids = []
+        if self.lib:
+            with contextlib.suppress(OSError, ValueError, struct.error):
+                pids = self.pids(group)
+                for p in pids:
+                    raw = ctypes.create_string_buffer(512)
+                    if self.lib.proc_pid_rusage(p, 2, raw): continue   # it has just ended
+                    v = struct.unpack_from('<18Q', raw.raw, 16); cpu = (cpu or 0) + self.seconds(v[0] + v[1]); disk = (disk or 0) + v[16] + v[17]   # rusage_info_v2
+        if pids:
+            with contextlib.suppress(OSError, subprocess.SubprocessError):
+                r = subprocess.run(['/usr/sbin/ioreg', '-r', '-c', 'AGXDeviceUserClient', '-d', '1'], capture_output=True, text=True, timeout=5)
+                if r.returncode == 0 and 'IOUserClientCreator' in r.stdout:
+                    gpu = sum(int(n) for part in r.stdout.split('+-o ') if (who := re.search(r'"IOUserClientCreator" = "pid (\d+),', part)) and int(who[1]) in pids for n in re.findall(r'"accumulatedGPUTime"=(\d+)', part)) / 1e9
+        return cpu, gpu, disk
+
+    def seconds(self, ticks):
+        if not hasattr(self, 'unit'):
+            v = (ctypes.c_uint32 * 2)(); ctypes.CDLL(None).mach_timebase_info(v); self.unit = v[0] / v[1] / 1e9
+        return ticks * self.unit
+
+    @staticmethod
+    def moving(was, now, took):
+        """True if anything grew, False only if everything was read and nothing did, None if that is not known."""
+        if not was or took < 5: return None
+        grew = [None if a is None or b is None else b - a > least for a, b, least in zip(was, now, (.02 * took, .005 * took, 1 << 20))]
+        return True if True in grew else None if None in grew else False
+
+
+# ------------------------------------------------------------------ words of the app → words of the events
+def stage(status):
+    """What a worker says it does, as one of the stages of triggers.json."""
+    for word, names in (('waiting', ('Waiting',)), ('loading', ('Loading', 'Starting')), ('reading', ('Reading', 'Going through', 'Searching', 'Looking at', 'Listening')), ('thinking', ('Generating', 'Thinking')),
+                        ('making', ('Planning', 'Making', 'Rendering', 'Building', 'Working on', 'Editing', 'Animating', 'Writing the'))):
+        if str(status).startswith(names): return word
+
+
+def because(message, table, other):
+    """The first word of the table whose pattern is in a sentence of the app."""
+    return next((w for w, p in table if re.search(p, str(message or ''), re.I)), other)
+
+
+LOST = (('space', r'free disk space|disk is almost full|no free space'), ('changed', r'no longer the ones'), ('limited', r'limiting requests'), ('checksum', r'checksum|is incomplete|not the file that'), ('connection', r'connection|could not be reached|not reach|offline|timed out|internet'),
+        ('write', r'could not (?:write|save|prepare)'), ('not_allowed', r'access|token|licen[cs]e|permission'))
+UNREAD = (('password', r'password'), ('damaged', r'damaged|contents do not match|has a mistake'), ('too_big', r'up to \d+ [MG]B|too many pixels|unusually large'), ('scan', r'scan|no text'), ('kind', r'cannot be (?:attached|read)|not plain text|not UTF-8'), ('missing', r'not a regular file|no longer|is empty'))
+FAILED = (('memory', r'memory'), ('version', r'newer version|not support|unsupported'), ('damaged', r'damaged|checksum|corrupt'), ('answer', r'usable answer'))
+RENDER = (('full', r'space|ENOSPC'), ('memory', r'memory'), ('too_long', r'too long|at most'), ('engine', r'engine|not installed'))
+
+
+def sound(path):
+    """Whether a file that was made can be opened, as far as that can be told without opening it in its program."""
+    f = pathlib.Path(path)
+    try:
+        if f.is_symlink() or not f.is_file() or not f.stat().st_size: return False
+        if f.suffix in ('.docx', '.xlsx', '.pptx'):
+            with zipfile.ZipFile(f) as z: return z.testzip() is None and '[Content_Types].xml' in z.namelist()
+        with f.open('rb') as r: head = r.read(16)
+        return {'.pdf': head[:5] == b'%PDF-', '.png': head[:8] == b'\x89PNG\r\n\x1a\n', '.wav': head[:4] == b'RIFF', '.mp4': head[4:8] == b'ftyp'}.get(f.suffix, True)
+    except (OSError, zipfile.BadZipFile, RuntimeError, ValueError, EOFError): return False
+
+
+def safe(f):
+    """For everything that studio.py calls: a mistake in here must never cost an answer, a message or the timer. It is counted, and the way of the app goes on as without the engine."""
+    @functools.wraps(f)
+    def go(self, *a, **k):
+        try: return f(self, *a, **k)
+        except Exception: self.desk.left['error'] += 1; traceback.print_exc()
+    return go
+
+
+class Care:
+    """One for the open app. Functions without a note are called on the main thread."""
+    def __init__(self, g, left, path=None):
+        self.g, self.left, self.here = g, left, threading.local()
+        self.E, self.M = (types.SimpleNamespace(**runpy.run_path(str(HERE / n))) for n in ('events.py', 'mend.py'))
+        self.turns = collections.OrderedDict()   # turn → what is known of an answer since the app was opened
+        self.ended, self.lost = {}, {}           # program → how much of its text is kept, for one that a repair ended; turn → text that was streamed and is not in the saved answer
+        self.keys, self.loads, self.unread, self.speeds = {}, {}, [], {}
+        self.refused, self.net = collections.deque(maxlen=20), None
+        self.next, self.pulse, self.beat_, self.reloading = None, Pulse(), None, False
+        self.level = self.heat = self.wanted = self.waited = self.talkroom = self.nudged = None; self.disk = self.frozen = self.times = 0; self.frozeslept = self.knowstopped = self.degraded = False
+        self.mind, self.began, self.notice = None, time.time(), None; care = self
+
+        class Mender(self.M.Mender):
+            def work(self, job):   # the functions of the host hear whether somebody pressed a button. What is to be said now, or tried again, needs the timer
+                care.here.person, care.here.small = job.person, False
+                try: super().work(job)
+                finally: care.here.person = care.here.small = False; g['AppHelper'].callAfter(care.arm)
+
+        class Desk(self.E.Desk):
+            def _put(self, r, e, state, text, offer=(), by=''):   # for “How this answer was made”
+                super()._put(r, e, state, text, offer, by); t = care.turns.get(e['turn']); care.questions += bool(offer)
+                if t: t.did.append(dict(text=r['title'] + WENT[state], by='person' if getattr(care.here, 'person', False) else 'small' if getattr(care.here, 'small', False) else 'code', state='done' if state == 'mended' else 'unknown' if state == 'unknown' else 'failed', at=time.time()))
+        self.mender = Mender(self)
+        self.questions = 0; self.desk = Desk('.', time.time, self.mender.act, self.told, path); self.before = self.sums()
+
+    # ------------------------------------------------------------ the timer and what goes in
+    def onmain(self, f): return f() if threading.current_thread() is threading.main_thread() else self.g['onmain'](f)
+
+    def say(self, kind, origin, **k):
+        """From any thread."""
+        i = self.desk.say(kind, origin, **k); self.g['AppHelper'].callAfter(self.arm); return i
+
+    def about(self, kind, i, **k):
+        """Something about an answer."""
+        t = self.turns.get(i); return self.say(kind, 'turn:%d' % i, revision=t.rev if t else 0, room=t.room if t else None, turn=i, **k)
+
+    def arm(self):
+        wait = self.desk.pending()
+        if self.mind and self.mind.job: wait = min(5 if wait is None else wait, 2 if self.mind.one.locked() else 5)   # only while the engine is loaded
+        if wait is None or self.g['quitting'].is_set(): return
+        now = time.monotonic(); at = now + max(1, min(wait, 60))
+        if self.next and self.next <= at + .05: return
+        self.next = at; self.g['AppHelper'].callLater(at - now, self.beat, at)
+
+    def beat(self, at):
+        if self.next != at or self.g['quitting'].is_set(): return   # an earlier one has taken its place
+        self.next = None; self.tidy(); self.desk.tick(bool(self.g['job'])); self.mind and self.mind.tick(); self.arm()
+
+    # ------------------------------------------------------------ an answer, from the question to the page
+    @safe
+    def asked(self, i):
+        """An answer begins; its program starts in the same moment."""
+        if self.mind: self.mind.busy(True)   # before the model of the person is loaded: the engine makes room
+        r = self.g['db'].execute('select r.id,r.project,r.local,r.temp,t.question,t.slot,t.attached from turns t join rooms r on r.id=t.room where t.id=?', (i,)).fetchone()
+        if not r: return
+        parent = getattr(self.here, 'parent', None)
+        if not parent:   # the person goes on: what was still to be done for earlier messages of this chat is over
+            for n, t in self.turns.items():
+                if t.room == r[0]: self.desk.close('turn:%d' % n)
+        self.turns[i] = types.SimpleNamespace(p=None, room=r[0], case=(r[1] or '').startswith('Case: ') or 'case' in (r[2] or ''), temp=bool(r[3]), q=r[4] or '', slot=r[5], parent=parent, rev=0, text='', stage='', how='', keep=None,
+                                              looped=False, looked=0, away=False, spoken=False, pulse=None, slept=False, down=False, did=[])
+        while len(self.turns) > 200: self.turns.popitem(last=False)
+        gone = sum(not (pathlib.Path('artifacts') / pathlib.Path(str(c.get('file'))).name).is_file() for c in self.g['store'].records(r[6]) if isinstance(c, dict)) if r[6] not in (None, '', '[]') else 0
+        self.g['AppHelper'].callAfter(self.begun, i, gone)
+
+    @safe
+    def begun(self, i, gone=0):
+        g, t = self.g, self.turns.get(i)
+        if g['job'] and self.mind: self.mind.begins = 0   # its program runs: from now on that counts
+        if not t: return
+        if g['job'] and not any(o.p is g['job'] for o in self.turns.values() if not o.how) and not t.how: t.p = g['job']
+        t.away, t.spoken = i in g['stayed'], bool(g['talk'])
+        self.about('answer.asked', i, parent=t.parent, away=t.away, temp=t.temp, waits=False)
+        plain = lambda s: ' '.join(s.split()).casefold(); same = sum(o.room == t.room and not o.parent and plain(o.q) == plain(t.q) for o in self.turns.values())
+        if not t.parent and same > 1: self.say('request.again', 'room:%d' % t.room, room=t.room, times=same, wanted=self.E.wants_repeats(t.q))
+        if gone: self.about('message.no_files', i, missing=gone, sent=True)
+
+    @safe
+    def step(self, v, p, i):
+        """A line of the worker."""
+        t = self.turns.get(i)
+        if not t or t.p is not p: return
+        t.slept = False; at = 'writing' if v.get('stream') else stage(v['status']) if v.get('status') else None
+        if at == 'thinking' and t.text: at = 'writing'
+        if v.get('stream'):
+            t.text, now = v['stream'], time.monotonic()
+            if not t.looped and not t.spoken and len(t.text) >= 240 and now - t.looked >= 1:
+                t.looked = now; keep = self.E.loops(t.text)
+                if keep is not None: t.looped, t.keep = True, keep; self.about('answer.repeats', i, chars=keep, wanted=self.E.wants_repeats(t.q), away=t.away, case=t.case)
+        if at and at != t.stage: t.stage = at; self.about('answer.step', i, stage=at)
+
+    @safe
+    def quiet(self, job, silent, gap):
+        """From the watchdog, every two seconds. True if the engine looks after this silence, so that the app need not speak of it."""
+        apart = time.time() - time.monotonic(); slept = self.beat_ is not None and apart - self.beat_ > 5; self.beat_ = apart
+        if slept:
+            for t in list(self.turns.values()): t.slept = True
+        if gap > 6: self.frozen = max(gap, self.frozen); self.frozeslept = slept or self.frozeslept
+        elif gap < 2 and self.frozen: self.say('app.froze', 'app', seconds=self.frozen, slept=self.frozeslept); self.frozen, self.frozeslept = 0, False
+        i, t = next(((i, t) for i, t in list(self.turns.items()) if t.p is job and not t.how), (None, None))
+        if not job or not t or t.spoken or job.poll() is not None: return False
+        now = time.monotonic()
+        if silent < 30: t.pulse = None; return False
+        if t.pulse and now - t.pulse[0] < 28: return t.pulse[2]
+        got = self.pulse.read(job.pid) if not t.away else None
+        moving = Pulse.moving(t.pulse and t.pulse[1], got, now - t.pulse[0]) if t.pulse and got else None
+        mine = moving is False or t.away or moving is True and t.stage == 'reading'; t.pulse = (now, got, mine)
+        if silent >= 60: self.about('answer.silent', i, silent_s=silent, alive=True, asks=False, slept=t.slept, away=t.away, acted=False, chars=len(t.text), **(dict(stage=t.stage) if t.stage else {}), **({} if moving is None else dict(moving=moving)))
+        return mine
+
+    @safe
+    def over(self, p, i, result):
+        """The program of an answer has ended, and finish() has not saved it yet. Says how it ended; for one that a repair ended it also puts the text there that is worth keeping."""
+        g, t = self.g, self.turns.get(i)
+        if self.mind: self.mind.begins = 0   # also for one that was over before anybody looked
+        if not t or t.p is not p: self.ended.pop(p, None); return ''
+        rc, broke, late, stats = result.get('_rc') or 0, result.get('broke'), result.pop('late', 0), result.get('stats') if isinstance(result.get('stats'), dict) else {}
+        text, answer, bare, render = t.text.strip(), str(result.get('answer') or ''), False, False; ours = self.ended.pop(p, False)
+        if p in g['stopped']: how = 'stopped'
+        elif result.get('handoff'): how = 'handed'
+        elif ours is not False:
+            how = 'ours'; text = (t.text if ours is None else t.text[:ours]).strip(); keep = {k: v for k, v in result.items() if k == 'files'}; result.clear(); result.update(keep, answer=text or ENDED, _rc=0)
+        elif late: how = 'late'
+        elif rc < 0: how = 'signal'
+        elif answer.startswith('Render failed'): how, render = 'whole', True   # the words were there; the file is a matter of its own
+        elif answer.startswith('Could not finish') and not (broke or rc or text or re.search(r'\bmemory\b', answer, re.I)): how = 'refused'   # it said why before it began, for example that the message is too long: a second try would end in the same way
+        elif broke or rc or answer.startswith(('Worker failed', 'Could not finish')): how = 'broke'
+        elif answer.startswith('The reasoning budget was reached'): how, bare = 'whole', True
+        elif not answer.strip() and not result.get('files'): how = 'empty'
+        else: how = 'limit' if stats.get('cut') else 'whole'
+        t.how = 'empty' if bare else 'failed' if render or how == 'refused' else how; t.stage = ''
+        if t.looped and how != 'ours': t.rev += 1   # the worker was first: what waited for this message is over
+        short = how == 'signal' and rc == -9 and (self.level or 1) >= 2 or how == 'broke' and bool(re.search(r'\bmemory\b', answer, re.I))   # macOS ends a program by force when memory runs out, but others do that too: only when it had been short
+        self.about('answer.ended', i, how=how, chars=len(text), away=t.away, case=t.case, spoken=t.spoken, acted=False, short_memory=short)
+        if bare: self.about('answer.thinking', i, share=1.0, deep=g['store'].prefs.get('depth') == 'Deep', away=t.away, acted=False)
+        if render: self.about('file.failed', i, why=because(answer, RENDER, 'other'), away=t.away, stopped=False)
+        if text and not stats and how in ('whole', 'broke', 'signal', 'late', 'empty') and not render and ' '.join(text.split())[:-12] not in ' '.join(answer.split()): self.lost[i] = t.text
+        return how
+
+    def fell(self, i, t):
+        """The breaker of health.py had enough: from here on nothing is asked again by itself."""
+        g = self.g
+        if t.down or t.how not in ('broke', 'signal', 'late', 'failed', 'empty') or g['breaker'].state != 'DEGRADED': return
+        t.down = True; self.desk.close('turn:%d' % i); t.rev += 1; self.say('engine.degraded', 'app', revision=self.boxed(), fails=g['breaker'].limit, answering=bool(g['job']))
+
+    @safe
+    def saved(self, i, row):
+        """putanswer() has written this answer, also one that waited for it or that the app wrote itself. Whether it is shown again is decided by a rule and nowhere else."""
+        g, t = self.g, self.turns.get(i)
+        if t and t.how == 'handed': return
+        if t: self.fell(i, t)
+        r = g['db'].execute('select room,slot,question from turns where id=?', (i,)).fetchone(); plain = lambda s: ' '.join(str(s or '').split()).casefold(); answer = str(row[0] or '')
+        if not r: return
+        before = g['db'].execute('select question,response from turns where room=? and active=1 and slot<? and response is not null order by slot desc limit 1', (r[0], r[1] if r[1] is not None else i)).fetchone() or ('', '')
+        self.say('answer.saved', 'turn:%d' % i, revision=t.rev if t else 0, room=r[0], turn=i, open=r[0] == g['store'].current, chars=len(answer), shorter=i in self.lost and plain(self.lost[i]) not in plain(answer),
+                 same=bool(t) and t.how in ('whole', 'limit') and plain(answer) == plain(before[1]), same_question=plain(r[2]) == plain(before[0]))
+        g['AppHelper'].callAfter(self.peek, i)
+
+    @safe
+    def late(self, i, chars):
+        """The page has not confirmed a saved answer although its chat is open in a window that can be seen, for example in a chat that was opened only now."""
+        t = self.turns.get(i); self.say('answer.saved', 'turn:%d' % i, revision=t.rev if t else 0, room=self.g['store'].current, turn=i, open=True, chars=chars, shorter=False, same=False, same_question=False)
+
+    @safe
+    def stood(self, i, chars):
+        """The page says that it has drawn this answer (enginepage.py)."""
+        t = self.turns.get(i); self.say('answer.shown', 'turn:%d' % i, revision=t.rev if t else 0, room=self.g['store'].current, turn=i, chars=chars)
+
+    @safe
+    def kept(self, i, result):
+        """The answer is saved, or it waits to be saved, and the page was told."""
+        g, t = self.g, self.turns.get(i)
+        if not t or t.how == 'handed': return
+        answer, stats = str(result.get('answer') or ''), result.get('stats') if isinstance(result.get('stats'), dict) else {}
+        self.fell(i, t)
+        if i in g['unsaved']: return
+        if t.how in ('whole', 'limit') and (why := self.E.oddity(answer)): self.about('answer.odd', i, why=why, chars=len(answer), away=t.away, case=t.case)
+        if t.how == 'whole' and stats.get('speed') and not t.away:
+            mine = self.speeds.setdefault(str(stats.get('key')), collections.deque(maxlen=20))
+            if len(mine) >= 5: self.about('answer.slow', i, share=stats['speed'] / statistics.median(mine), saver=g['powermode']()[0] == 'Battery saver', long=(stats.get('read') or 0) > 6000)
+            mine.append(stats['speed'])
+        if made := [f for f in result.get('files') or [] if isinstance(f, str) and f.startswith('Harbor-%d.' % i)]: self.about('file.made', i, whole=all(sound(pathlib.Path('artifacts') / f) for f in made), away=t.away)
+
+    def boxed(self):
+        """Each time the breaker opens is a case of its own, so the question comes again."""
+        self.times += not self.degraded; self.degraded = True; return self.times
+
+    def peek(self, i):
+        """Asks the page whether the answer stands there, or in another chat. The page draws in the same moment in which it is told, and what is asked after that is answered after that. In a window that can be seen it
+        says by itself what it has painted (stood); one that is hidden paints nothing, and then this look counts."""
+        t = self.turns.get(i); r = self.g['db'].execute('select room from turns where id=?', (i,)).fetchone(); seen = self.g['inview']([i])[i] == 'here'
+        if not r: return
+        def back(v, error):
+            with contextlib.suppress(TypeError, ValueError):
+                v = json.loads(v)
+                if v['there'] and v['room'] is not None and v['room'] != r[0]: self.say('answer.misplaced', 'turn:%d' % i, revision=t.rev if t else 0, room=r[0], turn=i, saved=True)
+                elif not seen and v['done'] and v['chars'] and v['room'] == r[0]: self.stood(i, v['chars'])
+        self.g['view'].evaluateJavaScript_completionHandler_(LOOK % i, back)
+
+    @safe
+    def cannot(self, i, e):
+        """An answer could not be written."""
+        s = self.g['store']; self.about('answer.unsaved', i, why='full' if s.diskfull(e) else 'damaged' if s.damaged(e) else 'locked' if 'locked' in str(e) else 'other')
+
+    @safe
+    def halt(self):
+        """The person pressed Stop. Called before anything is ended, so that no repair begins any more."""
+        if self.mind: self.mind.stop()
+        g = self.g; now = [i for i, t in self.turns.items() if t.p is g['job'] and g['job'] and not t.how]
+        with self.desk.lock: now += [j.event['turn'] for j in self.desk.running.values() if j.event['turn'] is not None and j.event['kind'].startswith(('answer.', 'file.'))]   # also what a repair is just about to begin
+        for i in now: self.desk.close('turn:%d' % i)
+        if g['agent'].run: self.desk.close('task:%d' % g['agent'].run['id'])
+
+    # ------------------------------------------------------------ the page
+    def sent(self, data):
+        """Everything that goes to the page comes by here, on its way: the progress of downloads and tests, the end of voice chat. Gives the function that hears whether the page could take a chat."""
+        try: self.noticed(data)
+        except Exception: self.desk.left['error'] += 1   # bookkeeping must never cost a message to the page
+        if 'rows' not in data or 'current' not in data: return None
+        i, room = next((r[0] for r in reversed(data['rows']) if r[1] is not None), None) if data['rows'] else None, data['current']
+        def back(v, error):
+            if error is None or error.code() != 4 or i is None: return   # 4: the page threw an error. An answer that is no text gives another number, and is none
+            now = time.monotonic(); self.refused.append(now); times = sum(now - x < 60 for x in self.refused); t = self.turns.get(i)
+            self.say('page.refused', 'turn:%d' % i, revision=t.rev if t else 0, room=room, turn=i, times=times)
+        return back
+
+    def noticed(self, data):
+        if v := data.get('modelProgress'): self.model(v)
+        if v := data.get('talk'):
+            if self.g['talk']: self.talkroom = self.g['talk']['room']; self.mind and self.mind.busy()
+            if v.get('to') != 'comp' and 'ended' in v: self.say('voice.ended', 'voice', why=v['ended'], by_person=v['ended'] in ('ended', 'moved', 'task'))
+        if (v := data.get('knowledge')) and 'failed' in v:
+            why = ['stopped'] if v.get('stopped') else [because(w, UNREAD, 'engine') for w in v['failed']]
+            for w in dict.fromkeys(why): self.say('document.unread', 'knowledge', why=w, by_person=self.knowstopped)
+            self.knowstopped = False
+
+    @safe
+    def pagegone(self, ends):
+        """The process that draws the page has ended; the app loads the page anew by itself. Called before what is unsaved in it is forgotten."""
+        d = self.g['dev']; self.say('page.ended', 'app', times=ends + 1, unsaved_files=bool(d.unsaved or getattr(d, 'edited', 0)))
+
+    @safe
+    def pageready(self): self.say('page.ready', 'app')
+
+    @safe
+    def told(self, v):
+        """A sentence for the person, with buttons if it is a question. The app has said some of them already."""
+        if v['state'] in SAID.get(v['rule'], ()): return
+        g, text = self.g, v['say'] + (' (%d more like this)' % v['more'] if v['more'] else ''); room = v['room']
+        if room is not None and room != g['store'].current and (title := g['db'].execute('select title from rooms where id=? and trashed=0', (room,)).fetchone()): text = '“%s”: %s' % (title[0], text)
+        q = self.desk.questions.get(v['ask']) if v['ask'] else None; does = [(n, o) for n, o in enumerate(v['options']) if q and q[2][n]]
+        press = lambda n: "()=>post('chosen',{ask:%d,n:%d})" % (v['ask'], n); say = json.dumps(text)
+        if does: self.notice = v['ask']   # one question at a time, and it stays until it is answered or over
+        if not does: js = 'message(%s)' % say
+        elif len(does) == 1: js = "noticeKeep('repair',%s,%s,%s)" % (say, json.dumps(does[0][1]), press(does[0][0]))
+        else: js = "noticeKeep('repair',%s,'Answer',()=>{modalStart('What happened?');el(modal,'p',%s,'muted');%s;command('x','I do not know',()=>{});icons()})" % (say, say, ';'.join("command('check',%s,%s)" % (json.dumps(o), press(n)) for n, o in does))
+        g['view'].evaluateJavaScript_completionHandler_(js + ';0', None)
+
+    def tidy(self):
+        """Takes a question away that is over, for example because the message was asked again."""
+        if self.notice is not None and self.notice not in self.desk.questions: self.notice = None; self.g['view'].evaluateJavaScript_completionHandler_("noticeKept.delete('repair')&&noticeRest();0", None)
+
+    @safe
+    def chosen(self, ask, n):
+        """The person pressed a button of a question."""
+        if type(ask) is not int or type(n) is not int: return
+        q = self.desk.questions.get(ask); turn = q and q[0]['turn']; name = q[2][n] if q and 0 <= n < len(q[2]) else ''
+        if name in ('ask_again', 'continue_once') and turn is not None and not self.own(turn):   # a model outside this Mac: the way of the page, with its question about what is sent
+            row = self.newest(turn); self.desk.close(q[0]['origin'])
+            if not row or row[1] != self.g['store'].current: return self.g['send']({'notice': 'Open the chat of that message first, then press the button below it.'})
+            return self.g['delegate'].act(dict(action='ask', q=CONTINUE, made=1) if name == 'continue_once' else dict(action='ask', q=row[2], replace=turn))
+        if not self.desk.chosen(ask, n): self.g['send']({'notice': 'That question is no longer open.'})
+        self.arm()
+
+    # ------------------------------------------------------------ models, tasks, voice and the Mac
+    @safe
+    def model(self, v):
+        key, state = str(v.get('key')), v.get('state'); origin = 'model:' + self.E.mark(key); self.keys[origin] = key; now = time.monotonic(); was = self.loads.get(key) or {}
+        self.loads[key] = dict(at=was.get('at', 0))
+        if state in ('DOWNLOADING', 'VERIFYING'):
+            if now - was.get('at', 0) >= 5 and not v.get('lost') and not v.get('dear'): self.loads[key]['at'] = now; self.say('download.step', origin, checking=state == 'VERIFYING')
+        elif state in ('PAUSED', 'CANCELED'):
+            if key != self.nudged: self.desk.close(origin)
+        elif v.get('tight'): self.say('model.failed', origin, revision=self.again(origin), why='memory', answering=bool(self.g['job']))
+        elif state == 'FAILED' and 'check' in v: self.say('model.failed', origin, revision=self.again(origin), why=because(v.get('message'), FAILED, 'engine'), answering=bool(self.g['job']))
+        elif state == 'FAILED': self.failed(origin, key, v.get('message'))
+        elif state == 'INSTALLED': self.say('download.ended', origin, revision=self.again(origin), how='whole')
+        elif state == 'READY' and not v.get('testing'): self.say('model.ready', origin, revision=self.again(origin))
+
+    def again(self, origin):
+        """An origin that was closed (Pause, Cancel) counts anew when it goes on."""
+        r = self.desk.revs.get(origin); return (r[0] + 1 if r[1] else r[0]) if r else 0
+
+    def failed(self, origin, key, message):
+        """What a failed download needs to know about the connection takes a moment, so it is asked beside the window."""
+        g = self.g; e = g['hub'].registry().get(key); held = bool(isinstance(e, dict) and e.get('held')); why = because(message, LOST, 'other'); flight = bool(g['flights'].refused('D3')); rev = self.again(origin)
+        def look():
+            costly = None
+            with contextlib.suppress(Exception): costly = bool(g['costly']())
+            self.say('download.ended', origin, revision=rev, how='failed', why=why, held=held, flight=flight, **({} if costly is None else dict(costly=costly)))
+        threading.Thread(target=look, daemon=True).start()
+
+    @safe
+    def spoke(self, code):
+        """From any thread. Reading aloud has ended; a negative number is a signal, and those come from DENBOX or the person."""
+        if code: self.g['AppHelper'].callAfter(self.say, 'speech.failed', 'voice', by_person=code < 0) if code > 0 else None
+
+    @safe
+    def knowstop(self): self.knowstopped = True   # Stop for the reading of documents
+
+    @safe
+    def typed(self, e):
+        s = self.g['store']; self.say('typed.unsaved', 'app', why='full' if s.diskfull(e) else 'damaged' if s.damaged(e) else 'locked' if 'locked' in str(e) else 'other')
+
+    @safe
+    def fault(self, e, x):
+        """An action of the page ended with an error."""
+        s = self.g['store']
+        if s.damaged(e): return self.say('database.trouble', 'app', why='damaged')
+        if isinstance(e, sqlite3.OperationalError) and 'locked' in str(e): return self.say('database.trouble', 'app', why='locked')
+        self.say('app.error', 'app', place=PLACES.get(x.get('action') if isinstance(x, dict) else '', 'other'))
+
+    @safe
+    def task(self, run):
+        """A task of the agent has ended. A step that was sent and whose end nobody saw stays open until somebody has looked."""
+        for s in run.get('steps') or ():
+            r = s.get('receipt') or {}
+            if r.get('state') == 'unknown' and re.fullmatch(r'\d+-\d+', str(r.get('key'))): self.say('action.unknown', 'step:' + r['key'], turn=run.get('turn'))
+
+    @safe
+    def service(self, do):
+        """The local API was started or stopped in Preferences."""
+        if do == 'stop': self.wanted = None
+
+    @safe
+    def look(self):
+        """Every twenty seconds, from the timer that the app has anyway. Only quick looks; the memory only while a model is loaded."""
+        g, now = self.g, time.monotonic()
+        if g['quitting'].is_set(): return
+        if g['breaker'].state != 'DEGRADED': self.degraded = False
+        if not self.disk or now - self.disk > 600:
+            self.disk = now; self.say('mac.disk', 'app', free_gb=shutil.disk_usage('.').free / 1e9, leftovers=not g['job'] and self.leftovers() > 0, making=bool(g['job']))
+        if g['job'] or self.engine_idle(): threading.Thread(target=self.memory, args=(bool(g['job']),), daemon=True).start()
+        if self.mind and self.mind.due(time.time()): threading.Thread(target=self.mind.review, args=(time.time(),), daemon=True).start()
+        if not g['job'] and (g['hub'].active() or {}):
+            for room, _ in g['store'].waiting():
+                if not (g['store'].waits(room) or {}).get('why'): self.say('question.waits', 'room:%d' % room, room=room, why='model', can=True, taken_back=False)
+        run = g['agent'].run; ask = run and run.get('waiting')
+        if ask:
+            if not self.waited or self.waited[0] != (run['id'], ask['ask']): self.waited = (run['id'], ask['ask']), now
+            self.say('approval.waits', 'task:%d' % run['id'], turn=run.get('turn'), seconds=now - self.waited[1], here=bool(g['app'].isActive()))
+        else: self.waited = None
+        try:
+            v = g['serving']['running'](); state = g['serving'].get('STATE')
+            if v and v.get('port'): self.wanted = dict(port=v['port'], context=v.get('context'), keep=v.get('keep'))
+            elif v is None and self.wanted and state is not None:
+                if state.exists(): self.say('service.ended', 'service:1', which='api', wanted=True, by_person=False)   # its file is there and nobody holds it: it did not end in the usual way
+                else: self.wanted = None                                                                                                       # ended by somebody, here or in the terminal
+        except (OSError, ValueError): pass
+
+    def memory(self, answering):
+        """In a thread: two small programs of macOS are asked."""
+        r = self.g['perf'].sense(); level, heat = r.get('pressure'), {0: 'usual', 1: 'warm', 2: 'hot', 3: 'hot'}.get(r.get('heat'))
+        if level and level != self.level: self.level = level; self.say('mac.memory', 'app', level=level, answering=answering, idle_engine=self.engine_idle())
+        if heat and heat != self.heat: self.heat = heat; self.say('mac.processor', 'app', heat=heat, answering=answering)
+
+    @safe
+    def opened(self):
+        """The page is there for the first time: what the last time left open."""
+        g = self.g; g['AppHelper'].callLater(4, lambda: threading.Thread(target=self.wake, daemon=True).start())
+        if g['boot']['abnormal']: self.say('app.ended_badly', 'app', times=sum(e['kind'] == 'abnormal_end' and time.time() - e['t'] < 600 for e in g['health'].events(50)) or 1, safe=False)
+        if g['halfbackup']: self.say('backup.left', 'app')
+        if g['set_aside']: self.say('database.trouble', 'app', why='old')
+        for a in self.left['answers']: self.say('answer.left', 'turn:%d' % a['turn'], room=a['room'], turn=a['turn'], chars=a['chars'], away=not self.own(a['turn']), case=a['case'], acted=False)
+        for n in self.left['tasks']:
+            steps = g['agent'].journal.steps(n) if g['agent'].journal else []; row = g['db'].execute('select steps from agent_runs where id=?', (n,)).fetchone()
+            with contextlib.suppress(TypeError, ValueError): steps = steps or json.loads(row[0])
+            turn = g['store'].runs().get(n); room = turn and (g['db'].execute('select room from turns where id=?', (turn,)).fetchone() or [None])[0]
+            self.say('task.left', 'task:%d' % n, room=room, turn=turn, steps=len(steps), unknown_step=any(s.get('state') == 'unknown' for s in steps), given_up=False)
+
+    @safe
+    def end(self): self.mind and self.mind.end(); self.desk.end()
+
+    # ------------------------------------------------------------ the engine itself, and what the page asks (docs/ENGINE_PAGE.md)
+    def wake(self):
+        """In a thread, some seconds after the first page: the parts of the engine are read. No model is loaded."""
+        try: self.mind = Mind(self)
+        except Exception: self.desk.left['error'] += 1; traceback.print_exc()   # then the plain rules work alone
+
+    def think(self, job, offered): return self.mind.think(job, offered) if self.mind else None
+
+    def sums(self): c = list(self.desk.counts.values()); return sum(x['fired'] for x in c), sum(x['mended'] for x in c)
+
+    def page(self, engine, wrong):
+        """What this file answers of the action `engine`. enginelearn.py lays all parts together."""
+        def rule(id, do):
+            d = self.desk; mine = [r for r in d.rules() if id == r['id'] or id == r['group'] and not r['removed']]
+            if not mine or id in self.E.GROUPS and do not in ('on', 'off'): raise wrong('There is no such rule.')
+            for r in mine: d.remove(r['id']) if do == 'remove' else d.restore(r['id']) if do == 'restore' else d.pause(r['id'], do == 'off')
+            self.arm(); return engine.view()
+        engine.rule = rule; parts(engine)['view'].append(self.view); parts(engine)['made'].append(self.made)
+
+    def view(self):
+        d = self.desk; ends = lambda words, by: (by.join(words)[:1].upper() + by.join(words)[1:]).rstrip('.') + '.'
+        rules = [dict(id=r['id'], group=r['group'], title=r['title'], notices=ends(r['reads'], ', '), may=ends(r['does'], '; '), model=r['model'], state='removed' if r['removed'] else 'on' if r['on'] else 'off') for r in d.rules()]
+        fired, mended = (a - b for a, b in zip(self.sums(), self.before)); versions = None
+        if self.mind and self.mind.brain: r = self.mind.brain.known['4b']; versions = [dict(id=r['sha256'][:12], name=r['engine'], at=None, state='active', note=r['quant'] or None)]
+        lately = dict(since=self.began, noticed=max(0, fired), solved=max(0, mended), asked=self.questions, open=len(d.open) + len(d.questions), lines=[dict(at=v['at'], text=v['title'] + WENT[v['state']]) for v in d.seen_lately()])
+        return dict(engine=self.mind.view() if self.mind else dict(BLANK), rules=rules, lately=lately, versions=versions)
+
+    def made(self, turn, room):
+        """What the repairs did for this answer. Only of answers since the app was opened."""
+        t = self.turns.get(turn); t = t if t and t.room == room else None; open_ = any(v['turn'] == turn for v in self.desk.open.values())
+        return dict(did=[dict(x) for x in t.did] if t else None, uncertain=['Whether a step of this message was done is not known.'] if open_ else [] if t else None)
+
+    # ------------------------------------------------------------ for mend.py: looks. They are called in a thread of the repair
+    def row(self, turn): return self.onmain(lambda: self.g['db'].execute('select t.response,t.active,t.room,t.kind,r.trashed from turns t join rooms r on r.id=t.room where t.id=?', (turn,)).fetchone()) if turn is not None else None
+    def message_there(self, turn): return self.row(turn) is not None
+
+    def answer_state(self, turn):
+        r = self.row(turn); t = self.turns.get(turn); g = self.g
+        if not r or r[4]: return 'gone'
+        if not r[1]: return 'replaced'
+        if t and t.p and t.p is g['job'] and not t.how or (g['agent'].run or {}).get('turn') == turn: return 'running'
+        if r[0] is None and turn not in g['unsaved']: return 'none'
+        how, text = t.how if t else '', r[0] if r[0] is not None else g['unsaved'][turn][0]
+        if how in ('whole', 'limit', 'handed'): return 'whole'
+        if how in ('stopped', 'empty', 'failed'): return how
+        if how: return 'cut' if t.text.strip() else 'failed'
+        if text.endswith('*Stopped before this answer was finished.*'): return 'cut'
+        if text == 'Stopped or interrupted.': return 'stopped'
+        return 'failed' if text.startswith(('Could not finish', 'Worker failed', 'Interrupted.', 'Render failed', 'The model could not start', ENDED)) else 'whole' if text.strip() else 'empty'
+
+    def is_saved(self, turn):
+        if turn is None: return not self.g['unsaved']
+        if turn in self.g['unsaved']: return False
+        r = self.row(turn); return None if not r else turn not in self.lost or ' '.join(self.lost[turn].split()) in ' '.join((r[0] or '').split())
+
+    def js(self, code, wait=3):
+        """What the page answers, or None if it does not within some seconds."""
+        got, done = [], threading.Event()
+        def back(v, error): got.append(None if error else v); done.set()
+        self.g['AppHelper'].callAfter(self.g['view'].evaluateJavaScript_completionHandler_, code, back); done.wait(wait); return got[0] if got else None
+
+    def on_page(self, turn):
+        stands = self.g['drawings'].stands(turn) if turn is not None else None
+        if stands is True: return 'shown'   # the page said so itself (enginepage.py)
+        if stands is False and self.onmain(lambda: self.g['inview']([turn])[turn]) == 'here': return 'missing' if self.page_answers() else 'silent'   # it can be seen, and the page has not painted it
+        v = self.js(LOOK % (turn or 0)); r = self.row(turn)
+        if v is None: return 'silent'
+        v = json.loads(v); open_ = self.g['store'].current
+        if not v['page']: return 'silent'
+        if turn is None: return 'shown' if v['room'] == open_ else 'missing'
+        if not r: return None
+        if r[2] != open_: return 'missing' if v['there'] and v['room'] != r[2] else 'elsewhere'   # drawn in a chat that is not its own
+        return 'shown' if v['done'] and (v['chars'] or not (r[0] or '').strip()) else 'missing'
+
+    def page_answers(self): v = self.js(LOOK % 0); return bool(v) and json.loads(v)['page'] and json.loads(v)['room'] is not None
+    def engine_idle(self): g = self.g; return bool(g['warm'] and g['warm'].poll() is None and not g['job'] and not g['talk'])
+    def leftovers(self): return pathlib.Path('watching').is_dir() + len(list(pathlib.Path('artifacts').glob('making-*')))
+    def voice_listens(self): return bool(self.g['talk'] and self.g['talk']['state'] == 'listening')
+    def online(self): return not self.g['flights'].refused('D3')   # whether there is a connection shows only when one is tried, and a download that finds none keeps what it has
+
+    def engine_answers(self):
+        """The test of the chosen model that Preferences has too. Heavy, so only after a press, and never beside an answer."""
+        g = self.g; e = g['hub'].active() or {}
+        if g['job'] or g['talk'] or not e.get('key') or not g['hub'].ENGINE['own'](e.get('runtime')): return None
+        g['smoke'](e['key']); state = (g['hub'].installed().get(e['key']) or {}).get('state')
+        if state == 'READY': self.onmain(g['breaker'].worked); self.degraded = False
+        return {'READY': True, 'FAILED': False}.get(state)
+
+    def can_resume(self, origin):
+        g = self.g; busy = g['job'] or g['talk'] or g['measuring'] or g['agent'].busy() or g['quitting'].is_set()
+        return not busy and (origin.startswith('task:') or bool(g['hub'].active()) and not g['hub'].trouble())
+
+    def resumed(self, origin):
+        g = self.g; n = int(origin.partition(':')[2]) if re.fullmatch(r'(?:room|task):\d+', origin) else None
+        if origin.startswith('room:'): return self.onmain(lambda: g['store'].waits(n) is None)
+        if origin.startswith('task:'): return bool(g['agent'].run)
+        return not g['hub'].trouble()
+
+    def service_answers(self, origin): v = self.g['serving']['running'](); return bool(v and v.get('port'))
+    def model_state(self, origin): e = self.g['hub'].installed().get(self.keys.get(origin)); return {'READY': 'ready', 'FAILED': 'failed', 'LOADING': 'working', 'SMOKE TEST': 'working', 'INSTALLED': 'none'}.get(e.get('state'), 'none') if e else 'gone'
+
+    def download_state(self, origin):
+        g = self.g; key = self.keys.get(origin); e = g['hub'].registry().get(key); e = e if isinstance(e, dict) else {}; state = e.get('state'); n = g['received'](key) if key else 0
+        if not e: return 'gone', 0
+        if state in ('INSTALLED', 'READY', 'LOADING', 'SMOKE TEST'): return 'whole', n
+        if state == 'PAUSED': return ('paused' if e.get('held') or key != self.nudged else 'failed'), n
+        return 'moving' if key in g['downloads'] and state == 'DOWNLOADING' else 'failed', n
+
+    def file_state(self, turn):
+        s, r = self.answer_state(turn), self.onmain(lambda: self.g['db'].execute('select files from turns where id=?', (turn,)).fetchone())
+        if s in ('gone', 'replaced'): return 'gone'
+        if s == 'running': return 'working'
+        made = [f for f in self.g['store'].records(r[0]) if isinstance(f, str) and f.startswith('Harbor-%d.' % turn)] if r else []
+        return 'stopped' if s == 'stopped' else 'ready' if made and all(sound(pathlib.Path('artifacts') / f) for f in made) else 'failed'
+
+    def effect_state(self, origin):
+        """The journal of the gate knows of each step whether its end was seen. Where it does not, nobody knows, and the person is asked."""
+        run, _, n = origin.partition(':')[2].partition('-'); j = self.g['agent'].journal
+        if not run.isdigit() or not j: return None
+        steps = [s for s in j.steps(int(run)) if not n or s['key'] == '%s-%s' % (run, n)]
+        states = {s['state'] for s in steps}
+        return None if not steps or 'unknown' in states else 'done' if 'verified' in states else 'not_done'
+
+    # ------------------------------------------------------------ for mend.py: repairs
+    def can(self, name, event):
+        d = self.g['dev']; typed = self.g['typed']
+        if name == 'reload_page': return not (d.unsaved or getattr(d, 'edited', 0) or any(text for text in typed.values()) and self.onmain(lambda: any(self.g['db'].execute('select temp from rooms where id=? and temp=1', (r,)).fetchone() for r in list(typed))))
+        if name in ('continue_once', 'ask_again', 'shrink_context', 'restart_worker', 'retry_file') and event.get('turn') is not None: return self.own(event['turn'])
+        return True
+
+    def own(self, turn):
+        """Whether a model that DENBOX runs on this Mac would answer this message now."""
+        def look():
+            g = self.g; r = g['db'].execute('select room from turns where id=?', (turn,)).fetchone()
+            if not r: return False
+            m = g['routes'].decide(r[0], g['routes'].kind(r[0], (), turn), g['hub'].active(), turn=turn, anyway=True); return bool(m['model']) and not m['why'] and bool(g['hub'].ENGINE['own'](m['model'].get('runtime')))
+        return self.onmain(look)
+
+    def newest(self, turn):
+        """(id, room, question, pick) if this is the message a chat ends with, otherwise None."""
+        r = self.g['db'].execute('select t.id,t.room,t.question,t.pick,t.slot,r.trashed from turns t join rooms r on r.id=t.room where t.id=? and t.active=1', (turn,)).fetchone()
+        last = r and self.g['db'].execute('select max(slot) from turns where room=? and active=1', (r[1],)).fetchone()[0]
+        return r[:4] if r and not r[5] and r[4] == last else None
+
+    def begin(self, turn, parent, still, make, shorter=False):
+        """Asks by itself, as a button of the page would. The new message is noted as coming from this repair. Returns its number, or False if it does not count any more."""
+        g, person = self.g, getattr(self.here, 'person', False)
+        def go():
+            if still() is not True: return False
+            row = self.newest(turn)
+            if not row or g['job'] or g['talk'] or g['measuring'] or g['agent'].busy() or g['quitting'].is_set() or g['boot']['safe']: raise self.M.NotDone('busy')
+            if g['breaker'].state == 'DEGRADED' and not person: raise self.M.NotDone('degraded')
+            if not self.own(turn): raise self.M.NotDone('not here')
+            store, here, really, x = g['store'], g['store'].current, g['send'], dict(make(row), action='ask', plain=1); room = row[1]
+            try:
+                self.here.parent = parent; store.current = room; g['send'] = (lambda v: really(v) if 'rows' in v or 'companion' in v else None) if room == here else (lambda v: None)
+                if shorter: store.past, store.beyond = (lambda *a, **k: []), (lambda *a, **k: 1)   # the model gets this message alone, and the page says below the answer that older ones were left out
+                try: g['delegate'].act(x)
+                except Exception:
+                    g['db'].rollback()
+                    if '_stored' in x: g['db'].execute('update turns set response=? where id=? and response is null', ('The model could not start. Try regenerating this answer.', x['_stored'])); g['db'].commit()
+                    raise
+            finally:
+                self.here.parent = None; store.current = here; g['send'] = really
+                if shorter: vars(store).pop('past', None); vars(store).pop('beyond', None)
+            if '_stored' not in x or not g['job']: raise self.M.NotDone('refused')
+            if room != here: g['background'] = room, (g['db'].execute('select title from rooms where id=?', (room,)).fetchone() or [''])[0]; g['history']()
+            return x['_stored']
+        return self.onmain(go)
+
+    def ask_again(self, turn, parent, still, shorter): return self.begin(turn, parent, still, lambda row: dict(q=row[2], replace=turn), shorter)
+    def make_file_again(self, turn, parent, still): return self.ask_again(turn, parent, still, False)
+
+    def continue_answer(self, turn, parent, still):
+        if self.answer_state(turn) in ('failed', 'none', 'empty'): return self.ask_again(turn, parent, still, False)   # there is nothing to go on from
+        return self.begin(turn, parent, still, lambda row: dict(q=CONTINUE, made=1, **(dict(model=row[3]) if row[3] else {})))
+
+    def end_worker(self, turn, still):
+        """Ends the engine of this one answer and returns when it is saved. True also if it had ended already."""
+        g = self.g
+        def mark():
+            t = self.turns.get(turn); p = g['job']
+            if not t or t.how or t.p is None or t.p is not p: return t is not None and bool(t.how)
+            if still() is not True or p in g['stopped'] or p is g['warm']: return False
+            self.ended[p] = t.keep; return p
+        p = self.onmain(mark)
+        if p is True or p is False: return p
+        g['quell'](p); end = time.monotonic() + 30
+        while time.monotonic() < end:
+            if self.turns[turn].how: return self.turns[turn].how != 'stopped'
+            time.sleep(.05)
+        return False
+
+    def redraw(self, turn):
+        """Sends the saved answer once more, to be drawn anew. The page draws in the same moment. False if it still does not stand there after two seconds, so that the next repair need not wait."""
+        self.onmain(lambda: self.g['history'](turn))
+        for _ in range(8):
+            if self.on_page(turn) != 'missing': return True
+            time.sleep(.25)
+        return False
+
+    def reload_page(self):
+        def go(): g = self.g; g['keeptyped'](); g['dev'].shut(); g['view'].loadHTMLString_baseURL_(g['shown'][0], None)
+        self.onmain(go); return True
+
+    def save_answers(self, turn):
+        """Tries what waits to be saved, and puts back the text of an answer that a last line without it had replaced. That line stays below it."""
+        def go():
+            g = self.g; g['keepanswers'](False)
+            if turn in self.lost and turn not in g['unsaved'] and (r := g['db'].execute('select response,stats from turns where id=?', (turn,)).fetchone()):
+                g['putanswer'](turn, (self.lost[turn] + ('\n\n*%s*' % ' '.join(r[0].replace('*', '').split()) if r[0] else ''), None, r[1])); g['history']()
+        self.onmain(go); return True
+
+    def restart_engine(self):
+        def go():
+            g = self.g
+            if g['job'] or g['talk'] or g['agent'].busy() or g['measuring']: raise self.M.NotDone('busy')   # it would end what is being written
+            g['restarted']()
+        self.onmain(go); return True
+
+    def free_engine(self): self.onmain(lambda: self.g['cool']() if self.engine_idle() else None); return True
+    def clear_leftovers(self): self.onmain(lambda: None if self.g['job'] else self.g['sweep']()); return True
+
+    def restart_voice(self, origin):
+        """Only for a voice chat that was on and broke off, in the chat where it was. The microphone is never switched on for anything else."""
+        def go():
+            g, room, self.talkroom = self.g, self.talkroom, None
+            if g['talk'] or room is None or room != g['store'].current: raise self.M.NotDone('not on')
+            g['talkstart']()
+        self.onmain(go); return True
+
+    def restart_service(self, origin):
+        if not self.wanted: return False
+        self.g['serving']['begin'](self.wanted['port'], self.wanted['context'], self.wanted['keep'], free=self.g['outlive']); return True
+
+    def resume(self, origin, parent, still):
+        g, person = self.g, getattr(self.here, 'person', False); n = int(origin.partition(':')[2]) if re.fullmatch(r'(?:room|task):\d+', origin) else None
+        def go():
+            if still() is not True: return False
+            if not origin.startswith('task:'): g['answerwaiting'](); return True
+            # “Go on” is a button; no rule resumes a task by itself
+            r = g['db'].execute('select task,mode from agent_runs where id=?', (n,)).fetchone(); turn = g['store'].runs().get(n); room = turn and g['db'].execute('select room from turns where id=?', (turn,)).fetchone()[0]
+            if not r or not person or room != g['store'].current: raise self.M.NotDone('another chat')
+            g['agentask'](dict(op='start', args=dict(task=r[0], mode=r[1], resume=n, room=room))); return True
+        return self.onmain(go)
+
+    def resume_download(self, origin, still):
+        g, key = self.g, self.keys.get(origin); d = g['downloads'].get(key)
+        if d:   # it stands still: the connection is closed and opened anew, and what has arrived stays
+            self.nudged = key; d.pause('paused')
+            for _ in range(100):
+                if key not in g['downloads']: break
+                time.sleep(.1)
+            else: return False
+        def go():
+            if still() is not True or (g['hub'].registry().get(key) or {}).get('held'): return False
+            g['modelhub'](dict(op='resume', key=key, goon=5)); return True
+        try: return self.onmain(go)
+        finally: self.nudged = None
+
+    def test_model(self, origin): self.g['smoke'](self.keys.get(origin), again=True); return True
+
+    def settled(self, origin, turn, choice):
+        """What the person knows of an open step."""
+        if origin.startswith(('step:', 'task:')): self.desk.known(origin, choice == 0)
+        return True
+
+    def safe_mode(self): (pathlib.Path('safe-mode')).touch(); return True
+
+
+# ------------------------------------------------------------------ the built-in engine itself
+KV, SPARE = 147456, 1 << 29      # bytes for each token, and what it works with (measured, docs/ENGINE_PACE.md)
+LOADS = 20                       # seconds after Send in which an answer counts as beginning, if its program has not come
+AGAIN, AWAY = 7 * 86400, 600     # seconds after which the files are read in full again, and for which nobody was at the computer
+LEAST = 3072                     # tokens with which it can still read a situation (the instructions alone take about 1,200)
+LIMITS = ('Nothing that may have happened already is done a second time.', 'Do not touch what the person writes, their files or the model that they chose.')
+TRY = dict(goal='Say whether the window of the app reacts.', limits=[], event=dict(kind='app.test', seen={}), observations=[dict(n=1, what='the window of the app', value='It reacts.', age_s=0)],
+           checks=[dict(n=201, what='The window reacts.')], left=dict(steps=1, seconds=30), may=['complete', 'verify', 'return_evidence', 'stop'])   # its own small test: any decision in the right form will do
+
+
+class Until:
+    """Stop for one event, as brain.py asks for it: the repair does not count any more, or the engine has to make room."""
+    def __init__(self, job): self.job, self.flag = job, threading.Event()
+    def set(self): self.flag.set()
+    def is_set(self): return self.flag.is_set() or not self.job.alive()
+    def wait(self, seconds):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end and not self.is_set(): time.sleep(.1)
+        return self.is_set()
+
+
+class Reading(Until):
+    """The same while a person reads what would go out, and until the answer is there: that time does not count for the repair, for as long as two cards may stand at most."""
+    def __init__(self, until): self.until, self.at, self.left = until, time.monotonic(), 1500
+    def set(self): self.until.set()
+    def is_set(self):
+        now = time.monotonic(); more = min(now - self.at, self.left); self.at = now; self.left -= more; self.until.job.began += more
+        return self.until.is_set()
+
+
+class Mind:
+    """brain.py, broker.py, enginepace.py and enginefile.py for this app. The plain rules come first; it is asked only by think(), for an event that they could not settle. It never writes an answer, and what it
+    chose is carried out and proven by mend.py. Nothing of it is loaded before that, and it leaves as soon as the person's own model has work."""
+    def __init__(self, care):
+        g, load = care.g, lambda n: types.SimpleNamespace(**runpy.run_path(str(HERE / n)))
+        self.care, self.g, self.one, self.now, self.failed, self.brain, self.at, self.plan, self.guard, self.seen_at = care, g, threading.Lock(), None, set(), None, None, None, threading.RLock(), 0
+        self.B, self.F, self.P, self.X, self.R, self.C = map(load, ('brain.py', 'enginefile.py', 'enginepace.py', 'enginectx.py', 'broker.py', 'macpace.py')); self.ago = g['browse']['Person']()._ago
+        self.pace, self.kept, self.job, self.size = self.P.Pace(time.monotonic, 'This Mac'), self.F.Kept('engine-kept', g['thismac']['clone']), None, (None, None)
+        self.broker = self.R.Broker('.', self); threading.Thread(target=self.open, daemon=True).start()
+
+    # ----- the files of the engine
+    def open(self):
+        """Which engine there is: the one of the app, the one kept from before an update, or none. The sizes, the small files in full, and what was found out about the model before."""
+        try: v = re.match(r'llama\.cpp (\d+\.\d+\.\d+) ', pathlib.Path('denbox-runtime/llama/VERSION').read_text()); v = v and v[1]
+        except OSError: v = None
+        self.take(self.kept.use('engine', v or '0.0.0', self.failed, lambda at: self.B.barred('.', at['manifest']['models'][0]['sha256'], [p for p in at['models']['4b'].values() if p])))
+
+    def take(self, at):
+        with self.guard:
+            if not at['ok'] and at['kind'] != 'absent' and (at['kind'] != 'missing' or self.g['health'].bundle()): self.care.say('model.damaged', 'engine', ours=True, inner=True)   # one sentence. The source has the description of the engine but not its model, and that is no damage
+            if not at['ok']: self.brain, self.at = None, at; return
+            now = lambda: dict(system='mac', online=self.care.online(), off=[], also=[]); context = self.X.Context(self.X.Book(at['items'].get('abilities') or None), now)
+            self.brain = self.B.Brain('.', pathlib.Path(at['path']).parent, pace=self.room, build=context.build); self.at = at
+
+    def proven(self):
+        """After an update the engine has to give one decision of its own before it is trusted; then it is kept for the time after the next update. False if it does not work here."""
+        at, brain = self.at, self.brain; sha = at['manifest']['models'][0]['sha256']; mark = brain.record()
+        def aside():   # once in a run of the app; at once over if it was done before
+            if not at['kept'] and at['kind'] == 'ok' and self.aside != sha: self.aside = sha; threading.Thread(target=self.kept.keep, args=('engine',), daemon=True).start()
+        if brain.here() is None and mark.get('worked') == sha: aside(); return True
+        d = brain.decide(dict(TRY), time.monotonic() + 60, self.now)
+        if d:
+            with contextlib.suppress(OSError): self.B._put(pathlib.Path(self.B.RECORD), dict(brain.record(), worked=sha))
+            aside(); return True
+        if brain.bad.get('4b'): self.settle()
+        elif d.kind in ('broken', 'format') and not at['kept']: self.failed.add(sha); self.leave(); self.open()   # the one before, if there is one, is used from the next time on
+        return False
+
+    def settle(self):
+        """After the files were read in full: if they are damaged, the one before is taken from now on."""
+        if self.brain and self.brain.bad.get('4b'): self.leave(); self.open()
+
+    def due(self, now):
+        """Whether it is time to read the files again. Quick, for the timer of the app."""
+        if not self.brain or self.job or self.one.locked() or self.brain.checking or self.brain.here() is not None: return False
+        at = self.brain.checked(); return at is None or not at <= now < at + AGAIN
+
+    def review(self, now):
+        """Reads the files of the engine in full now and then, so that damage of the disk is found before the engine is needed. Only while nobody is at the computer and it has mains power. In a thread. True if it began."""
+        g = self.g; busy = lambda: bool(g['job'] or g['talk'] or g['measuring'] or g['agent'].busy() or g['quitting'].is_set() or time.monotonic() < self.begins)
+        if not self.due(now) or busy() or (self.ago() or 0) < AWAY: return False
+        self.numbers(); n = self.pace.numbers
+        if (n.get('plugged') or (None,))[0] is not True or not ((n.get('idle') or (0,))[0] or 0) >= AWAY: return False
+        self.brain.review(lambda: busy() or (self.ago() or 0) < 5, self.settle); return True
+
+    # ----- when it may work
+    def numbers(self):
+        self.pace.see(**self.C.numbers(self.g['perf'], self.ago, self.g['link'].mb())); self.seen_at = time.monotonic()
+
+    def room(self, level, gb):
+        """The word of the pace for brain.py: (whether it may load now, why not, tokens). In the thread of the work."""
+        self.own(); self.numbers(); r = self.brain.known[level]; size = sum(n for _, n, _ in self.brain.files(level))
+        job = self.P.Job('engine', fixed=size + SPARE, each=KV, context=r['context'], least=min(LEAST, r['context'])); self.pace.over('engine'); self.plan = p = self.pace.start('engine', job)
+        return p.ok, p.why, p.context
+
+    def own(self, begins=False):
+        """What the person's own model does now. Any thread: only looks. begins: its program starts in this moment."""
+        g = self.g; work = g['job'] or g['agent'].busy() or g['measuring']; self.begins = 0 if work else time.monotonic() + LOADS if begins else self.begins; begins = time.monotonic() < self.begins   # from Send until its program runs
+        m = g['hub'].active() or {}; here = bool(m) and bool(g['hub'].ENGINE['own'](m.get('runtime'))); local = here or m.get('runtime') in ('ollama', 'lmstudio'); need = None
+        state = 'loading' if begins else 'talking' if g['talk'] else 'answering' if work else 'idle' if g['warm'] and g['warm'].poll() is None else 'none'
+        if state != 'none' and here: need = self.takes(m)
+        self.pace.own(state, need, local)
+
+    def takes(self, m):
+        """Bytes that this model takes at most, or None if that is not known. Worked out once for a model."""
+        if self.size[0] != m.get('key'):
+            self.size = m.get('key'), None
+            with contextlib.suppress(Exception): who, n = self.g['hub'].ENGINE['need'](m); self.size = m.get('key'), None if who.startswith(self.g['hub'].UNKNOWN) else int(n * 2 ** 30)
+        return self.size[1]
+
+    def obey(self):
+        """What the pace says to a loaded engine, at once. One that computes while it should rest is ended: it would give no sign before it has read everything, and to load it again costs half a second."""
+        if not self.job: return
+        for order in self.pace.watch().values():
+            if order.do in ('leave', 'end') or order.do == 'rest' and self.one.locked(): self.leave()
+
+    def busy(self, begins=False):
+        """The person's model begins, loads or ends. Called on the main thread: ends the engine there and then if it has to go."""
+        if begins: self.pace.go()   # the person started something again
+        if self.brain and (self.job or begins): self.own(begins); self.obey()
+
+    def stop(self):
+        """The person pressed Stop: nothing of the engine goes on, and nothing begins until they start something again."""
+        self.pace.stop(); self.obey(); self.now and self.now.set()
+
+    def leave(self):
+        if self.now: self.now.set()
+        if self.brain: self.brain.leave()
+        self.over()
+
+    def over(self): self.pace.over('engine'); self.job = None
+
+    def tick(self):
+        """While it is loaded, every few seconds from the timer of Care: rests, leaves, or ends after a minute without work. True while it needs the timer."""
+        if not self.brain or not self.job: return False
+        if time.monotonic() - self.seen_at > 5: self.seen_at = time.monotonic(); threading.Thread(target=self.numbers, daemon=True).start()
+        self.own(); self.obey()
+        if self.job and not self.brain.tick() and not self.one.locked(): self.over()
+        return bool(self.job)
+
+    def end(self):
+        if self.now: self.now.set()
+        if self.brain: self.brain.close()
+
+    # ----- one event
+    def think(self, job, offered):
+        """For mend.py, in the thread of a repair, after the plain way did not settle it. The outcome is what the repair saw, never what the engine says."""
+        if not self.brain or not self.one.acquire(blocking=False): return None
+        try:
+            if self.g['job'] or self.g['quitting'].is_set() or not job.alive(): return None
+            self.now, self.offered, self.outcome, self.did, self.repairing = Until(job), offered, None, {}, job
+            if not any(r.can(job.event) for r in self.repairs(job.event).values()): return None   # nothing to choose from, so no model is loaded for it
+            self.job = True; self.g['AppHelper'].callAfter(self.care.arm)
+            if not self.proven(): return None
+            e = {k: job.event.get(k) for k in ('id', 'kind', 'origin', 'revision', 'room', 'turn')}; e.update(seen=dict(job.event.get('seen') or {}), may=[*(r['name'] for r in offered), 'task_progress', 'model_ready'])
+            v = self.brain.solve(e, '%s. Find out what is stuck in the app and put it right with one of the repairs, or stop if nothing is.' % job.rule['title'], LIMITS, self.broker, self.now, known=self.look(), may=self.B.KINDS)
+            self.settle(); self.care.here.small = self.outcome == 'mended'; self.done = dict(state=v['state'], proven=v['proven'], trace=v['trace'], used=v['used']); return 'unknown' if v['state'] == 'unknown' else 'mended' if self.outcome == 'mended' else None
+        except Exception: self.care.desk.left['error'] += 1; traceback.print_exc()   # the sentence of the rule stands
+        finally:
+            self.now = None
+            if self.brain and self.brain.state()['state'] == 'loaded': self.pace.ready('engine'); self.pace.rest('engine')
+            else: self.over()
+            self.one.release(); self.g['AppHelper'].callAfter(self.care.arm)
+
+    done, did, begins, aside = None, None, 0, None
+
+    def look(self):
+        """What the app sees of itself, as facts for the engine: numbers, and yes or no."""
+        c = self.care; say = lambda what, v: dict(what=what, value=v, age_s=0); r = self.pace.numbers
+        return [say('the window of the app', 'It reacts and shows a chat.' if c.page_answers() else 'It does not react.'), say('an answer is being written', bool(self.g['job'])), say('a model of the person is loaded and unused', c.engine_idle()), say('files left half made', c.leftovers()),
+                say('memory pressure', (r.get('pressure') or (None,))[0] or 'not known')]
+
+    # ----- help from outside, for broker.py: enginelearn.py looks at the switch of the person and the rules of the chat, shows the exact words and asks. Without a yes nothing goes out, and an answer is a proposal
+    def consults(self, event): learn = self.g.get('learn'); return learn is not None and learn.asks(event)
+    def consult(self, event, draft, stop=None): return self.g['learn'].advise(event, draft, Reading(self.now or stop))
+    @property
+    def research(self):
+        """Not there while nothing may be looked up for the event of now, so that the engine is not offered it."""
+        learn, job = self.g.get('learn'), self.repairing; return (lambda event, question, stop=None: learn.look_up(event, question, Reading(self.now or stop))) if learn is not None and job and learn.looks(job.event) else None
+
+    # ----- the host of broker.py. What is not here is not offered: no form, no window of another app
+    def current(self, event): return self.repairing.alive() and self.outcome != 'mended'   # seen to be right: there is nothing left to decide
+    def allow(self, permission, event, name, mark): return permission == 'repair' and name.removeprefix('repair ') in {r['name'] for r in self.offered}   # only what the rule of this event names. Nothing that reaches outside is ever offered here
+    def online(self): return self.care.online()
+    def model(self): m = self.g['hub'].active() or {}; return m.get('key'), m
+    def shown(self, event):
+        t = event.get('turn'); return None if t is None else {'shown': True, 'missing': False}.get(self.care.on_page(t))
+
+    def repairs(self, event):
+        """Those of mend.py that the rule allows. Each looks before and after; what was not needed has not helped."""
+        def one(r):
+            def do(e): self.outcome = self.care.mender.recover(self.repairing, self.offered, r['n']); self.did = {**(self.did or {}), r['name']: self.outcome}
+            def proof(e): n = r['name']; return {'mended': True, 'unknown': None}.get(self.did[n], False) if n in (self.did or {}) else None   # begun before the app was started again, or broken off: nobody saw how it ended
+            return types.SimpleNamespace(can=self.care.mender.all[r['name']].can, do=do, proof=proof, outside=False, about=r['about'])
+        c = self.care; to = str(event.get('origin')).partition(':')[0]; idle = dict(clear_leftovers=lambda: not c.leftovers(), free_engine=lambda: not c.engine_idle(), look_again=lambda: to not in ('step', 'task'), look_closer=lambda: to not in ('step', 'task'), wait_and_resume=lambda: to not in ('room', 'task'))   # plain looks: with nothing to do they are not offered
+        return {r['name']: one(r) for r in self.offered if not c.mender.all[r['name']].outside and not idle.get(r['name'], lambda: False)()}
+
+    # ----- for the page
+    def view(self):
+        at, b = self.at, self.brain; none = dict(state='unknown', why=None, model=None, bytes=None, memory=None, context=None, deep=None, revision=None)
+        if at is None: return none
+        if not b: return dict(none, state='missing' if at['kind'] in ('absent', 'missing') else 'broken', why=at['say'])
+        s, r, d = b.state(), b.known['4b'], b.known.get('8b'); state = {'working': 'working', 'loaded': 'resting', 'resting': 'resting', 'not_here': 'missing'}.get(s['state'], 'broken'); why = s['says'] or None
+        if state == 'resting' and s['checking']: state = 'checking'
+        elif state == 'resting' and not self.job and self.plan and not self.plan.ok: state, why = 'waiting', self.plan.why + ' ' + self.plan.again
+        if at['kept'] and not why: why = at['say']
+        return dict(state=state, why=why, model=r['engine'], bytes=r['bytes'], memory=int(s['needs_gb'] * 2 ** 30), context=self.plan.context if self.plan and self.plan.ok else r['context'], deep=d and dict(name=d['engine'], bytes=d['bytes'], here=s['stronger']), revision=r['revision'] or None)

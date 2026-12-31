@@ -60,7 +60,7 @@ class Engine:
         self.waits, self.told, self.doing, self.shown, self.soon, self.slow = waits, told, 0, False, None, 0   # `slow`: how often in a row it was too slow
         self.app, self.kept, self.busy, self.leaving = pathlib.Path(app or guard.APP / FOLDER), enginefile.Kept(pathlib.Path(data) / KEPT, os.link), busy, leaving
         self.turn, self.lock, self.over = threading.Lock(), threading.RLock(), threading.Event()
-        self.model = self.held = self.level = self.checking = None; self.size = self.before = 0; self.used = 0.0; self.count = self.asking = 0; self.fresh, self.noted = True, 0.0; self.away = self.old = self.settled = False; self.last = {}   # `asking`: the number of the answer that is being written, 0 for none; `old`: the files are the ones from before; `settled`: there is nothing left to check
+        self.model = self.held = self.level = self.checking = None; self.size = self.before = 0; self.used = 0.0; self.count = self.asking = 0; self.fresh, self.noted, self.mind = True, 0.0, None; self.away = self.old = self.settled = False; self.last = {}   # `asking`: the number of the answer that is being written, 0 for none; `old`: the files are the ones from before; `settled`: there is nothing left to check; `mind`: the last Brain, which reads the files in full before it asks
 
     # ---- its files
 
@@ -99,7 +99,7 @@ class Engine:
     def check(self, worked):
         mark = stamp(self.app); kind = self.notes().get(mark); old = self.kept.look()
         if kind is None:
-            kind = enginefile.check(self.app, self.over.is_set)['kind']
+            m = self.mind; kind = 'ok' if m and worked and m.assets == self.app and m.checked() is not None and len(self.found()['models']) == 1 else enginefile.check(self.app, self.over.is_set)['kind']   # brain.py has just read the same files in full
             if kind == 'stopped' or stamp(self.app) != mark: return   # another time
             if not worked and kind in ('ok', 'part'):   # the files are whole, and it does not work all the same. Without another one it is tried again, for it may have been something else
                 if not old['ok'] or same(old['manifest'], enginefile.look(self.app).get('manifest')): return
@@ -267,6 +267,7 @@ class Engine:
         """Whether a decision can come within so many seconds, as far as is known. A PC that was too slow is tried again after a while."""
         v = self.know(level)
         if time.monotonic() - self.noted > min(86400, AGAIN * 2 ** min(self.slow, 8)): return True
+        if self.slow: return False   # the last one had all the time there is
         return (v.get('answer') or 0 if self.warm(level) else (v.get('load') or 0) + (v.get('first') or 0)) * 1.1 <= seconds
 
     # ---- what the page says
@@ -345,6 +346,10 @@ class Engine:
 
     # ---- for brain.py
 
+    def damaged(self):
+        """The Brain has read these files in full, and they are not what the manifest says. From now on the ones from before are used, if there are any."""
+        self.note(stamp(self.app), 'changed')
+
     def brain(self, folder='.', **more):
         """A Brain of brain.py with this engine: it yields, the person goes first, its times are those of this PC, and it is asked only if the answer can come in time. After an update that went
         wrong a new one is needed (found())."""
@@ -358,12 +363,13 @@ class Engine:
                 stop = stop or threading.Event()
                 with e.working(): d = super().decide(request, until, Either(stop, e.waits), level)
                 if not d and d.kind == 'stopped' and not stop.is_set() and not e.over.is_set(): return no('busy', SAYS['waits'], **d.took)   # the person did not press Stop, but asked for something
-                if not d and d.kind == 'late' and most >= LONGEST and until < deadline: e.slow += 1; e.remember()
+                if not d and d.kind == 'late' and self.checked(level) is not None and most >= LONGEST and until < deadline: e.slow += 1; e.remember()   # not while the files are still read in full, which happens once
                 return d
             def solve(self, *a, **k):
                 real['SECONDS'] = round(e.patience())
                 with e.working(): return super().solve(*a, **k)
-        b = Timely(folder, self.folder(), start=lambda: self.worker(B['Gone']), pace=self.pace, **more); self.leaving = b.leave; return b
+        more.setdefault('pace', self.pace)
+        b = self.mind = Timely(folder, self.folder(), start=lambda: self.worker(B['Gone']), **more); self.leaving = b.leave; return b
 
     def make(self, job, stopped=lambda: False, ended=lambda: False):
         """The model that brainworker.py asks for with {"model", "context", …}, loaded. Only the name of the file counts: where it lies is for the engine to say."""

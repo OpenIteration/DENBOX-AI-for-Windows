@@ -202,6 +202,12 @@ class Model:
         run = self.run
         return bool(run) and not self.closed and run.poll() is None
 
+    def spent(self):
+        """Seconds of processor time that the engine has used so far, or None."""
+        with self.lock:
+            try: return container.spent(self.job) if self.job else None
+            except OSError: return None
+
     def close(self):
         """Ends the engine and the go-between. Their memory is free when this returns."""
         with self.lock:

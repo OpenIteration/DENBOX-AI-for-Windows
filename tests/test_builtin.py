@@ -15,7 +15,7 @@ sha = lambda data: hashlib.sha256(data).hexdigest()
 def manifest(edition='standard', name='engine-1', **files):
     """A true manifest for these made-up files {level: bytes}. The rest is not read by the engine."""
     row = lambda level, data: dict(level=level, name='Made up ' + level, file=f'made-up-{level}.gguf', bytes=len(data), sha256=sha(data), get=['https://example.org/x.gguf'], source=dict(repository='https://example.org/x', revision='1' * 40, file='x.gguf', bytes=len(data), sha256=sha(data)),
-                                   base=dict(repository='https://example.org/y', revision='2' * 40), changes=[], licence=dict(name='Apache-2.0', file='LICENSE', sha256='3' * 64, holder='Nobody'), architecture='qwen3', quantization='Q4_K_M', context=40960,
+                                   base=dict(repository='https://example.org/y', revision='2' * 40), changes=[], made=None, licence=dict(name='Apache-2.0', file='LICENSE', sha256='3' * 64, holder='Nobody'), architecture='qwen3', quantization='Q4_K_M', context=40960,
                                    template=dict(sha256='4' * 64), tokenizer=dict(kind='gpt2', pre='qwen2', tokens=9, sha256='5' * 64), adapter=None)
     return dict(v=1, engine=name, least_engine=engine.VERSION, editions=dict(standard=['4b'], extended=[*files]), edition=edition, models=[row(*f) for f in files.items()], items=dict(instructions=None, abilities=None))
 

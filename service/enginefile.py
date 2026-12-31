@@ -39,6 +39,7 @@ FILE = dict(file=PLAIN, bytes=COUNT, sha256=HEX(64))
 MODEL = dict(FILE, level=PLAIN, name=TEXT, get=LIST(WEB, 1),   # get: where the release build fetches exactly this file. The app itself never asks there
              source=dict(FILE, repository=WEB, revision=HEX(40)), base=dict(repository=WEB, revision=HEX(40)), changes=LIST(TEXT),   # source: what the publisher gave out. changes: what was done to it since, [] for the file as published
              licence=dict(name=TEXT, file=PLAIN, sha256=HEX(64), holder=TEXT), architecture=PLAIN, quantization=PLAIN, context=COUNT,
+             made=(None, dict(weights=[FILE], tool=dict(name=TEXT, get=WEB, sha256=HEX(64)), between=[FILE], commands=LIST(TEXT, 1))),   # null for a published file. Otherwise how it was made: the weights of the publisher, the tool, what came between, each command
              template=dict(sha256=HEX(64)), tokenizer=dict(kind=PLAIN, pre=PLAIN, tokens=COUNT, sha256=HEX(64)), adapter=(None, dict(FILE, base_sha256=HEX(64), get=LIST(WEB, 1), made=TEXT)))
 ITEMS = dict(instructions='instructions.txt', abilities='abilities.json')   # what the engine is told and what the app can do. In the source null; the build puts their size and SHA-256 into the manifest of the app
 FIELDS = dict(v=lambda v: type(v) is int and v == 1, engine=PLAIN, least_engine=lambda v: type(v) is str and bool(re.fullmatch(r'\d+\.\d+\.\d+', v)),
@@ -56,6 +57,10 @@ def _fits(v, rule, at):
     if type(rule) is tuple:   # may be null
         if v is None: return
         rule = rule[1]
+    if type(rule) is list:   # one or more of them
+        if type(v) is not list or not 0 < len(v) <= 40: raise Wrong('%s is not as it must be' % at)
+        for n, x in enumerate(v): _fits(x, rule[0], '%s[%d]' % (at, n))
+        return
     if type(rule) is dict:
         if type(v) is not dict: raise Wrong('%s must be a group of fields' % at)
         for k in sorted({*rule, *v}):
@@ -76,6 +81,9 @@ def read(text):
         if not x['file'].endswith('.gguf') or a and not a['file'].endswith('.gguf'): raise Wrong(at + '.file is no GGUF file')
         if not x['changes'] and (s['sha256'], s['bytes']) != (x['sha256'], x['bytes']): raise Wrong(at + ': the file is not the published one, and changes does not say what was done')
         if x['changes'] and s['sha256'] == x['sha256']: raise Wrong(at + ': a changed file cannot have the SHA-256 of the published one')
+        if x['made'] and not x['changes']: raise Wrong(at + ': made says how, and changes does not say what was done')
+        if x['made'] and {k: s[k] for k in FILE} not in x['made']['weights']: raise Wrong(at + ': the source is not one of the weights that it was made from')
+        if not x['made'] and not s['file'].endswith('.gguf'): raise Wrong(at + ': the source is no GGUF file, and made does not say how this one came about')
         if a and a['base_sha256'] != x['sha256']: raise Wrong(at + ': the adapter was made for another file')
     levels = [x['level'] for x in m['models']]; small, large = m['editions']['standard'], m['editions']['extended']
     if len(set(levels)) != len(levels) or small != levels[:len(small)] or large != levels[:len(large)] or len(large) != len(levels): raise Wrong('the editions do not fit the models: the first ones are the standard edition, all are the extended one')
@@ -108,7 +116,7 @@ def _state(folder, m, wrong):
 
 
 def look(folder):
-    """Without reading the whole files: the manifest, each size, and the first four bytes of a model. The paths are absolute, so they stay right when the program changes its folder."""
+    """Without reading the models: the manifest, each size, the first four bytes of a model, and all of the instructions and the abilities. The paths are absolute, so they stay right when the program changes its folder."""
     folder, wrong = pathlib.Path(os.path.abspath(folder)), {}
     try: m = read((folder / NAME).read_bytes())
     except FileNotFoundError: return _said('manifest' if any(folder.glob('*.gguf')) else 'absent')   # a build without the engine leaves the whole folder out
@@ -118,6 +126,7 @@ def look(folder):
         try:
             size = at.stat().st_size if at.is_file() else None
             if size != f['bytes']: wrong[f['file']] = 'missing' if size is None else 'size'
+            elif f in m['items'].values() and digest(at) != f['sha256']: wrong[f['file']] = 'changed'   # small, and the engine does what stands in them: read in full every time
             elif f['file'].endswith('.gguf'):
                 with open(at, 'rb') as r:
                     if r.read(4) != b'GGUF': wrong[f['file']] = 'changed'
@@ -180,14 +189,15 @@ class Kept:
         """Like look(), for the kept engine; kind 'absent' if there is none."""
         at = self._now(); return look(at) if at else _said('absent')
 
-    def use(self, app, runtime, failed=()):
+    def use(self, app, runtime, failed=(), barred=lambda at: False):
         """The engine to start: the one of the app if it is whole, else the kept one, else what is wrong with the one of the app. kept: which of the two it is. runtime: version of
-        llama.cpp in the app, '1.2.0'. failed: SHA-256 of first models that were damaged or did not work on this computer."""
-        new = look(app); fits = lambda m: _version(m['least_engine']) <= _version(runtime); good = lambda at: at['ok'] and fits(at['manifest']) and at['manifest']['models'][0]['sha256'] not in failed
+        llama.cpp in the app, '1.2.0'. failed: SHA-256 of first models that did not work on this computer. barred(at): whether exactly these files were read in full before
+        and are damaged (barred() in brain.py)."""
+        new = look(app); fits = lambda m: _version(m['least_engine']) <= _version(runtime); good = lambda at: at['ok'] and fits(at['manifest']) and at['manifest']['models'][0]['sha256'] not in failed and not barred(at)
         if good(new): return dict(new, kept=False)
         old = self.look()
         if good(old): return dict(old, kept=True, say='The built-in engine of this version is damaged or does not work here, so DENBOX AI uses the one of the version before.' + AGAIN)
-        return dict(new, kept=False) if not new['ok'] else dict(_said('fails', manifest=new['manifest']), kept=False)
+        return dict(new, kept=False) if not new['ok'] else dict(_said('changed', manifest=new['manifest']), kept=False) if barred(new) else dict(_said('fails', manifest=new['manifest']), kept=False)
 
     def keep(self, app):
         """The engine of the app has been checked and has worked: from now on it is the one to go back to. True if it is kept. If anything fails, the one before stays."""
@@ -195,6 +205,7 @@ class Kept:
         if at['kind'] != 'ok': return False
         app = pathlib.Path(os.path.abspath(app)); raw = (app / NAME).read_bytes(); name = hashlib.sha256(raw).hexdigest()[:16]; to, now = self.folder / name, self._now()
         if now == to and look(to)['kind'] == 'ok': return True
+        if check(app)['kind'] != 'ok': return False   # every byte, before the one that is good for sure goes
         part = self.folder / (name + '.part'); mark = self.folder / 'now.part'
         try:
             self.folder.mkdir(mode=0o700, parents=True, exist_ok=True); shutil.rmtree(part, ignore_errors=True); part.mkdir(mode=0o700)
@@ -237,13 +248,15 @@ def inside(path):
                 for _ in range(n): value(inner, False, 1)
             return n
         if take(4) != b'GGUF': raise ValueError('it does not begin like a GGUF file')
-        take(12); said, words = {}, hashlib.sha256()
+        tensors = struct.unpack('<IQ', take(12))[1]; said, words, kinds = {}, hashlib.sha256(), set()
         for _ in range(number()):
             key = take(number()).decode('utf-8', 'replace'); t = struct.unpack('<I', take(4))[0]; a = r.tell(); said[key] = value(t)
             if key in ('tokenizer.ggml.tokens', 'tokenizer.ggml.merges'):
                 b = r.tell(); r.seek(a)
                 while r.tell() < b: words.update(r.read(min(PIECE, b - r.tell())))
+        if (kind := said.get('general.file_type')) in (0, 1, 32):   # “not packed”. llama-quantize leaves it so when it chooses a type for each part by itself, so the parts are asked
+            for _ in range(tensors): take(number()); take(8 * struct.unpack('<I', take(4))[0]); kinds.add(struct.unpack('<I', take(4))[0]); take(8)
     arch = said.get('general.architecture', '')
-    return dict(architecture=arch, quantization=QUANTS.get(said.get('general.file_type'), 'number %s' % said.get('general.file_type')), context=said.get(arch + '.context_length'),
+    return dict(architecture=arch, quantization='mixed' if kinds - {0, 1, 30} else QUANTS.get(kind, 'number %s' % kind), context=said.get(arch + '.context_length'),
                 template=dict(sha256=hashlib.sha256(str(said.get('tokenizer.chat_template', '')).encode()).hexdigest()),
                 tokenizer=dict(kind=said.get('tokenizer.ggml.model'), pre=said.get('tokenizer.ggml.pre'), tokens=said.get('tokenizer.ggml.tokens'), sha256=words.hexdigest()))
