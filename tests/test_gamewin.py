@@ -171,10 +171,10 @@ class Pictures(unittest.TestCase):
 
 
 START = """import faulthandler, runpy, sys
-print('python', file=sys.stderr, flush=True); faulthandler.dump_traceback_later(20, file=sys.stderr)   # where each thread stands, if it is not over by then
+print('python', file=sys.stderr, flush=True); faulthandler.dump_traceback_later(110, file=sys.stderr)   # where each thread stands, if it is not over by then
 sys.argv = sys.argv[1:]; runpy.run_path(sys.argv[0], run_name='__main__')
 """
-STORE = """import runpy, sys, threading, time
+STORE = """import faulthandler, runpy, sys, threading, time
 import gc, gamewin, gamewire
 def play():
     say = lambda *a: print(*a, file=sys.stderr, flush=True)
@@ -190,7 +190,7 @@ def opened():
     real = store.manage
     def manage(x):
         if x['action'] != 'find': return real(x)
-        threading.Thread(target=play).start()
+        faulthandler.dump_traceback_later(20, file=sys.stderr); threading.Thread(target=play).start()
         time.sleep(1.5); print('chat', file=sys.stderr, flush=True); return real(dict(x, action='load'))
     store.manage = manage
     return store, name
@@ -203,7 +203,7 @@ class Program(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix='denbox tést ') as folder:
             store = pathlib.Path(folder) / 'store.py'; store.write_text(STORE % str(ROOT / 'upstream' / 'store.py'), encoding='utf-8')
             with subprocess.Popen([sys.executable, '-I', '-B', '-X', 'utf8', '-c', START, str(ROOT / 'service' / 'denbox_service.py'), str(store)], cwd=folder, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=dict(os.environ, DENBOX_NO_NET='1')) as p:
-                guard = threading.Timer(25, p.kill); guard.start(); told, seen, n, lock = [], [], [1], threading.Lock()
+                guard = threading.Timer(120, p.kill); guard.start(); told, seen, n, lock = [], [], [1], threading.Lock()
                 threading.Thread(target=lambda: [told.append((time.monotonic(), l.decode().split())) for l in p.stderr], daemon=True).start()
                 def send(**body):
                     with lock: n[0] += 1; p.stdin.write(contract.line(type='request', id=n[0], body=body) + b'\n'); p.stdin.flush()
@@ -211,6 +211,7 @@ class Program(unittest.TestCase):
                     send(action='find', term='x'); asks = 0
                     for raw in p.stdout:
                         x = contract.answer(raw); seen.append(x)
+                        if x['type'] == 'ready': guard.cancel(); guard = threading.Timer(25, p.kill); guard.start()   # a new history is written step by step, and each step waits for the disk: on a busy one that was seen to take more than 20 seconds
                         if x['type'] == 'step' and 'gameStep' in x['pages'][0]:
                             step = x['pages'][0]['gameStep']; q = contract.game_ask(step['line'].encode()); asks += 1
                             v = dict(bind=dict(ok=True, bounds=[0, 0, 9, 9], front=True), lease=dict(ok=True, since_ns=1, held=[]), beat=dict(now_ns=1), neutral=NOTHING).get(q['op'])
