@@ -1,6 +1,6 @@
 """Python loads this by itself in the tests of the Mac app that tests/test_mac.py runs, and in the programs that they start. The modules come from service/ with what macparts.py changes in them,
 as in the app. The browser is the one of this system. On Windows the sockets of those tests are named pipes, so what they say about the shared tab is said about service/tabwin.py."""
-import json, os, pathlib, runpy, sys
+import json, os, pathlib, runpy, subprocess, sys
 
 ROOT, HOME = pathlib.Path(__file__).resolve().parents[2], pathlib.Path(os.environ['DENBOX_MAC_TESTS'])
 sys.path.insert(0, str(ROOT / 'service'))
@@ -16,7 +16,7 @@ def load(path, *a, **k):
 
 def browser(names, was=macparts.CHANGED['browse.py']):
     """The window for pages as the tests start it: with a folder of its own, in which pages of this PC may be opened."""
-    import subprocess, threading
+    import threading
     new = was(names)
 
     class Window(new['Window']):
@@ -24,7 +24,7 @@ def browser(names, was=macparts.CHANGED['browse.py']):
             if self.alive(): return
             go = names['FLIGHT'].out('D8')
             env = {k: v for k, v in os.environ.items() if not k.upper().startswith(('HARBOR_', 'DENBOX_', 'PYTHON'))} | dict(DENBOX_BROWSER_TEST=str(self.test), DENBOX_BROWSER_QUIET='1')
-            self.p = subprocess.Popen(json.loads(os.environ['DENBOX_TEST_BROWSER']), stdin=-1, stdout=-1, stderr=subprocess.DEVNULL, env=env, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+            self.p = subprocess.Popen(json.loads(os.environ['DENBOX_TEST_BROWSER']), stdin=-1, stdout=-1, stderr=subprocess.DEVNULL, env=env, cwd=str(ROOT), creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
             self.life += 1; self.pass_ = go
             threading.Thread(target=self.read, args=(self.p, go), daemon=True).start()
     return new | dict(Window=Window)
@@ -47,6 +47,12 @@ def doors():
     macparts.CHANGED['tabshare.py'] = lambda names, was=macparts.CHANGED['tabshare.py']: was(names) | dict(Unix=tabwin.Pipe)
 
 
+class Popen(subprocess.Popen):
+    """Some tests start Python with -I, which does not hear PYTHONDONTWRITEBYTECODE. They must not write into the runtime of the app."""
+    def __init__(self, args, *a, **k): super().__init__([args[0], '-B', *args[1:]] if not isinstance(args, str) and args[0] == sys.executable else args, *a, **k)
+
+
+subprocess.Popen = Popen
 macparts.CHANGED['browse.py'] = browser
 runpy.run_path = load
 if sys.platform == 'win32':

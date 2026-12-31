@@ -197,6 +197,22 @@ class Chat(test_answers.Answers):
         pathlib.Path('shared-tab/orders.json').write_text('{', 'utf-8')
         self.ask(t, 'Did I order anything?'); row_ = t.done(); self.assertNotIn('no order', row_[2].lower()); self.assertIn('cannot be read', row_[2])
 
+    def test_the_start_of_a_game_on_the_clock_of_this_pc(self):
+        """Windows has no list of time zones that Python reads, so macparts.py has the rules of the five that are needed. Where there is a list, both say the same, also in the hours in which the clock is changed."""
+        U = datetime.timezone.utc; at = lambda key, *when: datetime.datetime(*when, tzinfo=macparts.Zone(key)).astimezone(U).replace(tzinfo=None)
+        self.assertEqual(at('America/New_York', 2026, 12, 31, 19, 30), datetime.datetime(2027, 1, 1, 0, 30)); self.assertEqual(at('America/New_York', 2026, 7, 4, 19), datetime.datetime(2026, 7, 4, 23))
+        self.assertEqual(at('Europe/Berlin', 2026, 3, 29, 3), datetime.datetime(2026, 3, 29, 1)); self.assertEqual(at('America/Los_Angeles', 2026, 11, 1, 3), datetime.datetime(2026, 11, 1, 11))
+        live = types.SimpleNamespace(**macparts.load('live.py')); here = datetime.datetime(2026, 12, 30, 12, tzinfo=U); self.assertEqual(str(live.zoned(datetime.date(2026, 12, 31), 19 * 60 + 30, 'et', here)), '2027-01-01 00:30:00+00:00')
+        self.assertRaises(KeyError, macparts.Zone, 'Asia/Tokyo')
+        try: import zoneinfo; zoneinfo.ZoneInfo('Asia/Tokyo')
+        except Exception: return   # no list here
+        for key in macparts.Zone.ALL:
+            a, b = zoneinfo.ZoneInfo(key), macparts.Zone(key)
+            for day in (d for y in (2025, 2026, 2027, 2028) for m in (1, 3, 7, 10, 11) for d in (datetime.datetime(y, m, n) for n in range(1, 32) if n < 31 or m != 11)):
+                for t in (day + datetime.timedelta(minutes=30 * k) for k in range(0, 48, 3)):
+                    for fold in (0, 1): self.assertEqual(t.replace(tzinfo=a, fold=fold).utcoffset(), t.replace(tzinfo=b, fold=fold).utcoffset(), (key, t, fold))
+                    x, y = (t.replace(tzinfo=U).astimezone(z) for z in (a, b)); self.assertEqual((x.replace(tzinfo=None), x.fold), (y.replace(tzinfo=None), y.fold), (key, t))
+
     # ---- the service's other new messages
     def test_flight_mode_of_the_page(self):
         t = self.talk(); ok = lambda: t.until(lambda p: p.get('dev', {}).get('id') == 7)['dev']['ok']

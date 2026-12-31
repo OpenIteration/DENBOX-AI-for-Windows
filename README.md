@@ -47,7 +47,7 @@ code workspace and the terminal, a search service of your own, scheduled tasks, 
 Preferences about them say so. In the app, Help lists them under **What Windows cannot do yet**.
 
 Every feature has a row in [parity/parity.json](parity/parity.json), with what was seen on Windows and what is missing;
-[docs/PARITY-AUDIT.md](docs/PARITY-AUDIT.md) puts them together. The supported
+[docs/PARITY-AUDIT.md](docs/PARITY-AUDIT.md) puts them together. The faults and limits that we know are in [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md). The supported
 systems are in [docs/SUPPORT.md](docs/SUPPORT.md), and how the app is made is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## What leaves your PC

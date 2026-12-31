@@ -2,7 +2,7 @@
 differences are put in there: every copy gets them, and no line of the modules is changed. What is copied and from where stands in tests/test_turnwin.py.
 
 A name without a folder means this folder here, never the current one, which is the data folder."""
-import contextlib, ctypes, os, pathlib, runpy, shutil, subprocess, tempfile, threading, types, uuid
+import contextlib, ctypes, datetime, os, pathlib, runpy, shutil, subprocess, tempfile, threading, types, uuid, zoneinfo
 
 import webfetch
 
@@ -94,6 +94,36 @@ def sky(names):
     """The place of this PC is asked for as a default value, which was fixed when the module was read."""
     names['Sky'].__init__.__defaults__ = tuple(region if getattr(d, '__name__', '') == 'region' else d for d in names['Sky'].__init__.__defaults__)
     return dict(region=region)
+
+
+class Zone(datetime.tzinfo):
+    """A time zone by its rule: Windows has no list of the kind that Python reads. (hours from UTC in winter, whether summer time is that of Europe)."""
+    ALL = {'America/New_York': (-5, False), 'America/Chicago': (-6, False), 'America/Denver': (-7, False), 'America/Los_Angeles': (-8, False), 'Europe/Berlin': (1, True)}
+
+    def __init__(self, key): self.key = key; hours, self.europe = self.ALL[key]; self.winter = datetime.timedelta(hours=hours)   # KeyError: any other one is not known
+
+    def summer(self, year):
+        """When summer time begins and ends, in UTC. Europe: the last Sundays of March and October, 1:00 UTC. USA since 2007: the second one of March and the first one of November, 2:00 by the clock there."""
+        def sunday(month, day): d = datetime.datetime(year, month, day); return d + datetime.timedelta(6 - d.weekday())   # the first one on or after that day
+        if self.europe: return tuple(sunday(m, 25) + HOUR for m in (3, 10))
+        return sunday(3, 8) + 2 * HOUR - self.winter, sunday(11, 1) + HOUR - self.winter
+
+    def utcoffset(self, dt):
+        if dt is None: return None
+        t = dt.replace(tzinfo=None, fold=0) - self.winter; a, b = self.summer(dt.year)
+        return self.winter + HOUR * (a + HOUR * (not dt.fold) <= t < b + HOUR * (not dt.fold))   # the hour that is skipped and the one that comes twice: as zoneinfo does it
+
+    def dst(self, dt): return dt and self.utcoffset(dt) - self.winter
+    def tzname(self, dt): return self.key
+
+    def fromutc(self, dt):
+        u = dt.replace(tzinfo=None); a, b = self.summer(u.year)
+        return (dt + self.winter + HOUR * (a <= u < b)).replace(fold=b <= u < b + HOUR)
+
+
+HOUR = datetime.timedelta(hours=1)
+try: zoneinfo.ZoneInfo('America/New_York')
+except zoneinfo.ZoneInfoNotFoundError: zoneinfo.ZoneInfo = Zone   # live.py asks for the start of a game on the clock of this PC
 
 
 @contextlib.contextmanager

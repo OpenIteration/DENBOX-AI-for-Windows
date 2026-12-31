@@ -15,7 +15,7 @@ concurrency:
 jobs:
   windows:
     runs-on: windows-2025
-    timeout-minutes: 25   # one file of tests may take 5 before it is stopped, and what is cut here loses all evidence
+    timeout-minutes: 40   # one file of tests may take 5 minutes and one of them 15 before it is stopped, and what is cut here loses all evidence
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -26,11 +26,11 @@ The installer shows them first; the ZIP has them as `TERMS.txt`.
 - **Linked documents**: from a brief and a cost sheet DENBOX AI makes an invitation, a budget and three slides that belong together. When a number or a file changes, it shows which places change with it, before anything is replaced.
   You can keep versions and branches, and save as Word, Excel, PowerPoint or a web page. **There is no PDF on Windows.** Only one kind of gathering can be made. It works without a model, too.
 - **3D workspace**: a scene with a time axis that belongs to its chat, with movements for figures and things. You can save it as a file and open it again.
-- **Buying** (new): “Find me the cheapest black Sony WH-1000XM5, new, from an authorized seller, for under $300 including tax and shipping.” DENBOX AI asks before it looks, compares whole prices, and says what fits, what does not and why. It can prepare the order in your cart and shows it to you once, with the total, the day and the returns.
-  **It does not pay.** You press the button of the shop yourself. [How, and what stays yours](https://github.com/OpenIteration/DENBOX-AI-for-Windows/blob/v0.5.0/docs/CHAT_AGENT.md#buying)
-- **One tab of your own Chrome or Edge** (new), only if you share it: so that DENBOX AI can see your orders, your member price and your cart. It is off until you allow a browser and load an extension by hand. It ends after 30 minutes at most. It never sees other tabs, passwords, cookies or cards.
+- **Buying** (new): “Find me the cheapest black Sony WH-1000XM5, new, from an authorized seller, for under $300 including tax and shipping.” DENBOX AI asks before it looks, shows the first offer that fits, and compares whole prices. “Why not the others?” gives the reasons. Add “and prepare the order”, or say “order it” to an offer: then it shows the order to you once, with the total, the day and the returns. Later “how much did I pay?” is answered from its own record.
+  **It does not pay.** You press the button of the shop yourself, and in many shops **Checkout** too. [How, and what stays yours](https://github.com/OpenIteration/DENBOX-AI-for-Windows/blob/v0.5.0/docs/CHAT_AGENT.md#buying). [One order from the message to the end](https://github.com/OpenIteration/DENBOX-AI-for-Windows/blob/v0.5.0/docs/examples/order-from-a-message.md), with made-up shops
+- **One tab of your own Chrome or Edge** (new), only if you share it: so that DENBOX AI can see your orders, your member price and your cart. If you want only your orders looked at, nothing can be pressed there. It is off until you allow a browser and load an extension by hand. It ends after 30 minutes at most. It never sees other tabs, passwords, cookies or cards.
   [How to set it up](https://github.com/OpenIteration/DENBOX-AI-for-Windows/blob/v0.5.0/docs/BROWSER-TAB.md)
-- **Scores and news** (new) from a short list of places, with the source and the time. There is no place of its own for the NBA.
+- **Scores and news** (new), with the source and the time, and for news the day of the report and of the event. If two pages differ, you see both. A sentence that no page carries is left out. There is no place of its own for the NBA. [Examples](https://github.com/OpenIteration/DENBOX-AI-for-Windows/blob/v0.5.0/docs/examples/scores-and-news.md), with made-up pages
 - **Looking things up**: ask “How is the weather in San Mateo?” or about a page whose address you give. DENBOX AI asks first, shows what goes out and to whom, and then answers with its sources and the time. It can look again for a while
   and tell you when something changes. Without a connection it says so, and goes on when it is back. [How, and what stays yours](https://github.com/OpenIteration/DENBOX-AI-for-Windows/blob/v0.5.0/docs/CHAT_AGENT.md)
 - **Forms**: it drafts the answers in your message, fills in the page after your yes, and sends once after a last look. Paying, passwords, codes, signatures and every “I agree” stay yours. **It cannot pay.** Tried with made-up pages only.
@@ -52,6 +52,7 @@ Not seen working on Windows yet: buying with a real model, a real shop or a real
 - **Buying from an ordinary message**, **one shared tab** of Chrome or Edge, and **scores and news**. They are marked above.
 - **Search without a key.** DENBOX AI looks for pages by itself, through DuckDuckGo, Wikipedia and Crossref. DuckDuckGo has not agreed to be asked by a program. It may refuse, and then DENBOX AI says so.
 - **It keeps to the rules of sites for programs** (robots.txt), and reads fewer sites because of that.
+- **Fewer questions.** The pages that a search found are asked about in one question.
 - **An entry in Windows for each browser that you allow**, for your account only. Taking it back, removing your chats and uninstalling take it away.
 
 ## What it cannot do yet
@@ -145,7 +146,9 @@ DENBOX AI itself needs no administrator. Installing Microsoft's Redistributable,
 - Some texts still speak of things that only the Mac has.
 - On a PC that reaches the internet only through the proxy of a company, nothing can be looked up.
 - DuckDuckGo may refuse to be asked by a program. Then only Wikipedia, Crossref and addresses that you name are left.
-- It compares the shops that it found, not every shop. Prices can be wrong or change; look at the page of the shop before you pay.
+- It compares the shops that it found, not every shop. Some good offers stay “not certain”, because their page does not say enough. Prices can be wrong or change; look at the page of the shop before you pay.
+- If the sign-in or the paying of a shop is on another address, sharing the tab ends there. Come back to the shop, say that you are done, and share the tab once more. Otherwise DENBOX AI cannot see whether the order went through, and says so.
+- Buying works best in English. A wish in German gets a German answer, but some questions are in English.
 - The extension for the shared tab is in no store. Chrome and Edge may remind you that an extension in developer mode is on, and after an update it may have to be loaded again.
 - On a USB stick or another disk without rights no tab can be shared.
 - While something is looked up, a second message has to wait. DENBOX AI says so, and keeps what you wrote.
@@ -153,6 +156,7 @@ DENBOX AI itself needs no administrator. Installing Microsoft's Redistributable,
 - Restore only backups that you made yourself.
 - The window is drawn by Microsoft Edge WebView2, a part of Windows, which can send diagnostic data to Microsoft. DENBOX AI cannot switch that off. How much is set in Windows under Privacy & security, Diagnostics & feedback.
 - Your chats are not encrypted. Whoever can use your Windows account can read them.
+- More of what we know: https://github.com/OpenIteration/DENBOX-AI-for-Windows/blob/v0.5.0/docs/KNOWN_ISSUES.md
 - What works and what does not, point by point: https://github.com/OpenIteration/DENBOX-AI-for-Windows/blob/v0.5.0/parity/parity.json
 
 ## Tell us

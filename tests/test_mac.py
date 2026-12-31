@@ -5,11 +5,13 @@ import os, pathlib, re, shutil, subprocess, sys, tempfile, unittest
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 TESTS = ROOT / 'upstream' / 'tests'
 SECONDS = 280
-ON_A_SOCKET = ('Greeting.test_files_are_private',)   # rights of a file as numbers; those of the pipe and the folder are in test_tabwin.py and tests/host/Tab.cs
+ON_A_SOCKET = ('Greeting.test_files_are_private', 'Greeting.test_other_user')   # rights of a file and a person as numbers; those of the pipe and the folder are in test_tabwin.py and tests/host/Tab.cs
 ON_A_MAC = ('Program', 'Joining')   # the Mac's program and its folders of browsers
 
 
 class Home(unittest.TestCase):
+    seconds = SECONDS
+
     @classmethod
     def setUpClass(cls):
         """A folder that looks like that of the Mac app to them."""
@@ -21,7 +23,8 @@ class Home(unittest.TestCase):
 
     def run_(self, name, *args, **env):
         env = {k: v for k, v in os.environ.items() if not k.upper().startswith('PYTHON')} | dict(PYTHONPATH=str(ROOT / 'tests' / 'site'), PYTHONUTF8='1', PYTHONDONTWRITEBYTECODE='1', DENBOX_MAC_TESTS=str(self.home), DENBOX_NO_KEYCHAIN='1') | env
-        p = subprocess.run([sys.executable, '-B', str(self.home / 'tests' / (name + '.py')), *args], env=env, cwd=self.home, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=SECONDS)
+        try: p = subprocess.run([sys.executable, '-B', str(self.home / 'tests' / (name + '.py')), *args], env=env, cwd=self.home, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=self.seconds)
+        except subprocess.TimeoutExpired as e: self.fail('did not end in %d seconds: %s' % (self.seconds, (e.stdout or b'')[-6000:]))
         self.assertEqual(p.returncode, 0, (p.stdout + p.stderr)[-6000:])
         return p.stdout + p.stderr
 

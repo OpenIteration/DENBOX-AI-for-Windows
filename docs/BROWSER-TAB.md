@@ -23,18 +23,30 @@ The browser may remind you now and then that an extension in developer mode is o
 
 ## Use it
 
-1. Write in the message box what you want to buy. If a tab would help, DENBOX AI asks for it in the message. **Set up** there opens the page of Preferences.
+1. Write in the message box what you want to buy. DENBOX AI asks for the tab only if your message speaks of earlier orders, a member price, your saved address or a shared tab, or says to prepare the order, or if you say “order it” to an offer. **Set up** there opens the page of Preferences.
 2. Open the page of the shop in your browser, and sign in there if you want your orders looked at.
 3. Press the button of DENBOX Tab. It shows the site, what the tab is for and what DENBOX AI may do. Press **Share this tab**.
 4. The button says **ON** on that tab. Press it to stop, or press **Stop sharing** in DENBOX AI.
 
-It also ends by itself: when the time is over, on another site, and when you close the tab, the browser or DENBOX AI.
+It also ends by itself: when the time is over, on another site, and when you close the tab, the browser or DENBOX AI. If a shop signs you in or lets you pay at another address, sharing ends there, and that is right. Come back to the shop, say that you are done, and share the tab once more.
+
+## What DENBOX AI may do there
+
+The extension shows which of these you allow, before you press **Share this tab**:
+
+| Level | What for |
+|---|---|
+| Read | the page that is open there |
+| Open pages | also other pages of that shop, such as your list of orders. Nothing is typed or pressed |
+| Fill in | also type and press, each after a question of its own: for your member price, the cart and an order |
+
+It presses only buttons whose names it knows to be harmless, such as **Add to cart**. Many ordinary ones are not on that list, and those are yours. **Checkout** in a cart has a question of its own, and only if everything the page shows says that it does not pay. In many shops you press it yourself.
 
 ## What it sees
 
 It sees the text, links and fields of that one tab, on that one site. This can hold your name and your orders. It goes to DENBOX AI on this PC and to nobody else.
 
-It never sees your other tabs, saved passwords, cookies or history. While the page asks for a password, a card or a code, nothing on it is read. It presses no button that pays, orders or signs up for something, also after a yes.
+It never sees your other tabs, saved passwords, cookies or history. A page with a field for a password, a card or a code is not read at all. It presses no button that pays, orders or signs up for something, also after a yes.
 
 ## Take it back
 
@@ -54,7 +66,7 @@ Nothing before you press **Allow**. After that:
 
 ## If it does not work
 
-- **DENBOX AI says that the extension has not called yet:** open the browser and press the button of DENBOX Tab once.
+- **Preferences say that the extension has not called yet:** that can be so although all is in place. The extension connects only while its small window is open or a tab is shared. Press the button of DENBOX Tab in the browser.
 - **There is no button for your browser in Preferences:** Windows does not know Chrome or Edge on this PC. Other browsers are not supported.
 - **The extension says that DENBOX AI is not open:** open DENBOX AI, and look whether the browser is still allowed in Preferences, Privacy.
 - **After an update of DENBOX AI** the extension may ask to be loaded again: on the page of extensions press the round arrow beside DENBOX Tab.

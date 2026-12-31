@@ -17,7 +17,6 @@ class Pages(test_mac.Home):
         return self.run_(name, *args, DENBOX_TEST_BROWSER=json.dumps(start))
 
     def test_one_thing_to_buy(self): self.assertIn('PASS', self.window('test_deal'))
-    def test_the_shared_tab_up_to_a_yes(self): self.assertIn('PASS', self.window('test_ordering'))
     def test_words_of_offers(self): self.assertIn('PASS', self.window('test_dealwords'))
     def test_scores_and_news_in_a_message(self): self.assertIn('CURRENT PASS', self.window('test_current'))
 

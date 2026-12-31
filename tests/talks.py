@@ -13,7 +13,7 @@ import chattown, shoptown, test_answers, engine, registry, tabwin, turnwin, webf
 from test_tabwin import Silent
 
 WHAT, OUT = sys.argv[1], pathlib.Path(sys.argv[2]).resolve()
-SYSTEM = 'Windows %s' % platform.version() if sys.platform == 'win32' else 'a Mac'
+SYSTEM = 'Windows (%s, %s)' % (platform.win32_edition(), platform.version()) if sys.platform == 'win32' else 'a Mac'
 WHERE = 'DENBOX’s own unseen browser window' if sys.platform == 'win32' else 'the browser of the Mac app'
 ORDER = """# An order from one message
 
@@ -95,7 +95,7 @@ class Talks(test_answers.Answers):
         for x in no: self.assertNotIn(x, plain(row[2]))
         return row[2]
 
-    def write(self, head): OUT.write_text(head % (SYSTEM, WHERE) + '\n\n'.join(self.lines) + '\n', 'utf-8')
+    def write(self, head): OUT.write_text(head % (SYSTEM, WHERE) + '\n\n'.join(self.lines) + '\n', 'utf-8', newline='\n')
 
 
 class Order(Talks):
