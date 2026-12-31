@@ -147,7 +147,7 @@ function setupBar(){
 }
 go.addEventListener('click',()=>{if(firstReady&&!q.value){firstReady=null;setupBar()}})   // the first question is on its way
 // A question that was sent before a model could answer stands in its chat (store.py, waits). It is asked once, by itself, when there is a model on this Mac.
-const waitText=()=>waits.why?'Not answered yet. '+waits.why:hubState?.active?'Will be answered in a moment.':firstNow()&&setupLook(firstNow())?.id!=='stop'?setupLook(firstNow())?.go?'Waits: the AI model is not ready yet. The line below says why, and how to go on.':'Will be answered as soon as the model is ready.':'Will be answered as soon as there is an AI model. The line below shows the way to one.'
+const waitText=()=>waits.why?'Not answered yet. '+waits.why:waits.lost||hubState?.trouble&&!hubState.active?'Not answered yet. '+(waits.lost||hubState.trouble):hubState?.active?'Will be answered in a moment.':firstNow()&&setupLook(firstNow())?.id!=='stop'?setupLook(firstNow())?.go?'Waits: the AI model is not ready yet. The line below says why, and how to go on.':'Will be answered as soon as the model is ready.':'Will be answered as soon as there is an AI model. The line below shows the way to one.'
 function waitDraw(parent){
  let s=el(parent,'section','','waits');el(s,'div',waits.q||'Attached files','bubble');if(waits.urgent)el(s,'p',HELP_NOW,'waithelp').setAttribute('role','alert');let l=el(s,'div','','waitline');icon(l,'clock');el(l,'span').id='waittext';if(waits.files.length)el(l,'span','· '+waits.files.length+(waits.files.length===1?' file':' files'))
  let r=el(s,'div','','row');if(waits.why)btn(r,'arrow-up','Send now',()=>post('ask',{waited:1,room:current})).className='primary'

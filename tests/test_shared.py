@@ -21,7 +21,7 @@ def content():
     finally: db.close()
 
 
-def files(): return {p.as_posix(): p.read_bytes() for p in pathlib.Path('.').rglob('*') if p.is_file() and p.suffix != '.db' and p.name != 'system-events.json'}   # in that one the built-in engine counts its starts
+def files(): return {p.as_posix(): p.read_bytes() for p in pathlib.Path('.').rglob('*') if p.is_file() and p.suffix != '.db' and p.name not in ('system-events.json', 'system-events.copy.json')}   # in these two the built-in engine counts its starts
 
 
 class Shared(unittest.TestCase):

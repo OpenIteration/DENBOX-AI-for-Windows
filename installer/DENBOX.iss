@@ -47,6 +47,9 @@ TimeStampsInUTC=yes
 #ifdef Slice
 ; Files Setup-1.bin and so on beside Setup.exe. They have to lie together in one folder
 DiskSpanning=yes
+#ifndef OutName
+  #error Setup looks for its pieces by their name, so say OutName
+#endif
 DiskSliceSize={#Slice}
 #endif
 #ifdef Quick
@@ -87,9 +90,15 @@ end;
 #endif
 
 [Files]
+#ifdef Slice
+Source: "pieces-begin.txt"; Flags: dontcopy solidbreak
+#endif
 Source: "{#App}\*"; Excludes: "\builtin\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; BeforeInstall: ClearOld
 #ifdef Builtin
 Source: "{#App}\builtin\*"; Excludes: "*.gguf"; DestDir: "{app}\builtin"; Flags: ignoreversion
+#endif
+#ifdef Slice
+Source: "pieces-end.txt"; Flags: dontcopy solidbreak
 #endif
 
 [Icons]
@@ -104,11 +113,51 @@ begin
   Result := FileExists(ExpandConstant('{app}\{#Name}.exe'));
 end;
 
+// An open copy saves what was typed and closes. 1 is its answer that it could not; any other one means a damaged copy, which must not stop its own repair.
+function Closed(): Boolean;
+var Code: Integer;
+begin
+  Result := True;
+  if Older() then
+    if Exec(ExpandConstant('{app}\{#Name}.exe'), '--close', '', SW_SHOWNORMAL, ewWaitUntilTerminated, Code) then Result := Code <> 1;
+end;
+
+// An installer in pieces, before anything is changed: whether all of them lie beside it, and those with the program are whole. '' when it is so. Every piece but the last one is full,
+// the first one less the size of Setup.exe; package.ps1 checks that rule on what it has made.
+function Pieces(): String;
+#ifdef Slice
+var Number: Integer; Piece: String; Size: Int64;
+#endif
+begin
+  Result := '';
+#ifdef Slice
+  Number := 0;
+  repeat
+    Number := Number + 1;
+    Piece := '{#OutName}-' + IntToStr(Number) + '.bin';
+    if not FileSize64(ExpandConstant('{src}\') + Piece, Size) then begin
+      Result := 'The file ' + Piece + ' is missing. It has to be in the same folder as this installer. Nothing was changed. Download it, then try again.';
+      Exit;
+    end;
+  until Size + 8000000 < StrToInt64('{#Slice}');
+  try
+    ExtractTemporaryFile('pieces-begin.txt');
+    ExtractTemporaryFile('pieces-end.txt');
+  except
+    Log(GetExceptionMessage);
+    Result := 'A file of this installer that ends in .bin is damaged. Nothing was changed. Download those files again, then try again.';
+  end;
+#endif
+end;
+
 // Nothing of an older version stays between the new files. Chats and models are in another folder, and the built-in engine is looked after in CurStepChanged. Called before every file.
 procedure ClearOld();
 var Old: String; I: Integer;
 begin
   if Cleared then Exit;
+  // Until now minutes can have gone by with the large files, and the app can have been opened again. Nothing is deleted under an open app.
+  while not Closed() do
+    if SuppressibleMsgBox('DENBOX AI is open again. Close its window, then go on.', mbError, MB_RETRYCANCEL, IDCANCEL) <> IDRETRY then Abort;
   Cleared := True;
   if not Older() then Exit;
   Old := 'runtime|runtimes|service|contracts|licences|upstream|web|engine|';
@@ -130,15 +179,6 @@ begin
   Place := ExpandConstant('{localappdata}');
   if GetSpaceOnDisk64(Place, Left, Total) and (Left < Need) then
     Result := 'DENBOX AI needs ' + IntToStr(Need div 1048576) + ' MB of free space on the disk ' + ExtractFileDrive(Place) + ', and ' + IntToStr(Left div 1048576) + ' MB are free. Nothing was changed. Make room, then try again.';
-end;
-
-// An open copy saves what was typed and closes. 1 is its answer that it could not; any other one means a damaged copy, which must not stop its own repair.
-function Closed(): Boolean;
-var Code: Integer;
-begin
-  Result := True;
-  if Older() then
-    if Exec(ExpandConstant('{app}\{#Name}.exe'), '--close', '', SW_SHOWNORMAL, ewWaitUntilTerminated, Code) then Result := Code <> 1;
 end;
 
 // A large file that is there already, byte for byte, is left alone: an update with the same model is quick, and a repair writes only what is damaged.
@@ -179,7 +219,8 @@ end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
-  Result := '';
+  Result := Pieces();
+  if Result <> '' then Exit;
   if not Closed() then Result := 'DENBOX AI is still open. Close its window, then try again.';
   if Result <> '' then Exit;
   LookAtModels();

@@ -52,6 +52,7 @@ New-Item out\app\service, out\app\contracts, out\app\licences, out\app\upstream\
 Copy-Item service\*.py, service\triggers.json out\app\service
 Copy-Item contracts\bridge.json out\app\contracts
 Copy-Item LICENSE, 'installer\READ ME.txt', installer\TERMS.txt out\app
+if ($Edition -eq 'extended') { $read = Resolve-Path 'out\app\READ ME.txt'; [IO.File]::WriteAllText($read, [IO.File]::ReadAllText($read).Replace('-Windows-x64', '-Extended-Windows-x64')) }   # the names that package.ps1 gives its files
 Copy-Item licences\* out\app\licences -Recurse
 (Get-Content parts.json -Raw | ConvertFrom-Json).parts | Where-Object file -like 'licences/*' | ForEach-Object { Copy-Item (Get-Part $_.name $Cache) out\app\licences }
 Copy-Item out\nuget\microsoft.web.webview2\*\LICENSE.txt out\app\licences\webview2.txt

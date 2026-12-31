@@ -13,7 +13,7 @@ ALONE = 180   # seconds without a word from the app
 
 def kind(e):
     """What an error of the engine means for the one who asked."""
-    return 'memory' if re.search(r'not enough (?:free )?memory', str(e), re.I) else 'broken' if type(e).__name__ != 'Schema' else 'format'
+    return 'memory' if re.search(r'not enough (?:free )?memory|out ?of ?memory|insufficient memory|compute error', str(e), re.I) else 'broken' if type(e).__name__ != 'Schema' else 'format'
 
 
 def on_mac(job):

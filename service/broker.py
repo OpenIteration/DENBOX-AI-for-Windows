@@ -56,7 +56,7 @@ class No(Exception):
 class Effects:
     """What became of each thing that changes something, by its key: one line before it is done and one when the result is known, in the journal of gate.py. No contents: the key is a sum over them."""
     def __init__(self, folder, clock=time.time):
-        self.j = _of('gate.py')['Journal'](pathlib.Path(folder) / FOLDER, clock); self.clock, self.lock = clock, threading.RLock(); self.sound = self._look()
+        self.j = _of('gate.py')['Journal'](pathlib.Path(folder) / FOLDER, clock); self.clock, self.lock = clock, threading.RLock(); self.owed = {}; self.sound = self._look()   # owed: results that the disk did not take yet
 
     def _look(self):
         """Whether the record can be read. What is old and settled is left out of it here."""
@@ -68,10 +68,13 @@ class Effects:
             try: return isinstance(json.loads(l), dict)
             except (ValueError, RecursionError): return False
         if not all(map(whole, lines[:-1])): return False   # only the last line can be cut short by a crash, and then what it was to announce was not done
-        if lines and not whole(lines[-1]): lines.pop(); self._write(p, lines)
-        elif lines and not p.read_bytes().endswith(b'\n'): self._write(p, lines)   # the next line must not run into this one
+        try:
+            if lines and not whole(lines[-1]): lines.pop(); self._write(p, lines)
+            elif lines and not p.read_bytes().endswith(b'\n'): self._write(p, lines)   # the next line must not run into this one
+        except OSError: return False
         if len(lines) > 4000:
-            keep = {s['key'] for s in self.j.steps(1) if s['state'] == 'unknown' or self.clock() - s['at'] < KEEP}; self._write(p, [l for l in lines if json.loads(l).get('key') in keep])
+            keep = {s['key'] for s in self.j.steps(1) if s['state'] == 'unknown' or self.clock() - s['at'] < KEEP}
+            with contextlib.suppress(OSError): self._write(p, [l for l in lines if json.loads(l).get('key') in keep])   # another time
         return True
 
     def _write(self, p, lines):
@@ -81,33 +84,67 @@ class Effects:
 
     def rows(self): return {s['key']: s for s in self.j.steps(1)}
     def state(self, key):
-        with self.lock: return (self.rows().get(key) or {}).get('state')
+        """'unknown' also while the record cannot be read: then nothing is begun that could happen twice."""
+        with self.lock:
+            self._pay()
+            if key in self.owed: return self.owed[key]
+            try: self.j.file(1).open('rb').close()
+            except FileNotFoundError: return None
+            except OSError: return 'unknown'
+            return (self.rows().get(key) or {}).get('state')
+
     def begin(self, key, op, effect):
-        with self.lock: self.j.write(1, what='intent', key=key, op=op, risk=effect, engine='DENBOX')
+        """Raises OSError if the disk took no note of it: then it must not be done."""
+        with self.lock:
+            if not self._pay(): raise OSError('the results before this one are not written yet')
+            self.j.write(1, what='intent', key=key, op=op, risk=effect, engine='DENBOX')
+
     def end(self, key, state):
-        with self.lock: self.j.write(1, what='result', key=key, state=state, evidence='', took=0)
+        """What became of it counts at once. False if the disk did not take the line: it is written at the next chance, and if the app ends before that, it is unknown, which is the safe side."""
+        with self.lock: self.owed[key] = state; return self._pay()
+
+    def _pay(self):
+        while self.owed:
+            key = next(iter(self.owed))
+            try: self.j.write(1, what='result', key=key, state=self.owed[key], evidence='', took=0)
+            except OSError: return False
+            del self.owed[key]
+        return True
 
     def unknown(self):
         """What may have happened and nobody knows, for the person: [dict(key, op, at)]."""
-        with self.lock: return [dict(key=s['key'], op=s['op'], at=s['at']) for s in self.rows().values() if s['state'] == 'unknown']
+        with self.lock: return [dict(key=s['key'], op=s['op'], at=s['at']) for s in self.rows().values() if s['state'] == 'unknown' and s['key'] not in self.owed]
 
 
 # ---------- what the person has forbidden
 # acts: what a step does, in the words of the limits. A step says what it does itself (Operation.acts); the engine is never asked.
-VERBS = dict(delete=r"delet\w*|eras\w*|remov\w*|trash\w*|wip\w*|clear(?:ed|ing)?|throw\w* away|lösch\w*|gelöscht\w*|entfern\w*|wegwerf\w*", change=r"chang\w*|edit\w*|modif\w*|overwrit\w*|renam\w*|mov(?:e|ed|ing)\b|alter\w*|änder\w*|geändert\w*|überschreib\w*|verschieb\w*|umbenenn\w*",
-             online=r"(?:go|be|get) online|online|internet|web|look\w* (?:it|this|that|anything) up|search\w*|ins netz|(?:connection|verbindung)\b|offline|download\w*|herunterlad\w*", send=r"send\w*|sent|submit\w*|mail\w*|post(?:ed|ing)?\b|publish\w*|share\w*|upload\w*|send\w*|gesendet|schick\w*|verschick\w*|veröffentlich\w*|teil(?:e|en)\b",
-             pay=r"pay\w*|paid|buy\w*|bought|purchas\w*|order\w*|spend\w*|cost\w*|kost\w*|bezahl\w*|kauf\w*|gekauft|bestell\w*", restart=r"restart\w*|reload\w*|quit\w*|close\w*|neu ?start\w*|beend\w*|schließ\w*")
-TOUCH = r"touch\w*|anfass\w*|berühr\w*|anrühr\w*"   # whatever is done to it
-_NEVER = r"never|do not|don['’]t|must not|mustn['’]t|must never|may not|should not|shouldn['’]t|shall not|not allowed to|without|no|nothing (?:may|must|should|can) be|not be|nie|niemals|nicht|nichts|kein\w*|ohne|darf nicht|dürfen nicht"
+VERBS = dict(delete=r"delet\w*|eras\w*|remov\w*|trash\w*|wip\w*|clear(?:ed|ing)?|throw\w* away|(?:weg|aus|ver)?lösch\w*|(?:weg|aus)?gelöscht\w*|entfern\w*|weg(?:zu)?werf\w*|weggeworfen|(?:wirf|werft|werfen|schmei(?:ß|ss)\w*)\b.{0,60}?\bweg\b|(?:throw|toss|chuck)\w*\b.{0,60}?\b(?:away|out)\b|(?:get|gets|getting) rid of|destroy\w*|zerstör\w*|vernicht\w*", change=r"chang\w*|edit\w*|modif\w*|overwrit\w*|renam\w*|mov(?:e|ed|ing)\b|alter\w*|(?:ab|um|ver)?(?:zu)?änder\w*|(?:ab|um)?geändert\w*|überschreib\w*|verschieb\w*|umbenenn\w*",
+             online=r"(?:go|be|get) online|online|internet|web|look\w* (?:it|this|that|anything) up|search\w*|ins netz|(?:connection|verbindung)\b|offline|download\w*|(?:he)?runter(?:zu)?lad\w*|(?:he)?runtergeladen|(?:lad|lade|ladet|laden)\b.{0,60}?\b(?:he)?runter\b", send=r"sent|submit\w*|(?:e-?)?mail\w*|post(?:ed|ing)?\b|publish\w*|share\w*|upload\w*|(?:ab|weg|ver|zu|ein|los|raus|mit|über|hin)?(?:zu)?(?:schick\w*|send(?!er|ung)\w*)|(?:ab|weg|ver|zu|ein|los|raus|mit|über|hin)?ge(?:schickt|sendet|sandt)\w*|versand\w*|(?:hoch|rauf)(?:zu)?lad\w*|hochgeladen|ein(?:zu)?reich\w*|eingereicht|veröffentlich\w*|teil(?:e|en)\b",
+             pay=r"pay\w*|paid|buy\w*|bought|purchas\w*|order\w*|spend\w*|cost\w*|kost\w*|bezahl\w*|überweis\w*|(?:ein|ver)?(?:zu)?(?:kauf|käuf)\w*|(?:ein)?gekauft|bestell\w*", restart=r"restart\w*|reload\w*|quit\w*|close\w*|neu ?start\w*|beend\w*|schließ\w*")
+TOUCH = r"touch\w*|(?:fass|rühr|greif)\w*\b.{0,60}?\ban\b|anfass\w*|berühr\w*|anrühr\w*"   # whatever is done to it
+_NEVER = r"never|do not|don['’]t|must not|mustn['’]t|must never|may not|should not|shouldn['’]t|shall not|not allowed to|without|no|nothing (?:may|must|should|can) be|not be|not (?:a|an|one|any|even)\b|none|nobody|no[- ]one|neither|(?:you|nobody) (?:can[’']?t|cannot|are not|aren[’']t)|nie|niemals|nicht|nichts|nix|kein\w*|ohne|niemand\w*|weder|darf nicht|dürfen nicht"
 _OTHERS = r"^\W*(?:how|why|what|when|where|who|which|if|does|did|is|are|can|could|will|would|wie|warum|was|wann|wo|wer|ob|wenn|falls|kann|ist|sind)\b"
 _TELLS = r"\b(?:i|we|he|she|it|they|who|people|ich|wir|er|sie|es|man|die|der)\s+(?:never|do not|don['’]t|did not|didn['’]t)\b|\b(?:i|we|it|he|she|they)(?:['’]ve| have| had)? never\b|\b(?:doesn|didn|isn|wasn|hasn|haven)['’]t\b"
 _FREES = r"\b(?:you|du)\s+(?:can|may|kannst|darfst)\b|\b(?:it is|it['’]s) (?:ok|okay|fine|all right) to\b|\b(?:feel free|go ahead)\b"
 _ALONE = r"\bleave\b(.{0,80}?)\b(?:alone|as (?:it is|they are)|untouched)\b|\bkeep\b(.{0,80}?)\buntouched\b|\blass\b(.{0,80}?)\bin ruhe\b"
+# Said to whoever does the work: at the beginning, after a comma, after “please”, “and”, “you must” … “It stopped downloading” is a report and forbids nothing.
+_LEAD = r"(?:^\W*|[,;:.–—]\s*|\b(?:please|and|but|so|then|just|always|now|kindly|(?:you|we|let['’]s|i want you to|i need you to|i (?:ask|told) you to)(?: (?:should|must|have to|need to|better|had better))?|bitte|und|aber|also|dann|immer|jetzt|einfach|sollst|musst|solltest)\s+)"
+_STOPS = r"(?:stop|avoid|cease|quit|(?:refrain|abstain|desist|keep) from|(?:hold|lay) off(?: on| with)?|forget(?: about)?|skip|cancel|call off|give up|hör(?:t|e|en sie)?(?: \w+){0,2} auf(?:,? (?:mit|zu|damit)|,)?|sieh\w*(?: \w+){0,2} ab(?: von|,)?|(?:vermeide\w*|unterlass\w*)(?: es,?)?|verzicht\w*(?: \w+){0,2} auf|(?:lass|lasst|lassen sie)(?: bitte)? (?:das|die|den|dein\w*))(?!\w)"   # to stop or leave out what comes next, as a word for doing it: “avoid mistakes when you delete” is none
+_HANDS = r"\b(?:hands off|(?:keep|stay|steer) (?:out of|away from|clear of|off)|(?:finger|hände|pfoten) (?:weg|raus)|(?:lass|lasst) die finger|halt\w* dich\b.{0,60}?\b(?:fern|raus|weg))\b"
+_WISH = r"\b(?:i|we)(?:['’]d| would| do not| don['’]t| do)?(?: much| really)? (?:rather|sooner|prefer|want|like|need|ask|wish|insist|expect)\b|\b(?:ich|wir) (?:möchte|will|wünsche|bitte|hätte|wollen|möchten)\b"
+_BARE = r"\bnot\b|n['’]t\b|\bnicht\b"
+_OWN = r"\b(?:i|we)\b(?: \w+){0,2} (?:do not|don['’]t) (?:want|like|need|wish)(?: to)?\b(?! (?:you|denbox|it|that|this|these|those|the|my|our|any\w*|a single|everything)\b)|\b(?:ich|wir) (?:will|möchte|wollen|möchten)\b(?!.{0,40}\bdass\b)(?!.{0,60}\b(?:wird|werden)\b)"   # “I don't want to delete it myself” is about the person
+_CARE = r"\b(?:careful|care|sure|try|remember|want\w*|like|need|prefer\w*|ask\w*|tell\w*|told|best|better|important|you)\b.{0,20}\b(?:not (?:to\b|(?=\w))|(?:nothing|none|no \w+) )"
+_DO = r"\b(?:nobody|no one|no-one|nothing|none|anything|niemand\w*|nichts) (?:but|except|other than|else than|außer|als)\b|\b(?:never|do not|don['’]t|must not|nie|niemals|nicht) (?:forget|hesitate|fail|be afraid|vergessen|zögern)\b|\b(?:vergiss|vergesst|zöger\w*) (?:bitte )?(?:nicht|nie)\b|\bthere (?:is|are|was|were) (?:no|not)\b|\bnot only\b"   # a no in the words that is none
+_SHUT = r"\b(?:(?:i|we) (?:forbid|prohibit|ban)|ich verbiete|verbiete ich|off[- ]limits|forbidden|prohibited|taboo|tabu|verboten|untersagt|unerwünscht|(?:not|nicht) (?:ok|okay|fine|allowed|permitted|erlaubt|gestattet|erwünscht|gewünscht|in ordnung))\b"
+_THINGS = r"\b(?:my|our|mein\w*|unser\w*|these|those|this|diese\w*|files?|folders?|documents?|photos?|pictures?|data|settings|datei\w*|ordner\w*|dokument\w*|foto\w*|bild\w*|daten|einstellung\w*)\b"
+_MINE = r"\bleave\b.{0,60}\bto me\b|\b(?:i['’]ll|i will|i want to|let me)\b.{0,60}\bmyself\b|\büberlass\w*\b.{0,60}\bmir\b|\bmir\b.{0,60}\büberlassen\b|\b(?:mach|erledig)\w* ich selbst\b"   # the person does it
+_LOOKS = r"(?:only|just|nur) (?:read|look|watch|lesen|ansehen|anschauen|schauen|gucken|angucken)\b(?! \w* ?up\b)|\b(?:spare|protect|safeguard|preserve|verschone|schütze|bewahre)\b"
 _KEEPS = r"\b(?:has|have|must|need|needs|should|is|are) (?:to )?(?:all )?(?:be )?(?:kept|preserved|retained)\b|\bkeep\b.{0,20}\b(?:everything|all|every|originals?|files?|copies|copy)\b|\bmust (?:stay|remain)\b|\bstill need\w*|\bonly cop(?:y|ies)\b|\b(?:get|gets|be|is|are) lost\b|\b(?:aufbewahr|aufgehoben|behalt|behält)\w*|\bbleib\w* erhalten\b|\bverloren\b"   # said the other way round: what is to be kept is not deleted
 _ASIS = r"\b(?:stays?|remains?|keep\w*|bleib\w*|lass\w*)\b.{0,30}\b(?:as (?:it is|they are|is)|unchanged|so wie|unverändert)\b"
 _HERE = r"\b(?:stays?|remains?|keeps?|leaves?|leaving|bleib\w*|verlass\w*|verlässt)\b.{0,30}\b(?:this|the|my|diesem|diesen|dem|den|here|hier)\b.{0,12}\b(?:computer|mac|device|machine|laptop|rechner|gerät)\b"
 _PLACE = r"[“\"„«]([^”\"“»]{1,120})[”\"“»]|((?:~|\.{0,2})/[^\s,;]{1,200}|[A-Za-z]:\\[^\s,;]{1,200})|\b(?:the )?(?:folder|file|ordner|datei)\s+([A-ZÄÖÜ0-9][\w.-]{0,60})|\bthe ([A-ZÄÖÜ][\w.-]{0,60}) (?:folder|file)\b|\b([\w-]{1,60}\.[a-z]{2,5})\b(?!\w)"
-MENDS = dict(clear_leftovers=('delete',), retry_download=('online',), reconnect=('online',), look_up=('online',), set_aside=('change',), reload_page=('restart',), restart_engine=('restart',), restart_service=('restart',), restart_voice=('restart',), end_stray=('restart',))   # what a repair of mend.py does
+MENDS = dict(clear_leftovers=('delete',), retry_download=('online',), reload_page=('restart',), restart_engine=('restart',), restart_service=('restart',), restart_voice=('restart',))   # what a repair of mend.py does
 
 
 def limits(texts):
@@ -115,7 +152,7 @@ def limits(texts):
     cannot be read here is why a step that cannot be taken back always asks for itself."""
     out = []
     for s in (s for t in texts for s in _of('gate.py')['pieces'](str(t)[:20000])):
-        s = s.strip(); low = s.lower(); places = [next(g for g in m if g).lower().rstrip('/.') for m in re.findall(_PLACE, s)]
+        s = s.strip(); low = s.lower(); plain = re.sub(_DO, ' ', low); places = [next(g for g in m if g).lower().rstrip('/.') for m in re.findall(_PLACE, s)]
         if not s or len(s) > 600 or s.endswith('?') or re.search(_OTHERS, low): continue
         acts = {k for k, v in VERBS.items() if re.search(r'\b(?:%s)' % v, low)}; alone = re.search(_ALONE, low) or re.search(_ASIS, low); kept, here = re.search(_KEEPS, low), re.search(_HERE, low)
         if re.search(_FREES, low) and not re.search(r'\b(?:%s)\b' % _NEVER, low):
@@ -123,10 +160,18 @@ def limits(texts):
             if places: out = [l for l in out if l['acts']]; continue
             out = [l for l in out if l['acts']]; continue
         if re.search(TOUCH, low): acts |= {'delete', 'change'}
-        no = re.search(r'\b(?:%s)\b' % _NEVER, low)
-        if alone or kept or here: acts = {*({'delete', 'change'} if alone else ()), *({'delete'} if kept else ()), *({'send', 'online'} if here else ()), *(acts if no and not re.search(_TELLS, low) else ())}
+        thing = re.search(_THINGS, low) or places; does = lambda text: {k for k, v in VERBS.items() if re.match(r'(?:[^\w.,;:]*(?!(?:when|while|if|before|after|during|in|by|and|or|but|then|wenn|während|bevor|nachdem|beim|und|oder|aber|dann)\b)\w+){0,3}?[^\w.,;:]*(?:%s)' % v, text)}; more = set()
+        for m in re.finditer(_LEAD + _STOPS, low): more |= does(low[m.end():])
+        if m := re.search(_HANDS, low): more |= {k for k, v in VERBS.items() if re.search(r'\b(?:%s)' % v, low[m.end():])} or ({'delete', 'change'} if thing else set())
+        if re.search(_MINE, low): more |= acts
+        if re.search(_SHUT, low): more |= acts or ({'delete', 'change'} if thing else set())
+        if m := re.search(_LEAD + _LOOKS, low): more |= {'delete', 'change'} | ({'send'} if m[0].rstrip().endswith(('read', 'lesen')) else set())
+        if (re.search(_WISH, low) and re.search(_BARE, plain) or re.search(_CARE, plain)) and not re.search(_OWN, low): more |= acts
+        no = re.search(r'\b(?:%s)\b' % _NEVER, plain)
+        if more: acts = more | (acts if no and not re.search(_TELLS, low) else set())
+        elif alone or kept or here: acts = {*({'delete', 'change'} if alone else ()), *({'delete'} if kept else ()), *({'send', 'online'} if here else ()), *(acts if no and not re.search(_TELLS, low) else ())}
         elif re.search(r'\b(?:stay|remain|work) offline\b|\bbleib\w* offline\b', low): acts = {'online'}
-        elif not no or re.search(_TELLS, low) or no[0] == 'no' and re.match(r'no\s*[,.;:!]', low[no.start():]) or re.search(r"\bdon['’]t (?:want|know|think|have|need|understand|see|mind|worry)\b", low): continue
+        elif not no or re.search(_TELLS, low) or no[0] == 'no' and re.match(r'no\s*[,.;:!]', plain[no.start():]) or re.search(r"\bdon['’]t (?:want|know|think|have|need|understand|see|mind|worry)\b", low): continue
         if acts: out.append(dict(says=s[:160], acts=acts, places=places))
     return out
 
@@ -574,8 +619,7 @@ class Broker:
             else:
                 try: state, says = op.proof(self, e, args, got)
                 except Exception: state, says = 'unknown', 'It could not be looked at afterwards.'
-            if state != 'unknown':
-                with contextlib.suppress(OSError): fx.end(key, state)   # without this line it stays unknown, which is the safe side
+            if state != 'unknown': fx.end(key, state)
             if state == 'verified': self.kept = got if op.name == 'keep_correction' else self.kept; self.undone = (op, e, key)
             back = dict(verified=('done', ''), failed=('failed', reason(trouble) if trouble is not None else 'result'), unknown=('unknown', ''), declined=('refused', 'permission'), canceled=('refused', 'support')).get(state, ('unknown', ''))
             return result(*back, says, dict(what=op.name.replace('_', ' '), value=dict(done='It worked. ', failed='It did not work. ', unknown='Nobody knows whether it happened. ', refused='It was not done. ')[back[0]] + says, age_s=0), waited=waited)
@@ -591,15 +635,15 @@ class Broker:
         op.undo[1](self, e); self.effects.end(key, 'undone'); self.undone = None; return op.undo[0]
 
     def settle(self, key, happened):
-        """The person looked and says whether it happened. Only that, or a proof, ends what is unknown."""
+        """The person looked and says whether it happened. Only that, or a proof, ends what is unknown. False: there is nothing to end. 'later': it counts, and the disk takes the note at the next chance."""
         if self.effects.state(key) != 'unknown': return False
-        self.effects.end(key, 'verified' if happened is True else 'failed'); return True
+        return self.effects.end(key, 'verified' if happened is True else 'failed') or 'later'
 
     # ----- repairs, workflows, research, help from outside
     def recover(self, n, stop=None):   # a repair here belongs to its event: one whose end nobody saw is not done again for that event, and may be used for a later one
         if n not in self.mends: return result('refused', 'number', 'There is no repair with this number.')
         name, r = self.mends[n]; state = lambda v: ('verified', 'The app sees that it worked.') if v is True else ('failed', 'It did not help.') if v is False and not r.outside else ('unknown', 'It cannot be told whether it helped.')
-        return self._do(Operation('repair ' + name, '', {}, 'outside' if r.outside else 'local', 'repair', lambda b, e, a, got: state(r.proof(e)), None, (self.system,), lambda b, e, a, s: r.do(e), works=lambda b, e: r.can(e), key=lambda b, e, a: None if r.outside else e.get('id'), mark=lambda b, e, a: name, once=bool(r.outside), acts=MENDS.get(name, ()), where=lambda b, e, a: None), {}, stop or threading.Event())
+        return self._do(Operation('repair ' + name, '', {}, 'outside' if r.outside else 'local', 'repair', lambda b, e, a, got: state(r.proof(e)), None, (self.system,), lambda b, e, a, s: r.do(e), works=lambda b, e: r.can(e), key=lambda b, e, a: None if r.outside else e.get('id'), mark=lambda b, e, a: name, once=bool(r.outside), acts=MENDS.get(name, tuple(VERBS) if r.outside else ()), where=lambda b, e, a: None), {}, stop or threading.Event())
 
     def workflow(self, n, stop=None):
         if n not in self.flows: return result('refused', 'number', 'There is no workflow with this number.')

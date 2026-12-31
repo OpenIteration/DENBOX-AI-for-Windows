@@ -3,7 +3,7 @@ enginehost.py, which joins them on the Mac, are the same as there. Here is only 
 repairs that go the ways of this service. What Windows does not have is None below, so mend.py does not offer it. docs/ENGINES.md has the list.
 
 Everything but the looks of a repair runs on the first thread of the service. Nothing here runs all the time: a timer lives only while an answer is written, while an event is open, or while a model is loaded."""
-import collections, contextlib, json, os, queue, re, shutil, sqlite3, sys, threading, time, types
+import collections, contextlib, hashlib, json, os, queue, re, shutil, sqlite3, sys, threading, time, types
 
 import backends, builtin, cloud, contract, engine as llama, flight, folder, guard, hardware, macparts, memory, places, routes, servers, turnwin
 
@@ -12,6 +12,9 @@ page, real = types.SimpleNamespace(**macparts.load('enginepage.py')), macparts.i
 OFTEN, WATCH = 20, 2     # seconds between two looks at the PC, and only when something happens; between two looks at an answer that is being written
 FEW, SOON = 3, 600       # after so many failures of the model in so many seconds nothing is asked again by itself
 TRY = 60                 # seconds for the test of a model that was loaded anew
+SHALL = re.compile(r' Shall (?:it|I) [^?]*\?(?: Each step is asked about again\.)?')   # goes when there is no button for it here
+WATCHED = frozenset('''no_sign not_shown wrong_chat unsaved unsaved_damaged typed_unsaved silent_note long_reading stuck stuck_away endless_thinking cut nothing_came nothing_by_hand no_room cut_by_hand at_the_limit odd_end odd_letters
+    letters_by_hand left_open same_answer page_refused approval_waits inner_damaged inner_fails engine_down memory_short memory_critical disk_full slow errors database_locked asked_often'''.split())   # the rules whose event has a place in this app; tests/test_engineplaces.py makes each begin there
 HELLO = [dict(role='user', content='Say hello in one short sentence.')]
 
 
@@ -233,23 +236,32 @@ class Side:
         if why == llama.BROKEN and (self.sense()['pressure'] or 1) < 2: why = 'The model engine stopped in the middle of the answer.'   # it says of every end that memory may be short. Here the PC says whether it is
         result = dict(answer=text if job.whole else (why and 'Could not finish: ' + why) if not job.empty else 'The reasoning budget was reached' if stats.get('cut') else '', stats=stats if job.whole or stats.get('cut') else None, **(dict(broke=1) if broke else {}), **(dict(handoff=job.handed) if job.handed not in ('', 'answer') else {}))
         how = self.care.over(job, job.turn, result) or ''; b = self.app['breaker']
+        if t: self.care.lost.pop(job.turn, None)   # answers.py keeps every word itself, so there is nothing to put back
         if job.circle is not None and t: t.did.append(dict(text='Ended an answer that repeated itself, and kept what it said before', by='code', state='done', at=time.time()))
         if job.path and how not in ('stopped', 'ours', 'handed', 'refused', ''): b.failed() if broke else b.worked()
         return (result['answer'], how) if how == 'ours' else (text, how)
 
     def kept(self, turn, text, stats):
         """answers.py has written this answer."""
-        self.drawings.saved(turn, self.s.words.show(text)); self.care.saved(turn, (text, None, stats))
+        text = self.s.words.show(text); self.drawings.saved(turn, text); self.care.saved(turn, (text, None, stats))
 
     def done(self, job, text): self.care.kept(job.turn, dict(answer=text, stats=job.stats | dict(key=job.key)))
     def cannot(self, turn, e): self.care.cannot(turn, e)
     def halt(self): self.care.halt()
-    def task(self, run): self.care.task(run)
+    def task(self, run, answer): self.care.task(run, 'done', answer)   # how a looked-up message ended stands in its answer
+    def follow(self, job):
+        """While a message is looked up: whether it waits for a yes that nobody sees."""
+        if job is not self.s.answers.job: return
+        self.care.follow(); self.later(OFTEN, self.follow, job)
+
     def says(self, turn, text, typed):
         """Words of the person with which a task began."""
         if text.strip(): self.learn.hear(turn, text, put=typed is not True)
 
-    def write(self, turn, row): self.s.answers.unsaved[turn] = row[0], row[2] or '{}'; self.emits(self.s.answers.save)
+    def write(self, turn, row):
+        """A repair writes an answer. In a temporary chat its words stay in memory."""
+        s = self.s; room = s.store.db.execute('select room from turns where id=?', (turn,)).fetchone(); hidden = bool(room) and s.answers.temporary(room[0])
+        s.answers.unsaved[turn] = s.words.hide(row[0]) if hidden else row[0], row[2] or '{}'; self.emits(s.answers.save)
     def quell(self, job): job.ours = True; job.stop()
 
     # ---- the PC and its models
@@ -270,7 +282,13 @@ class Side:
         return None if temp or who and store.character.__func__.__globals__['characters'].setting(store.prefs, who, 'memory') == 'Off' else project or ''
 
     def names(self): me = [os.environ.get(k) or '' for k in ('USERNAME', 'COMPUTERNAME')]; return L['names'](self.s.store.db, [n for n in me if n])
-    def stays(self, room): db = self.s.store.db; return cloud.refused(db, room) or servers.stays(db, room)
+    def stays(self, room):
+        """Why nothing of this chat may leave the PC, or ''. The check of cloud.py is asked, too, where its parts are in the app; they are not in one without cloud answers, and that is no reason against a question to the web."""
+        db = self.s.store.db; why = servers.stays(db, room) or ('This chat holds an imported file, so nothing of it was sent.' if db.execute("select 1 from turns where room=? and kind='import'", (room,)).fetchone() else '')
+        if why: return why
+        try: cloud.shared()
+        except cloud.Trouble: return ''
+        return cloud.refused(db, room)
     def elsewhere(self, room): m = routes.decide(self.s.store.db, room, self.s.answers.models())['model']; return bool(m) and m.get('runtime') != 'llama'
     def helped(self, turn, on):
         store = self.s.store
@@ -325,16 +343,18 @@ class Care(H['Care']):
     """enginehost.py's Care with the ways of this service. What is None is not on Windows: the page is drawn by the window of the app itself, there is no voice and no local service, and a download goes on by a press or by itself (download.py)."""
     reload_page = restart_voice = restart_service = safe_mode = clear_leftovers = make_file_again = resume = can_resume = resumed = resume_download = download_state = test_model = voice_listens = service_answers = file_state = None
 
-    def __init__(self, side, left): self.side, self.s = side, side.s; super().__init__(side.app, left or dict(answers=[], tasks=[]))
+    def __init__(self, side, left): self.side, self.s = side, side.s; super().__init__(side.app, left or dict(answers=[], tasks=[])); d = self.desk; d.all = {i: r for i, r in d.all.items() if i in WATCHED}; d._index()   # the page lists what is really watched here
     def onmain(self, f): return self.side.onmain(f)
     def service(self, do): pass
+    def row(self, turn): r = super().row(turn); return r and (self.s.words.show(r[0]), *r[1:])
 
     def told(self, v):
         try:
             if v['state'] in H['SAID'].get(v['rule'], ()): return
-            g, text = self.g, v['say'] + (' (%d more like this)' % v['more'] if v['more'] else ''); room = v['room']
+            g, text = self.g, v['say'].replace('macOS', 'Windows') + (' (%d more like this)' % v['more'] if v['more'] else ''); room = v['room']
             if room is not None and room != g['store'].current and (title := g['db'].execute('select title from rooms where id=? and trashed=0', (room,)).fetchone()): text = '“%s”: %s' % (title[0], text)
             q = self.desk.questions.get(v['ask']) if v['ask'] else None; does = [[n, o] for n, o in enumerate(v['options']) if q and q[2][n]]
+            if not does: text = SHALL.sub('', text)   # no question without a button for it
             if does: self.notice = v['ask']
             self.side.emit(dict(engineSays=dict(text=text, ask=v['ask'] if does else None, options=does, offer=bool(does) and 'settled' not in q[2])))   # offer: things to do, not answers to a question
         except Exception as e: self.desk.left['error'] += 1; noted(e)
@@ -349,6 +369,13 @@ class Care(H['Care']):
             if not self.disk or now - self.disk > 600: self.disk = now; self.say('mac.disk', 'app', free_gb=shutil.disk_usage('.').free / 1e9, leftovers=False, making=job)
             if job or self.engine_idle(): self.memory(job)
         except Exception as e: self.desk.left['error'] += 1; noted(e)
+
+    @H['safe']
+    def follow(self):
+        now, run = time.monotonic(), self.g['agent'].run; ask = run and run.get('waiting')
+        if not ask: self.waited = None; return
+        if not self.waited or self.waited[0] != (run['id'], ask['ask']): self.waited = (run['id'], ask['ask']), now
+        o = 'task:%d' % run['id']; self.say('approval.waits', o, revision=self.again(o), turn=run.get('turn'), seconds=now - self.waited[1], here=self.side.on)
 
     def own(self, turn):
         """Whether a model that DENBOX AI runs itself would answer this message now."""
@@ -413,7 +440,9 @@ class Mind(H['Mind']):
 
     def take(self, at):
         with self.guard:
-            if not at['ok'] and at['kind'] != 'absent': self.care.say('model.damaged', 'engine', ours=True, inner=True)
+            if at['ok'] and self.failed(at) and not at['kept'] and self.s.builtin.other(): self.s.builtin.fails(); at = self.s.builtin.found()
+            if at['ok'] and self.failed(at): at = dict(at, ok=False, kind='fails', say=builtin.SAYS['broken'])
+            if not at['ok'] and at['kind'] != 'absent': self.care.say('model.damaged', 'engine', ours=True, inner=True, whole=at['kind'] == 'fails')
             if not at['ok']: self.brain, self.at = None, at; return
             now = lambda: dict(system='windows', online=self.care.online(), off=[], also=[]); book = self.X.Book(at['items'].get('abilities') or None); book.known |= ordinary(); context = self.X.Context(book, now)
             self.book = self.X.Context(self.helps(at), now); self.brain, self.at = self.s.builtin.brain('.', build=context.build, pace=self.room), at
@@ -422,14 +451,35 @@ class Mind(H['Mind']):
         """The articles of the help alone. What the engine points to there stands before the person, and the other lines of that list say what was tried, for whoever makes the app."""
         book = self.X.Book(at['items'].get('abilities') or None); only = {i: r for i, r in book.lines.items() if r['kind'] == 'help'}; book._index(only, book.known); book.lines = only; return book
 
+    def asked(self, room): return [] if self.care.onmain(lambda: self.s.answers.temporary(room)) else super().asked(room)   # what stands in a temporary chat is for its own model only
+
+    def mark(self, at):
+        """As in enginehost.py; the instructions of this app lie beside its files."""
+        x = at['manifest']['models'][0]; words = at['items'].get('instructions') or macparts.inner('instructions.txt')
+        return hashlib.sha256(json.dumps([x['sha256'], (x['adapter'] or {}).get('sha256'), self.F.digest(words)]).encode()).hexdigest()
+
     def proven(self):
-        """After an update the engine has to give one decision of its own before it is trusted."""
-        at, brain = self.at, self.brain; sha = at['manifest']['models'][0]['sha256']
-        if brain.here() is None and brain.record().get('worked') == sha: return True
-        if brain.decide(dict(H['TRY']), time.monotonic() + self.s.builtin.limit(), self.now):
-            with contextlib.suppress(OSError): self.B._put(brain.folder / self.B.RECORD, dict(brain.record(), worked=sha))
-            return True
-        self.settle(); return False
+        """As in enginehost.py: after an update the engine has to give one decision of its own before it is trusted. One that is damaged, or that fails twice, gives way to the kept one in the same moment. builtin.py keeps
+        a new one after its first decision, and knows how long one takes on this PC."""
+        if time.monotonic() < self.rest: return False
+        while self.brain:
+            at, brain = self.at, self.brain; mark, had = self.mark(at), brain.record().get('worked')
+            for _ in range(2):   # an engine that ended once by itself is no bad one
+                v = True if brain.here() is None and had == mark else brain.decide(dict(H['TRY']), time.monotonic() + self.s.builtin.limit(), self.now)
+                if v or v.kind not in ('broken', 'format') or brain.bad.get('4b'): break
+            if v:
+                if v is not True: self.write(worked=mark)
+                return True
+            if v.kind not in ('broken', 'format') or v.took.get('unread'): return False   # stopped, too late, no room, or a file that cannot be read now: that says nothing about the engine
+            if brain.bad.get('4b'): self.settle()
+            else:
+                if v.kind == 'broken' and (self.care.side.sense()['pressure'] or 1) > 1: return False   # memory is short: whoever ends now says nothing about itself
+                if not self.fell(at, v.kind == 'format'):
+                    if at['kept'] or not self.s.builtin.other(): brain.leave(); self.rest = time.monotonic() + H['DOUBT']; return False   # nothing else is there: once more after some minutes
+                    self.aside_.add(mark)   # until the next start
+                brain.leave(); self.open()
+            if self.brain and self.at['path'] == at['path']: return False
+        return False
 
     def settle(self):
         """Damaged files are not used any more: builtin.py then takes the ones from before the update, if there are any."""
@@ -453,7 +503,9 @@ class Mind(H['Mind']):
         self.over()
 
     def view(self):
-        v = self.s.builtin.view(); return dict(v, why=self.at['say']) if self.at and self.at['ok'] and self.at['kept'] and not v['why'] else v
+        v = self.s.builtin.view()
+        if v['state'] == 'resting' and time.monotonic() < self.rest: return dict(v, state='broken', why='It ended by itself. It is tried again in some minutes.')
+        return dict(v, why=self.at['say']) if self.at and self.at['ok'] and self.at['kept'] and not v['why'] else v
 
 
 real.update(Pulse=Pulse, Mind=Mind)

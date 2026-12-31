@@ -1,12 +1,12 @@
 """service/builtin.py with a made-up model and a made-up engine: that it is an engine of its own beside the model of the person, that it yields, and that a damaged update leaves one that works.
 The real llama.cpp runs beside another one only on GitHub's machine (engines/second.ps1)."""
-import contextlib, hashlib, io, json, os, pathlib, queue, sys, threading, time, unittest, unittest.mock
+import contextlib, hashlib, io, json, os, pathlib, queue, shutil, sys, threading, time, types, unittest, unittest.mock
 
 import test_backends, test_download, test_engine
 from test_answers import StandIn
 from test_guard import SID
 from test_memory import SAYS as HEAD
-import backends, brainworker, builtin, container, denbox_service, download, engine, enginefile, guard, hardware, loaded, memory, places
+import backends, brainworker, builtin, container, denbox_service, download, engine, enginefile, enginewin, guard, hardware, loaded, memory, places
 
 GB = 1 << 30
 sha = lambda data: hashlib.sha256(data).hexdigest()
@@ -141,11 +141,12 @@ class Update(Case):
     def test_a_new_one_that_does_not_work_here(self):
         self.put('standard'); self.worked().close(); old = self.files; self.files = {'4b': HEAD + b'newer' * 50}; self.put('standard', name='engine-2')
         Small.fails = lambda path: 'no' if path.startswith(str(self.app)) else None; e = self.engine()
-        with contextlib.redirect_stderr(io.StringIO()): self.cannot('broken', e.start); self.until(lambda: e.found()['kept'])
+        self.cannot('broken', e.start); self.assertIsNone(e.checking); Small.fails, fails = None, Small.fails; e.start(); self.assertEqual(self.used(e), self.files['4b'], 'one end while it loads rejects nothing'); e.leave(); Small.fails = fails
+        with contextlib.redirect_stderr(io.StringIO()): self.cannot('broken', e.start); self.cannot('broken', e.start); self.until(lambda: e.found()['kept'])
         e.start(); self.assertEqual(self.used(e), old['4b'])
 
     def test_alone_it_is_tried_again(self):
-        self.put('standard'); Small.fails = lambda path: 'no'; e = self.engine(); self.cannot('broken', e.start); self.settled(e); self.assertEqual(e.notes(), {}); Small.fails = None; e.start(); self.assertTrue(e.ready())
+        self.put('standard'); Small.fails = lambda path: 'no'; e = self.engine(); self.cannot('broken', e.start); self.cannot('broken', e.start); self.settled(e); self.assertEqual(e.notes(), {}); Small.fails = None; e.start(); self.assertTrue(e.ready())
 
     def test_damaged_without_another(self):
         self.put('standard', {'4b': self.files['4b'][:-1] + b'x'})
@@ -330,12 +331,57 @@ class Thinking(Case):
         file.write_text(json.dumps({mark: dict(row, at=time.time() + 9e9)})); self.assertTrue(self.engine().timely(.1), 'a clock that was set back')
         self.files['4b'] = HEAD + b'other' * 50; self.put('standard', name='engine-2'); self.assertNotEqual(self.engine().mark('4b'), mark); self.assertIsNone(self.engine().expected(), 'another model')
 
+    def updates(self):
+        """enginewin.Mind without the parts that write a request; new(name, how, times): an update whose engine fails in this way so many times."""
+        side = types.SimpleNamespace(pressure=1, sense=lambda: dict(pressure=side.pressure))
+        class Mind(enginewin.Mind):
+            def __init__(this, e):
+                this.said = []; this.s, this.B, this.F, this.X, this.now, this.guard = types.SimpleNamespace(builtin=e), types.SimpleNamespace(**enginewin.macparts.load('brain.py')), types.SimpleNamespace(digest=enginefile.digest), None, None, threading.RLock()
+                this.aside_, this.rest, this.care = set(), 0, types.SimpleNamespace(side=side, say=lambda *a, **k: this.said.append(k.get('whole'))); this.open()
+            def open(this):
+                at = this.s.builtin.found()
+                try: super().take(at)
+                except AttributeError: this.brain, this.at = this.s.builtin.brain('.'), this.s.builtin.found()   # the parts that write a request are not in this test
+        good, old = guard.Model, self.files['4b']
+        def new(name, how, times=99):
+            self.files = {'4b': HEAD + name.encode() * 50}; self.put('standard', name=name); asked = []
+            class Other(good):
+                def stream(this, *a, **k):
+                    if not this.path.startswith(str(self.app)) or len(asked) >= times: yield from super().stream(*a, **k); return
+                    asked.append(1)
+                    if how == 'form': yield engine.Step('yes yes yes', False, 3, 20.0, 9); return
+                    this.dead = True; raise engine.EngineError(engine.BROKEN)
+            self.patch(guard, Model=Other); return asked
+        def runs(m, want, kept=True):
+            with contextlib.redirect_stderr(io.StringIO()): self.assertEqual(m.proven(), want)
+            if want: self.assertEqual((m.at['kept'], pathlib.Path(m.at['models']['4b']['path']).read_bytes()), (kept, old if kept else self.files['4b']))
+            self.assertTrue(m.s.builtin.kept.look()['ok']); self.settled(m.s.builtin) if m.s.builtin.checking else None
+        return Mind, new, runs, side
+
+    def test_an_update_that_is_whole_and_does_not_work(self):
+        """The test that enginewin.py makes before it trusts an engine, with the real engine-kept folder and a made-up model. One that answers no decision or breaks off gives way at once to the one from before the
+        update, which stays. A wrong form counts for good, an end only if it happens again later, and none while memory is short."""
+        Mind, new, runs, side = self.updates()
+        m = Mind(self.e); self.assertTrue(m.proven()); self.settled(self.e); self.e.close()
+        asked = new('rubbish', 'form'); m = Mind(self.engine()); self.assertFalse(m.at['kept']); runs(m, True); self.assertEqual(len(asked), 4, 'two tries, each with one correction'); self.assertTrue(Mind(self.engine()).at['kept'], 'also after a new start')
+        asked = new('breaks', 'end'); m = Mind(self.engine()); side.pressure = 4; runs(m, False); self.assertFalse(m.at['kept'], 'memory is short'); side.pressure = 1; m = Mind(self.engine()); runs(m, True); m = Mind(self.engine()); self.assertFalse(m.at['kept'], 'it gets another chance')
+        record = json.loads(pathlib.Path('system-engine.json').read_text()); record['doubts'][-1]['at'] -= 700; pathlib.Path('system-engine.json').write_text(json.dumps(record)); runs(m, True); self.assertTrue(Mind(self.engine()).at['kept'], 'it ended again after some minutes')
+        new('once', 'end', 1); m = Mind(self.engine()); runs(m, True, False); self.assertEqual(self.engine().kept.look()['manifest']['engine'], 'once', 'and now it is the one to go back to')
+
+    def test_one_that_does_not_work_and_has_no_other(self):
+        """It rests, and is tried again: after some minutes when it only ended, after a week or a repair when it gave no usable answer."""
+        Mind, new, runs, side = self.updates(); new('breaks', 'end', 2); self.e.close(); shutil.rmtree('engine-kept', ignore_errors=True); m = Mind(self.engine())
+        with contextlib.redirect_stderr(io.StringIO()): self.assertFalse(m.proven())
+        self.assertEqual((m.at['ok'], m.said), (True, [])); n = len(Small.made); self.assertFalse(m.proven()); self.assertEqual(len(Small.made), n, 'not before some minutes'); m.rest = 0; self.assertTrue(m.proven())
+        new('rubbish', 'form'); shutil.rmtree('engine-kept', ignore_errors=True); m = Mind(self.engine()); self.assertFalse(m.proven()); self.assertEqual((m.at['kind'], m.brain, m.said), ('fails', None, [True]), 'the person reads it once')
+        self.assertEqual(Mind(self.engine()).said, [True]); new('repaired', 'end', 0); self.assertTrue(Mind(self.engine()).proven(), 'other files begin anew')
     def test_a_pc_that_is_too_slow(self):
         """It is not asked again and again: each time that it was too slow again, twice as much time goes by."""
         self.patch(builtin, LONGEST=.6, LEAST=.1); self.slow['answer'] = 9; self.assertEqual(self.decide(20).kind, 'late'); self.assertEqual(self.e.slow, 1); n = len(Small.made); began = time.monotonic()
         self.assertEqual((self.decide(20).says, len(Small.made)), (builtin.SAYS['slow'], n)); self.assertLess(time.monotonic() - began, .4); self.assertEqual((self.e.view()['state'], self.e.view()['why']), ('waiting', builtin.SAYS['slow']))
         self.e.noted -= builtin.AGAIN + 1; self.assertFalse(self.e.timely(.6)); self.e.noted -= builtin.AGAIN; self.assertTrue(self.e.timely(.6)); self.assertEqual(self.decide(20).kind, 'late'); self.assertEqual(self.e.slow, 2)
         e = self.engine(); e.know('4b'); self.assertEqual(e.slow, 2, 'also after a new start')
+        self.e.noted -= 9e5; self.assertEqual(self.decide(.6).kind, 'late'); self.assertEqual(self.e.slow, 3, 'also when the one who asked gives exactly the longest time')
         self.e.noted -= 9e5; self.slow['answer'] = 0; self.assertEqual(self.decide(20)['do'], 'stop'); self.assertEqual(self.e.slow, 0)
 
     def test_the_person_goes_first(self):

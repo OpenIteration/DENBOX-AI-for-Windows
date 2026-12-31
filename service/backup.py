@@ -13,7 +13,7 @@ from places import Refused
 HISTORY, LIST = spare.FILE, 'manifest.json'
 FOLDERS = ('artifacts', 'drafts', 'cases', 'knowledge', 'skills')   # cases and skills come only with a backup of the Mac app; nothing here opens them yet
 ALONG = ('checkpoints', 'agent-journal', 'engine-journal')   # what was looked up for the chats, and the record of it. It is not in a backup: it belongs to a run on this PC
-ENGINE = ('experience', 'system-events.json', 'system-events.json.new', 'system-events.damaged.json', 'system-engine.json', 'specialist.json', 'specialist.new', 'specialist.research', 'specialist.outside', 'specialist.training', 'specialist.paid')   # what the built-in engine remembers, its switches and its records. As in the Mac app they are in no backup and go with the chats
+ENGINE = ('experience', 'system-events.json', 'system-events.json.new', 'system-events.copy.json', 'system-events.copy.json.new', 'system-events.damaged.json', 'system-engine.json', 'specialist.json', 'specialist.new', 'specialist.research', 'specialist.outside', 'specialist.training', 'specialist.paid')   # what the built-in engine remembers, its switches and its records. As in the Mac app they are in no backup and go with the chats
 TORN = re.compile(r'specialist\.json\.damaged-[\w-]+')
 SESSION = 'session.json'   # also in a backup of the Mac app: whether it was closed in order. Checked, but of no use here
 SIDE = ('-wal', '-shm', '-journal')

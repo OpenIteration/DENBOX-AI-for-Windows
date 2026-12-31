@@ -103,6 +103,27 @@ class Repairs(Case):
         turn = self.ask('one'); self.assertEqual(self.whole(turn), 'You said one. And more.'); v = t.engine_does('view')['ok']; self.assertEqual((v['engine']['state'], v['rules']), ('off', None)); t.end()
 
 
+class Temporary(Case):
+    def test_no_way_through_a_temporary_chat_leaves_words(self):
+        """After each way, and in the middle of it, the bytes of all files are read, as after a crash at that moment."""
+        t = self.start(); word = 'Zimtstern'; none = lambda why: self.assertEqual(self.holding(word), [], why); real = enginewin.page.Drawn.look
+        t.room = t.do(action='new', temp=True)[0]['current']; self.whole(self.ask(f'one {word}')); t.quiet(); none('an ordinary answer')
+        turn = self.ask(f'{word} broken'); t.until(lambda: turn in t.stood and not t.service.answers.job); t.quiet(); time.sleep(1.5); t.quiet(); none('it broke off')
+        self.assertNotIn('text_lost', t.care.desk.counts); self.assertTrue(all(r[2].count(f'You said {word} broken.') < 2 for r in t.rows if r[2]), t.rows); self.assertIn(f'You said {word} broken.', next(r[2] for r in t.rows if r[0] == turn))
+        turn = self.ask(f'endless {word}'); t.until(lambda: 'on 3 ' in t.service.answers.job.text); time.sleep(1.2); none('while it is written'); t.do(action='stop'); self.whole(turn); t.quiet(); none('stopped')
+        with unittest.mock.patch.object(enginewin.page.Drawn, 'look', lambda this, where: (setattr(this, 'late', 2), real(this, where))[1]):
+            t.draws = False; turn = self.ask(f'two {word}'); t.until(lambda: t.fired('not_shown')[1], 25); t.quiet(); none('drawn once more')
+        t.draws = True; self.assertIn(word, self.whole(turn))
+        for n in range(4): self.whole(self.ask(f'the same {word}'))
+        t.quiet(); none('asked again and again'); self.assertEqual(t.care.mind.asked(t.room) if t.care.mind else [], [])
+        t.care.onmain(lambda: t.service.engine.write(turn, (f'put back {word}', None, None))); t.until(lambda: any('put back' in (r[2] or '') for r in t.rows)); none('put back')
+        t.end(); none('closed'); t = self.start(); t.quiet(); none('after a new start'); t.end()
+
+    def test_what_the_service_wrote_itself_is_never_lost(self):
+        """answers.py keeps the whole text of an answer that broke off, also when it writes its sources in another form."""
+        t = self.start(); turn = self.ask('one broken'); t.until(lambda: len(self.saved()) == 2 and self.saved()[-1][1]); t.quiet(); self.assertEqual(t.care.lost, {}); self.assertNotIn('text_lost', t.care.desk.counts); t.end()
+
+
 class Pointing(Case):
     """What the engine decided is made up here. It does nothing by itself: a button, or a text with its source, and a press begins the repair."""
     def after(self, **decided):
@@ -120,7 +141,7 @@ class Pointing(Case):
 
     def test_a_repair_is_a_button_and_begins_with_a_press(self):
         t = self.after(state='ask', does=['free_engine', 'reload_page', 'erase']); v = t.says[-1]; self.assertEqual((v['options'], v['offer']), ([[0, 'Let go of the unused model']], True)); self.assertEqual(self.told[0]['offered'], ['free_engine'])
-        self.assertIsNotNone(t.service.answers.loaded.held, 'nothing happened by itself'); t.press(0); t.until(lambda: t.fired('errors')[1]); self.assertIsNone(t.service.answers.loaded.held); t.until(lambda: t.says[-1] != v); self.assertIn('I put right what was stuck', [s for s in t.says if s][-1]['text']); t.end()
+        self.assertIsNotNone(t.service.answers.loaded.held, 'nothing happened by itself'); t.press(0); t.until(lambda: t.fired('errors')[1]); self.assertIsNone(t.service.answers.loaded.held); t.until(lambda: t.says[-1] != v); self.assertIn('I let go of an AI model that nobody used', [s for s in t.says if s][-1]['text']); t.end()
 
     def test_a_text_is_shown_with_its_source_and_nothing_else_of_the_engine(self):
         t = self.after(state='evidence', refs=[dict(n=1, text='Without free space DENBOX cannot save chats.', **{'from': 'the help, “The disk is full”'})], say='My own words'); v = t.says[-1]
@@ -152,6 +173,18 @@ class Learning(Case):
         t = self.start(); turn = self.ask('Remember that my dog is called Zimtstern.', typed=True); self.whole(turn); t.until(lambda: any('learn' in p for p in t.steps)); view = t.engine_does('view')['ok']['memory']; self.assertEqual(len(view), 1); self.assertIn('Zimtstern', view[0]['text'])
         self.whole(self.ask('What is my dog called?')); self.assertIn('Zimtstern', base.told(StandIn.asked[-1]))
         room = t.room; t.do(action='new'); t.do(action='trash', ids=[room]); t.do(action='purge', ids=[room]); self.assertEqual(t.engine_does('view')['ok']['memory'], []); self.assertEqual([f for f in self.holding('Zimtstern') if f.startswith(('m', 'c', 'e'))], []); t.end()
+
+    def test_what_leaves_the_pc_with_and_without_the_parts_for_cloud_answers(self):
+        """The app that is given out has no cloud answers. A question to the web is possible there all the same, and what has to stay stays."""
+        t = self.start(); side, turn = t.service.engine, self.ask('one'); t.quiet(); t.engine_does('allow', what='research', on=True); event = dict(kind='app.error', origin='turn:%d' % turn, turn=turn, revision=0); missing = unittest.mock.patch.object(enginewin.cloud, 'shared', side_effect=enginewin.cloud.Trouble('not in this copy'))
+        def looks():
+            with unittest.mock.patch.object(side.learn.research, 'connected', lambda: True): return t.care.onmain(lambda: side.learn.looks(event))
+        def change(sql): t.care.onmain(lambda: (t.service.store.db.execute(sql), t.service.store.db.commit()))
+        for kept in (contextlib.nullcontext(), missing):
+            with kept:
+                self.assertTrue(looks())
+                for do, undo in (("update rooms set temp=1", "update rooms set temp=0"), ("update rooms set local='case'", "update rooms set local=''"), ("update turns set kind='import'", "update turns set kind=''"), ("update turns set known=0", "update turns set known=1")): change(do); self.assertFalse(looks(), do); change(undo)
+        t.end()
 
     def test_a_question_that_waited_is_looked_up_once_and_only_if_somebody_still_wants_it(self):
         """In flight mode nothing goes out. Afterwards only the words of the question do, and what comes back has its source, its time and an end. The web is made up."""

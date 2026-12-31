@@ -60,13 +60,13 @@ class Engine:
         self.waits, self.told, self.doing, self.shown, self.soon, self.slow = waits, told, 0, False, None, 0   # `slow`: how often in a row it was too slow
         self.app, self.kept, self.busy, self.leaving = pathlib.Path(app or guard.APP / FOLDER), enginefile.Kept(pathlib.Path(data) / KEPT, os.link), busy, leaving
         self.turn, self.lock, self.over = threading.Lock(), threading.RLock(), threading.Event()
-        self.model = self.held = self.level = self.checking = None; self.size = self.before = 0; self.used = 0.0; self.count = self.asking = 0; self.fresh, self.noted, self.mind = True, 0.0, None; self.away = self.old = self.settled = False; self.last = {}   # `asking`: the number of the answer that is being written, 0 for none; `old`: the files are the ones from before; `settled`: there is nothing left to check; `mind`: the last Brain, which reads the files in full before it asks
+        self.model = self.held = self.level = self.checking = None; self.size = self.before = 0; self.used = 0.0; self.count = self.asking = 0; self.fresh, self.noted, self.mind = True, 0.0, None; self.away = self.old = self.settled = False; self.unfit, self.falls, self.last = None, 0, {}   # `asking`: the number of the answer that is being written, 0 for none; `old`: the files are the ones from before; `settled`: there is nothing left to check; `mind`: the last Brain, which reads the files in full before it asks
 
     # ---- its files
 
     def found(self):
         """What enginefile.look() says about the files to use, and `kept`: whether they are the ones from before the last update."""
-        had = self.notes().get(stamp(self.app))
+        mark = stamp(self.app); had = 'fails' if self.unfit == mark else self.notes().get(mark)
         if had not in (None, 'ok', 'part'):
             old = self.kept.use(self.kept.folder / 'none', engine.VERSION)
             return old if old['ok'] else dict(ok=False, kind=had, say=enginefile.SAYS.get(had, SAYS['broken']), kept=False)
@@ -170,9 +170,11 @@ class Engine:
         except engine.Stopped: self.took(level, 'load', began, False); self.drop(); raise Cannot(*self.gone()) from None
         except (engine.EngineError, places.Refused, OSError) as e:
             self.drop(); short = 'not enough free memory' in str(e)
-            if not short and not old and str(e) not in (guard.NOT_MADE, guard.NOT_OPENED, engine.NO_ENGINE, engine.MISSING): self.settle(False)   # those say nothing about the model
+            if not short and not old and str(e) not in (guard.NOT_MADE, guard.NOT_OPENED, engine.NO_ENGINE, engine.MISSING):   # those say nothing about the model
+                self.falls += 1   # an engine that ended once by itself is no bad one: a virus scanner can do that
+                if self.falls > 1 and not self.mind: self.settle(False)   # with a Brain, enginewin.py says when it is enough
             raise Cannot('memory' if short else 'broken') from None
-        self.used = time.monotonic()
+        self.used, self.falls = time.monotonic(), 0
         threading.Thread(target=self.watch, args=(self.model,), daemon=True).start()
 
     def ask(self, messages, limit=ANSWER, schema=None, stopped=lambda: False):
@@ -194,7 +196,7 @@ class Engine:
                 if self.model and not self.model.alive(): self.drop()
             if last is None: raise Cannot('broken')
             self.took(self.level, 'first' if self.fresh else 'answer', began); self.fresh = False
-        if not self.old: self.settle(True)
+        if not self.old and not self.mind: self.settle(True)   # with a Brain only a decision in its form says that it works
         return Answer(''.join(said), last.cut, last.tokens, round(last.speed, 1), last.prompt)
 
     def stop(self, number=None):
@@ -350,6 +352,14 @@ class Engine:
         """The Brain has read these files in full, and they are not what the manifest says. From now on the ones from before are used, if there are any."""
         self.note(stamp(self.app), 'changed')
 
+    def other(self):
+        """Whether there is another version to go back to."""
+        old = self.kept.look(); return old['ok'] and not same(old['manifest'], enginefile.look(self.app).get('manifest'))
+
+    def fails(self):
+        """The files are whole, and nothing usable comes of them. The ones from before the update are used until the app ends. enginewin.py remembers it, and says it again after the next start."""
+        self.unfit = stamp(self.app); self.end()
+
     def brain(self, folder='.', **more):
         """A Brain of brain.py with this engine: it yields, the person goes first, its times are those of this PC, and it is asked only if the answer can come in time. After an update that went
         wrong a new one is needed (found())."""
@@ -358,12 +368,13 @@ class Engine:
             def decide(self, request, deadline, stop=None, level='4b'):
                 no = lambda kind, why, **took: B['Refusal'](kind, why, **dict(dict(level=level, tokens=0, seconds=0.0, tries=0), **took))
                 if e.waits(): return no('busy', SAYS['waits'])
-                most = e.limit(level); until = min(deadline, self.clock() + most)
+                most, begun = e.limit(level), self.clock(); until = min(deadline, begun + most)
                 if not e.timely(until - self.clock(), level): return no('late', SAYS['slow'])
                 stop = stop or threading.Event()
                 with e.working(): d = super().decide(request, until, Either(stop, e.waits), level)
                 if not d and d.kind == 'stopped' and not stop.is_set() and not e.over.is_set(): return no('busy', SAYS['waits'], **d.took)   # the person did not press Stop, but asked for something
-                if not d and d.kind == 'late' and self.checked(level) is not None and most >= LONGEST and until < deadline: e.slow += 1; e.remember()   # not while the files are still read in full, which happens once
+                if not d and d.kind == 'late' and self.checked(level) is not None and most >= LONGEST and until - begun > .9 * LONGEST: e.slow += 1; e.remember()   # it had all the time there is. Not while the files are still read in full, which happens once
+                if d and not e.old: e.settle(True)
                 return d
             def solve(self, *a, **k):
                 real['SECONDS'] = round(e.patience())

@@ -82,6 +82,30 @@ def stem(w): return re.sub(r'(ings?|ed|es|s|e)$', '', w) if len(w) > 4 and w.isa
 def words(s): return re.findall(r'[^\W_]+', bare(re.sub(r'(?<=[a-z0-9])(?=[A-Z])', ' ', s)))
 
 
+# What a program writes when something fails, as one of a few plain causes in the words of the help. By the names and numbers of macOS, Linux and Windows and the sentences that belong to them; the first that fits counts.
+_N = lambda *n: r'(?:errno|os error|error code)\W{0,3}(?:%s)\b' % '|'.join(map(str, n))
+_W = lambda *n: r'(?:win(?:dows )?error|winerror)\W{0,3}(?:%s)\b' % '|'.join(map(str, n))
+CAUSES = [(re.compile(p, re.I), said) for p, said in (
+    (r'\bENOSPC\b|\bEDQUOT\b|no space left|not enough (?:free )?(?:disk )?space|disk (?:is )?full|disk quota|quota exceeded|SQLITE_FULL|' + _N(28, 69, 122) + '|' + _W(39, 112), 'the disk is full, no free space'),
+    (r'\bENOMEM\b|memory ?error|out ?of ?memory|cannot allocate memory|bad_alloc|(?:failed|unable|attempting) to allocate|insufficient memory|not enough (?:free )?memory|\bOOM\b|jetsam|' + _N(12) + '|' + _W(8, 14, 1455), 'out of memory, the model does not fit into the memory, too large, choose a smaller model'),
+    (r'database (?:disk image )?is malformed|not a database|SQLITE_(?:CORRUPT|NOTADB)|database (?:is |file is )?corrupt', 'the file with my chats is damaged, history database damaged'),
+    (r'\bE(?:ADDRINUSE)\b|address already in use|port \d* ?is (?:already )?(?:in use|used|taken)|only one usage of each socket|' + _N(48, 98) + '|' + _W(10048), 'local api server port, let other programs ask the models here'),
+    (r'\b(?:EROFS|EACCES|EPERM|SQLITE_(?:READONLY|CANTOPEN|PERM)\w*)\b|read-?only (?:file ?system|database)|permission ?(?:error|denied)|operation not permitted|access is denied|unable to open database|' + _N(1, 13, 30) + '|' + _W(5, 19), 'cannot write its data, data folder, write permission denied, read only'),
+    (r'safetensor|gguf.{0,40}(?:magic|header|corrupt|truncat)|invalid magic|header ?too ?(?:large|small)|(?:incomplete|corrupt|damaged) (?:model|weights?|metadata)|(?:checksum|hash|sha-?256|size) mismatch|tensor .{0,60}(?:not within|out of) (?:the )?(?:file )?bounds', 'files of the model are missing or damaged, wrong size, checksum'),
+    (r'(?:unknown|unsupported) (?:model )?architecture|model[ _]type .{0,40}(?:not supported|unknown)|unsupported model|(?:unknown|unsupported) quant', 'a model did not pass its test, incompatible, unsupported, load, not ready'),
+    (r'\bECONNREFUSED\b|connection ?refused|actively refused|cannot connect to (?:the )?host|' + _N(61, 111) + '|' + _W(10061), 'the other program does not answer, Ollama or LM Studio, silent, not started'),
+    (r'\b(?:ENETDOWN|ENETUNREACH|EHOSTUNREACH|EHOSTDOWN|ENOTCONN|ECONNRESET|ECONNABORTED|ENOTFOUND|EAI_\w+|gaierror|getaddrinfo)\b|nodename nor servname|name or service not known|name resolution|no such host|(?:could not|cannot|unable to) resolve|(?:network|host) is (?:down|unreachable)|no route to host|not connected to the internet|connection (?:reset|aborted|was lost)|remote end closed|certificate (?:verif|has expired|is not (?:valid|trusted)|un)\w*|\bSSL ?\w*(?:Error|_ERROR\w*)|\bTLS (?:handshake|alert)|NSURLError\w*|\bcode\W{0,3}-(?:100[13459]|120\d)\b|' + _N(50, 51, 54, 64, 65, 101, 104, 113) + '|' + _W(10050, 10051, 10053, 10054, 10064, 10065, 11001), 'no internet, offline, network connection, a download stopped'),
+    (r'(?:http|status|error)\D{0,14}40[13]\b|\bunauthori[sz]ed\b|\bforbidden:|invalid (?:api )?(?:token|key)|gated repo', 'hugging face token, account, key, cloud'),
+    (r'\bSIG(?:SEGV|ABRT|BUS|ILL|KILL|TRAP)\b|segmentation fault|bus error|abort trap|killed: ?9|exit(?:ed)? (?:with )?(?:code|status) -(?:4|5|6|9|10|11)\b', 'the AI engine keeps stopping, engine stopped, worker'))]
+_SIGNS = re.compile(r'traceback \(most recent call last\)|\b[\w.]*(?:error|exception)\b:?|\b(?:errno|os error|error code)\W{0,3}-?\d+\]?|0x[0-9a-f]+|\bcode\s*=?\s*-?\d+', re.I)
+
+
+def cause(text):
+    """(the plain cause of a technical message or '', the text without names of errors and numbers, which lead nowhere). A sentence in which nothing technical stands comes back as it is."""
+    s = re.sub(r'(?<=[a-z0-9])(?=[A-Z][a-z])', ' ', str(text)); said = next((c for p, c in CAUSES if p.search(str(text)) or p.search(s)), '')
+    return said, _SIGNS.sub(' ', str(text)) if said or re.search(r'\w(?:Error|Exception)\b|\[Errno|Traceback|0x[0-9a-fA-F]{4}', str(text)) else str(text)
+
+
 class Book:
     """What the app can do. version: that of the app that runs; a book of another version is not used. fault: why nothing is in it, or ''."""
     def __init__(self, path=None, version=None):
@@ -161,9 +185,9 @@ class Book:
     def find(self, goal='', event=None, now={}, limit=FEW, kinds=GIVEN, near=None):
         """What fits best, best first: [dict(id, kind, name, about, why)]. near: {id: closeness} of the sentence model (Meaning.near), if there is one."""
         if not self.lines: return []
-        event = event if isinstance(event, dict) else {}; terms, kind = {}, str(event.get('kind') or '')[:WORD]; score, hits = collections.Counter(), collections.defaultdict(list)
+        event = event if isinstance(event, dict) else {}; why, goal = cause(str(goal)[:GOAL]); terms, kind = {}, str(event.get('kind') or '')[:WORD]; score, hits = collections.Counter(), collections.defaultdict(list)
         said = ' '.join(['%s %s' % (k, v if isinstance(v, str) else '') for k, v in (event.get('seen') or {}).items() if v not in (None, False)][:20]) if isinstance(event.get('seen'), dict) else ''
-        for text, weight in ((' '.join(self.events.get(kind, ())), .4), (said[:600], .4), (str(goal)[:GOAL], 1), (kind.replace('.', ' ').replace('_', ' '), .7 if str(goal).strip() else 1.6)):
+        for text, weight in ((' '.join(self.events.get(kind, ())), .4), (said[:600], .4), (why, 1), (goal, .3 if why else 1), (kind.replace('.', ' ').replace('_', ' '), .3 if why else .7 if goal.strip() else 1.6)):
             for w, k in self._terms(text).items(): terms[w] = max(terms.get(w, 0), k * weight)
         n = len(self.long)
         for w, k in terms.items():
@@ -229,6 +253,9 @@ def may(r, only=None):
     checks, tools = r.get('checks'), r.get('tools') or []; only = [k for k in KINDS if k not in ('request_research', 'request_deep')] if only is None else only
     there = dict(observe=any(map(looks, tools)), request_context=r.get('context'), return_evidence=r.get('observations') or r.get('quoted'), propose_tool=checks and not all(map(looks, tools)), run_workflow=r.get('workflows'), verify=checks, recover=r.get('repairs'), wait=checks, complete=checks)
     return [k for k in KINDS if k in only and there.get(k, True)]
+
+
+_OPEN = re.compile(r'\bunknown\b|\bnot known\b|\bnobody knows\b', re.I)   # an outcome of brain.py that was not seen to its end
 
 
 class Context:
@@ -341,6 +368,7 @@ class Context:
         def halves(k, f):
             while (x := max(r[k], key=lambda x: len(x[f]) if isinstance(x[f], str) else 0, default=None)) and isinstance(x[f], str) and len(x[f]) > 200:
                 s = x[f].removesuffix(' … (cut)'); x[f] = s[:max(100, len(s) // 2)].rstrip() + ' … (cut)'; out(k, 'cut'); yield s[len(x[f]) - 8:]
-        yield from last('context'); yield from first('tried')
-        yield from halves('quoted', 'text'); yield from first('quoted'); yield from halves('observations', 'value'); yield from first('observations', 2)
+        def early():   # what was tried guards against doing it twice: the newest one and all whose end nobody knows stay
+            while old := [x for x in r['tried'][:-1] if not _OPEN.search(x['outcome'])]: r['tried'].remove(old[0]); out('tried', 'no room'); yield written({f: old[0].get(f) for f in FIELDS['tried']})
+        yield from last('context'); yield from halves('quoted', 'text'); yield from early(); yield from first('quoted'); yield from halves('observations', 'value'); yield from first('observations', 2)
         yield from last('checks', 1); yield from last('workflows'); yield from last('repairs'); yield from last('tools'); yield from first('observations'); yield from last('checks')

@@ -118,16 +118,24 @@ Step 'the texts and the rules' {
 }
 Step 'the host, with stand-ins' { & "$root\out\checks\Checks.exe" --installer "$root\out\app"; Is (!$LASTEXITCODE) 'the uninstaller is no open app, and missing files are named' "exit code $LASTEXITCODE" }
 Step 'the files to give out' {
-  Get-Content "$dist\SHA256SUMS.txt" | ForEach-Object { $hash, $file = $_ -split '  ', 2; Is ((Get-FileHash "$dist\$file" -Algorithm SHA256).Hash -eq $hash) "the hash of $file" $hash }
+  Get-Content "$dist\SHA256SUMS.txt" | ForEach-Object { $hash, $file = $_ -split '  ', 2; if ($file -like '*.zip' -and (Test-Path "$dist\$file.001")) { return }; Is ((Get-FileHash "$dist\$file" -Algorithm SHA256).Hash -eq $hash) "the hash of $file" $hash }
   Get-ChildItem $dist | ForEach-Object { Is ($_.Length -lt 2147483648) "$($_.Name) is smaller than 2 GiB" "$($_.Length) bytes" }
   # The lines of READ ME, as a person copies them. Only the folder differs, and in a private test the names.
-  $sliced = Test-Path "$dist\*.zip.001"   # then the ZIP is there in pieces, and READ ME speaks of it whole
+  $sliced = Test-Path "$dist\*.zip.001"   # then the ZIP is there in pieces, and READ ME speaks of it whole: the next part
   $lines = @([regex]::Matches((Get-Content "$PSScriptRoot\READ ME.txt" -Raw), 'Get-FileHash ".*?"').Value)
   $found = $lines | ForEach-Object { $line = $_.Replace('$HOME\Downloads', $dist); if (Get-Item "$dist\*Extended*") { $line = $line.Replace('-Windows', '-Extended-Windows') }; if ($sliced -and $line -match '\.zip') { return }; if (Get-Item "$dist\*PRIVATE-TEST*") { $line = $line.Replace('-x64', '-x64-PRIVATE-TEST') }; (Invoke-Expression $line).Hash }
   Is ($lines.Count -eq 2 -and @($found | Where-Object { $_ -and (Get-Content "$dist\SHA256SUMS.txt" -Raw) -match $_ }).Count -eq $(if ($sliced) { 1 } else { 2 })) 'the lines of READ ME give the hashes of the list' ($found -join ', ')
 }
 Copy-Item $dist\* $place
-if (Test-Path "$packed.001") { $cut = (Get-ChildItem "$packed.0*" | Sort-Object Name | ForEach-Object { "`"$($_.FullName)`"" }) -join '+'; cmd /c "copy /b $cut `"$packed`"" | Out-Null; if ($LASTEXITCODE) { throw 'The pieces of the ZIP could not be joined' }; Remove-Item "$packed.0*" }
+if (Test-Path "$packed.001") {
+  Step 'the ZIP from its pieces' {
+    $line = [regex]::Match((Get-Content "$PSScriptRoot\READ ME.txt" -Raw), 'cd "\$HOME\\Downloads"; cmd /c "copy /b .*?"').Value.Replace('$HOME\Downloads', $place)
+    if (Get-Item "$dist\*Extended*") { $line = $line.Replace('-Windows', '-Extended-Windows') }; if (Get-Item "$dist\*PRIVATE-TEST*") { $line = $line.Replace('-x64', '-x64-PRIVATE-TEST') }
+    Push-Location; try { Invoke-Expression $line | Out-Null } finally { Pop-Location }
+    $hash = (Get-FileHash $packed -Algorithm SHA256).Hash; Is ((Get-Content "$dist\SHA256SUMS.txt" -Raw) -match "$hash  $([regex]::Escape((Split-Path $packed -Leaf)))") 'the line of READ ME joins them, and the hash of the whole one is on the list' $hash
+  }
+  Remove-Item "$packed.0*"
+}
 New-Item "$place\logs" -ItemType Directory | Out-Null
 Step 'two installers for this check' {
   # An older version: the same app with two files that the new one does not have, one other file that differs, and an own number.
@@ -239,6 +247,33 @@ Step 'the built-in engine: a repair, an update with the same model, and one that
   Is (((& $py -X utf8 -B "$root\tools\package.py" verify $app) -join '; ').StartsWith('changed: builtin/')) 'it is damaged now'
   Install $setup 'the same version repairs it'
   Compare-List $app 'after the repair'
+}
+Step 'the app is opened again while the installer looks at the model' {
+  Need-App
+  if ((Get-Item "$app\builtin\*.gguf" | Measure-Object Length -Sum).Sum -lt 1GB) { Write-Host '  NOT TRIED: the model is so small that there is no time for it'; return }
+  $said = { @((Get-Content "$data\host.log" -ErrorAction SilentlyContinue) -match 'closed by the installer').Count }
+  $before = Starts; $null = Start-AsThem "$app\DENBOX AI.exe"; Wait-Open $before 'the app before the update'; $count = & $said
+  $setting = Start-AsThem $setup '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
+  Is (Wait-For { (& $said) -gt $count -and !@(Get-Process -Name 'DENBOX AI' -ErrorAction SilentlyContinue) } 120) 'the installer closes it' (& $said)
+  $before = Starts; $null = Start-AsThem "$app\DENBOX AI.exe"; Is (Wait-For { (Starts) -gt $before } 60) 'it is open again' "the installer still runs: $(!$setting.HasExited)"
+  Is $setting.WaitForExit(600000) 'the installer comes to its end' ''; Is ($setting.ExitCode -eq 0) 'without a fault' $setting.ExitCode
+  Is ((& $said) -eq $count + 2) 'it closed the app a second time, before the old program went' "$count, then $(& $said)"
+  Compare-List $app 'the app after it'
+}
+Step 'an installer without all of its pieces' {
+  $bins = @(Get-Item "$place\*-Setup-*.bin" | Sort-Object { [int]($_.BaseName -replace '.*-', '') })
+  if (!$bins) { Write-Host '  NOT TRIED: this installer is one file'; return }
+  Need-App
+  foreach ($how in 'missing', 'cut off') {
+    $few = "$place\few-$($how.Replace(' ', '-'))"; New-Item $few -ItemType Directory | Out-Null; Copy-Item $setup $few
+    $bins[0..($bins.Count - 2)] | ForEach-Object { New-Item "$few\$($_.Name)" -ItemType HardLink -Value $_.FullName | Out-Null }
+    if ($how -eq 'cut off') { $from = [IO.File]::OpenRead($bins[-1].FullName); $to = [IO.File]::Create("$few\$($bins[-1].Name)"); $part = [byte[]]::new(50000000); $n = $from.Read($part, 0, $part.Length); $to.Write($part, 0, $n); $from.Close(); $to.Close() }
+    $null = Invoke-AsThem "$few\$(Split-Path $setup -Leaf)" "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=`"$place\logs\piece-$($how.Replace(' ', '-')).txt`"" 5
+    Is ($theirs.ExitCode -ne 0) "a piece that is ${how}: it stops" $theirs.ExitCode
+    Is ((Get-Content "$place\logs\piece-$($how.Replace(' ', '-')).txt" -Raw) -match 'Nothing was changed') 'and says so' ''
+    Compare-List $app 'the app that is there'
+    Remove-Item $few -Recurse -Force
+  }
 }
 Step 'uninstalling by hand, with the usual answers' {
   Need-App; Need-Chats; $had = Draft

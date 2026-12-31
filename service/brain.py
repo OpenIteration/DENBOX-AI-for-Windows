@@ -31,8 +31,11 @@ class Decision(dict):
     took = {}; request = None
 
 
+RESTS = 'The built-in engine ended by itself several times, so it stays off for some minutes.'
+
+
 class Refusal:
-    """No decision. kind: not_here, busy, memory, broken, format, stopped or late. says: words for a person."""
+    """No decision. kind: not_here, busy, memory, broken, format, stopped or late. says: words for a person. took['unread']: nothing was learned about the engine, because its file could not be read or no program could be started now."""
     SAYS = dict(not_here='The built-in engine is not in this copy of DENBOX AI.', busy='The built-in engine is busy with something else.', memory='There is not enough free memory for the built-in engine now.', broken='The built-in engine does not work now.',
                 format='The built-in engine gave no usable decision.', stopped='Stopped.', late='The built-in engine was not ready in time.')
     def __init__(self, kind, says='', **took): self.kind, self.says, self.took = kind, says or self.SAYS[kind], took
@@ -153,7 +156,8 @@ def less(request):
     The goal, the limits of the person, the event, the tools and the checks always stay."""
     r = dict(request)
     if r.get('context'): r['context'] = r['context'][:-1]; return r
-    if len(r.get('tried') or []) > 2: r['tried'] = r['tried'][1:]; return r
+    old = next((i for i, x in enumerate((r.get('tried') or [])[:-2]) if 'unknown' not in str(x.get('outcome'))), None)   # whose end nobody knows stays: it must not be done twice
+    if old is not None: r['tried'] = r['tried'][:old] + r['tried'][old + 1:]; return r
     for k, f in (('quoted', 'text'), ('observations', 'value')):
         size = lambda x: len(x[f] if isinstance(x.get(f), str) else json.dumps(x.get(f), ensure_ascii=False))
         if r.get(k) and size(x := max(r[k], key=size)) > 200: text = x[f] if isinstance(x[f], str) else json.dumps(x[f], ensure_ascii=False); r[k] = [dict(y, **{f: text[:len(text) // 2].rstrip() + ' … (cut)'}) if y is x else y for y in r[k]]; return r
@@ -237,7 +241,7 @@ class Brain:
                         template=t.get('sha256') if isinstance(t, dict) else t, context=min(WINDOW, m['context']) if type(m.get('context')) is int else WINDOW, quant=str(m.get('quantization') or m.get('quant') or ''))
         known = {x['level']: r for x in (m.get('models') if isinstance(m, dict) and isinstance(m.get('models'), list) else []) if isinstance(x, dict) and x.get('level') in LEVELS and (r := row(x))}
         if '4b' in known:
-            old = self.record(); new = dict(known['4b'], previous=old.get('previous'), checked=old.get('checked') if isinstance(old.get('checked'), dict) else {}, bad=old['bad'][-8:] if isinstance(old.get('bad'), list) else [], **({'strong': known['8b']} if '8b' in known else {}), **({'worked': old['worked']} if old.get('worked') == known['4b']['sha256'] else {})); same = ('engine', 'sha256', 'adapter')
+            old = self.record(); new = dict(known['4b'], previous=old.get('previous'), checked=old.get('checked') if isinstance(old.get('checked'), dict) else {}, bad=old['bad'][-8:] if isinstance(old.get('bad'), list) else [], **({'strong': known['8b']} if '8b' in known else {}), **{k: old[k] for k in ('worked', 'fails', 'doubts') if old.get(k)}); same = ('engine', 'sha256', 'adapter')
             if old.get('sha256') and any(old.get(k) != new[k] for k in same): new['previous'] = {k: old.get(k) for k in ('engine', 'sha256', 'bytes', 'revision', 'adapter', 'template', 'context', 'quant')}
             if new != old: self._write(new)
         return known
@@ -280,8 +284,9 @@ class Brain:
             if stop.is_set(): raise _No(Refusal('stopped'))
             if self.clock() >= until: raise _No(Refusal('late'))
             if level not in self.checking:
-                if tried: raise _No(Refusal('broken', 'A file of the built-in engine cannot be read.'))
-                tried = True; self._check(level); continue
+                if self.checked(level) is not None: break   # the reading ended well between the two questions
+                if tried: raise _No(Refusal('broken', 'A file of the built-in engine cannot be read.', unread=True))
+                tried = self._check(level); continue
             time.sleep(.01)
         if (why := self.here(level)) is not None: raise _No(why)
 
@@ -290,11 +295,11 @@ class Brain:
         self._check(level, stop, then)
 
     def _check(self, level, stop=None, then=None):
-        """The files are read in full in a thread of their own and compared with the manifest. What was found is written down, for the next start too."""
+        """The files are read in full in a thread of their own and compared with the manifest. What was found is written down, for the next start too. False if somebody else reads them now, who may be stopped."""
         try: mark = self._mark(level)
-        except OSError: return
+        except OSError: return True
         with self.guard:
-            if level in self.checking: return
+            if level in self.checking: return False
             self.checking.add(level)
         def go():
             try:
@@ -315,11 +320,11 @@ class Brain:
             finally:
                 self.checking.discard(level)
                 if then: then()
-        threading.Thread(target=go, daemon=True).start()
+        threading.Thread(target=go, daemon=True).start(); return True
 
     def state(self):
         """For Preferences and the page. No path and nothing of a request."""
-        why = self.here(); r = self.known.get('4b') or {}; strong = self.here('8b')
+        why = self.here(); why = Refusal('broken', RESTS) if why is None and self.rests() else why; r = self.known.get('4b') or {}; strong = self.here('8b')
         return dict(state=why.kind if why is not None else 'working' if self.one.locked() else 'loaded' if self.p else 'resting', says=why.says if why is not None else '', engine=r.get('engine'), quant=r.get('quant'), bytes=r.get('bytes'), adapter=bool(r.get('adapter')), level=self.level,
                     checking=bool(self.checking), checked='4b' in (self.record().get('checked') or {}), stronger=strong is None, needs_gb=self.need() if r else None, last=dict(self.last))
 
@@ -353,19 +358,21 @@ class Brain:
         if self.over.is_set(): return Refusal('stopped')
         self.falls.append(self.clock()); return Refusal('broken', 'The built-in engine ended by itself. It starts again when it is needed.')
 
+    def rests(self): return len(self.falls) == FALLS and self.clock() - self.falls[0] < 600
+
     def _open(self, level, until, stop):
         """The process with this engine, loaded. Never two at a time."""
         why = self.here(level)
         if why is not None: raise _No(why)
         with self.guard: p = self.p if self.level == level else None
         if p: return p, 0.0
-        if len(self.falls) == FALLS and self.clock() - self.falls[0] < 600: raise _No(Refusal('broken', 'The built-in engine ended by itself several times, so it stays off for some minutes.'))
+        if self.rests(): raise _No(Refusal('broken', RESTS, unread=True))
         self._drop()
         ok, why, *size = self.pace(level, self.need(level))
         if not ok: raise _No(Refusal('memory', why))
         self._whole(level, until, stop); began = self.clock(); r = self.known[level]; self.room = min([r['context'], *size]) if size and size[0] else r['context']
         try: p = self.start()
-        except OSError: raise _No(Refusal('broken'))
+        except OSError: raise _No(Refusal('broken', unread=True))   # macOS starts no program at this moment
         with self.guard: self.p, self.level = p, level
         if self.away: self._drop(); raise _No(self._gone())   # told to go while it was starting
         try:
@@ -405,7 +412,7 @@ class Brain:
                     d = Decision(read(v['said'], request)); d.took = dict(took, seconds=round(self.clock() - began, 3), tries=tries); d.request = request; return d
                 except Bad as e: talk = talk[:2] + [dict(role='assistant', content=v['said'].encode('utf-8', 'replace').decode()[:600]), dict(role='user', content='That cannot be used: %s Send it once more in the right form, with numbers of this request.' % e)]
             return Refusal('format', **took, tries=tries)
-        except _No as e: e.args[0].took = dict(took, seconds=round(self.clock() - began, 3), tries=tries); return e.args[0]
+        except _No as e: e.args[0].took = dict(e.args[0].took, **took, seconds=round(self.clock() - began, 3), tries=tries); return e.args[0]
         finally: self.used = self.clock(); self.one.release()
 
     def _ask(self, p, talk, form, until, stop):

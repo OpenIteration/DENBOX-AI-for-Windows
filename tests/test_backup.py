@@ -54,8 +54,8 @@ def digest(path): return hashlib.sha256(pathlib.Path(path).read_bytes()).hexdige
 
 
 def files(folder='.', but=()):
-    """Without system-events.json, in which the built-in engine counts its starts: it changes with every start and holds nothing of the person."""
-    return {p.relative_to(folder).as_posix(): digest(p) for p in sorted(pathlib.Path(folder).rglob('*')) if p.is_file() and not p.name.startswith(but or '\0') and p.name != 'system-events.json'}
+    """Without system-events.json and its copy, in which the built-in engine counts its starts: it changes with every start and holds nothing of the person."""
+    return {p.relative_to(folder).as_posix(): digest(p) for p in sorted(pathlib.Path(folder).rglob('*')) if p.is_file() and not p.name.startswith(but or '\0') and p.name not in ('system-events.json', 'system-events.copy.json')}
 
 
 def content(name='history.db'):

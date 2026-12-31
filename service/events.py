@@ -11,13 +11,15 @@ say() never raises and never waits for the disk. It may be called from any threa
 import collections, contextlib, copy, hashlib, itertools, json, math, os, pathlib, re, threading
 
 HERE = pathlib.Path(__file__).resolve().parent
-FILE, ASIDE, VERSION = 'system-events.json', 'system-events.damaged.json', 1
+FILE, COPY, ASIDE, VERSION = 'system-events.json', 'system-events.copy.json', 'system-events.damaged.json', 1
 HOPS, SLOTS = 3, 4                     # how far an event may be from the first one of its line, and jobs at the same time
 DOUBLE, GATHER = 60, 60                # seconds in which the same event is one, and in which a rule speaks once
+SAVE, PAUSE, PATIENCE = (5, 600), 300, 4            # seconds between two tries to write the record: the first pause, the longest one; the longest pause to which that between two tries of a rule grows; and after how many tries the person hears of it
 RATE, HOURLY = 5, 60                   # starts of one rule in a minute, of all rules in an hour
 WAITING, KNOWN, OPEN = 1000, 2000, 200 # as many wait, are remembered, and may be open outside
 LIFE, DAY = 600, 86400
 LOOKS = ('outcome.open', 'action.unknown')   # a step of which nobody knows whether it was done: looked at also after Stop
+WEIGHT = dict(mended=0, told=1, failed=2, asks=3, unknown=4)   # of what a rule has to say after its minute, the heaviest is said and the others are counted
 ORIGIN = re.compile(r'[a-z][a-z_]{0,23}(?::(?:\d{1,15}(?:-\d{1,9})?|[0-9a-f]{12}|[a-z_]{1,20}))?')
 KIND, NAME = re.compile(r'[a-z]+(?:\.[a-z_]+)+'), re.compile(r'[a-z][a-z_]*')
 OPS = ('is', 'not', 'in', 'over', 'under', 'at_least', 'at_most')
@@ -25,6 +27,8 @@ OUTCOMES = ('mended', 'not_needed', 'told', 'asked', 'later', 'failed', 'not_off
 GROUPS = dict(A='Answers', B='Harder steps', C='Tasks and tools', D='What you correct', E='The internet', F='The whole app')
 EFFECTS = ('none', 'local', 'outside')
 NEED = ('id', 'group', 'title', 'on', 'when', 'never_when', 'reads', 'may', 'proof', 'most', 'wait', 'then', 'shown', 'wants_model', 'effect')
+NOT_NOW = 'That could not be done at this moment, and nothing was changed. Try it again when no answer is being written.'
+REPAIR = 'repair'                       # {repair} in a sentence: what the repair did, in the words of `did` in triggers.json
 MORE = dict(settle=0, unless=(), many=None, life=LIFE, seconds=60, anew=DAY, yields=False, asks_model=False, wakes=())
 
 
@@ -51,6 +55,12 @@ def loops(text):
 def wants_repeats(question):
     """Whether the person asked for something in which words come again. In doubt yes: then nobody cuts it."""
     return bool(re.search(r'\b(?:repeat\w*|again and again|over and over|times|twice|copies|lines|rows|song|lyrics|chorus|poem|refrain|mantra|chant|pattern|filler|placeholder|lorem|wiederhol\w*|mal|lied\w*|gedicht\w*|zeilen|r[ée]p[èée]t\w*|fois|chanson|po[èe]me|repet\w*|repit\w*|veces|canci[óo]n|poema)\b|\d+\s*(?:x|×|mal|times)\b', question, re.I))
+
+
+def starts_over(old, new):
+    """Whether a text that was to go on from `old` tells it from the beginning again: its first eight words stand together near the beginning of `new`. False if there are too few words to tell."""
+    words = lambda t: re.findall(r'\w+', t.casefold()); a, b = words(old)[:8], words(new)[:30]
+    return len(a) == 8 and any(b[n:n + 8] == a for n in range(len(b) - 7))
 
 
 def oddity(text):
@@ -139,16 +149,17 @@ def check(rule, kinds, words):
         if isinstance(r[k], bool) or not isinstance(r[k], (int, float)) or not low <= r[k] <= high: raise ValueError('%s: %s' % (who, k))
     if r['anew'] <= r['wait'] + r['seconds']: raise ValueError('%s: its tries would be forgotten between two of them' % who)
     if r['many'] is not None and (set(r['many']) != {'count', 'seconds', 'by'} or r['many']['by'] not in ('origin', 'room', 'kind') or not 2 <= r['many']['count'] <= 50 or not 1 <= r['many']['seconds'] <= 90 * DAY): raise ValueError('%s: many' % who)
-    if set(r['then']) - {'say', 'offer'} or not isinstance(r['then'].get('say'), str): raise ValueError('%s: then' % who)
+    if set(r['then']) - {'say', 'offer', 'untried'} or not all(isinstance(r['then'].get(k, ''), str) for k in ('say', 'untried')) or 'say' not in r['then']: raise ValueError('%s: then' % who)
     offer = r['then'].setdefault('offer', [])
     if len(offer) == 1 or len(offer) > 4 or any(len(o) != 2 or not o[0] or o[1] and o[1] not in words['may'] for o in offer): raise ValueError('%s: 0 or 2 to 4 choices' % who)
     if 'ask' in r['may'] and not offer: raise ValueError('%s: it asks and offers nothing' % who)
     if r['may'][0] in ('tell', 'ask') and (not (r['shown'] or r['then']['say']) or r['effect'] != ('none' if set(r['may']) <= {'tell', 'ask'} or not r['wants_model'] else 'local')): raise ValueError('%s: it only speaks, so it needs a sentence and no effect' % who)   # what else stands there is for the engine to choose from
     if not isinstance(r['wants_model'], bool) or not isinstance(r['yields'], bool) or not isinstance(r['asks_model'], bool): raise ValueError('%s: yes or no' % who)
-    for t in (r['title'], r['shown'], r['then']['say']):
+    if '{%s}' % REPAIR in r['shown'] and any(n not in words['did'] for n in r['may'] if n not in ('tell', 'ask')): raise ValueError('%s: no words for what a repair did' % who)
+    for t in (r['title'], r['shown'], r['then']['say'], r['then'].get('untried', '')):
         if len(t) > 240: raise ValueError('%s: too long to read' % who)
         for f in re.findall(r'\{(.*?)\}', t):
-            if f not in kinds[r['on']]: raise ValueError('%s: the sentence names “%s”' % (who, f))
+            if f not in kinds[r['on']] and not (f == REPAIR and t is r['shown']): raise ValueError('%s: the sentence names “%s”' % (who, f))
     return r
 
 
@@ -165,10 +176,11 @@ def shipped(path=None):
 
 class Job:
     """One start of one rule, for mend.py. event and rule are copies. n: how many tries went before. names: the repairs that may be used. person: somebody pressed a button for it, choice: which one, from 0.
-    more: what the built-in engine adds to the sentence of the rule: (a sentence with what it points to, buttons [(label, repair)]). A button counts only if the rule names its repair."""
+    more: what the built-in engine adds to the sentence of the rule: (a sentence with what it points to, buttons [(label, repair)]). A button counts only if the rule names its repair.
+    tried: whether a repair really did something. `untried` of the rule is said if none did."""
     def __init__(self, desk, number, event, rule, n, names, person, choice=None):
         self.desk, self.number, self.event, self.rule, self.n, self.names, self.person, self.choice = desk, number, event, rule, n, names, person, choice
-        self.over, self.began, self.more = threading.Event(), desk.clock(), None
+        self.over, self.began, self.more, self.tried = threading.Event(), desk.clock(), None, False
 
     def alive(self):
         """Whether it still counts: not stopped, not taken over, not deleted, and nothing newer of the same origin. Asked before every step."""
@@ -201,49 +213,86 @@ class Desk:
         self.crowds, self.begun, self.spoke, self.held = collections.OrderedDict(), {}, {}, {}   # for many; starts of a rule; when a rule spoke; what it says after that
         self.hour, self.lately, self.out = collections.deque(maxlen=HOURLY), collections.deque(maxlen=50), []
         self.left, self.unsure = collections.Counter(), {}   # events that led to nothing, by reason; and which fact a rule missed
-        self.count, self.number = itertools.count(1), itertools.count(1); self.dirty, self.wrote, self.fault = False, 0, ''
+        self.count, self.number = itertools.count(1), itertools.count(1); self.dirty, self.wrote, self.rest, self.fault, self.lost, self.newest = False, 0, SAVE[0], '', False, clock()
         try: self.kinds, self.words, self.all = shipped(path)
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:   # the app goes on without any rule, and says so
             self.kinds, self.words, self.all, self.fault = {}, dict(reads={}, may={}, proof={}, said={}), {}, str(e)
             self._say_plain('failed', 'The list of situations that DENBOX AI looks after could not be read, so nothing is repaired by itself. Your chats work as usual.')
         self._index(); self._load()
 
+    def _now(self):
+        """The time. If the clock was set back, everything that is kept here moves with it, so every pause and every end stays as long as it was."""
+        with self.lock:
+            now = self.clock(); by, self.newest = now - self.newest, now
+            if by < 0:
+                self.wrote += by; self.spoke = {i: t + by for i, t in self.spoke.items()}; self.hour = collections.deque((t + by for t in self.hour), maxlen=HOURLY)
+                for q in (*self.begun.values(), *self.crowds.values()): was = list(q); q.clear(); q.extend(t + by for t in was)
+                for w in self.waits.values(): w[0] += by; w[2] += by
+                for t in self.tries.values(): t[1] += by if t[1] else 0
+                for j in self.running.values(): j.began += by
+                for e in {id(e): e for e in (*self.ids.values(), *self.last.values(), *(w[1] for w in self.waits.values()), *(j.event for j in self.running.values()), *(q[0] for q in self.questions.values()))}.values(): e['at'] += by; e['until'] += by
+            return now
+
     # ------------------------------------------------------------ what is kept
+    def _read(self, f):
+        """The record in this file, None if there is none. Raises OSError if it cannot be read, and ValueError or its like if it is not whole."""
+        try: v = json.loads(f.read_text(encoding='utf-8'))
+        except FileNotFoundError: return None
+        fresh = dict(v=VERSION, boot=0, paused=[], removed=[], counts={}, tries={}, open={}, crowds={}); total = v.pop('sum', None)
+        if total is not None and total != self._sum(v): raise ValueError
+        v.setdefault('done', {}); v.setdefault('seq', 0)   # a record of an earlier version has neither these nor a sum
+        if v['v'] != VERSION or not all(type(v[k]) is type(fresh[k]) for k in fresh) or not all(isinstance(i, str) for k in ('paused', 'removed') for i in v[k]): raise ValueError
+        whole = lambda *n: all(isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) for x in n)
+        if not isinstance(v['done'], dict) or not whole(v['seq'], *v['done'].values()) or not all(isinstance(q, list) and whole(*q) for q in v['crowds'].values()): raise ValueError
+        if not all(set(c) == {'fired', 'mended', 'failed', 'last'} and whole(*c.values()) for c in v['counts'].values()) or not all(len(t) == 3 and whole(*t[:2]) and isinstance(t[2], bool) for t in v['tries'].values()) \
+                or not all(ORIGIN.fullmatch(o) and set(w) == {'rule', 'room', 'turn', 'revision', 'at'} and isinstance(w['revision'], int) and whole(w['at']) for o, w in v['open'].items()): raise ValueError
+        return v
+
+    @staticmethod
+    def _sum(v): return hashlib.sha256(json.dumps(v, sort_keys=True).encode()).hexdigest()[:16]
+
     def _load(self):
-        fresh = dict(v=VERSION, boot=0, paused=[], removed=[], counts={}, tries={}, open={}, crowds={}); f = self.folder / FILE
-        try:
-            v = json.loads(f.read_text(encoding='utf-8'))
-            if v['v'] != VERSION or not all(type(v[k]) is type(fresh[k]) for k in fresh) or not all(isinstance(i, str) for k in ('paused', 'removed') for i in v[k]): raise ValueError
-            whole = lambda *n: all(isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) for x in n)
-            if not all(isinstance(q, list) and whole(*q) for q in v['crowds'].values()): raise ValueError
-            if not all(set(c) == {'fired', 'mended', 'failed', 'last'} and whole(*c.values()) for c in v['counts'].values()) or not all(len(t) == 3 and whole(*t[:2]) and isinstance(t[2], bool) for t in v['tries'].values()) \
-                    or not all(ORIGIN.fullmatch(o) and set(w) == {'rule', 'room', 'turn', 'revision', 'at'} and isinstance(w['revision'], int) and whole(w['at']) for o, w in v['open'].items()): raise ValueError
-        except FileNotFoundError: v = fresh
-        except OSError: v = fresh; self._say_plain('failed', 'What DENBOX AI repaired before could not be read. All situations are looked after as in a new copy. Look under Preferences whether you had switched one off.')
-        except (ValueError, KeyError, TypeError, AttributeError, IndexError, RecursionError):
-            with contextlib.suppress(OSError): os.replace(f, self.folder / ASIDE)
-            v = fresh; self._say_plain('failed', 'The record of what DENBOX AI repaired was damaged. It was set aside, and all situations are looked after as in a new copy. If you had switched one off, switch it off again in Preferences.')
+        """The newer whole one of the two copies. If there was a record and neither is whole, nobody knows what the person had switched off or what was done outside: then every rule rests until they switch it on."""
+        got, hurt = [], []
+        for name in (FILE, COPY):
+            try: got += [v] if (v := self._read(self.folder / name)) else []
+            except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError, RecursionError): hurt.append(name)
+        if hurt:
+            with contextlib.suppress(OSError): os.replace(self.folder / hurt[0], self.folder / ASIDE)
+        self.seq = 0; lost = not got and (hurt or (self.folder / ASIDE).exists())
+        v = max(got, key=lambda v: v['seq']) if got else dict(boot=0, seq=0, paused=list(self.all) if lost else [], removed=[], counts={}, tries={}, open={}, crowds={}, done={})
+        if lost: self.lost = True; self._say_plain('failed', 'The record of what DENBOX AI repaired was damaged and was set aside. It held what you had switched off, so all situations rest now. Switch on what you want under Preferences.')
+        elif FILE in hurt: self._say_plain('told', 'The record of what DENBOX AI repaired was damaged. The second copy was whole and is used.')
+        self.seq, self.done = v['seq'], collections.OrderedDict(v['done'])
         self.boot = v['boot'] + 1; self.paused, self.removed, self.counts, self.open = set(v['paused']), set(v['removed']), v['counts'], v['open']
         self.tries = collections.OrderedDict((k, list(t)) for k, t in v['tries'].items()); self.dirty = True
         for i, q in v['crowds'].items():
-            if i in self.all and self.all[i]['many']: self.crowds[i, ''] = collections.deque(q, maxlen=self.all[i]['many']['count'])
+            if i in self.all and self.all[i]['many']: self.crowds[i, ''] = collections.deque((min(t, self.newest) for t in q), maxlen=self.all[i]['many']['count'])
         looks = {r['id'] for r in self.on['outcome.open']}; self.tries = collections.OrderedDict((k, t) for k, t in self.tries.items() if k.split('|')[0] not in looks)   # every start may look anew
         for origin, w in list(self.open.items()):   # from the last time: looked at once, never repeated
             self.say('outcome.open', origin, revision=w['revision'], room=w['room'], turn=w['turn'], restart=True)
+        if hurt or lost: self.save()
+
+    def _unsaid(self):
+        """The cases whose sentence still waits. If the app ends before it is said, it was not said, and the next start looks at them once more."""
+        return {'%s|%s|%d' % (i, e['origin'], e['revision']) for i, e in [*((i, e) for i, all_ in self.held.items() for _, e in all_), *((v['rule'], e) for v, e in self.out if e)] if self.all[i]['effect'] == 'none'}
 
     def _snapshot(self):
-        self.dirty = False; self.wrote = self.clock()
-        return json.dumps(dict(v=VERSION, boot=self.boot, paused=sorted(self.paused), removed=sorted(self.removed), counts=self.counts, tries=dict(list(self.tries.items())[-500:]), open=self.open, crowds={i: list(q) for (i, who), q in self.crowds.items() if who == ''}))
+        self.dirty = False; self.wrote = self._now()
+        self.seq += 1; unsaid = self._unsaid()
+        v = dict(v=VERSION, seq=self.seq, done=dict(self.done), boot=self.boot, paused=sorted(self.paused), removed=sorted(self.removed), counts=self.counts, tries={k: t for k, t in list(self.tries.items())[-500:] if k not in unsaid}, open=self.open, crowds={i: list(q) for (i, who), q in self.crowds.items() if who == ''})
+        return json.dumps(dict(v, sum=self._sum(json.loads(json.dumps(v)))))
 
     def save(self):
-        """Writes what must outlive the app. False if the disk did not take it: then it is tried again with the next tick()."""
+        """Writes what must outlive the app, twice. False if the disk did not take it: then tick() tries again, after a pause that grows as long as it stays full or locked."""
         with self.disk:
             with self.lock: text = self._snapshot()
-            new = self.folder / (FILE + '.new')
             try:
-                fd = os.open(new, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-                with os.fdopen(fd, 'w', encoding='utf-8') as f: f.write(text); f.flush(); os.fsync(f.fileno())
-                os.replace(new, self.folder / FILE); return True
+                for name in (FILE, COPY):   # one after the other, so one of them is whole at any moment
+                    new = self.folder / (name + '.new'); fd = os.open(new, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+                    with os.fdopen(fd, 'w', encoding='utf-8') as f: f.write(text); f.flush(); os.fsync(f.fileno())
+                    os.replace(new, self.folder / name)
+                self.rest = SAVE[0]; return True
             except OSError: self.dirty = True; return False
 
     # ------------------------------------------------------------ kinds and rules
@@ -267,7 +316,7 @@ class Desk:
         with self.lock:
             more = {k: {**words.get(k, {}), **self.words.get(k, {})} for k in ('reads', 'may', 'proof', 'said')}; got = check(rule, self.kinds, more)
             if self.all.get(got['id'], got) != got: raise ValueError('There is already a rule “%s”.' % got['id'])
-            self.words = more; self.all[got['id']] = got; self._index()
+            self.words = more; self.lost and got['id'] not in self.all and self.paused.add(got['id']); self.all[got['id']] = got; self._index()
 
     def rules(self):
         """Every rule in plain words, for Preferences."""
@@ -304,13 +353,14 @@ class Desk:
 
     # ------------------------------------------------------------ what the app says
     def say(self, kind, origin, revision=0, room=None, turn=None, parent=None, **seen):
-        """Something was seen. Returns the id of the event, or None if it does not count (left says why). parent: the id of the event it comes from. An origin that began with a parent keeps it."""
+        """Something was seen. Returns the id of the event, or None if it does not count (left says why). parent: the id of the event it comes from. An origin that began with a parent keeps it,
+        also in a newer revision, unless the app says parent=False: the person began this anew, so nothing further up counts any more."""
         try:
             with self.lock: return self._say(kind, origin, revision, room, turn, parent, seen)
         except Exception: self.left['error'] += 1; return None   # bookkeeping must never cost an answer
 
     def _say(self, kind, origin, revision, room, turn, parent, seen):
-        now, number = self.clock(), lambda v: isinstance(v, int) and not isinstance(v, bool) and 0 <= v < 2 ** 53
+        now, number = self._now(), lambda v: isinstance(v, int) and not isinstance(v, bool) and 0 <= v < 2 ** 53
         if kind not in self.kinds: self.left['kind'] += 1; return None
         if not isinstance(origin, str) or not ORIGIN.fullmatch(origin) or not number(revision): self.left['origin'] += 1; return None
         spec, clean = self.kinds[kind], {}
@@ -324,13 +374,16 @@ class Desk:
         if newest and revision > newest[0]: self._forget(lambda r, e: e['origin'] == origin)
         if not newest or revision > newest[0]: self._keep(self.revs, origin, [revision, False])
         job = next((j for j in self.running.values() if j.event['origin'] == origin), None)
-        parent = parent or getattr(self.here, 'event', None) or (job and job.event['id']) or self.lines.get(origin)
+        if parent is False: self.lines.pop(origin, None)
+        else: parent = parent or getattr(self.here, 'event', None) or (job and job.event['id']) or self.lines.get(origin)
         above = self.ids.get(parent) if parent else None
         if parent and self.lines.get(origin) is None and not (above and above['origin'] == origin): self._keep(self.lines, origin, parent)
+        if kind == 'answer.asked':   # the answer begins anew, so what is said of it from here on is no double of before
+            for k in self.kinds: k.startswith('answer.') and k != kind and self.last.pop((k, origin), None)
         was = self.last.get((kind, origin)); was = was if was and was['revision'] == revision else None
         if was and was['seen'] == clean and 0 <= now - was['at'] < DOUBLE:
             self.left['double'] += 1
-            for r in self.on[kind] if kind in self.on else (): r['many'] and r['many']['by'] == 'origin' and self._weigh(r, was, now)   # only who counts how often it happens hears of it
+            for r in self.on[kind] if kind in self.on else (): r['many'] and self._weigh(r, was, now)   # only who counts how often it happens hears of it
             return was['id']
         if was: event = dict(was, seen=clean, at=now, until=now + self.lives[kind])
         else:
@@ -361,6 +414,7 @@ class Desk:
         if not self._wants(r, e): self.waits.pop(at, None); return
         if e['parent'] and self._led(r, e) or self._asked(r, e): self.left['itself'] += 1; return
         if e['origin'] in self.open and r['effect'] != 'none': self.left['open'] += 1; return
+        if self._did(r, e): self.left['done'] += 1; return
         if m := r['many']:
             key = (i, {'origin': e['origin'], 'room': e['room'], 'kind': ''}[m['by']]); crowd = self.crowds.get(key) or collections.deque(maxlen=m['count']); crowd.append(now); self._keep(self.crowds, key, crowd)
             if len(crowd) < m['count'] or now - crowd[0] > m['seconds']: return
@@ -368,10 +422,15 @@ class Desk:
         if any(j.rule['id'] == i and j.event['origin'] == e['origin'] for j in self.running.values()): return   # it is being looked after
         t = self._tried(i, e, now)
         if t[0] >= r['most']: self.left['enough'] += 1; return
-        due = max(now + r['settle'], t[1] + r['wait'] if t[0] else 0); old = self.waits.get(at)
+        due = max(now + r['settle'], t[1] + self._pause(r, t[0]) if t[1] else 0); old = self.waits.get(at)
         if old and r['on'] not in r['unless']: due = min(due, old[0])   # the first one counts; only a rule that waits for silence begins to count anew
         self.waits[at] = [due, e, now + r['settle'] + r['life'], old[3] if old else False]
         if len(self.waits) > WAITING: self.waits.popitem(last=False); self.left['full'] += 1
+
+    @staticmethod
+    def _pause(r, n):
+        """Seconds between two tries, of which n were made: as the rule says, and from the third try on twice as long each time."""
+        return max(r['wait'], min(r['wait'] * 2 ** max(0, n - 1), PAUSE))
 
     def _wants(self, r, e):
         """Whether what was seen is a case for this rule and no exclusion holds, or could hold."""
@@ -394,6 +453,10 @@ class Desk:
         """One message is asked again by itself for one reason only, whatever else is seen of it."""
         return r['asks_model'] and any(o['asks_model'] and o is not r and self.tries.get('%s|%s|%d' % (o['id'], e['origin'], e['revision']), (0,))[0] for o in self.all.values())
 
+    def _did(self, r, e):
+        """Whether this rule has done outside what this revision asks for, or may have. No clock and no start of the app takes that back: only a newer revision is a new case."""
+        return r['effect'] == 'outside' and self.done.get('%s|%s' % (r['id'], e['origin']), -1) >= e['revision']
+
     def _tried(self, rule, e, now):
         """[tries, when the last one began, whether its end was told] for this rule, origin and revision."""
         key = '%s|%s|%d' % (rule, e['origin'], e['revision']); t = self.tries.get(key)
@@ -409,6 +472,8 @@ class Desk:
         for k in [k for k, q in self.questions.items() if which(q[1]['id'], q[0])]: del self.questions[k]
         for j in self.running.values():
             if which(j.rule['id'], j.event): j.over.set()
+        stays = lambda x: x[1] is None or x[0]['state'] == 'unknown' or not which(x[0]['rule'], x[1])   # that a step may have been done is said in any case
+        self.out = [x for x in self.out if stays(x)]; self.held = {i: kept for i, all_ in self.held.items() if (kept := [x for x in all_ if stays(x)])}
 
     def close(self, origin, done=False):
         """It is over: stopped, taken over by the person, or deleted; done: it came to its proper end. 'room:3' ends everything of that chat. An effect that is open outside stays open.
@@ -424,8 +489,9 @@ class Desk:
     def pending(self):
         """Seconds until tick() has something to do, or None: then no timer is needed."""
         with self.lock:
-            now = self.clock(); at = [w[0] for w in self.waits.values()] + [t + GATHER for i, t in self.spoke.items() if i in self.held] + [j.began + j.rule['seconds'] + 30 for j in self.running.values()]
-            if self.dirty: at.append(self.wrote + 5)
+            now = self._now(); at = [w[0] for w in self.waits.values()] + [t + GATHER for i, t in self.spoke.items() if i in self.held] + [j.began + j.rule['seconds'] + 30 for j in self.running.values()]
+            if self.running: at.append(now + 60)   # so that a clock that is set back is noticed while a repair runs
+            if self.dirty: at.append(self.wrote + self.rest)
             return 0 if self.out else max(0, min(at) - now) if at else None
 
     def tick(self, busy=False):
@@ -434,9 +500,8 @@ class Desk:
         except Exception: self.left['error'] += 1
 
     def _tick(self, busy):
-        now, jobs = self.clock(), []
         with self.lock:
-            for j in self.running.values(): j.began = min(j.began, now)   # the clock was set back
+            now, jobs = self._now(), []
             late = [j for j in self.running.values() if now - j.began > j.rule['seconds'] + 30]
             for key, w in sorted(self.waits.items(), key=lambda x: x[1][0]):
                 due, e, until, _ = w; r = self.all[key[0]]
@@ -445,14 +510,15 @@ class Desk:
                 if now > until: del self.waits[key]; self.left['late'] += 1; continue
                 if r['yields'] and busy or any(j.event['origin'] == e['origin'] for j in self.running.values()): continue   # one writer for one thing
                 if e['origin'] in self.open and r['effect'] != 'none' or r['effect'] == 'outside' and len(self.open) >= OPEN: del self.waits[key]; self.left['open'] += 1; continue
-                if self._asked(r, e): del self.waits[key]; self.left['itself'] += 1; continue   # another rule was first
+                if self._did(r, e): del self.waits[key]; self.left['done'] += 1; continue
+                if e['parent'] and self._led(r, e) or self._asked(r, e): del self.waits[key]; self.left['itself'] += 1; continue   # another rule was first
                 mine = self.begun.setdefault(r['id'], collections.deque(maxlen=RATE))
                 if len(mine) == RATE and 0 <= now - mine[0] < 60 or len(self.hour) == HOURLY and 0 <= now - self.hour[0] < 3600: self.left['held'] += 1; continue   # it stays, and comes later
                 del self.waits[key]; mine.append(now); self.hour.append(now); jobs.append(self._start(e, r, r['may'], False, now))
         for j in late: self._over(j, 'unknown', '')   # it may still be at it, so it is not begun again
         self._go(jobs)
-        with self.lock: write = self.dirty and not 0 <= self.clock() - self.wrote < 5
-        if write: self.save()
+        with self.lock: write = self.dirty and not 0 <= self._now() - self.wrote < self.rest
+        if write and not self.save(): self.rest = min(2 * self.rest, SAVE[1])
         self._speak()
 
     def _start(self, e, r, names, person, now, choice=None):
@@ -460,14 +526,16 @@ class Desk:
         e['did'].add(r['id'])
         c = self.counts.setdefault(r['id'], dict(fired=0, mended=0, failed=0, last=0)); c['fired'] += 1; c['last'] = int(now); self.dirty = True
         shown = {k: copy.copy(v) for k, v in e.items() if k != 'did'}
-        j = Job(self, next(self.number), shown, copy.deepcopy(r), n, list(names), person, choice); self.running[j.number] = j
-        if r['effect'] == 'outside': self.open[e['origin']] = dict(rule=r['id'], room=e['room'], turn=e['turn'], revision=e['revision'], at=int(now))
+        j = Job(self, next(self.number), shown, copy.deepcopy(r), n, list(names), person, choice); j.began = now; self.running[j.number] = j
+        if r['effect'] == 'outside': self.open[e['origin']] = dict(rule=r['id'], room=e['room'], turn=e['turn'], revision=e['revision'], at=int(now)); self._keep(self.done, '%s|%s' % (r['id'], e['origin']), e['revision'])
         return j
 
     def _go(self, jobs):
         sure = not any(j.rule['effect'] == 'outside' for j in jobs) or self.save()   # written down first
         for j in jobs:
-            if j.rule['effect'] == 'outside' and not sure: self._over(j, 'failed', ''); continue   # it could not be written down, so it did not start
+            if j.rule['effect'] == 'outside' and not sure:   # it could not be written down, so it did not start, and it is no start of this hour
+                if j.began in self.hour: self.hour.remove(j.began)
+                self._over(j, 'failed', ''); continue
             try:
                 with j.within(): self.act(j)
             except Exception: self._over(j, 'unknown' if j.rule['effect'] == 'outside' else 'failed', '')
@@ -476,21 +544,28 @@ class Desk:
         if outcome not in OUTCOMES: outcome = 'failed'
         with self.lock:
             if self.running.pop(job.number, None) is None: return False
-            e, r, i, origin, now = job.event, job.rule, job.rule['id'], job.event['origin'], self.clock(); alive = job.alive(); job.over.set(); self.dirty = True
+            e, r, i, origin, now = job.event, job.rule, job.rule['id'], job.event['origin'], self._now(); alive = job.alive(); job.over.set(); self.dirty = True
             c, t = self.counts[i], self._tried(i, e, now); key = (i, origin)
+            if r['effect'] == 'outside' and outcome in ('failed', 'later', 'not_offered', 'stopped'): self.done.pop('%s|%s' % key, None)   # sure that nothing was done
             if outcome == 'unknown' and r['effect'] == 'outside':   # said also after Stop, looked at, and never done again
                 self.open[origin] = dict(rule=i, room=e['room'], turn=e['turn'], revision=e['revision'], at=int(now)); c['failed'] += 1; self._put(r, e, 'unknown', r['then']['say'], by=by)
                 self._say('outcome.open', origin, e['revision'], e['room'], e['turn'], e['id'], dict(restart=False)); return True
-            if r['effect'] == 'outside' or e['kind'] in ('outcome.open', 'action.unknown') and outcome in ('mended', 'not_needed'): self.open.pop(origin, None)
+            if r['effect'] == 'outside' or e['kind'] in LOOKS and outcome in ('mended', 'not_needed'): self._settled(origin)
             if not alive or outcome == 'stopped': return True
             if job.person and i in self.spoke: self.spoke[i] = now - GATHER   # who pressed a button hears it at once
-            if outcome == 'mended': c['mended'] += 1; self._put(r, e, 'mended', r['shown'], by=by)
+            if outcome == 'mended': c['mended'] += 1; self._put(r, e, 'mended', r['shown'], more=(job.more or ('',))[0], by=by)
             elif outcome == 'told': offer, more = self._adds(job); self._put(r, e, 'asks' if offer else 'told', r['then']['say'] if r['wants_model'] else r['shown'] or r['then']['say'], offer, more, by)   # `shown` is then for what the engine put right
-            elif outcome == 'asked': self._put(r, e, 'asks', r['then']['say'] or r['shown'], r['then']['offer'], by=by)   # `shown` is then what is said when the pressed button helped
+            elif outcome == 'not_needed' and job.person: self._put(r, e, 'told', 'That is done already, so nothing was changed.', by=by)   # who pressed a button hears how it went
+            elif outcome == 'asked' and not t[2]: t[2] = True; self._put(r, e, 'asks', r['then']['say'] or r['shown'], r['then']['offer'], by=by)   # `shown` is then what is said when the pressed button helped
             elif outcome in ('later', 'failed'):
-                if outcome == 'later': t[0] = max(0, t[0] - 1)   # it only waited
+                if outcome == 'later':   # it only waited: no try, and no start of this hour
+                    t[0] = max(0, t[0] - 1)
+                    if job.began in self.hour: self.hour.remove(job.began)
+                pause = self._pause(r, t[0])
                 new = self.last.get((e['kind'], origin)) or self.ids.get(e['id']); limit = e['at'] + r['settle'] + r['life']
-                if new and new['revision'] == e['revision'] and not job.person and t[0] < r['most'] and now + r['wait'] <= limit and i not in self.paused and i not in self.removed and self._wants(r, new): self.waits[key] = [now + r['wait'], new, limit, True]
+                if new and new['revision'] == e['revision'] and not job.person and t[0] < r['most'] and now + pause <= limit and i not in self.paused and i not in self.removed and self._wants(r, new):
+                    self.waits[key] = [now + pause, new, limit, True]; c['fired'] -= outcome == 'later'
+                    if t[0] >= PATIENCE and not t[2] and not r['then']['offer']: t[2] = True; self._put(r, e, 'failed', r['then']['say'], by=by)   # it goes on trying, and the person need not wait for the last try to hear of it
                 else: self._fail(c, t, r, e, by, job)
             elif outcome in ('not_offered', 'unknown'): self._fail(c, t, r, e, by, job)
         return True
@@ -501,32 +576,35 @@ class Desk:
         return offer if own or any(o[1] for o in offer) else (), say
 
     def _fail(self, c, t, r, e, by, job):
-        c['failed'] += 1
-        if job.person: self._put(r, e, 'failed', r['then']['say'], by=by)   # who pressed a button hears how it went, and is not asked the same again
-        elif not t[2]: t[2] = True; offer, more = self._adds(job); self._put(r, e, 'asks' if offer else 'failed', r['then']['say'], offer, more, by)
+        c['failed'] += 1; say = r['then']['say'] if job.tried else r['then'].get('untried') or r['then']['say']
+        if job.person and not job.tried: self._put(r, e, 'asks' if r['then']['offer'] else 'failed', NOT_NOW, r['then']['offer'], by=by)   # nothing happened, so the button stays
+        elif job.person: self._put(r, e, 'failed', (re.sub(r'[^.:!?]*\?.*', '', say).strip() + ' That did not work.').strip() if '?' in say else say, by=by)   # who pressed a button hears how it went, and is not asked the same again
+        elif not t[2]: t[2] = True; offer, more = self._adds(job); self._put(r, e, 'asks' if offer else 'failed', say, offer, more, by)
 
     # ------------------------------------------------------------ what the person reads
-    def _say_plain(self, state, text): self.out.append(dict(rule='', group='', title='', say=text, state=state, origin='app', room=None, turn=None, more=0, ask=None, options=[]))
+    def _say_plain(self, state, text): self.out.append((dict(rule='', group='', title='', say=text, state=state, origin='app', room=None, turn=None, more=0, ask=None, options=[]), None))
 
     def _put(self, r, e, state, text, offer=(), more='', by=''):
         """Notes how it went, and what is said about it. A rule speaks once a minute; the others of that minute are counted."""
-        now = self.clock(); self.lately.append(dict(at=now, rule=r['id'], group=r['group'], title=r['title'], state=state, by=by, origin=e['origin'], room=e['room'], turn=e['turn']))
+        now = self._now(); self.lately.append(dict(at=now, rule=r['id'], group=r['group'], title=r['title'], state=state, by=by, origin=e['origin'], room=e['room'], turn=e['turn']))
         if not text: return
         num = lambda v: self.words['said'].get(v, v.replace('_', ' ')) if isinstance(v, str) else str(round(v)) if abs(v) >= 10 else ('%.1f' % v).removesuffix('.0')
         ask = next(self.number) if offer else None
-        v = dict(rule=r['id'], group=r['group'], title=r['title'], say=re.sub(r'\{(\w+)\}', lambda m: num(e['seen'].get(m[1], 'other')), text) + (' ' + more if more else ''), state=state, origin=e['origin'], room=e['room'], turn=e['turn'], more=0, ask=ask, options=[o[0] for o in offer])
+        v = dict(rule=r['id'], group=r['group'], title=r['title'], say=re.sub(r'\{(\w+)\}', lambda m: self.words['did'].get(by, '') if m[1] == REPAIR else num(e['seen'].get(m[1], 'other')), text) + (' ' + more if more else ''), state=state, origin=e['origin'], room=e['room'], turn=e['turn'], more=0, ask=ask, options=[o[0] for o in offer])
         if offer:
             self.questions[ask] = (e, r, [o[1] for o in offer])
             while len(self.questions) > 50: self.questions.popitem(last=False)
-        if 0 <= now - self.spoke.get(r['id'], -GATHER) < GATHER: v['more'] = self.held.get(r['id'], {'more': -1})['more'] + 1; self.held[r['id']] = v
-        else: self.spoke[r['id']] = now; self.out.append(v)
+        if 0 <= now - self.spoke.get(r['id'], -GATHER) < GATHER: self.held[r['id']] = [*(x for x in self.held.get(r['id'], ()) if x[0]['origin'] != e['origin']), (v, e)][-50:]   # of one thing the last word counts
+        else: self.spoke[r['id']] = now; self.out.append((v, e))
 
     def _speak(self):
         with self.lock:
-            now = self.clock()
-            for i in [i for i in self.held if not 0 <= now - self.spoke[i] < GATHER]: self.spoke[i] = now; self.out.append(self.held.pop(i))
-            out, self.out = self.out, []
-        for v in out:
+            now = self._now()
+            for i in [i for i in self.held if not 0 <= now - self.spoke[i] < GATHER]:
+                self.dirty = True; all_ = [x for x in self.held.pop(i) if not x[0]['ask'] or x[0]['ask'] in self.questions]
+                if all_: v, e = max(reversed(all_), key=lambda x: WEIGHT[x[0]['state']]); v['more'] = len(all_) - 1; self.spoke[i] = now; self.out.append((v, e))
+            out, self.out = self.out, []; self.dirty = self.dirty or bool(out)
+        for v, _ in out:
             if v['ask'] and v['ask'] not in self.questions: continue   # over meanwhile
             with contextlib.suppress(Exception): self.tell(v)
 
@@ -539,12 +617,27 @@ class Desk:
             if names[n] and (len(self.running) >= SLOTS or any(j.event['origin'] == e['origin'] for j in self.running.values()) or e['origin'] in self.open and r['effect'] != 'none'): return False
             del self.questions[ask]
             if not names[n]: return True
-            own = self.ids.get(e['id']) or dict(e, did=set()); r = dict(r, effect='local' if r['effect'] == 'none' else r['effect']); jobs = [self._start(own, r, [names[n]], True, self.clock(), n)]
+            own = self.ids.get(e['id']) or dict(e, did=set()); r = dict(r, effect='local' if r['effect'] == 'none' else r['effect']); jobs = [self._start(own, r, [names[n]], True, self._now(), n)]
         self._go(jobs); self._speak(); return True
 
+    def _settled(self, origin):
+        """Nothing of this origin is open any more. What waited to look, and the question about it, is over; the same said once more is a new case."""
+        got = self.open.pop(origin, None); mine = getattr(self.here, 'event', None)
+        for k in LOOKS: self.last.pop((k, origin), None)
+        for k in [k for k in self.tries if k.split('|')[1] == origin and self.all.get(k.split('|')[0], {}).get('on') in LOOKS]: del self.tries[k]
+        for w in (self.waits, self.questions):
+            for k in [k for k, v in w.items() if (v[1] if w is self.waits else v[0])['origin'] == origin and (v[1] if w is self.waits else v[0])['kind'] in LOOKS]: del w[k]
+        for j in self.running.values():
+            if j.event['origin'] == origin and j.event['kind'] in LOOKS and not j.person and j.event['id'] != mine: j.over.set()
+        return got
+
     def known(self, origin, happened=None):
-        """Somebody has found out what became of an open effect. From now on its origin may be touched again."""
-        with self.lock: got = self.open.pop(origin, None); self.dirty = self.dirty or bool(got)
+        """Somebody has found out what became of an open effect. From now on its origin may be touched again. While it is still under way nobody can know, so then nothing changes."""
+        with self.lock:
+            if any(j.event['origin'] == origin and j.rule['effect'] == 'outside' for j in self.running.values()): return False
+            got = self._settled(origin) if origin in self.open else None
+            if got and happened is False: self.done.pop('%s|%s' % (got['rule'], origin), None)
+            self.dirty = self.dirty or bool(got)
         if got: self.save()
         return bool(got)
 
@@ -558,5 +651,7 @@ class Desk:
 
     def end(self):
         """The app closes. What runs does not count any more; what is open outside is written down."""
-        with self.lock: self._forget(lambda r, e: True)
+        with self.lock:
+            unsaid = self._unsaid(); self._forget(lambda r, e: True)
+            for k in unsaid: self.tries.pop(k, None)
         return self.save()

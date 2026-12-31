@@ -14,19 +14,19 @@ Looks (they change nothing; None: not known)
   on_page(turn)             'shown', 'missing', 'elsewhere' (its chat is not open), 'silent' (the page does not react)
   page_answers()  engine_answers()  engine_idle()  voice_listens()  leftovers()    True or False; engine_answers may take a short test; engine_idle: an engine that nobody uses is loaded; leftovers: a number
   online()                  whether there is a connection and flight mode lets it be used
-  can_resume(origin)  resumed(origin)  left_out(turn)  link_answers(origin)  service_answers(origin)  record_sound(origin)  held(origin)  stray_gone(origin)    True or False
+  can_resume(origin)  resumed(origin)  service_answers(origin)  task_over(origin)    True or False
   download_state(origin)    ('moving', 'whole', 'failed', 'paused', 'canceled' or 'gone', bytes)
-  model_state(origin)  file_state(turn)  document_state(origin)  workflow_state(origin)    'none' (not begun), 'working', 'ready', 'failed', 'stopped' or 'gone'
+  model_state(origin)  file_state(turn)  workflow_state(origin)    'none' (not begun), 'working', 'ready', 'failed', 'stopped' or 'gone'
   effect_state(origin)      'done', 'not_done', or None. It looks there where the step was to happen, or in the journal of the gate
   can(name, event)          optional: False if a repair cannot be done just now, such as loading the page anew while a file has unsaved changes
-Repairs (False: nothing was done; NotDone(why) says the same; an int is the turn that was begun)
-  redraw(turn)  reload_page()  save_answers(turn)  free_engine()  restart_engine()  restart_voice(origin)  restart_service(origin)  clear_leftovers()  set_aside(origin)  safe_mode()
+Repairs (False: nothing was done; NotDone(why) says the same, and with 'busy' the repair waits until nothing else is written; an int is the turn that was begun)
+  redraw(turn)  reload_page()  save_answers(turn)  free_engine()  restart_engine()  restart_voice(origin)  restart_service(origin)  clear_leftovers()
   ask_again(turn, parent, still, shorter)  continue_answer(turn, parent, still)  make_file_again(turn, parent, still)    with the model the person chose, never another one
   end_worker(turn, still)   ends the engine of this answer and returns when finish() has run; False if it could not. That answer has ended as 'ours'
-  drop_double(turn, still)  resume(origin, parent, still)  resume_download(origin, still)  test_model(origin)  read_again(origin, still)  reconnect(origin)  end_stray(origin)  hold_later(origin)
-  look_closer(origin)  think_again(origin, parent, still)  look_up(origin, parent, still)    True if there is a new look, a decision that can be used, a source with its time
+  resume(origin, parent, still)  resume_download(origin, still)  test_model(origin)  stop_task(origin)
   start_workflow(origin, parent, still)    one that the person approved before; every step of it goes through the gate as ever
   settled(origin, turn, choice)    what the person pressed: 0 or 1
+  another(old, new)  restarted(old, new)    optional: whether another model wrote the answer `new` than the answer `old`, and whether `new` was to go on from there and began from the start. The sentence says so then
   barred(name, event)       optional: the sentence with which the person forbids this repair, or '' (limits() and MENDS in broker.py). confirm(event, name, mark): their yes at this moment, for a repair that reaches outside
   needed(event)             optional, for rules with wants_model that only say something: names of repairs of the rule that a plain look calls for now, such as reload_page for a window that does not react
   think(job, repairs)       optional, for rules with wants_model: the built-in engine looks at it. repairs: what Mender.offer() gave; it does none of them: it puts what it points to, or the ones it would let the person press, into job.more (events.Job). Returns an outcome, or None for the one that stands"""
@@ -36,8 +36,12 @@ OVER, WAIT = 'over', 'wait'            # what a look can say besides True, False
 Repair = collections.namedtuple('Repair', 'can do proof outside twice')   # can(event), do(event, job), proof: a name in PROOFS, outside: something outside this app can change, twice: doing it twice does no harm
 
 
+AFTER = dict(another='Another AI model wrote it: the one that is chosen now.', restarted='It began again from the start, so the first part stands there twice.')   # what the host sees of the second answer, and what is said then
+
+
 class NotDone(Exception):
-    """For the functions of the host: nothing was done. Any other error means that nobody knows."""
+    """For the functions of the host: nothing was done. Any other error means that nobody knows. say: a sentence for the person about the reason, after the one of the rule."""
+    def __init__(self, why='', say=''): super().__init__(why); self.say = say
 
 
 # ------------------------------------------------------------------ where an answer was lost
@@ -92,7 +96,6 @@ def _yes(f, *by):
 
 
 def _page(h, e, got, was): s = h.on_page(e['turn']); return True if s == 'shown' else WAIT if s == 'missing' else (OVER if e['turn'] is not None else True) if s == 'elsewhere' else None
-def _given(h, e, got, was): return got is True   # the look or the decision is itself what was wanted
 def _light(h, e, got, was): v = h.engine_idle(); return None if v is None else WAIT if v else True
 def _tidy(h, e, got, was): v = h.leftovers(); return None if v is None else WAIT if v else True
 
@@ -100,12 +103,12 @@ def _tidy(h, e, got, was): v = h.leftovers(); return None if v is None else WAIT
 # a name in triggers.json → (the look, the functions of the host that it needs, whether it is looked at before the repair too)
 PROOFS = dict(on_page=(_page, ('on_page',), True), page_answers=(_yes('page_answers'), ('page_answers',), True), found=(_found, ('message_there', 'answer_state', 'is_saved', 'on_page'), True),
               saved=(_yes('is_saved', 'turn'), ('is_saved',), True), whole=(_whole, ('answer_state',), True), engine_answers=(_yes('engine_answers'), ('engine_answers',), False),
-              lighter=(_light, ('engine_idle',), True), left_out=(_yes('left_out', 'turn'), ('left_out',), True), resumed=(_yes('resumed', 'origin'), ('resumed',), True),
+              lighter=(_light, ('engine_idle',), True), resumed=(_yes('resumed', 'origin'), ('resumed',), True),
               download_moves=(_moves, ('download_state',), True), model_ready=(_state('model_state', 'origin'), ('model_state',), True), file_whole=(_state('file_state', 'turn'), ('file_state',), True),
-              read=(_state('document_state', 'origin'), ('document_state',), True), link_answers=(_yes('link_answers', 'origin'), ('link_answers',), True), service_answers=(_yes('service_answers', 'origin'), ('service_answers',), True),
-              voice_listens=(_yes('voice_listens'), ('voice_listens',), True), sound=(_yes('record_sound', 'origin'), ('record_sound',), True), tidy=(_tidy, ('leftovers',), True),
-              known=(lambda h, e, got, was: {'done': True, 'not_done': True}.get(h.effect_state(e['origin'])), ('effect_state',), True), fresh=(_given, (), False), decided=(_given, (), False), looked_up=(_given, (), False),
-              ended=(_yes('stray_gone', 'origin'), ('stray_gone',), True), held=(_yes('held', 'origin'), ('held',), True), workflow_done=(_state('workflow_state', 'origin'), ('workflow_state',), True), heard=(lambda h, e, got, was: True, (), False))
+              service_answers=(_yes('service_answers', 'origin'), ('service_answers',), True),
+              voice_listens=(_yes('voice_listens'), ('voice_listens',), True), tidy=(_tidy, ('leftovers',), True),
+              known=(lambda h, e, got, was: {'done': True, 'not_done': True}.get(h.effect_state(e['origin'])), ('effect_state',), True),
+              task_over=(_yes('task_over', 'origin'), ('task_over',), True), workflow_done=(_state('workflow_state', 'origin'), ('workflow_state',), True), heard=(lambda h, e, got, was: True, (), False))
 
 
 # ------------------------------------------------------------------ the repairs
@@ -138,7 +141,10 @@ def _again(shorter):
     return do
 
 
-def _go_on(h, e, j): return _ended(h, e, j) and j.alive() and h.continue_answer(e['turn'], e['id'], j.alive)
+def _go_on(h, e, j):
+    if not (_ended(h, e, j) and j.alive()): return False
+    if h.answer_state(e['turn']) == 'whole' and e['kind'] != 'answer.odd' and e['seen'].get('how') != 'limit': return 'there'   # it came to its end meanwhile: there is nothing to go on with
+    return h.continue_answer(e['turn'], e['id'], j.alive)
 
 
 def _restart(h, e, j):
@@ -165,18 +171,17 @@ TABLE = dict(
     continue_once=(_go_on, ('continue_answer',), 'whole', False, False), ask_again=(_again(False), ('ask_again',), 'whole', False, False),
     shrink_context=(_shorter, ('ask_again',), 'whole', False, False), restart_worker=(_restart, ('end_worker', 'ask_again', 'continue_answer'), 'whole', False, False),
     restart_engine=(_('restart_engine'), ('restart_engine',), 'engine_answers', False, True), free_engine=(_('free_engine'), ('free_engine',), 'lighter', False, True),
-    drop_double=(lambda h, e, j: h.drop_double(e['turn'], j.alive), ('drop_double',), 'left_out', False, True), wait_and_resume=(_resume, ('can_resume', 'resume'), 'resumed', False, False),
+    wait_and_resume=(_resume, ('can_resume', 'resume'), 'resumed', False, False),
     retry_download=(_download, ('online', 'resume_download'), 'download_moves', False, True), test_again=(_origin('test_model'), ('test_model',), 'model_ready', False, True),
-    retry_file=(lambda h, e, j: h.make_file_again(e['turn'], e['id'], j.alive), ('make_file_again',), 'file_whole', False, False), read_again=(_origin('read_again', 'still'), ('read_again',), 'read', False, True),
-    reconnect=(_origin('reconnect'), ('reconnect',), 'link_answers', False, True), restart_service=(_origin('restart_service'), ('restart_service',), 'service_answers', False, True),
-    restart_voice=(_origin('restart_voice'), ('restart_voice',), 'voice_listens', False, True), set_aside=(_origin('set_aside'), ('set_aside',), 'sound', False, True), clear_leftovers=(_('clear_leftovers'), ('clear_leftovers',), 'tidy', False, True),
-    look_again=(lambda h, e, j: True, ('effect_state',), 'known', False, True), look_closer=(_origin('look_closer'), ('look_closer',), 'fresh', False, True), settled=(lambda h, e, j: h.settled(e['origin'], e['turn'], j.choice), ('settled',), 'heard', False, True),
-    end_stray=(_origin('end_stray'), ('end_stray',), 'ended', False, True), hold_later=(_origin('hold_later'), ('hold_later',), 'held', False, True), think_again=(_origin('think_again', 'parent', 'still'), ('think_again',), 'decided', False, True),
-    look_up=(_origin('look_up', 'parent', 'still'), ('look_up',), 'looked_up', False, True),
-    start_workflow=(_origin('start_workflow', 'parent', 'still'), ('start_workflow',), 'workflow_done', True, False), safe_mode=(_('safe_mode'), ('safe_mode',), 'heard', False, True),
+    retry_file=(lambda h, e, j: h.make_file_again(e['turn'], e['id'], j.alive), ('make_file_again',), 'file_whole', False, False),
+    restart_service=(_origin('restart_service'), ('restart_service',), 'service_answers', False, True),
+    restart_voice=(_origin('restart_voice'), ('restart_voice',), 'voice_listens', False, True), clear_leftovers=(_('clear_leftovers'), ('clear_leftovers',), 'tidy', False, True),
+    look_again=(lambda h, e, j: True, ('effect_state',), 'known', False, True), settled=(lambda h, e, j: h.settled(e['origin'], e['turn'], j.choice), ('settled',), 'heard', False, True),
+    stop_task=(_origin('stop_task'), ('stop_task',), 'task_over', False, True),
+    start_workflow=(_origin('start_workflow', 'parent', 'still'), ('start_workflow',), 'workflow_done', True, False),   # no rule of the app uses it today: the tests prove with it what holds for a repair that reaches outside
     tell=(None, (), 'heard', False, True), ask=(None, (), 'heard', False, True))
 del _
-TURN = ('show_again', 'find_answer', 'continue_once', 'ask_again', 'shrink_context', 'restart_worker', 'retry_file', 'drop_double')   # these are about a message, so the event must name one
+TURN = ('show_again', 'find_answer', 'continue_once', 'ask_again', 'shrink_context', 'restart_worker', 'retry_file')   # these are about a message, so the event must name one
 
 
 def repairs(host):
@@ -228,15 +233,18 @@ class Mender:
         if not job.person and callable(getattr(self.host, 'barred', None)) and self.host.barred(name, e): return 'not_offered'   # the person said that it must not be
         if not job.person and r.outside and not (callable(getattr(self.host, 'confirm', None)) and self.host.confirm(e, 'repair ' + name, name) is True): return 'not_offered'   # it cannot be taken back: a yes of its own at this moment
         if not job.alive(): return 'stopped'
+        job.tried = True
         try: got = r.do(e, job)
-        except NotDone: return 'failed'
+        except NotDone as x: job.tried = False; job.more = (x.say, []) if x.say else job.more; return 'later' if str(x) == 'busy' and not job.person else 'failed'   # what is written now goes first
         except Exception: return 'failed' if r.twice else 'unknown'
-        if got == 'later': return 'later'
-        if got is False: return 'failed' if job.alive() else 'stopped'
+        if got == 'later': job.tried = False; return 'later'
+        if got == 'there': job.tried = False; return 'not_needed'
+        if got is False: job.tried = False; return 'failed' if job.alive() else 'stopped'
         seen = self.until(own, job, got, was if isinstance(was, tuple) else ('', 0))
-        if seen is True and goal is _given: seen = False   # a new look is no decision yet: the next repair of the rule makes it
-        elif seen is True and goal: seen = self.until(goal, job, got, ('', 0)); seen = seen if seen in (True, OVER) else False
-        if seen is True: return 'mended'
+        if seen is True and goal: seen = self.until(goal, job, got, ('', 0)); seen = seen if seen in (True, OVER) else False
+        if seen is True:
+            if _turn(got) and (more := [say for name, say in AFTER.items() if callable(f := getattr(self.host, name, None)) and f(e['turn'], got) is True]): job.more = (' '.join(more), [])
+            return 'mended'
         if seen is OVER or not job.alive(): return 'unknown' if r.outside else 'stopped'
         return 'failed' if seen is False or r.twice else 'unknown'
 
@@ -255,7 +263,7 @@ class Mender:
     # ------------------------------------------------------------ for the built-in engine
     def offer(self, event, names=None):
         """The repairs that can be done now, with numbers that count only for this request: [dict(n, name, about)], at most 8. Never one that reaches outside."""
-        got = [n for n in names or self.all if n in self.all and n not in ('tell', 'ask', 'settled', 'safe_mode') and not self.all[n].outside and self.all[n].can(event)][:8]
+        got = [n for n in names or self.all if n in self.all and n not in ('tell', 'ask', 'settled', 'stop_task') and not self.all[n].outside and self.all[n].can(event)][:8]
         return [dict(n=i, name=n, about=ABOUT.get(n, n)) for i, n in enumerate(got, 1)]
 
     def recover(self, job, offered, n):
@@ -267,9 +275,8 @@ class Mender:
 
 # what stands on a button, when the engine would let the person press it
 LABELS = dict(reload_page='Load the window again', free_engine='Let go of the unused model', clear_leftovers='Remove files left half made', test_again='Test the model again', retry_file='Make the file again', retry_download='Try the download again', ask_again='Ask again',
-              continue_once='Let it write on', show_again='Show it again', restart_engine='Start the engine again', save_again='Save it again', read_again='Read it again')
-ABOUT = dict(show_again='draw the saved answer again', reload_page='load the window of the app again: for a window that does not react', find_answer='find where the answer was lost and do what is missing', save_again='save the answer again', continue_once='let the same model write on from where it stopped',
-             ask_again='ask the same model once more', shrink_context='ask once more with a shorter history', restart_worker='end the engine that hangs and ask again', restart_engine='start the engine again', free_engine='let go of a loaded model nobody uses: for short memory',
-             drop_double='answer only one of two equal messages', wait_and_resume='go on when it is possible', retry_download='go on with the download', test_again='test the model again', retry_file='make the file once more', read_again='read the document again',
-             reconnect='connect again without repeating a step', restart_service='start the service again', restart_voice='start the voice again', set_aside='set a damaged record aside', clear_leftovers='remove files left half made: for a full disk', look_again='look whether the step was done',
-             look_closer='take a new look at the present state', end_stray='end a program that nobody uses', hold_later='let the later task wait', think_again='decide again with what was wrong', look_up='look it up on the internet')
+              continue_once='Let it write on', show_again='Show it again', restart_engine='Start the engine again', save_again='Save it again')
+ABOUT = dict(show_again='draw the saved answer again', reload_page='load the window of the app again: for a window that does not react', find_answer='find where the answer was lost and do what is missing', save_again='save the answer again', continue_once='let the chosen model write on from where the answer stopped',
+             ask_again='ask the chosen model once more', shrink_context='ask once more with a shorter history', restart_worker='end the engine that hangs and ask again', restart_engine='start the engine again', free_engine='let go of a loaded model nobody uses: for short memory',
+             wait_and_resume='go on when it is possible', retry_download='go on with the download', test_again='test the model again', retry_file='make the file once more',
+             restart_service='start the service again', restart_voice='start the voice again', clear_leftovers='remove files left half made: for a full disk', look_again='look whether the step was done')

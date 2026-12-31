@@ -246,7 +246,7 @@ class Chat:
             if type(e).__name__ not in ('Problem', 'Trouble', 'Refused'): said(e)
             job.text, job.whole, job.own = (str(e) if type(e).__name__ in ('Problem', 'Trouble', 'Refused') else LOST), True, True
             return None
-        self.answers.job = Lookup(self, job.room, job.turn)
+        self.answers.job = Lookup(self, job.room, job.turn); self.answers.engine.follow(self.answers.job)
         return [self.store.packet(), *pages]
 
     def ends_now(self):
@@ -260,7 +260,7 @@ class Chat:
             try: self.agent.finish(run, answer, state)
             except sqlite3.Error as e: said(e)
         _, pages = self.pages(do)
-        turn = run['turn']; self.answers.engine.task(run)
+        turn = run['turn']; self.answers.engine.task(run, answer)
         if self.store.db.execute('select 1 from turns where id=? and response is null', (turn,)).fetchone():
             stats = dict(run=run['id'], mode=run['mode'], state=state, steps=len(run['steps']), noted=AGENTS['noted'](run['mode'], state, run['steps'], run['saved']), **(run.get('stats') or {}))
             pages += self.write(turn, answer or 'This answer could not be finished.', stats)
@@ -270,7 +270,11 @@ class Chat:
         return pages
 
     def write(self, turn, text, stats):
-        self.answers.unsaved[turn] = contract.mended(text), json.dumps(contract.mended(stats))
+        """The answer of a message that DENBOX AI answers itself. In a temporary chat its words stay in memory, as those of every other answer there."""
+        text, stats, hide = contract.mended(text), contract.mended(stats), self.answers.words.hide
+        def hidden(v): return {k: hide(x) if k == 'text' and isinstance(x, str) else hidden(x) for k, x in v.items()} if isinstance(v, dict) else [hidden(x) for x in v] if isinstance(v, list) else v
+        if self.store.db.execute('select 1 from turns t join rooms r on r.id=t.room where t.id=? and r.temp=1', (turn,)).fetchone(): text, stats = hide(text), hidden(stats)
+        self.answers.unsaved[turn] = text, json.dumps(stats)
         return self.answers.save()
 
     def ended(self, job):

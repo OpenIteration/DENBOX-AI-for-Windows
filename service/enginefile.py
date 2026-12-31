@@ -21,7 +21,7 @@ SAYS = dict(ok='The built-in engine is complete.',
             size='A file of the built-in engine is not complete.' + AGAIN + STILL,
             changed='A file of the built-in engine is damaged or was changed, so the engine is not started.' + AGAIN + STILL,
             unreadable='A file of the built-in engine cannot be read. The disk may be damaged or not connected.' + AGAIN + STILL,
-            fails='The built-in engine does not work on this computer, so it is not started.' + STILL,
+            fails='The built-in engine did not work on this computer when DENBOX AI tried it, so it is not used now. It is tried again after a week or after an update.' + STILL,
             stopped='The check of the built-in engine was stopped. It is done again at the next start.')
 
 
@@ -189,20 +189,21 @@ class Kept:
         """Like look(), for the kept engine; kind 'absent' if there is none."""
         at = self._now(); return look(at) if at else _said('absent')
 
-    def use(self, app, runtime, failed=(), barred=lambda at: False):
+    def use(self, app, runtime, failed=lambda at: False, barred=lambda at: False):
         """The engine to start: the one of the app if it is whole, else the kept one, else what is wrong with the one of the app. kept: which of the two it is. runtime: version of
-        llama.cpp in the app, '1.2.0'. failed: SHA-256 of first models that did not work on this computer. barred(at): whether exactly these files were read in full before
+        llama.cpp in the app, '1.2.0'. failed(at): whether exactly this engine (weights, adapter and instructions) was tried on this computer and did not work. barred(at): whether exactly these files were read in full before
         and are damaged (barred() in brain.py)."""
-        new = look(app); fits = lambda m: _version(m['least_engine']) <= _version(runtime); good = lambda at: at['ok'] and fits(at['manifest']) and at['manifest']['models'][0]['sha256'] not in failed and not barred(at)
+        new = look(app); fits = lambda m: _version(m['least_engine']) <= _version(runtime); good = lambda at: at['ok'] and fits(at['manifest']) and not failed(at) and not barred(at)
         if good(new): return dict(new, kept=False)
         old = self.look()
         if good(old): return dict(old, kept=True, say='The built-in engine of this version is damaged or does not work here, so DENBOX AI uses the one of the version before.' + AGAIN)
         return dict(new, kept=False) if not new['ok'] else dict(_said('changed', manifest=new['manifest']), kept=False) if barred(new) else dict(_said('fails', manifest=new['manifest']), kept=False)
 
-    def keep(self, app):
-        """The engine of the app has been checked and has worked: from now on it is the one to go back to. True if it is kept. If anything fails, the one before stays."""
+    def keep(self, app, proven=None):
+        """The engine of the app has been checked and has worked: from now on it is the one to go back to. True if it is kept. If anything fails, the one before stays.
+        proven: the manifest of the engine that worked. If other files lie there now, they are not kept."""
         at = look(app)
-        if at['kind'] != 'ok': return False
+        if at['kind'] != 'ok' or proven and not _same(at['manifest'], proven): return False
         app = pathlib.Path(os.path.abspath(app)); raw = (app / NAME).read_bytes(); name = hashlib.sha256(raw).hexdigest()[:16]; to, now = self.folder / name, self._now()
         if now == to and look(to)['kind'] == 'ok': return True
         if check(app)['kind'] != 'ok': return False   # every byte, before the one that is good for sure goes

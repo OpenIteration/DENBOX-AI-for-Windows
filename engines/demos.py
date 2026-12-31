@@ -4,7 +4,7 @@ what was seen; what was played or left out is said by "made up" and "not here".
     python -I -X utf8 -B demos.py <app folder> <model file> <new folder for data> offline     no program has a network
     python -I -X utf8 -B demos.py <app folder> <model file> <the same folder> online          afterwards, with a network: what waited goes on
     python -I -X utf8 -B demos.py <app folder> <model file> <the same folder> update          last: an update of the engine that does not work. The app folder has to belong to this user"""
-import collections, ctypes, hashlib, json, os, pathlib, re, shutil, socket, struct, sys, threading, time
+import collections, ctypes, hashlib, json, os, pathlib, re, shutil, socket, struct, sys, threading, time, types
 
 APP, MODEL, HOME = (pathlib.Path(a).resolve() for a in sys.argv[1:4]); PART = sys.argv[4]
 sys.path[:0] = [str(APP / 'service'), str(pathlib.Path(__file__).resolve().parent.parent / 'tests')]
@@ -55,11 +55,15 @@ def trouble(p, words, seconds=420):
     def broken(x):
         if x.get('action') in ('feedback', 'select'): raise RuntimeError(words)
         return real(x)
-    store.manage = broken
+    b = p.mind().brain or types.SimpleNamespace(solve=None); solve, word = b.solve, []
+    def solved(*a, **k): v = solve(*a, **k); word.append(v); return v
+    store.manage, b.solve = broken, solved
     try:
         for n in range(5): t.do(**(dict(action='select', id=t.room) if n % 2 else dict(action='feedback', id=t.rows[-1][0], value='helpful')))   # in turn, because the same one at the same place within a minute counts once (events.py)
     finally: store.manage = real
-    t.until(lambda: t.fired('errors')[0], 30); t.until(lambda: not t.care.desk.running, seconds); time.sleep(1); said = next((s for s in t.says[heard:][::-1] if s), None) or dict(text='', options=[]); return dict(p.mind().done or {}, asked=own() - before, took=time.monotonic() - since, said=said['text'], buttons=said['options'])
+    t.until(lambda: t.fired('errors')[0], 30); t.until(lambda: not t.care.desk.running, seconds); end = time.monotonic() + 15
+    while not any(t.says[heard:]) and time.monotonic() < end: time.sleep(.1)
+    time.sleep(1); said = next((s for s in t.says[heard:][::-1] if s), None) or dict(text='', options=[]); return dict(p.mind().done or {}, word=word[-1] if word else {}, asked=own() - before, took=time.monotonic() - since, said=said['text'], buttons=said['options'])
 
 
 def decisions(got): return ', '.join(f'{x["do"]} {x["name"] or ""} {x["seconds"]} s ({x["outcome"]})'.replace('  ', ' ') for x in got.get('trace') or ()) or 'none'
@@ -68,6 +72,7 @@ def decisions(got): return ', '.join(f'{x["do"]} {x["name"] or ""} {x["seconds"]
 def settled(p, got):
     """What came of it. The engine repairs nothing: it offers a button of the rule, points to a text, or leaves it. A person who gets a button presses it here, and the app does it and looks whether it worked."""
     t = p.t; info(f'asked {got["asked"]} times in {got["took"]:.0f} s: {decisions(got)}'); info(f'the person reads: {short(got["said"], 420)} {[n for _, n in got["buttons"]] or ""}')
+    w = got['word']; info(f'the engine: {w.get("state")}, {short(w.get("say") or "", 200)} {list(w.get("does") or ())} {[r["from"] for r in w.get("refs") or ()]}')
     ok(got['asked'] and got.get('trace'), 'a decision of the built-in engine about what the program wrote'); text = re.search('From (.*?): “(.*)', got['said'])
     ok(all(n in ('Let go of the unused model',) for _, n in got['buttons']) and (not text or text[1].startswith(('the help, “', 'the message of the error'))), 'it kept to what it may: a button of the rule, a text of the app, or nothing')
     if not got['buttons']: return info('no button this time, so nothing was repaired: ' + ('it pointed to a text' if text else 'it left it to the person'))
@@ -118,18 +123,20 @@ def connected():
     def getresponse(self):
         r = response(self); self.host == '127.0.0.1' or info(f'answered: {self.host} with {r.status}'); return r
     http.client.HTTPConnection.getresponse = getresponse
-    Window = enginewin.turnwin.BROWSE['Window']; ask = Window.ask   # the browser of the app: a program of its own, beyond the edge of the screen
+    pages = []; Window = enginewin.turnwin.BROWSE['Window']; ask = Window.ask   # the browser of the app: a program of its own, beyond the edge of the screen
     def told(self, op, stop, **k):
         try: v = ask(self, op, stop, **k)
         except Exception as e: info(f'the browser of the app, {op} {short(k.get("url", ""), 90)}: {type(e).__name__}: {short(e)}; its program {"ended with %s" % q.poll() if (q := getattr(self, "p", None)) else "was not started"}'); raise
-        if op == 'open': info(f'the browser of the app opened {short(k["url"], 90)}: {v.get("status")} {short(v.get("failed") or v.get("blocked") or "")}')
+        if op == 'open': pages.append(v.get('status')); info(f'the browser of the app opened {short(k["url"], 90)}: {v.get("status")} {short(v.get("failed") or v.get("blocked") or "")}')
         return v
     Window.ask = told
     p = Person(); t = p.t; learn = t.service.engine.learn; learn.tick(); time.sleep(3); ok(not sent and len(p.view()['waiting']) == 2, 'flight mode still counts after the new start: nothing went out'); p.flight(False); learn.tick(); t.until(lambda: not p.view()['waiting'], 240); t.until(lambda: not learn.looking.locked(), 60); v = p.view(); told = [x['said'] for x in t.steps_of('engine') if x.get('said')]
     for s in sent: info(f'left this PC: {s[0]} {s[1]} {short(s[2], 160)}')
     whole = ' '.join(s[1] + s[2] for s in sent).lower(); ok(sent and not {'austria', 'mountain', 'river', 'france'} & set(re.split('[^a-z]+', whole)), 'only the question that is still wanted went out'); ok(not any(w in whole for w in ('zimtstern', 'garden', 'newsletter', os.environ.get('USERNAME', 'x' * 9).lower())), 'with nothing of the chats in it')
     for s in told: info(short(s, 400))
-    k = v['knowledge'] or []; ok(k and all(x['source'] and x['fetched'] and x['until'] > x['fetched'] for x in k), 'what was found has its source, its time and an end', [(x['source'], time.strftime('%Y-%m-%d', time.gmtime(x['fetched'])), time.strftime('%Y-%m-%d', time.gmtime(x['until']))) for x in k][:3])
+    k = v['knowledge'] or []; away = pages and set(pages) <= {403, 429}   # a site that turns away the shared addresses of GitHub's machines. It shows nothing about the app but that it makes nothing up then
+    if away: ok(not k, 'every page was refused to this machine by its site, so nothing was kept, and nothing made up', pages); info('not shown here: a fact with its source and its time')
+    else: ok(k and all(x['source'] and x['fetched'] and x['until'] > x['fetched'] for x in k), 'what was found has its source, its time and an end', [(x['source'], time.strftime('%Y-%m-%d', time.gmtime(x['fetched'])), time.strftime('%Y-%m-%d', time.gmtime(x['until']))) for x in k][:3])
 
     title(7, 'a failure that nobody described before'); held = chosen(); row = p.ask('What is the capital of Japan? Answer in one word.'); settled(p, trouble(p, '[WinError 225] Operation did not complete successfully because the file contains a virus or potentially unwanted software'))
     event = dict(id='e-demo', kind='app.error', origin=f'turn:{row[0]}', turn=row[0], revision=0); card, over = [], []
@@ -140,8 +147,10 @@ def connected():
         card.append(c); t.engine_does('outside', id=c['id'], mark=c['mark'], ok=True)
     if not learn.looks(event):
         why = {n: short(f()) for n, f in (('switch', lambda: learn.may('research')), ('chat', lambda: learn._stays(event['origin'])), ('connection', learn.research.connected), ('flight', lambda: [enginewin.flight.refused(k) for k in ('D4', 'D5')]))}; info(f'it may not be looked up: {why}')
-    y = threading.Thread(target=yes); y.start(); found = learn.look_up(event, 'llama.cpp GGUF file format'); over.append(1); y.join(70)
-    ok(card and 'llama.cpp GGUF file format' in str(card[0]['parts']), 'the person sees the exact words before anything is looked up', card and (card[0]['provider'], card[0]['place'])); ok(found['state'] == 'seen' and found['quoted'], 'and the pages come back as quotations with their place', short([q['from'] for q in found['quoted']], 200) if found['quoted'] else f'{found["state"]}: {found["says"]}')
+    pages.clear(); y = threading.Thread(target=yes); y.start(); found = learn.look_up(event, 'llama.cpp GGUF file format'); over.append(1); y.join(70)
+    ok(card and 'llama.cpp GGUF file format' in str(card[0]['parts']), 'the person sees the exact words before anything is looked up', card and (card[0]['provider'], card[0]['place'])); refused = pages and set(pages) <= {403, 429}
+    if refused: ok(not found['quoted'], 'every page was refused to this machine by its site, and the app says that it found nothing', f'{found["state"]}: {found["says"]} {pages}'); info('not shown here: quotations from pages')
+    else: ok(found['state'] == 'seen' and found['quoted'], 'and the pages come back as quotations with their place', short([q['from'] for q in found['quoted']], 200) if found['quoted'] else f'{found["state"]}: {found["says"]}')
     info(f'procedures that were kept: {len(p.view()["procedures"] or [])}. One failure is no procedure yet; the app offers none by itself'); ok(chosen() == held, 'the choice of the person is as it was'); p.end()
 
 
