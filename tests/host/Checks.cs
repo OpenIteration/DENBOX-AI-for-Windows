@@ -23,7 +23,7 @@ static partial class Checks {
     if (a[0] == "--pages") return PagesWindow.Run(Environment.GetEnvironmentVariable("DENBOX_BROWSER_TEST"));   // the browser window, which may open pages of this PC only here
     if (a[0] == "--hold") return Hold(a[1], a[2]);
     if (a[0] == "--answer") return Answer(a[1], a[2], a[3], a[4]);
-    if (a[0] == "--desk") return RealTasks(a[1], a[2], a[3]);
+    if (a[0] is "--desk" or "--live") return RealTasks(a[1], a[2], a[3], a[0] == "--live");
     if (a[0] == "--download") return Fetch(a[1], a[2], a[3], a[4]);
     if (a[0] == "--installer") {   // only what the installer relies on, for installer/check.ps1
       Uninstalling(Path.Combine(folder, "uninstalling"));

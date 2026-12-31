@@ -7,13 +7,15 @@ namespace Denbox.Tests;
 /// Card W46: the whole way of Computer use as a person goes it, in the real window: the model is chosen and tested there, reads the calculator and Notepad of this Windows, asks, and works in them.
 /// engines/desk.ps1 starts this, only on GitHub's machine, as an ordinary user without a network:
 ///     Checks.exe --desk <app folder> <model> <folder for pictures>
+/// With --live instead, and with a network, it asks for the weather and about one public page, says yes, and tells what came back. The two are the only checks of this repository that ask strangers' servers something.
 static partial class Checks {
-  static int RealTasks(string app, string model, string pictures) {
+  static int RealTasks(string app, string model, string pictures, bool live = false) {
     var paths = new Paths(Path.GetFullPath(app), Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "denbox tést"));
     Process? calculator = null, notepad = null;
     try {
-      calculator = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "calc.exe")) { UseShellExecute = false });
       var file = Path.Combine(Path.GetTempPath(), "denbox-desk.txt");
+      if (live) { Window("Lookups on the public web with a real model", paths, (w, _) => AtTheDesk(w, model, file, pictures, true)); return bad == 0 ? 0 : 1; }
+      calculator = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "calc.exe")) { UseShellExecute = false });
       File.WriteAllText(file, "");
       notepad = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "notepad.exe"), "\"" + file + "\"") { UseShellExecute = false });
       Window("Computer use with a real model and real programs", paths, (w, _) => AtTheDesk(w, model, file, pictures));
@@ -27,7 +29,7 @@ static partial class Checks {
     return bad == 0 ? 0 : 1;
   }
 
-  static async Task AtTheDesk(MainWindow window, string model, string file, string pictures) {
+  static async Task AtTheDesk(MainWindow window, string model, string file, string pictures, bool live = false) {
     if (!await Loaded(window)) return;
     Task<string> Run(string script) => window.View.CoreWebView2.ExecuteScriptAsync(script);
     async Task<string> Text(string script) => JsonSerializer.Deserialize<string>(await Run(script)) ?? "";
@@ -50,6 +52,28 @@ static partial class Checks {
       await Run(Message("Computer use: " + task));
       Is(await Until(() => True($"typeof comppanel!='undefined'&&comppanel.checkVisibility()&&comptask.value==={JsonSerializer.Serialize(task)}&&compwindow.options.length>1")), "a message opens the panel for: " + task, await Text(Answer));
     }
+    // Two real lookups on the public web, with a yes each: the weather service, and a page in the separate browser. What they say changes, so only its form is checked, and the words are told.
+    async Task<string> Ask(string question, string name, int seconds) {
+      var began = Stopwatch.StartNew();
+      await Run(Message(question));
+      var button = "[...thread.querySelectorAll('button')].find(b=>b.checkVisibility()&&b.textContent.trim()==='Look it up')";
+      Is(await Wait(240, () => True($"!!{button}")), name + ": it asks before anything goes out", await Text("thread.innerText.slice(-600)"));
+      Shot(name + ", the question");
+      await Run($"{button}?.click()");
+      await Wait(seconds, () => True($"{Answer}!==''&&!document.getElementById('agentchat')&&!([...thread.querySelectorAll('button')].some(b=>b.checkVisibility()&&b.textContent.trim()==='Look it up'))"));
+      await Task.Delay(500);
+      Shot(name);
+      var said = await Text(Answer);
+      Console.WriteLine($"  live  {name}, {began.Elapsed.TotalSeconds:0} s: {said.Replace("\n", " | ")}");
+      return said;
+    }
+    async Task Looked() {
+      var weather = await Ask("how is the weather in san mateo", "weather", 120);
+      Is(Regex.IsMatch(weather, @"San Mateo, California.*\d+ °[FC]"), "THE REAL WEATHER SERVICE ANSWERS IN THE CHAT", weather);
+      var python = await Ask("What is the newest version of Python on https://www.python.org/downloads/ right now?", "page", 420);
+      Is(Regex.IsMatch(python, @"\b3\.\d+\.\d+\b") && await True("[...thread.querySelectorAll('section')].pop().innerText.includes('source')"), "A REAL PAGE IS READ IN THE SEPARATE BROWSER, and its source is named", python);
+    }
+    if (live) { await Looked(); return; }
     await Open("Multiply 24 by 7");
     Is(await Until(() => True("[...compwindow.options].some(o=>/calc/i.test(o.textContent))&&[...compwindow.options].some(o=>/denbox-desk/.test(o.textContent))")), "the panel lists the calculator and Notepad", await Text("compwindow.innerText"));
 

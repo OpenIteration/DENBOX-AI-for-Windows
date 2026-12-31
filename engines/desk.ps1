@@ -23,6 +23,10 @@ try {
   Get-Checked @($large) $source
   Copy-AsThem $source "$place\Models" $large.file
   Test-Network $true 'the ordinary user has a network before'
+  # First with the network: two lookups for a message, the weather and one public page (Desk.cs).
+  Invoke-AsThem "$place\checks\Checks.exe" "--live `"$place\app`" `"$place\Models\$($large.file)`" `"$place\pictures`"" 20 | Tee-Object "$kept\live.txt" | Write-Host
+  if ($theirs.ExitCode) { Write-Host "  FAIL  the lookups ended with $($theirs.ExitCode)"; $bad = $true }
+  $lookups = $bad; $bad = $false   # what failed until here is counted at the end; what follows starts only without a network
   Block-Network "$place\app\DENBOX AI.exe", "$place\app\runtime\python.exe", "$place\app\engine\llama-server.exe", "$place\checks\Checks.exe"
   Test-Network $false 'and none with the rules'
   if ($bad) { throw 'The rest was not started' }
@@ -32,5 +36,5 @@ try {
   Copy-Item "$place\pictures\*.png" $kept -ErrorAction SilentlyContinue
 }
 finally { Remove-Them }
-if ($bad) { exit 1 }
+if ($bad -or $lookups) { exit 1 }
 exit 0

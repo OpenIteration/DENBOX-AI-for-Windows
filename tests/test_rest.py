@@ -6,7 +6,7 @@ import nokeys
 import test_answers as base
 import test_attach as attached
 import test_backup as backed
-import backends, backup, contract, engine, places, rest, rest_files, restdesk, restwin
+import backends, backup, contract, engine, files, places, rest, rest_files, restdesk, restwin
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 COPIES = {   # byte for byte from the Mac app. A fault in one is mended there first and then copied
@@ -80,6 +80,11 @@ class Rest(unittest.TestCase):
 
     def index(self):
         return list(csv.reader(io.StringIO((self.box / 'Named copies' / 'Index.csv').read_text('utf-8-sig'))))
+
+    def test_the_file_window_offers_what_can_be_read(self):
+        """The host's list of endings is that of restdesk and the pictures that the reader recognises."""
+        listed = re.search(r'const string Named = "([^"]+)"', (ROOT / 'host/MainWindow.cs').read_text('utf-8'))[1].split(';')
+        self.assertEqual(sorted(listed), sorted('*.' + k for k in (*restdesk.KINDS, *(e[1:] for e in files.IMAGE))))
 
     def test_the_eight_receipts(self):
         t = self.talk()

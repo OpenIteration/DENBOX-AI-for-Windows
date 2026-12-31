@@ -11,6 +11,7 @@ namespace Denbox;
 /// The window: one WebView2 that shows the app's own page, and the wires between that page and the service.
 sealed class MainWindow : Form {
   const string Readable = "*.pdf;*.docx;*.xlsx;*.pptx;*.txt;*.md;*.csv;*.bat;*.bmp;*.c;*.cpp;*.cs;*.css;*.go;*.h;*.heic;*.heif;*.hpp;*.html;*.ini;*.java;*.jpeg;*.jpg;*.js;*.json;*.jsx;*.kt;*.log;*.lua;*.markdown;*.mjs;*.php;*.png;*.ps1;*.py;*.r;*.rb;*.rs;*.scss;*.sh;*.sql;*.swift;*.tex;*.tif;*.tiff;*.toml;*.ts;*.tsv;*.tsx;*.webp;*.xml;*.yaml;*.yml;*.zsh";
+  const string Named = "*.pdf;*.txt;*.md;*.csv;*.docx;*.xlsx;*.pptx;*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.tif;*.tiff;*.heic;*.heif";
   readonly Paths paths;
   readonly Log log;
   readonly Contract contract = new();
