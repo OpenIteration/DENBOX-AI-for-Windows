@@ -290,7 +290,7 @@ class Thinking(Case):
         self.slow['answer'] = 9; d = self.decide(2); self.assertEqual(d.kind, 'late'); self.assertGreater(self.e.last['first'], .8); n = len(Small.made)
         began = time.monotonic(); d = self.decide(.8); self.assertEqual((d.kind, d.says, d.took['tokens'], len(Small.made)), ('late', builtin.SAYS['slow'], 0, n)); self.assertLess(time.monotonic() - began, .5, 'it was not even asked')
         self.slow['answer'] = 0; self.assertEqual(self.decide(20)['do'], 'stop', 'with more time it is'); self.e.leave(); self.assertTrue(self.e.timely(.8), 'and what it needs now counts')
-        self.e.last.update(answer=99); self.assertEqual(self.decide(9).kind, 'late'); self.e.noted -= builtin.AGAIN + 1; self.assertEqual(self.decide(9)['do'], 'stop', 'after a while it is tried again')
+        self.decide(20); self.e.last.update(answer=99); self.assertEqual(self.decide(9).kind, 'late'); self.e.noted -= builtin.AGAIN + 1; self.assertEqual(self.decide(9)['do'], 'stop', 'after a while it is tried again')
 
     def test_what_a_start_takes(self):
         self.slow['load'] = .3; self.decide(20); self.assertTrue(self.e.timely(.2), 'loaded, and the beginning is read'); self.e.leave(); self.assertFalse(self.e.timely(.2)); self.assertTrue(self.e.timely(5)); self.assertTrue(self.e.timely(.1, '8b'), 'nothing is known about that one')
