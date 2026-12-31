@@ -103,7 +103,7 @@ class Data(unittest.TestCase):
         db = sqlite3.connect('cases/cases.db')
         db.execute('create table cases(id integer primary key, name text unique not null, created real)')
         db.close()
-        more = {'knowledge/a/Notizen zu Tee 茶.txt': 'Grün'.encode(), 'artifacts/big.bin': os.urandom(1_500_000) + b'PK\1\2' + os.urandom(1_500_000), 'artifacts/empty.txt': b''}
+        more = {'knowledge/a/Notizen zu Tee 茶.txt': 'Grün'.encode(), 'artifacts/big.bin': os.urandom(1_500_000) + b'PK\1\2' + os.urandom(1_499_996), 'artifacts/empty.txt': b''}
         for name, data in ({n: base64.b64decode(d) for n, d in MADE['files'].items()} | more).items():
             path = pathlib.Path(name)
             path.parent.mkdir(parents=True, exist_ok=True)
