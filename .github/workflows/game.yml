@@ -35,3 +35,19 @@ jobs:
           path: out/game
           retention-days: 7
           if-no-files-found: warn
+  # Two tests of the ordinary check failed once each. Here they run 200 times and say what lay behind a failure (tests/again.py).
+  again:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'game'
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: out/cache
+          key: parts-${{ runner.os }}-${{ hashFiles('parts.json') }}
+      - name: Build, and run them again and again
+        shell: pwsh
+        run: ./tests/again.ps1
