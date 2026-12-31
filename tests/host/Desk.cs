@@ -35,7 +35,7 @@ static partial class Checks {
     void Shot(string name) => Photo(window.Handle, Path.Combine(pictures, name + ".png"));
     static string Button(string name) => $"[...comppanel.querySelectorAll('button')].find(b=>b.textContent==='{name}'&&b.checkVisibility())";
     var target = new DesktopTarget();
-    async Task<string> Shown(string program) => await Task.Run(() => target.List().FirstOrDefault(c => c.App.IndexOf(program, StringComparison.OrdinalIgnoreCase) >= 0) is { } it ? target.Read(it, new Gate()).Text ?? "" : "");
+    async Task<string> Shown(string program) => await Task.Run(() => target.List().FirstOrDefault(c => (c.App + " " + c.Title).IndexOf(program, StringComparison.OrdinalIgnoreCase) >= 0) is { } it ? target.Read(it, new Gate()).Text ?? "" : "");
 
     const string OfAFile = "[...modal.querySelectorAll('button')].find(b=>b.textContent.includes('Use a model file on this PC'))";
     await Run("settings('Model')");
@@ -83,10 +83,16 @@ static partial class Checks {
       return said;
     }
 
-    var end = await Do("calculator", "Multiply 24 by 7", "calc");
-    var seen = await Shown("calc");
-    Is(Regex.IsMatch(seen, @"\b168\b"), "A REAL MODEL WORKS OUT 24 TIMES 7 IN THE REAL CALCULATOR", seen.Length > 300 ? seen.Substring(0, 300) : seen);
-    Is(end.Contains("168"), "and the panel says the result");
+    string end, seen;
+    var done = 0;
+    foreach (var (sum, result) in new[] { ("Multiply 24 by 7", "168"), ("What is 96 divided by 8?", "12"), ("Add 350 and 275", "625") }) {
+      end = await Do(sum.TrimEnd('?'), sum, "calc");
+      seen = await Shown("calc");
+      Is(Regex.IsMatch(seen, $@"(?m)^{result}\r?$"), $"A REAL MODEL WORKS IT OUT IN THE REAL CALCULATOR: {sum}", seen.Length > 200 ? seen.Substring(0, 200) : seen);
+      Is(Regex.IsMatch(end, $@"\b{result}\b"), "and the panel says the result");
+      if (Regex.IsMatch(end, @"(?m)^Done\r?$")) done++;
+    }
+    Is(done >= 2, "and that it is done", $"{done} of 3 times");
     end = await Do("notepad", "Type the words Meeting at ten into the empty text field", "denbox-desk");
     seen = await Shown("notepad");
     Is(seen.Contains("Meeting at ten"), "A REAL MODEL TYPES INTO THE REAL NOTEPAD", seen);

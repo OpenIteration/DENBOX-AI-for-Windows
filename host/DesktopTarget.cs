@@ -485,7 +485,15 @@ sealed class DesktopTarget : ITarget {
     if (!there && Windows(shown) < Windows(before)) return Is("verified", "Its window closed.");
     if (there && after != held && after != "") return Is("verified", $"It is now {after}.");
     if (there && act.Kind == "tick box") return after == "chosen" ? Is("verified", "It is now chosen.") : Is("failed", "It did not change.");
-    return shown != before ? Is("unknown", "The window looks different from before, but nothing shows that this step did it.") : Is("unknown", "The window looks the same as before.");
+    if (shown == before) return Is("unknown", "The window looks the same as before.");
+    var texts = Fresh(before, shown);   // it came after the step; whether it came from it, nobody can say
+    return Is("unknown", texts == "" ? "The window looks different from before, but nothing shows that this step did it." : $"After it the window shows {texts}.");
+  }
+
+  /// The texts that a window did not show before, at most three and cut short. No controls: those are in the list anyway.
+  internal static string Fresh(string before, string now) {
+    var had = new HashSet<string>(before.Split('\n'));
+    return string.Join(", ", now.Split('\n').Where(l => l.Trim() != "" && l[0] is not ('[' or '#' or '(') && !had.Contains(l)).Distinct().Take(3).Select(l => "“" + Clean(l, 60).Replace('”', '"') + "”"));
   }
 
   static int Windows(string text) => Regex.Matches(text, "^## Window: ", RegexOptions.Multiline).Count;

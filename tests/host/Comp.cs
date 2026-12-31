@@ -148,6 +148,7 @@ static partial class Checks {
     foreach (var (program, product) in new[] { ("chrome", ""), ("WindowsTerminal", ""), ("cmd", ""), ("explorer", ""), ("KeePassXC", ""), ("renamed", "Google Chrome"), ("renamed", "Windows PowerShell"), ("DENBOX AI", ""), ("SystemSettings", ""), ("mstsc", ""), ("claude", "") })
       Is(DesktopTarget.Barred(program, product) != null, "is never used", program + " " + product);
     foreach (var program in new[] { "notepad", "CalculatorApp", "WINWORD", "mspaint" }) Is(DesktopTarget.Barred(program, "Microsoft® Windows® Operating System") == null, "can be used", program);
+    Is(DesktopTarget.Fresh("## Window: C\n24\n[1 button \"7\"]", "## Window: C\n168\n[1 button \"7\", switched off]\n168\n(There is more)") == "“168”" && DesktopTarget.Fresh("a\nb", "a") == "", "what a step is followed by is told once, and without controls");
     Is(DesktopTarget.Same("a\r\nb", "a\nb") && !DesktopTarget.Same("a", "b") && !DesktopTarget.Same(null, ""), "line ends make no difference");
   }
 
