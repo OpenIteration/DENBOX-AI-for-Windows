@@ -18,7 +18,7 @@ project's own `docs/COMPCONTROL.md`; those results say nothing about Windows.
 
 Only a model that DENBOX AI runs itself, and only when it passed the test on this PC. The record belongs to exactly this model, its file, the engine and its settings, the rules, the test and the PC. The size of the context is not
 part of it. A model without the record says so and does not start, and no other one is loaded instead. Models in the cloud, in Ollama or in LM Studio cannot be used here: what a window shows does not leave the app.
-The tasks are new each time, so a model can pass once and fail another time. On GitHub's Windows Server 2025, Qwen3 4B passed 9 of 11 tests and Qwen3 1.7B 1 of 8; Qwen3 0.6B was not tried. So use it
+The tasks are new each time, so a model can pass once and fail another time. On GitHub's Windows Server 2025, Qwen3 4B passed 14 of 17 tests and Qwen3 1.7B 1 of 12; Qwen3 0.6B was not tried. So use it
 with Qwen3 4B, which needs a PC with about 12 GB of memory. A model that passes after several tries was lucky: a pass is no promise, and what protects you is that you read the steps before you say yes. One answer of that model took 6 to 11 seconds there, on 4 processor threads.
 
 ## How one step is done

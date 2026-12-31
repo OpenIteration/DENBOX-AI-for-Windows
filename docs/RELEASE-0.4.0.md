@@ -32,7 +32,8 @@ The installer shows them first; the ZIP has them as `TERMS.txt`.
 - **Better names for files** (new): “Give these files better names”. You name one, and it makes named copies of the others, with an index. The originals are only read.
 - **A task in another program:** write “Multiply 24 by 7 in Calculator”. The panel opens in your message; the button below the message box is gone. The model shows its plan, and one yes covers the plain steps in it, once each. Sending, deleting, saving and buying ask by themselves. **Stop** or Ctrl+Alt+F10 ends it.
   DENBOX AI knows such steps by the names of the buttons, so read the plan first. Only the app's own model is used, and only after it passed a test on your PC, which the panel offers.
-  **Use it with Qwen3 4B, so on a PC with about 12 GB of memory or more.** A pass is no promise. [How often it went well](https://github.com/OpenIteration/DENBOX-AI-for-Windows/blob/v0.4.0/docs/COMPCONTROL.md#what-was-tried)
+  **Use it with Qwen3 4B, so on a PC with about 12 GB of memory or more.** A pass is no promise: Qwen3 4B passed it 14 of 17 times, Qwen3 1.7B once in 12.
+  It was not tried in the programs of Windows 11, or in large windows. [How often it went well](https://github.com/OpenIteration/DENBOX-AI-for-Windows/blob/v0.4.0/docs/COMPCONTROL.md#what-was-tried)
 - **Flight mode** (new): one press on the plane, and DENBOX AI uses no internet. The sign beside it shows how fast DENBOX AI uses it, and which address it is at.
 - **Secure Folder** (new), off until you switch it on: your name and address for forms, encrypted by Windows for your account.
 - **Backup and restore**, removing your data, and a report about faults without chats or names in it.
