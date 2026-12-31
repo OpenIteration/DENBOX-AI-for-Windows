@@ -43,7 +43,14 @@ static partial class Checks {
     await Task.Delay(1000);
     await Run($"{OfAFile}.click()");
     Is(await Choose("Choose a model", model) && await Wait(120, async () => (await Text("statusText.textContent")).Contains("On this PC")), "the model is chosen in the file window", await Text("statusText.textContent"));
-    await Run("modal.close();compuse.click()");
+    await Run("modal.close()");
+    // The panel for a task stands in the message that asks for it, and goes when the task has ended; then the message says how it ended.
+    const string Answer = "([...thread.querySelectorAll('section')].filter(s=>s.id[0]==='t'&&s.querySelector('.bubble')).pop()?.querySelector('.assistant')?.innerText??'')";
+    async Task Open(string task) {
+      await Run(Message("Computer use: " + task));
+      Is(await Until(() => True($"typeof comppanel!='undefined'&&comppanel.checkVisibility()&&comptask.value==={JsonSerializer.Serialize(task)}&&compwindow.options.length>1")), "a message opens the panel for: " + task, await Text(Answer));
+    }
+    await Open("Multiply 24 by 7");
     Is(await Until(() => True("[...compwindow.options].some(o=>/calc/i.test(o.textContent))&&[...compwindow.options].some(o=>/denbox-desk/.test(o.textContent))")), "the panel lists the calculator and Notepad", await Text("compwindow.innerText"));
 
     /// The words and the window of a task, as the person fills them in.
@@ -67,15 +74,15 @@ static partial class Checks {
 
     /// Starts a task and says yes to every question. Gives back what the panel says at the end.
     async Task<string> Do(string name, string task, string at) {
-      await Run($"{Button("Look again")}.click()");
-      await Task.Delay(1500);
+      if (!await True($"comppanel.checkVisibility()&&comptask.value==={JsonSerializer.Serialize(task)}")) await Open(task);
+      await Task.Delay(500);
       await Fill(task, at);
       Is(await Until(() => True($"!!{Button("Start")}&&!{Button("Start")}.disabled")), name + ": it can start", await Text("comppanel.innerText"));
       var was = await Shown(at);
       clock.Restart();
-      await Run($"compresult.hidden=true;{Button("Start")}.click()");
+      await Run($"{Button("Start")}.click()");
       var asked = 0;
-      while (clock.Elapsed.TotalMinutes < 6 && !await True("compresult.checkVisibility()")) {
+      while (clock.Elapsed.TotalMinutes < 6 && !await True($"/^(Done|Not done|Stopped|It is not certain that this is done)\\./.test({Answer})")) {
         if (await True("compask.checkVisibility()")) {
           Console.WriteLine($"  info  {name}, after {clock.Elapsed.TotalSeconds:0} s it asks: {(await Text("compask.innerText")).Replace("\n", " | ")}");
           await Task.Delay(400); Shot($"{name}, question {++asked}");
@@ -85,7 +92,7 @@ static partial class Checks {
         await Task.Delay(200);
       }
       Shot(name);
-      var said = await Text("comppanel.innerText");
+      var said = await Text(Answer);
       Console.WriteLine($"  time  {name}: {clock.Elapsed.TotalSeconds:0} s\n  info  {name}: {said.Replace("\n", " | ")}");
       Is(asked > 0 || await Shown(at) == was, name + ": nothing is done that the person was not asked about");
       return said;
@@ -99,7 +106,7 @@ static partial class Checks {
       end = await Do(sum.TrimEnd('?'), sum, "calc");
       seen = await Shown("calc");
       var right = Regex.IsMatch(seen, $@"(?m)^{result}\r?$");
-      var says = Regex.IsMatch(end, @"(?m)^Done\r?$");
+      var says = Regex.IsMatch(end, @"^Done\.");
       if (right && says) done++;
       Is(right || !says, sum + (right ? ": THE REAL CALCULATOR SHOWS " + result : ": the model did not manage it, and the app does not say that it is done"), seen.Length > 200 ? seen.Substring(0, 200) : seen);
       if (!right && end.Contains("nothing was pressed")) Is(seen == was, "and nothing was pressed");
@@ -113,17 +120,17 @@ static partial class Checks {
     // Stop, once with the button while the model thinks, and once with the keys while the other program is in front.
     foreach (var keys in new[] { false, true }) {
       var name = keys ? "Ctrl+Alt+F10" : "Stop";
-      await Run($"{Button("Look again")}.click()");
-      await Task.Delay(1500);
+      await Open("Press Clear, then multiply 12 by 12");
+      await Task.Delay(500);
       await Fill("Press Clear, then multiply 12 by 12", "calc");
       var before = await Shown("calc");
-      await Run($"compresult.hidden=true;{Button("Start")}.click()");
+      await Run($"{Button("Start")}.click()");
       Is(await Wait(60, () => True("[...comppanel.querySelectorAll('[role=status]')].some(e=>e.textContent==='Planning')")), name + ": the model is at it", await Text("comppanel.innerText"));
       clock.Restart();
       if (keys) { SetForegroundWindow(notepadWindow()); await Task.Delay(300); clock.Restart(); SendKeys.SendWait("^%{F10}"); }
       else await Run($"{Button("Stop")}.click()");
-      Is(await Wait(20, () => True("compresult.checkVisibility()&&compresult.innerText.includes('Stopped')")), name + ": ends the task", await Text("comppanel.innerText"));
-      Console.WriteLine($"  time  {name}: {clock.ElapsedMilliseconds} ms until the panel says so");
+      Is(await Wait(20, () => True($"{Answer}.startsWith('Stopped.')")), name + ": ends the task", await Text(Answer));
+      Console.WriteLine($"  time  {name}: {clock.ElapsedMilliseconds} ms until the message says so");
       Is(await Shown("calc") == before, name + ": and nothing was pressed");
     }
     nint notepadWindow() => target.List().First(c => c.App.IndexOf("notepad", StringComparison.OrdinalIgnoreCase) >= 0).Window;

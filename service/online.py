@@ -5,6 +5,9 @@ to check a certificate that needs it. So the connection is made first, and befor
 that follows what a company or a protection program has set up on this PC. As in Python, nobody is asked whether a certificate was called back."""
 import ctypes, ssl, sys, urllib.error, urllib.request
 
+import flight
+from offline import AGAIN, CONNECT, FLIGHT, LOST, NONE, connected, lost, told, why   # whether there is a connection at all, and the words for it: the modules from the Mac app read them here
+
 UNSURE = ('Windows could not confirm that the site that answered is really Hugging Face, so DENBOX AI did not go on. Check the date and the time of this PC. '
           'A protection program, or a network that wants a sign-in first, can also cause this.')
 PROXY = 'The proxy server that is set in Windows did not let DENBOX AI through to Hugging Face. It may want a sign-in, which DENBOX AI cannot give.'
@@ -79,10 +82,17 @@ context = Checked if sys.platform == 'win32' else ssl.create_default_context
 
 class Opener:
     """`open` as urllib has it, made anew for every request: a proxy or VPN may be switched on or off, and a certificate may arrive, while the app is open."""
-    def __init__(self, redirects, https=urllib.request.HTTPSHandler): self.redirects, self.https = redirects, https
+    def __init__(self, redirects, https=urllib.request.HTTPSHandler, way='D2'): self.redirects, self.https, self.way = redirects, https, way   # `way`: for flight mode and the sign at the message box (flight.py)
 
     def open(self, request, timeout):
-        try: return urllib.request.build_opener(self.redirects, self.https(context=context())).open(request, timeout=timeout)
+        try: go = flight.shared().out(self.way, to=request.full_url)
+        except flight.shared().Grounded as e: raise Refused(str(e)) from None
+        r = None
+        try:
+            flight.shared().count(up=len(request.data or b'') + 400)
+            r = flight.Counted(urllib.request.build_opener(self.redirects, self.https(context=context())).open(request, timeout=timeout), go)
+            go.ends(r._thing.close)
+            return r
         except urllib.error.HTTPError: raise
         except urllib.error.URLError as e:
             why = str(e.reason)
@@ -93,3 +103,5 @@ class Opener:
                 print('proxy:', why[:29], file=sys.stderr, flush=True)
                 raise Refused(PROXY) from None
             raise
+        finally:
+            if not r: go.close()

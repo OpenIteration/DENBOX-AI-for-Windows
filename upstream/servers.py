@@ -7,6 +7,7 @@ these engines are not used for legal cases, Knowledge, live voice or coding task
 online are not offered. The interfaces and the dates they were read are in docs/RUNTIMES.md."""
 import http.client, ipaddress, json, os, pathlib, re, runpy, ssl, time, urllib.parse
 
+FLIGHT = runpy.run_path(str(pathlib.Path(__file__).with_name('flight.py')))['shared']()
 FILE = pathlib.Path('servers.json')      # {kind: {address, confirmed}}: the connections the owner made
 REPLY = 16 << 20                         # bytes: the longest list or description that is read
 LINE = 1 << 20                           # and the longest step of an answer
@@ -73,12 +74,15 @@ class Link:
         u = urllib.parse.urlsplit(self.where)
         c = http.client.HTTPSConnection(u.hostname, u.port, timeout=5, context=ssl.create_default_context()) if u.scheme == 'https' else http.client.HTTPConnection(u.hostname, u.port, timeout=5)
         there = False   # whether something took the connection
+        try: FLIGHT.hold(FLIGHT.out('D30', here=u.hostname in ('127.0.0.1', '::1', 'localhost'), to=self.where), c)
+        except FLIGHT.Grounded as e: raise self.fail(str(e))
         try:
             c.connect(); there = True; c.sock.settimeout(wait)
             c.request(method, path, None if body is None else json.dumps(body).encode(),
                       {'Accept': 'application/json', **({'Content-Type': 'application/json'} if body is not None else {}), **({'Authorization': 'Bearer ' + self.token} if self.token else {})})
             r = c.getresponse()
         except (OSError, http.client.HTTPException) as e:
+            if FLIGHT.was_cut(c): c.close(); raise self.fail(str(FLIGHT.Grounded('D30')))
             c.close(); raise self.fail('The certificate of WHERE is not valid, so nothing was sent.' if isinstance(e, ssl.SSLCertVerificationError) else
                                        'No encrypted connection answers at WHERE, so nothing was sent. If NAME does not use https there, write the address with http:// in Preferences, Models.' if isinstance(e, ssl.SSLError) and not there else
                                        SLOW if there and isinstance(e, TimeoutError) and wait > 60 else 'NAME at WHERE answers too slowly. Try again in a moment.' if there and isinstance(e, TimeoutError) else
@@ -122,7 +126,8 @@ class Link:
             while raw := r.readline(LINE + 1):
                 if len(raw) > LINE: raise self.fail('NAME sent something that is not an answer, so it was ended.')
                 if raw.strip(): begun = True; yield raw
-        except (OSError, http.client.HTTPException) as e: raise self.fail(SLOW if isinstance(e, TimeoutError) and not begun else LOST)
+            if FLIGHT.was_cut(c): raise self.fail(CUT)
+        except (OSError, http.client.HTTPException) as e: raise self.fail(CUT if FLIGHT.was_cut(c) else SLOW if isinstance(e, TimeoutError) and not begun else LOST)
         finally: c.close()
 
     def step(self, raw):
@@ -134,6 +139,7 @@ class Link:
 
 
 SLOW = 'NAME at WHERE took too long to begin its answer. It may still be loading the model. Try again in a few minutes, or choose a smaller model in Preferences, Models.'
+CUT = 'Flight mode was turned on, so the connection to NAME was ended.'
 LOST = 'The connection to NAME was lost in the middle of the answer. Nothing was sent anywhere else. Check that NAME is running, then try again.'
 count = lambda v: v if type(v) is int and 0 <= v < 2**53 else 0
 words = lambda v: v if isinstance(v, str) else ''

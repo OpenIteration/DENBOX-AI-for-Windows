@@ -8,6 +8,7 @@ static class Program {
     Reports.Off();   // before anything is started
     Application.EnableVisualStyles();   // first, see app.config
     Application.SetCompatibleTextRenderingDefault(false);
+    if (asked is ["--pages"]) try { return Pages(); } catch (Exception) { return 4; }   // the browser of the chat, see host/PagesWindow.cs. No message: whoever started it hears that it ended
     try {
       var paths = Paths.Default();
       if (asked is ["--close"]) return OneCopy.Close(paths.Root, AppContext.BaseDirectory) ? 0 : 1;   // see installer/DENBOX.iss
@@ -61,6 +62,10 @@ static class Program {
     log.Write("end");
     return window.Failed ? 1 : 0;
   }
+
+  /// Null: only the test program may open pages of this PC.
+  [MethodImpl(MethodImplOptions.NoInlining)]
+  static int Pages() => PagesWindow.Run(null);
 
   static int Say(string text) { MessageBox.Show(text, "DENBOX AI", MessageBoxButtons.OK, MessageBoxIcon.Warning); return 1; }
 }

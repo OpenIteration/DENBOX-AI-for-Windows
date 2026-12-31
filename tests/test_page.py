@@ -71,7 +71,7 @@ class Page(unittest.TestCase):
                 known = (rules['service'] | rules['picked'] | rules['host']).get(action)
                 self.assertIsNotNone(known, 'not in the contract')
                 if action in ('health', 'ask', 'linked') and fields is None: continue   # healthAsk(), routeSend() and linked.js, see below
-                if action == 'knowledge': continue   # askKnow(), see below
+                if action in ('knowledge', 'agent', 'rest'): continue   # askKnow(), askAgent() and restAsk(), see below
                 self.assertIsNotNone(fields, 'fields that cannot be read here')
                 self.assertLessEqual(set(fields), set(known))
                 self.assertLessEqual({k for k, v in known.items() if not v.endswith('?')}, set(fields), 'a needed field is missing')
@@ -104,10 +104,11 @@ class Page(unittest.TestCase):
         for file in FILES:
             text = file.read_text('utf-8')
             self.assertEqual(text.count("post('health',{op,id,...args})"), file.name == 'health.js')
+            if file.name == 'compute.js': continue   # how hard a chat may use the Mac: Windows does not show it (host/adapter.js), and the service refuses it
             for m in re.finditer(r'\bhealthAsk\(', text):
                 n += 1
                 args = parts(text[m.end():closing(text, m.end() - 1) - 1])
-                given = {re.match(r'\w+', f)[0] for f in parts(args[1][1:-1])} if len(args) > 1 and args[1].startswith('{') else set()
+                given = {re.match(r'\w+', f)[0] for f in parts(args[1][1:-1]) if f and not f.startswith('...')} if len(args) > 1 and args[1].startswith('{') else set()
                 with self.subTest(file=file.name, call=args): self.assertLessEqual({'op', 'id'} | given, known)
             if file.name == 'health.js': self.assertEqual(set(re.findall(r"\brun\('\w+'(?:,(\{[^}]*\}))?", text)), {'', '{}'})   # the only other way in: no more fields
         self.assertGreater(n, 8)
@@ -123,6 +124,26 @@ class Page(unittest.TestCase):
         self.assertEqual(given, {'view', 'add', 'again', 'stop', 'open', 'remove', 'search', 'cited', 'page', 'casehas', 'casedelete'})
         self.assertIn("m.op === 'add' ? {action: 'knowledgeAdd', id: m.id} : {action: m.action, op: m.op, id: m.id, ...m.args}", (ROOT / 'host/adapter.js').read_text('utf-8'))
 
+    def test_questions_of_the_agent(self):
+        """askAgent(op,{...}) sends its fields in `args`; host/adapter.js takes out those that the bridge knows. What a message that is looked up needs must be among them."""
+        known, ops = set(contract.RULES['service']['agent']), set()
+        for file in FILES:
+            text = file.read_text('utf-8')
+            self.assertEqual(text.count("post('agent',{op,id,args})"), file.name == 'agent.js'); self.assertEqual(text.count("post('agent'"), file.name == 'agent.js')
+            if file.name != 'turn.js': continue
+            for m in re.finditer(r"\b(?:askAgent|agentTry)\('(\w+)'(?:,\{([^}]*)\})?\)", text): ops.add(m[1]); self.assertLessEqual({'ref' if f.split(':')[0] == 'id' else f.split(':')[0] for f in (m[2] or '').split(',') if f}, known, m[0])
+        self.assertEqual(ops, {'decide', 'turnshow', 'turnopen', 'turnweb', 'watchstop'})
+        adapter = (ROOT / 'host/adapter.js').read_text('utf-8'); taken = re.search(r"for \(const k of \[([^\]]*)\]\) if \(args", adapter)[1]
+        self.assertEqual({k.strip(" '") for k in taken.split(',')} | {'op', 'id', 'ref'}, known); self.assertIn("m.ref = args.id", adapter)
+
+    def test_do_the_rest(self):
+        """restAsk(op,{...}) sends its fields in `args`; host/adapter.js takes them out, and makes the messages for the windows in which files are chosen."""
+        text, known = (UP / 'rest.js').read_text('utf-8'), set(contract.RULES['service']['rest'])
+        self.assertEqual(text.count("post('rest',{op,id,args})"), 1); self.assertEqual(text.count("post('rest'"), 1)
+        for m in re.finditer(r"\brest(?:Do|Ask)\('(\w+)',\{([^}]*)\}", text): self.assertLessEqual({'item' if f.split(':')[0] == 'id' else f.split(':')[0] for f in m[2].split(',') if f}, known, m[0])
+        adapter = (ROOT / 'host/adapter.js').read_text('utf-8')
+        self.assertIn("{choose: 'restPick', more: 'restPick', learn: 'restPick', place: 'restFolder', bring: 'restRule'}", adapter)
+
     def test_words_of_windows(self):
         """The page is built with them, names the spare copy where it speaks about privacy and in Help, and its scripts may still run."""
         with tempfile.TemporaryDirectory() as folder:
@@ -132,14 +153,14 @@ class Page(unittest.TestCase):
             page = new.read_text('utf-8')
         privacy, helped = (page[page.index(a):][:3000] for a in ("Privacy(){el(pane,'p','", 'Your chats stay on this PC. Only a program'))
         for text in (privacy, helped): self.assertIn('a spare copy of', text.split("','muted'")[0])
-        for word in ('DENBOX AI itself goes online only for models', 'Microsoft Edge WebView2', 'diagnostic data to Microsoft'): self.assertIn(word, privacy.split("','muted'")[0])
+        for word in ('DENBOX AI itself goes online for models, and to look something up for a message', 'Microsoft Edge WebView2', 'diagnostic data to Microsoft'): self.assertIn(word, privacy.split("','muted'")[0])
         self.assertEqual(runpy.run_path(str(UP / 'bundle.py'))['policy'](page), page)
         self.assertEqual([w['from'] for w in WORDS if w['from'] in page and 'file' not in w], [])
         # The picture beside the name is the app's icon, once; the start page and the list of characters copy it. Since 0.17 it is Denbo in the Mac app too, so it is the shared one.
         icon = (UP / 'Harbor.iconset/icon_128x128.png').read_bytes()
         self.assertEqual([base64.b64decode(v) for v in re.findall(r'data:image/png;base64,([^"]+)', page[page.index('<img id=logo '):][:200000].split('>')[0])], [icon])
         self.assertEqual((icon[:8], icon[16:24]), (b'\x89PNG\r\n\x1a\n', bytes([0, 0, 0, 128] * 2)))
-        self.assertEqual(sorted(set(re.findall(r'[^.!?{}\'"]{0,40}(?:no AI model yet|sends nothing)', re.sub(r'(?m)^// .*$', '', page)))), ['There is no AI model yet'], 'shown above the message box, and only while there is none')
+        self.assertEqual(sorted(set(re.findall(r'[^.!?{}\'"]{0,40}(?:no AI model yet|sends nothing)', re.sub(r'(?m)^// .*$', '', page)))), [' DENBOX sends nothing', 'There is no AI model yet'], 'the first is about the local API, which Windows does not show; the second is shown above the message box, and only while there is none')
 
     def test_words_about_models_are_still_true(self):
         """A model or a provider that comes in must bring its own words for privacy in the same change."""

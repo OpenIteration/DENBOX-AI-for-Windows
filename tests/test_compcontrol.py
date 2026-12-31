@@ -447,7 +447,14 @@ class Sessions(Service):
     def test_words_in_the_message_box(self):
         t = self.talk()
         page = t.do(action='ask', q='Computer use, multiply 24 by 7 in Calculator.', room=self.room, files=[])
-        self.assertEqual((page[1], page[0]['rows'], StandIn.asked), (dict(comp=dict(opened='multiply 24 by 7 in Calculator.')), [], []))
+        self.assertEqual((page[-1], StandIn.asked), (dict(comp=dict(opened='multiply 24 by 7 in Calculator.')), []))
+        turn, box = lambda: page[-2]['rows'][-1], lambda r: json.loads(r[8])['win']
+        self.assertEqual((turn()[1], box(turn())), ('Computer use, multiply 24 by 7 in Calculator.', dict(over=0, text='multiply 24 by 7 in Calculator.')))
+        id = turn()[0]; got = t.do(action='agent', op='compover', id=3, turn=id)
+        self.assertEqual((got[0], box(next(p for p in got if 'rows' in p)['rows'][-1])['over']), ({'dev': dict(id=3, ok=True)}, 1))
+        got = t.do(action='agent', op='compagain', id=4, turn=id)
+        self.assertEqual((got[-1], box(next(p for p in got if 'rows' in p)['rows'][-1])['over']), (dict(comp=dict(opened='multiply 24 by 7 in Calculator.')), 0))
+        self.assertIn('not there any more', t.do(action='agent', op='compagain', id=5, turn=999)[0]['dev']['error'])
         self.ask(t, 'Computer use is growing in schools'); t.done()
 
 

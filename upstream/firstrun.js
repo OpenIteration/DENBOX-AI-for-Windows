@@ -56,6 +56,7 @@ function autoSay(){
  return{'':!waits&&innerHeight<=420?'Sending a message downloads '+what+', from Hugging Face.':(waits?'Your question starts':'Sending a message starts')+' the download of '+what+', from Hugging Face. It is free. Then DENBOX answers.',
   off:'You canceled the download. Nothing is downloaded by itself any more, also not for your next questions: only the button starts it.',
   dear:hubState.dear+' So a message does not start the download of '+what+', by itself: press the button, or wait for another network.',
+  flight:'Flight mode is on, so a message does not start a download. Turn it off and press the button when you want one.',stopped:'“Models from Hugging Face” is switched off in Preferences, Privacy, so a message does not start a download.',flown:'Going online was switched off, so nothing was downloaded. Only the button starts it now.',
   safe:'Safe mode: a message does not start a download.',away:(hubState.trouble?'So':'You had chosen a model that is not there now, so')+' a message does not start a download: only the button does.',deleted:'There is no AI model on this Mac, because you deleted it. A message does not bring one back by itself: only the button starts a download.',
   larger:'The download is '+gb(o.about)+', more than expected. So it waits for your press.',error:'The download could not start: '+sentence(a.error||''),room:o.doubt||o.careful||''}[a.why||'']||''
 }

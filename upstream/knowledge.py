@@ -136,6 +136,14 @@ def vector(text):
     return np.mean([v for _, v in rows], 0).astype(np.float32).tobytes() if rows else None
 
 
+def meant(text):
+    """For the local API (desk.py): the same numbers as vector(), made one long, and how many tokens were read. None if the text is longer than the model reads: it is never cut."""
+    import numpy as np
+    rows = _tokens(text)
+    if not rows or len(rows) >= _embedder().maximumSequenceLength(): return None
+    v = np.mean([x for _, x in rows], 0); return (v / (np.linalg.norm(v) or 1)).tolist(), len(rows)
+
+
 def spans(text):
     """(start, end) of each sentence of a passage. Very short pieces join the next one."""
     out, start, pos = [], None, 0

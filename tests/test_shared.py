@@ -85,7 +85,8 @@ class Shared(unittest.TestCase):
         temporary = json.loads(next(r[was['turns'][0].index('files')] for r in was['turns'][1] if r[was['turns'][0].index('room')] == MADE['ids']['temp']))
         self.assertEqual(have, {k: v for k, v in had.items() if k not in {'artifacts/' + n for n in temporary}})   # only the temporary chat's file is gone
         for table, (columns, _) in was.items(): self.assertEqual(now[table][0][:len(columns)], columns)              # columns are only added
-        self.assertEqual(hashlib.sha256(json.dumps(now, ensure_ascii=False, sort_keys=True).encode()).hexdigest(), AFTER)
+        columns, runs = now['agent_runs']; self.assertEqual((columns[-1], {r[-1] for r in runs}), ('noted', {0})); older = now | dict(agent_runs=[columns[:-1], [r[:-1] for r in runs]])   # a new column, and empty
+        self.assertEqual(hashlib.sha256(json.dumps(older, ensure_ascii=False, sort_keys=True).encode()).hexdigest(), AFTER)
         self.talk(dict(action='load'))
         # A second start changes nothing but the highest message number it has seen: that one was in the temporary chat.
         again = content()
@@ -142,12 +143,13 @@ class Shared(unittest.TestCase):
 class Imports(unittest.TestCase):
     """Nothing that ships needs a module of the Mac, or one that only Unix has. The one part from elsewhere is pypdf, and only the reader in its container may load it.
     What the shared files load of the Mac stands in MAC: in one function each, which does without it or which nothing here calls."""
-    MAC = {'linked_export.py': ('_pdf', {'Foundation', 'Quartz', 'WebKit'}), 'agent.py': ('ondisk', {'fcntl'})}
+    MAC = {'linked_export.py': {'_pdf': {'Foundation', 'Quartz', 'WebKit'}}, 'agent.py': {'ondisk': {'fcntl'}}, 'browse.py': {'_ago': {'Quartz'}, '_front': {'AppKit'}}, 'folder.py': {'person': {'objc'}, '_aes': {'cryptography.hazmat.primitives.ciphers.aead'}},
+           'weather.py': {'region': {'Foundation'}}}
     def test_every_import_is_in_python_itself(self):
         own = {p.stem for p in (ROOT / 'service').glob('*.py')}
         for path in SHIPPED:
-            tree, (where, macs) = ast.parse(path.read_text('utf-8')), self.MAC.get(path.name, ('', set())) if path.parent == UP else ('', set())
-            allowed = {id(n) for f in tree.body if isinstance(f, ast.FunctionDef) and f.name == where for n in ast.walk(f) if isinstance(n, ast.Import) and {a.name for a in n.names} <= macs}
+            tree, macs = ast.parse(path.read_text('utf-8')), self.MAC.get(path.name, {})
+            allowed = {id(n) for f in ast.walk(tree) if isinstance(f, ast.FunctionDef) and f.name in macs for n in ast.walk(f) if isinstance(n, (ast.Import, ast.ImportFrom)) and {a.name for a in n.names} | {getattr(n, 'module', None)} & macs[f.name]}
             for node in ast.walk(tree):
                 if id(node) in allowed: continue
                 names = [a.name for a in node.names] if isinstance(node, ast.Import) else [node.module or ''] if isinstance(node, ast.ImportFrom) else []

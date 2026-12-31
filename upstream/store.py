@@ -12,7 +12,7 @@ ROOM_COLUMNS = 'id,title,project,pin,archive,instructions,fav,temp,trashed,updat
 characters = types.SimpleNamespace(**runpy.run_path(str(pathlib.Path(__file__).with_name('characters.py'))))
 agents = runpy.run_path(str(pathlib.Path(__file__).with_name('agent.py'))); under, NOTED, CLAIM, MISSING = (agents[k] for k in ('plain', 'NOTED', 'CLAIM', 'MISSING'))
 IMPORTED = 'The imported file says that DENBOX AI recorded this:'
-PREFS = ('theme', 'size', 'zoom', 'accent', 'density', 'left', 'width', 'motion', 'depth', 'sort', 'filter', 'send', 'voice', 'pace', 'talksend', 'power', 'video', 'memory.tokens', 'scene.quality', 'hub.context', 'setup.done', 'knowledge') + characters.keys()
+PREFS = ('theme', 'size', 'zoom', 'accent', 'density', 'left', 'width', 'motion', 'depth', 'sort', 'filter', 'send', 'voice', 'pace', 'talksend', 'power', 'video', 'memory.tokens', 'scene.quality', 'hub.context', 'setup.done', 'knowledge', 'compsay', 'comporder') + characters.keys()
 NAMELESS = 'Chat without its name'   # its row was lost, its messages are there
 FILES = 'artifacts', r'Harbor-%s\..+'   # the files of a message carry its number
 QUOTES = str.maketrans('“”„‟«»″‘’‚‛‹›′', '"' * 7 + "'" * 7)   # one character for one, so places in the text stay the same
@@ -731,6 +731,8 @@ class Store:
                 if OWN['name']('chat', name) and path.is_file() and not path.is_symlink():
                     path.unlink()
 
+    gone = staticmethod(lambda rooms: None)   # told after chats were erased for good: what is kept about a chat elsewhere goes too (compute.py)
+
     def purge(self, rooms):
         for room in rooms:
             self.remove_turns([r[0] for r in self.db.execute('select id from turns where room=?', (room,)).fetchall()])
@@ -745,6 +747,7 @@ class Store:
                 card = self.unstage(sid)
                 if card:
                     (pathlib.Path('drafts') / pathlib.Path(card['file']).name).unlink(missing_ok=True)
+        self.gone(rooms)
 
     # ------------------------------------------------------------ export and import
     @staticmethod

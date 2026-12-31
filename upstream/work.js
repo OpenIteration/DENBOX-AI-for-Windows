@@ -83,7 +83,7 @@ function workShow(section,info,r){
  if(!box.childElementCount)return;let tools=section.querySelector(':scope>.tools');tools?tools.before(box):section.append(box);icons()
 }
 // ---- Preferences, Privacy: the search service that somebody may add for these tasks. Nothing is asked before a key or address is entered and used.
-const workPrivacy=PAGES.Privacy;PAGES.Privacy=()=>{workPrivacy();let box=el(pane,'section','','linkcard websearch');pane.insertBefore(box,pane.querySelector('label'));workSearch(box)}
+const workPrivacy=PAGES.Privacy;PAGES.Privacy=()=>{workPrivacy();let box=el(pane,'section','','linkcard websearch');pane.insertBefore(box,pane.querySelector(':scope>label'));workSearch(box)}
 SETTINGS_INDEX.Privacy+=' web search service key internet tavily brave searxng'
 async function workSearch(box,v){
  if(!v){try{v=await askAgent('searching')}catch(e){return void el(box,'p',e.message,'toolerror')}if(!box.isConnected)return}

@@ -124,7 +124,7 @@ class Kept(test_door.Made):
         table = (parts.PARTS[0]['table', 'agent_runs'][0][:-1] + ',chat integer default 0)',)
         steps = [*table, "insert into rooms(id,title,temp) values(5,'t',1)", said(10, 1, 1), said(11, 5, 2), said(12, 5, 3), said(13, 1, 3), 'insert into feedback(turn,vote) values(11,1)', *(task(n, int(n < 5)) for n in range(1, 6))]
         kept = [(1,), (3,), (5,)]   # 2: only in the temporary chat; 4: no message names it any more; 5: was not begun in a chat
-        self.changed(*steps); spare_copy = self.root / 'copy.db'
+        steps.insert(0, 'drop table agent_runs'); self.changed(*steps); spare_copy = self.root / 'copy.db'
         with contextlib.closing(sqlite3.connect('history.db')) as db: spare.copy(db, str(spare_copy))
         with contextlib.closing(sqlite3.connect(spare_copy)) as db: self.assertEqual((db.execute('select id from agent_runs order by id').fetchall(), db.execute('select count(*) from feedback where turn=11').fetchone()), (kept, (0,)))
         self.assertNotIn(b'secret 2', spare_copy.read_bytes()); pathlib.Path('history.db').write_bytes(self.good)

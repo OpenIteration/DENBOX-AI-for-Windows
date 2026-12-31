@@ -1,0 +1,310 @@
+"""Puts an ordinary message that needs something current (turn.py) into the place of the agent (agent.py): one thing at a time, one Stop, one Pause, one way to ask, one record.
+Its message stays an ordinary one with one answer. All but the thread of a turn runs on the main thread of the app.
+
+What is kept for the next message (facts, limits, addresses that were read) lies in checkpoints/<number>/turn.json and is erased with the message."""
+import json, pathlib, re, runpy, threading, time, traceback, types, urllib.parse
+P = pathlib.Path
+HERE = P(__file__).resolve().parent
+TURN, WORK = runpy.run_path(str(HERE / 'turn.py')), runpy.run_path(str(HERE / 'work.py'))
+MODE, STATE = 'Chat', 'turn.json'
+OPS = ('turnopen', 'turnshow', 'turnfacts', 'turnweb', 'watchstop')
+stamp = TURN['E']['stamp']
+
+
+def noted(state, steps):
+    """The record under an answer, for copying and for later: the places it stands on."""
+    kept = next((s['sources'] for s in steps or [] if s.get('sources') is not None), [])
+    return [dict(text='%d source%s checked' % (len(kept), '' if len(kept) == 1 else 's'), names=[[s['title'] or s['url'], 'at ' + s['at']] for s in kept])] if kept else [dict(text='Nothing was looked up', names=[])]
+
+
+def drawn(st):
+    """What the page draws of a finished answer: its sentences, each with the numbers of its sources, and these with the words that were read."""
+    used, sources = [], []
+    for c in st['clauses']:
+        for k in c['facts']:
+            f = st['facts'][k]; s = f['source']; key = s.get('url') or s.get('app') or s.get('title')
+            if key not in used: used.append(key); sources.append(dict(n=len(used), title=s.get('title', ''), url=s.get('url', ''), private=f['private'], rendered=s.get('rendered'), at=stamp(f['at']), quotes=[]))
+            row = sources[used.index(key)]
+            if f['quote'] and f['quote'] not in row['quotes'] and len(row['quotes']) < 6: row['quotes'].append(f['quote'][:300])
+    def marks(c): return sorted({used.index(s.get('url') or s.get('app') or s.get('title')) + 1 for k in c['facts'] for s in [st['facts'][k]['source']]})
+    return dict(clauses=[dict(text=c['text'], places=marks(c), changed=bool(c.get('changed'))) for c in st['clauses']], places=sources, open=st['open'], remarks=st['remarks'])
+
+
+def fit(model, can=None):
+    """Why this model cannot do it, or ''. An answer in a set form is what it takes; no test for tools is needed."""
+    return '' if model.get('runtime') in ('bundled', 'llama') else 'This needs a model that DENBOX AI runs itself on this Mac.'
+
+
+class Screen:
+    """The open windows for one message. apps(): [dict(name, bundle, pid)], the front one first, without those that are never available. Nothing is read before the person said yes to that app."""
+    def __init__(self, apps, window, ask, stop, private): self.list, self.w, self.ask, self.stop, self.private = apps, window, ask, stop, private
+
+    def apps(self): return self.list()[:6]
+
+    def read(self, bundle):
+        Refused = WORK['GATE']['Refused']
+        app = next((a for a in self.list() if a['bundle'] == bundle), None)
+        if not app: raise Refused('That app is not open any more.')
+        if not self.ask(title='Look at the window of %s?' % app['name'], note='I read the text in its windows for this answer, on this computer only. Nothing is pressed or changed.', yes='Look at it')[0]: raise Refused('You did not want %s looked at.' % app['name'])
+        try: v = self.w.ask('read', self.stop, pid=app['pid'], secrets=self.private)
+        finally: self.w.close()
+        if v.get('noaccess'): raise Refused('macOS does not allow DENBOX Control to read windows yet. You can allow it in Preferences, Computer use.')
+        if v.get('barred') or v.get('stranger') or v.get('quit') or not str(v.get('text') or '').strip(): raise Refused('%s shows no text that can be read.' % app['name'])
+        return '\n'.join(filter(None, map(words, v['text'].split('\n'))))
+
+
+LINE = re.compile(r'\[\d+ ([\w -]+?) "(.*?)"(?: = (.*?))?(, private: .*?)?(?:, (?:no name: .*|switched off|cut here: .*))?\]?$')
+
+
+def words(line):
+    """One line of a window as a person reads it: without its number and the kind of control, with what a field holds. A private field and the place of a scroll bar are left out."""
+    if line.startswith('## Window: '): return line[11:]
+    if re.match(r'\[\d+ scroll area ', line): return ''
+    m = LINE.match(line)
+    if not m: return line[:-2] if line.endswith('"]') and not line.startswith('[') else line
+    if m[4]: return ''
+    return ': '.join(x for x in (m[2], (m[3] or '').strip('"')) if x)
+
+
+class Turns:
+    """web(): the Web of publicweb.py with the search service of the owner. window(): a new quiet window of the browser. prefs(): the settings. link(address): opens a page in the owner's browser.
+    screen(ask, stop): what reads windows of apps, or None."""
+    def __init__(self, agent, agents, web, window, browse, prefs, setting=lambda k, v: None, link=lambda a: None, screen=lambda ask, stop: None, model=None, grounded=lambda: False, pages=None, local=False, line=None, now=None, folder=None):
+        self.now, self.folder = now, folder   # folder: the Secure Folder (folder.py), or None
+        self.FORMS = self.left = None
+        self.agent, self.web, self.window, self.browse, self.prefs, self.setting, self.link, self.screen, self.model, self.grounded, self.local, self.line = agent, web, window, browse, prefs, setting, link, screen, model, grounded, local, line
+        self.PAGES = pages or runpy.run_path(str(HERE / 'pages.py'))
+        self.turn = self.pages = None
+        self.watches = TURN['LATER']['Watches'](self.look, self.watched, agent.onmain, self.line or TURN['ONLINE']['connected'], grounded, TURN['ONLINE']['lost'], clock=lambda: now().timestamp() if now else time.time(), may=self.may)
+        agent.far.setdefault(MODE, None)
+        setattr(agents['noted'], MODE, noted); setattr(agents['fit'], MODE, fit)
+
+    def file(self, run): return P('checkpoints') / str(int(run)) / STATE
+
+    def state(self, run):
+        try: st = json.loads(self.file(run).read_text(encoding='utf-8'))
+        except (OSError, ValueError, TypeError): return None
+        return st if isinstance(st, dict) and st.get('v') == 1 else None
+
+    def before(self, room, slot=None):
+        """The number and the state of the answer right before this place of the chat, if it was one of these."""
+        row = self.agent.db.execute('select kind,stats from turns where room=? and active=1 and response is not null' + (' and slot<?' if slot is not None else '') + ' order by slot desc limit 1', (room, *([slot] if slot is not None else []))).fetchone()
+        try: info = json.loads(row[1]) if row and row[0] == 'agent' else {}
+        except (ValueError, TypeError): info = {}
+        return (info['run'], self.state(info['run'])) if info.get('mode') == MODE and info.get('run') else (None, None)
+
+    @staticmethod
+    def brief(st):
+        """What was found before, in a few lines, so that the model can tell whether a message goes on with it."""
+        now = [f for f in st['facts'].values() if not f.get('was')]
+        return '\n'.join(['The owner asked: ' + ' / '.join(st['said'][-3:])[:400], *('%s: %s %s' % (f['name'], f['what'], f['value']) for f in now[-10:])])[:1400]
+
+    # ---- main thread
+    def start(self, turn, text, needs, env, who, seen=(), kept=None, past=(), local=False, knew=()):
+        """The message `turn` of the open chat goes on here. Raises Problem, and then nothing has begun."""
+        agent, db = self.agent, self.agent.db
+        if agent.busy(): raise agent.Problem('The agent is already working. Stop it or wait.')
+        web = self.web()
+        run = db.execute("insert into agent_runs(folder,task,mode,state,started) values(?,?,?,'running',?)", (MODE, text[:6000], MODE, time.time())).lastrowid
+        db.commit()
+        agent.stopping.clear(); agent.holding.clear(); agent.env, agent.who = env, who
+        this = dict(id=run, root=None, task=text, mode=MODE, steps=[], saved=[], allowed=set(), status='Thinking', stream='', waiting=None, refused=[], tools={}, skills=[], open={}, turn=turn, chat=dict(found=[]))
+        model = (self.model or (lambda **k: WORK['Model'](env=env, **k)))(stop=agent.stopping, tell=lambda says: None, born=agent.born)
+        gate = WORK['GATE']['Gate'](agent.stopping, agent.journal, run, agent.holding, WORK['ACTIONS'], WORK['SECONDS'], engine='DENBOX')
+        ask = lambda **shown: self.permission(this, gate, shown)
+        leave = WORK['GATE']['Leave'](gate, ask, text)
+        if self.prefs().get('chat.web') == 'Always': leave.covered = frozenset(('search', 'read'))
+        self.pages = pages = self.PAGES['Pages'](web, self.window, self.browse, agent.stopping, local=self.local)
+        self.turn = t = TURN['Turn'](text, needs, lambda *a: self.tell(model, *a), leave, pages, lambda kind, **shown: self.question(this, gate, kind, shown), show=lambda **v: self.show(this, v), screen=self.screen(ask, agent.stopping),
+                                     kept=kept if needs in ('earlier', 'further', 'watch', 'form') else None, past=past,   # a new question starts anew: no limit of the one before counts for it
+                                      seen=seen, grounded=self.grounded, local=local, knew=knew, now=self.now, filler=lambda t: self.filler(this, t, ask), **(dict(line=self.line) if self.line else {}))
+        this['hand'] = types.SimpleNamespace(gate=gate, where=lambda: '', done=lambda: None, task=text)
+        agent.run, agent.proc, agent.last = this, None, None
+        db.execute("update agent_runs set chat=1 where id=?", (run,))
+        db.execute("update turns set kind='agent',partial=null,stats=? where id=?", (json.dumps(dict(run=run, mode=MODE)), turn))
+        db.execute("update rooms set local='agent' where id=(select room from turns where id=?) and local=''", (turn,)); db.commit()
+        threading.Thread(target=self.go, args=(this, t, model, pages), daemon=True).start()
+
+    # ---- the thread of the turn
+    @staticmethod
+    def tell(model, messages, limit, form, images=()):
+        try: v = model.ask(messages, limit, form=form, images=[str(i) for i in images])
+        except WORK['Gone']: raise WORK['GATE']['Refused']('The AI model ended before it had answered. Try again, or choose a smaller model.')
+        return '' if v['said'] is None or v.get('cut') else v['said']
+
+    def show(self, run, v):
+        run['status'] = v['doing'] or run['status']; run['chat'] = dict(phase=v['phase'], found=[dict(f, at=stamp(f['at'])) for f in v['found']])
+        self.agent.push(run)
+
+    def put(self, run, gate, kind, shown):
+        """One question in the message itself: (ok, always, words), or None if the person stopped."""
+        step = dict(n=0); doing = run['status']
+        with gate.owner():
+            while True:
+                reply = self.agent.question(run, step, kind, **shown)
+                if reply is not None: run['status'] = doing if doing != 'Waiting for you' else 'Going on'; self.agent.push(run); return None if self.agent.stopping.is_set() else reply
+                try: gate.check()
+                except Exception:
+                    if self.agent.stopping.is_set(): return None
+
+    def permission(self, run, gate, shown):
+        """A question of the gate or of a window: (yes, always, note)."""
+        shown.pop('kind', None)
+        note = ' '.join(x for x in (shown.pop('why', ''), 'It goes to %s.' % shown['where'] if shown.get('where') and shown['where'] not in str(shown.get('note')) else '', shown.get('note', '')) if x)
+        return self.put(run, gate, 'step', dict(shown, yes=shown.get('yes') or 'Yes, this once', note=note)) or (False, False, '')
+
+    def question(self, run, gate, kind, shown):
+        """What turn.py asks. Its answer in words, or None."""
+        if kind == 'web':
+            r = self.put(run, gate, 'chatweb', dict(title=shown['title'], sent=shown['sent'], note=shown['note'], yes='Look it up', always='Always look things up for my messages', no='Answer without the web'))
+            if r and r[0] and r[1]: self.agent.onmain(lambda: self.setting('chat.web', 'Always'))
+            return 'yes' if r and r[0] else None
+        if kind == 'address': r = self.put(run, gate, 'chatweb', dict(shown, yes='Open it', no='Do not open it')); return 'yes' if r and r[0] else None
+        back = shown.pop('wait', None)
+        if back:   # goes on by itself when the connection is back
+            over = threading.Event()
+
+            def watch():
+                while not over.wait(1):
+                    w = run.get('waiting')
+                    if w and back(): self.agent.decide(w['ask'], True, False, 'back')
+            threading.Thread(target=watch, daemon=True).start()
+            try: r = self.put(run, gate, 'chatline', shown)
+            finally: over.set()
+            return None if not r or r[2] == 'back' else shown['choices'][0]
+        if kind == 'form':
+            r = self.put(run, gate, 'chatform', shown)
+            try: return json.loads(r[2]) if r and r[0] else None
+            except ValueError: return None
+        if kind == 'formsend': r = self.put(run, gate, 'chatsend', shown); return ('change' if r[2] == 'change' else 'yes') if r and r[0] else None
+        if kind == 'formyours': r = self.put(run, gate, 'chatyours', shown); return 'yes' if r and r[0] else None
+        r = self.put(run, gate, 'chatask', shown)
+        return r[2].strip() or None if r and r[0] else None
+
+    def filler(self, run, t, ask):
+        """A form on a page (webforms.py), in a browser window of its own that nobody is signed in to. It is seen as soon as it is the person's turn there."""
+        F = self.FORMS = self.FORMS or runpy.run_path(str(HERE / 'webforms.py')); G = self.browse['GATE']['Gate']
+        h = self.browse['Browse'](self.window(), self.agent.stopping, ask, local=self.local); h.task = t.text
+        h.gate = G(self.agent.stopping, self.agent.journal, run['id'], self.agent.holding, WORK['ACTIONS'], WORK['SECONDS'], engine='DENBOX Browser window'); h.gate.n = 1000   # numbers of its own in the same journal
+        if self.left: threading.Thread(target=self.left.w.close, daemon=True).start()   # the window that the last form left open
+        run['form'], self.left, f = h, None, self.folder
+
+        def details():
+            if not f or not f.exists: return {}
+            try: f.open('fill in a form with your details'); return f.details()
+            except Exception as e: t.remark(str(e)); return {}
+
+        def keep(values):
+            try: f.open('keep your details') if f.exists else f.on(); f.keep(values, F['DETAILS'])
+            except Exception as e: t.remark(str(e))
+
+        def receipt(*what):
+            if f and f.opened:
+                try: f.receipt(*what)
+                except Exception as e: t.remark(str(e))
+        return F['Fill'](t, h, self.PAGES['told'], details, keep, TURN['E']['clocks'], keeps=bool(f), receipt=receipt)
+
+    def go(self, run, t, model, pages):
+        answer, state, view = '', 'failed', None
+        try:
+            if callable(t.seen): t.seen = t.seen()   # files of the message are read here, beside the window
+            st = t.go(); state, view, answer = st['state'], drawn(st), TURN['answer'](st)
+            try: f = self.file(run['id']); f.parent.mkdir(parents=True, exist_ok=True); f.write_text(json.dumps(st), encoding='utf-8')
+            except OSError: view['remarks'] = [*view['remarks'], 'The notes of this answer could not be saved, so the next message does not go on with them. Is the disk full?']   # the answer itself stands
+        except Exception as e:
+            stopped = self.agent.stopping.is_set()
+            state = 'stopped' if stopped else 'failed'
+            if not stopped and type(e).__name__ not in ('Refused', 'Trouble', 'Problem', 'Bad'): traceback.print_exc()   # for the log; the person reads plain words
+            found = [f for f in t.found() if f['quote']]
+            sent = (t.st.get('form') or {}).get('state') == 'sending'
+            answer = (self.FORMS['UNSURE'] if sent else 'Stopped.' if stopped else str(e) if type(e).__name__ in ('Refused', 'Trouble', 'Problem', 'Bad') else 'This answer could not be finished.') + (' What was found before that: ' + '; '.join('%s: %s' % (f['name'] or f['title'], f['value']) for f in found) + '.' if found else '')
+        finally:
+            model.close()
+            if h := run.pop('form', None):
+                if (t.st.get('form') or {}).get('open'): self.left = h
+                else: threading.Thread(target=lambda: (h.done(), h.w.close()), daemon=True).start()
+            threading.Thread(target=pages.close, daemon=True).start() if state in ('stopped', 'failed') else None
+        if self.agent.stopping.is_set(): state = 'stopped'
+        run['over'], run['stats'] = True, dict(**(dict(chat=view) if view else {}), model=self.agent.who)
+        run['watch'] = t.st.get('watch') if state not in ('stopped', 'failed') else None
+        run['steps'] = [dict(n=n, name='chat_step', target='', said='', state='done', detail=d) for n, d in enumerate(t.st['done'], 1)] + [dict(n=len(t.st['done']) + 1, name='chat_sources', target='', said='', state='done', detail='', sources=(view or {}).get('places', []))]
+        self.turn = None
+        self.agent.emit({'agent': {'ended': (run, answer, state)}})
+
+    # ---- what the page asks for afterwards
+    OPS = OPS
+
+    def do(self, op, a):
+        Problem = self.agent.Problem
+        if op == 'watchstop': return self.watches.stop(int(a['turn']))
+        if op == 'turnweb':   # what Preferences show and set
+            if a.get('to') in ('Ask first', 'Always', 'Never'): self.setting('chat.web', a['to'])
+            return dict(now=self.prefs().get('chat.web') or 'Ask first')
+        if op == 'turnshow':   # the page as DENBOX sees it, while it is open
+            t = self.turn; f = t and next((x for x in t.found() if x['id'] == a.get('id')), None)
+            if not f or not f['url'] or not self.pages.show(f['url']): raise Problem('That page is no longer open.')
+            return True
+        st = self.state(int(a['run']))
+        if not st: raise Problem('The notes of this answer are gone.')
+        if op == 'turnfacts': return dict(done=st['done'], remarks=st['remarks'])
+        view = drawn(st); n = a.get('n')
+        if type(n) is not int or not 1 <= n <= len(view['places']): raise Problem('That source is not in the record.')
+        u = view['places'][n - 1]['url']
+        if urllib.parse.urlsplit(u).scheme != 'https' or WORK['GATE']['acting'](u): raise Problem('This address may do more than show a page, so DENBOX does not open it again.')
+        self.link(u)
+        return True
+
+    # ---- looking again later (watch.py)
+    def look(self, address, stop):
+        """One page once more, for a watch: only this address, through the same gate and in a browser of its own that is closed afterwards."""
+        gate = WORK['GATE']['Gate'](stop, self.agent.journal, 0, None, WORK['ACTIONS'], WORK['SECONDS'], engine='DENBOX')
+        leave = WORK['GATE']['Leave'](gate, lambda **shown: (False, False, ''), ''); leave.covered = frozenset(('read',)); leave.knows(address, 'result')
+        pages = self.PAGES['Pages'](self.web(), self.window, self.browse, stop, local=self.local)
+        try: got = leave.read_all(pages, [address])[address]
+        finally: pages.close()
+        if isinstance(got, Exception): raise got
+        return TURN['clean'](got['text'])[0]
+
+    def watch(self, run):
+        """After the answer was saved: what it promised begins."""
+        if not run.get('watch') or not run.get('turn'): return
+        if not self.watches.start(run['turn'], run['watch']): return self.watched(run['turn'], dict(run['watch'], state='stopped', gaps=[], note='', first=run['watch']['value'], looks=1), 'Three pages are watched already. Stop one of them first, then ask again.')
+        self.watched(run['turn'], self.watches.on[run['turn']][0], '')
+
+    def may(self, turn):
+        """Main thread. Whether the watch of a message may look once more: the message is still in its chat, the chat is not in the trash, and web access was not switched off meanwhile."""
+        row = self.agent.db.execute('select t.active,r.trashed from turns t join rooms r on r.id=t.room where t.id=?', (turn,)).fetchone()
+        return bool(row and row[0] and not row[1]) and self.prefs().get('chat.web') != 'Never'
+
+    def watched(self, turn, view, news):
+        """Main thread. Writes into the message how it stands. False if the message is gone."""
+        db = self.agent.db; row = db.execute('select stats from turns where id=?', (turn,)).fetchone()
+        try: info = json.loads(row[0])
+        except (TypeError, ValueError): return False
+        said, gap = TURN['LATER']['line'](view, self.now().timestamp() if self.now else time.time())
+        info['watch'] = dict({k: v for k, v in view.items()}, turn=turn, said=said, gap=gap)
+        try: db.execute('update turns set stats=? where id=?', (json.dumps(info), turn)); db.commit()
+        except Exception: db.rollback()   # a full disk: the page still learns it, and the next look writes it
+        self.agent.emit({'agent': {'watch': info['watch'], 'news': news}})
+        return True
+
+    def resume(self):
+        """When the app was opened again: what is not over goes on, and the time in between is named."""
+        for i, stats in self.agent.db.execute("select id,stats from turns where stats like '%\"watch\": {%' and stats like '%\"state\": \"on\"%'").fetchall():
+            try: view = json.loads(stats)['watch']
+            except (KeyError, ValueError, TypeError): continue
+            if view.get('turn') != i or view.get('state') != 'on': continue   # a copy of the message in another chat is only a copy
+            view = {k: v for k, v in view.items() if k not in ('turn', 'said', 'gap')}
+            if not self.watches.again(i, view) and view['state'] == 'on': self.watched(i, dict(view, state='stopped'), '')
+
+    def ends(self, text):
+        """“Stop watching”, as a message: the sentence that answers it, or '' if the message is something else."""
+        if len(text) > 80 or not TURN['LATER']['ENDS'].fullmatch(text) or not self.watches.on: return ''
+        names = [v['name'] for v, _ in list(self.watches.on.values())]
+        for i in list(self.watches.on): self.watches.stop(i)
+        return 'I no longer watch %s.' % ' and '.join(dict.fromkeys(names))
+
+    def close(self):
+        self.watches.close()
+        if self.left: self.left.w.close()
+        if self.pages: self.pages.close()

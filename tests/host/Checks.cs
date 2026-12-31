@@ -20,6 +20,7 @@ static partial class Checks {
     Console.OutputEncoding = Encoding.UTF8;
     var folder = Path.Combine(Path.GetTempPath(), "denbox tést " + Guid.NewGuid().ToString("N")[..8]);
     if (a.Length == 0) { File.WriteAllText("opened.txt", "without a switch"); return 0; }   // it plays PerfLimiter, see Files()
+    if (a[0] == "--pages") return PagesWindow.Run(Environment.GetEnvironmentVariable("DENBOX_BROWSER_TEST"));   // the browser window, which may open pages of this PC only here
     if (a[0] == "--hold") return Hold(a[1], a[2]);
     if (a[0] == "--answer") return Answer(a[1], a[2], a[3], a[4]);
     if (a[0] == "--desk") return RealTasks(a[1], a[2], a[3]);
@@ -35,12 +36,15 @@ static partial class Checks {
     var log = new Log(paths.LogFile);
     Shared(cases.RootElement);
     Addresses();
+    PageRules();
+    Task.Run(PageGate).GetAwaiter().GetResult();   // away from the thread for windows
     Older();
     Runtime();
     CRuntime(paths, Path.Combine(folder, "c"), log);
     Crashes(paths);
     Copies(Path.Combine(folder, "copies"));
     LongLines();
+    PageProgram(Path.Combine(folder, "pages"));
     Trips(cases.RootElement.GetProperty("trips"), paths, log);
     Flood(new Paths(Path.GetFullPath(a[0]), Path.Combine(folder, "flood")));
     Killed(a[0], Path.Combine(folder, "killed"));

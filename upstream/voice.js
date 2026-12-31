@@ -1,7 +1,7 @@
 // Live voice bar. release.py owns the session; this shows its state.
 const talk={on:false,state:'',level:0,voices:[]}
 const TALK={starting:'Starting the microphone…',asking:'macOS is asking for microphone access',listening:'Listening. Just start talking. Begin with “Computer,” or “Browser,” for a task.',mute:'The microphone is sending no sound. Check System Settings, Sound, Input.',hearing:'Hearing you…',writing:'Writing down what you said…',thinking:'Thinking…',speaking:'Reading the answer aloud'}
-const TALKEND={denied:'Microphone access is off. Turn it on in System Settings, Privacy & Security, Microphone.',restricted:'This Mac does not allow microphone access.',nodevice:'No microphone was found.',changed:'The microphone changed. Start voice chat again.',quiet:'Voice chat ended after five quiet minutes.',nohelper:'The microphone helper did not start.',broken:'Voice chat stopped because of an error.',lost:'The microphone helper stopped.',moved:'Voice chat ended because you left that chat.'}
+const TALKEND={nospeech:'macOS cannot write down speech by itself in the language of this Mac. Type the task, or use the dictation of macOS (System Settings, Keyboard).',speechdenied:'Speech recognition is off for DENBOX Microphone. Turn it on in System Settings, Privacy & Security, Speech Recognition.',nothing:'Nothing was heard. Please say it again.',voicechat:'End voice chat first.',busy:'A task is using the model. Wait for it to finish, or stop it.',denied:'Microphone access is off. Turn it on in System Settings, Privacy & Security, Microphone.',restricted:'This Mac does not allow microphone access.',nodevice:'No microphone was found.',changed:'The microphone changed. Start voice chat again.',quiet:'Voice chat ended after five quiet minutes.',nohelper:'The microphone helper did not start.',broken:'Voice chat stopped because of an error.',lost:'The microphone helper stopped.',moved:'Voice chat ended because you left that chat.'}
 function talkToggle(){post('talk',{op:talk.on?'stop':'start'})}
 // A spoken task never touches what is already typed in the message box.
 async function talkTask(t){
@@ -10,6 +10,7 @@ async function talkTask(t){
  if(await agentStart('start',{task:t.text,mode:t.mode,think:prefs.depth==='Deep'})&&q.value.trim())q.oninput()
 }
 function talkData(v){
+ if(compHeard(v))return
  if(v.voices){talk.voices=v.voices;let a=$('voicepick');if(a)fillVoices(a);charVoices()}
  if(v.level!==undefined){talk.level=v.level;let b=$('talklevel');if(b)b.style.transform='scaleX('+v.level+')';return}
  if(v.missed)message('I could not make that out. Please say it again.')

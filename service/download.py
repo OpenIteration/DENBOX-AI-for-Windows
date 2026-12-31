@@ -50,7 +50,7 @@ class Follow(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, to)
 
 
-opener = online.Opener(Follow)
+opener = online.Opener(Follow, way='D3')
 key = lambda m: m['repo'].replace('/', '__') + '--' + m['name'] + '@' + m['commit'][:12]   # as the Mac names a variant
 file = lambda m: os.path.join(FOLDER, m['name'] + '.gguf')
 part = lambda m: file(m) + '.part'

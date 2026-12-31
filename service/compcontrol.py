@@ -5,7 +5,7 @@ the session: it says what has to be asked, waits for the answer, and asks the ho
 for the session that is open, once, and only with a yes of the person that it has seen itself.
 
 Every step and every question has a number of its own. What comes with another session or number is dropped, so an answer that is late does nothing. What the window shows is
-kept in memory until the task ends. It is never written into a chat, a file or the log."""
+kept in memory until the task ends. It is never written into a file or the log; the message that asked for the task gets the one sentence of the model about its result."""
 import collections, hashlib, itertools, json, os, pathlib, queue, re, sys, threading
 
 import answers, attach, backends, comptest, contract, engine, guard, labels, linkedwin, memory, places, routes, skydive
@@ -102,6 +102,7 @@ class Control:
     def __init__(self, store, later, answers_, linked):
         """`linked`: linkedwin.Linked, whose work uses the same model."""
         self.store, self.later, self.answers, self.linked, self.task, self.closed = store, later, answers_, linked, None, False
+        self.turn, self.finished = 0, lambda turn, text: []   # the message whose panel is open, and what writes the result into it
 
     # ---- what the page and the host say, on the first thread
 
@@ -447,4 +448,6 @@ class Control:
         left = [r for r in (result.get('missing', ''), *('%s: %s' % (r['step'], r['result']) for r in doubt)) if r]
         done = ['%s: %s' % (r['step'], r['result']) for r in steps if r['state'] == 'verified']
         page = self.page(task, result=dict(met=met, said=skydive.aloud(said, 400) or said[:400], evidence=result.get('evidence', '')[:300], checked=done, outstanding=left))
-        return [page]
+        word = dict(yes='Done.', unclear='It is not certain that this is done.').get(met) or ('Stopped.' if task.stopped else 'Not done.')
+        kept = '**%s** %s' % (word, page['comp']['result']['said']) + ''.join('\n- ' + l for l in ['', *left] if l).replace('\n- ', '\n\nNot certain or not done:\n- ', 1)
+        return [page, *self.finished(self.turn, kept)]

@@ -6,7 +6,7 @@ messages that are sent, the text of files stays here unless the person asks to s
 Credential Manager and goes nowhere but to Hugging Face."""
 import contextlib, functools, gc, hashlib, http.client, json, pathlib, re, runpy, sqlite3, sys, time, types, urllib.error, urllib.parse, urllib.request
 
-import engine, online, servers, vault
+import engine, macparts, online, servers, vault
 
 RUNTIME, ACCOUNT, CONSENT, PROVIDER = 'cloud', 'huggingface', 'cloud.consent', 'Hugging Face Inference Providers'
 MODEL, TOKEN = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*(:[a-z0-9-]+)?'), re.compile(r'hf_[A-Za-z0-9]{20,80}')
@@ -48,7 +48,7 @@ def shared():
     servers.Told = servers.shared()['Told']   # the class that cloud.py's own model is made from. Windows has its own, below, but the file is read as a whole
     part = runpy.run_path(str(folder / 'cloud.py'))
     inside = part['request'].__globals__
-    send = online.Opener(part['_NoRedirect'], ByHTTPS)
+    send = online.Opener(part['_NoRedirect'], ByHTTPS, 'D1')
     def opened(request, timeout):
         try: return send.open(request, timeout)
         except online.Refused as e: raise part['CloudError'](str(e)) from None

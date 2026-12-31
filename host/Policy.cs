@@ -13,6 +13,10 @@ static class Policy {
   public static bool Frame(string? address) => address != null &&
     (address is "about:blank" or "about:srcdoc" || address.StartsWith("data:", StringComparison.OrdinalIgnoreCase));
 
+  /// A source that the person has asked to see: a page of the web in their own browser, and nothing that would start a program, open a file or carry a name and a password.
+  public static bool Link(string? address) => address is { Length: > 0 and <= 2000 } && !address.Any(c => c < ' ' || c == '"' || c == '\\') &&
+    Uri.TryCreate(address, UriKind.Absolute, out var u) && u.Scheme is "https" or "http" && u.IsDefaultPort && u.UserInfo == "" && u.Host.Contains('.') && u.HostNameType == UriHostNameType.Dns;
+
   /// Files of the page: only from the app's own folder. Pictures and fonts that the page holds as data can be longer than an address that Uri reads here.
   public static bool Resource(string? address) =>
     address != null && (address.StartsWith("data:", StringComparison.OrdinalIgnoreCase) || address.StartsWith("blob:", StringComparison.OrdinalIgnoreCase) ||
