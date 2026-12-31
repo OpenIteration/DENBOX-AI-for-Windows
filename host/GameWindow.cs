@@ -80,8 +80,9 @@ sealed class GameSink(long mark) : IGameSink {
   [DllImport("kernel32.dll")] static extern uint GetTickCount();
 }
 
-/// Hears the keyboard and the mouse while a lease runs, and changes nothing in them. Windows asks its hook on one thread, and it waits for the answer before anybody gets the key: so that thread only
-/// puts what it heard into a line, and another one thinks about it. One of these is good for one listening.
+/// Hears the keyboard and the mouse while a lease runs, and changes nothing of the person's in them. Windows asks its hook on one thread, and it waits for the answer before anybody gets the key: so that
+/// thread only puts what it heard into a line, and another one thinks about it. One of these is good for one listening. Our own presses and movements pass here last before a window gets them, so one
+/// that comes after another window took the front is held back here. Letting go always passes.
 sealed class GameEar : IDisposable {
   [StructLayout(LayoutKind.Sequential)] struct Key { public uint Virtual, Scan, Flags, Time; public nuint Extra; }   // KBDLLHOOKSTRUCT
   [StructLayout(LayoutKind.Sequential)] struct Mouse { public GameSink.Dot At; public uint Data, Flags, Time; public nuint Extra; }   // MSLLHOOKSTRUCT
@@ -96,14 +97,19 @@ sealed class GameEar : IDisposable {
   readonly Thread hooks, mind;
   readonly Hook onKey, onMouse;   // kept here, or .NET would clear them away while Windows still calls them
   readonly Seen onFront;
+  readonly Action front;
+  readonly Func<bool> still;
+  static long late;
+  /// How many of our own presses and movements were held back because another window had come to the front.
+  internal static long Late => Interlocked.Read(ref late);
   uint number;
   volatile bool open, over;
   long keys, buttons;
 
-  /// `heard` for every event without our mark; `front` when another window came to the front.
-  public GameEar(long mark, Action<GameHeard> heard, Action front) {
+  /// `heard` for every event without our mark; `front` when another window came to the front; `still` whether the approved one is there, asked for each event of ours, so it must not wait.
+  public GameEar(long mark, Action<GameHeard> heard, Action front, Func<bool> still) {
     if (mark is <= 0 or > int.MaxValue) throw new ArgumentOutOfRangeException(nameof(mark));   // a longer one comes back shortened from the mouse, and our own events would count as the person's
-    this.mark = (nuint)mark; this.heard = heard;
+    this.mark = (nuint)mark; this.heard = heard; this.front = front; this.still = still;
     onKey = OnKey; onMouse = OnMouse; onFront = (_, _, _, _, _, _, _) => front();
     hooks = new Thread(Listen) { IsBackground = true, Name = "game ear", Priority = ThreadPriority.Highest };
     mind = new Thread(Think) { IsBackground = true, Name = "game person", Priority = ThreadPriority.Highest };
@@ -137,6 +143,13 @@ sealed class GameEar : IDisposable {
     }
   }
 
+  bool TooLate() {
+    if (still()) return false;
+    Interlocked.Increment(ref late);
+    front();
+    return true;
+  }
+
   void Think() { foreach (var h in line.GetConsumingEnumerable()) heard(h); }
 
   void Put(GameHeard h) { try { line.Add(h); } catch (InvalidOperationException) { } }   // it is over
@@ -144,7 +157,7 @@ sealed class GameEar : IDisposable {
   IntPtr OnKey(int code, IntPtr message, IntPtr about) {
     if (code == 0) {
       var k = Marshal.PtrToStructure<Key>(about);
-      if (k.Extra == mark) Interlocked.Increment(ref keys);
+      if (k.Extra == mark) { Interlocked.Increment(ref keys); if ((k.Flags & 0x80) == 0 && TooLate()) return new(1); }
       else if (PlaceOf(k.Virtual, k.Scan, k.Flags) is >= 0 and var place) Put(new((k.Flags & 0x80) != 0 ? "up" : "down", place));   // LLKHF_UP
     }
     return CallNextHookEx(IntPtr.Zero, code, message, about);
@@ -169,7 +182,7 @@ sealed class GameEar : IDisposable {
       var (kind, place) = (int)message switch {
         0x200 => ("move", -1), 0x201 => ("down", 256), 0x202 => ("up", 256), 0x204 => ("down", 257), 0x205 => ("up", 257), 0x207 or 0x20B => ("down", 258), 0x208 or 0x20C => ("up", 258), 0x20A or 0x20E => ("wheel", -1), _ => ("", -1)
       };
-      if (m.Extra == mark) { if (place >= 0) Interlocked.Increment(ref buttons); }
+      if (m.Extra == mark) { if (place >= 0) Interlocked.Increment(ref buttons); if (kind != "up" && TooLate()) return new(1); }
       else if (kind == "move") {
         // The pointer has not moved yet, so the difference is the movement, also in a game that puts it back to the middle each time.
         if (GetCursorPos(out var from)) { var n = Math.Abs(m.At.X - from.X) + Math.Abs(m.At.Y - from.Y); if (n > 0) Put(new("move", -1, n)); }
@@ -434,7 +447,7 @@ sealed class GameWindow : IGameWorld {
       if (closed) return false;
       if (ear is not { Open: true }) {
         ear?.Dispose();
-        ear = new(mark, h => hands.Heard(h), () => bell.Set());
+        ear = new(mark, h => hands.Heard(h), () => bell.Set(), () => sink.Window is var w && w != IntPtr.Zero && GetForegroundWindow() == w);
         before = sink.Sent;
         want = (0, 0);
       }

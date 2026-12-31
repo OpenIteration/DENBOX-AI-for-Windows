@@ -23,8 +23,8 @@ The service asks with a step `gameStep`, which the page never gets, and hears `g
 ## What is different from the Mac
 
 - **One stream of input.** Windows gives keys to the window in front, and no program can send them to one window alone in a way that games take. So `app` and `session` both mean that shared stream.
-  Right before each act the host asks whether the approved window is in front and, for the mouse, whether it lies under the pointer. That is a check a moment before and **no promise**: a window that
-  comes to the front in between can get one event. After the front is lost every key is let go, and the window that is in front then can hear a key come up.
+  Right before each act the host asks whether the approved window is in front and, for the mouse, whether it lies under the pointer. It looks once more in its keyboard and mouse hook, where the event
+  passes last, and holds a press or a movement of its own back there if another window has come to the front. A moment remains between that and the window, so this is **no promise**. After the front is lost every key is let go, and the window that is in front then can hear a key come up.
 - **No permissions.** Windows asks nobody before a program sees a window or sends a key, so `access`, `listen` and `screen` are always true.
 - **Rights.** A program that runs as administrator takes no input from DENBOX AI. It is refused as `barred` with "runs as administrator", and DENBOX AI never asks to run as one.
 - **Pictures** come from Windows.Graphics.Capture, from Windows 10 1903 on. Where that fails the window is asked to draw itself (PrintWindow); many games give black there, and then `black` is told.

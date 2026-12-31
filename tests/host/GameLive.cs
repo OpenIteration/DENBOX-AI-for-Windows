@@ -340,7 +340,7 @@ static partial class Checks {
     // ---- interruptions
     Console.WriteLine($"{count} random interruptions, seed 7");
     var dice = new Random(7);
-    var (times, wrong, loud) = (new Dictionary<string, List<double>>(), new List<string>(), 0);
+    var asked = 0; var (times, wrong, loud) = (new Dictionary<string, List<double>>(), new List<string>(), 0);
     for (var n = 0; n < count && wrong.Count < 40; n++) {
       var kind = GameLiveKinds[n % GameLiveKinds.Length];
       if (kind == "service silent" && n / GameLiveKinds.Length % 3 != 0) kind = "their other key";
@@ -376,7 +376,11 @@ static partial class Checks {
         case "their click": person.Press(257, true); break;
         case "their wheel": person.Wheel(0, 1); break;
         case "stop keys": foreach (var k in new[] { "ctrl", "alt", "f10" }) person.Press(place[k], true); break;
-        case "another window in front": target.Tell("allow"); start = GameClock.Now; other.Tell("front"); break;
+        case "another window in front":
+          // Windows takes the leave to come to the front back with the next input, and there is input all the time here. So it is asked until the window really is there.
+          for (var i = 0; i < 100 && GetForegroundWindow() != other.Window; i++) { target.Tell("allow"); start = GameClock.Now; other.Tell("front"); if (i > 0) asked++; }
+          if (GetForegroundWindow() != other.Window) Wrong("the other window did not come to the front");
+          break;
         case "locked": world.Away("locked"); break;
         case "revoke": talk.Ask("revoke", new() { ["why"] = "done" }); break;
         case "the link ends": talk.Close(); break;
@@ -422,6 +426,7 @@ static partial class Checks {
     }
     Is(wrong.Count == 0 && loud == count, $"{loud} interruptions, and no key stayed down", string.Join("\n        ", wrong.Take(20)));
     foreach (var (kind, t) in times.OrderBy(p => p.Key, StringComparer.Ordinal)) Console.WriteLine("        " + GameSpread(kind, t));
+    Console.WriteLine($"        another window in front: asked {asked} times more than once; presses and movements of ours held back at the last moment: {GameEar.Late}");
     var stops = times.Where(p => p.Key is "their other key" or "their same key" or "their mouse" or "their click" or "their wheel" or "stop keys" or "revoke").SelectMany(p => p.Value).OrderBy(x => x).ToList();
     if (stops.Count > 0) { Console.WriteLine("        " + GameSpread("all stops by the person", stops)); Is(stops[Math.Max(0, (int)Math.Ceiling(stops.Count * .99) - 1)] <= 100, "99 of 100 stops take at most 100 ms until the last key is up"); }
     talk.Close();
