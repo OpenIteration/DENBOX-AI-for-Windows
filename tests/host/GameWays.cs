@@ -121,7 +121,7 @@ static partial class Checks {
     var at = MapViewOfFile(new IntPtr(long.Parse(ring.GetProperty("ring").GetString()!.Substring(7), CultureInfo.InvariantCulture)), 4, 0, 0, UIntPtr.Zero);
     var slot = ring.GetProperty("slot").GetInt32();
     Thread.Sleep(1200);
-    var part = new GameSink(0) { Window = target.Window }.Part();
+    var part = new GameSink(0) { Window = target.Window }.Part().Window;
     var name = new System.Text.StringBuilder(200);
     _ = GetClassNameW(part, name, name.Capacity);
     Console.WriteLine($"        the keyboard belongs to {(part == target.Window ? "the window itself" : "a part of it")}, {name}");
@@ -149,7 +149,7 @@ static partial class Checks {
       foreach (var e in ears) Console.WriteLine($"        {how}, heard {(e switch { "raw" => "by raw input", "async" => "by GetAsyncKeyState", "state" => "by GetKeyState", _ => kind == "web" ? "by the page" : "as messages" })}: {heard[e]} of {3 * GameWayKeys.Length}");
       if (kind != "") Console.WriteLine($"        {how}, the picture changed: {changed} of {3 * GameWayKeys.Length}");
       Is(wrong.Count == 0, how + ": every key could be sent", string.Join("; ", wrong.Take(6)));
-      if (way == "session" || kind == "") Is(heard.Values.All(v => v == 3 * GameWayKeys.Length), how + ": every key is heard");
+      if (way == "session" || kind != "direct") Is(heard.Values.All(v => v == 3 * GameWayKeys.Length), how + ": every key is heard");
     }
     Is(!other.All.Any(x => x.What is "down" or "repeat" && x.Place < GameKeys.Mouse), "the window beside it got no key");
     talk.Close();

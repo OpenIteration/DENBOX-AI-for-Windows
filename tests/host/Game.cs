@@ -26,9 +26,9 @@ static partial class Checks {
         return true;
       }
     }
-    public IntPtr Only { get; set; }
-    public IntPtr Part() => new(77);
-    public bool Press(int place, bool down) => Note(Only == IntPtr.Zero ? "key" : "message", place, down);
+    public (IntPtr Window, uint Thread) Only { get; set; }
+    public (IntPtr Window, uint Thread) Part() => (new(77), 5);
+    public bool Press(int place, bool down) => Note(Only.Window == IntPtr.Zero ? "key" : "message", place, down);
     public bool Move(int dx, int dy) => Note("move", 0, false);
     public bool Point(double x, double y) => Note("point", 0, false);
     public bool Wheel(int dx, int dy) => Note("wheel", 0, false);

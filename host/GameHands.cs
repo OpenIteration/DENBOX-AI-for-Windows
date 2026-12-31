@@ -5,10 +5,10 @@ namespace Denbox;
 
 /// Where keys and movements go. False: the event could not be made; nothing was sent. The real one is in GameWindow.cs, and the tests have a list in its place, so nothing here touches this PC.
 interface IGameSink {
-  /// The window that alone gets the keys, as messages to it. Zero: they go into the stream that all programs share.
-  IntPtr Only { get; set; }
+  /// The window that alone gets the keys, as messages to it, and the thread that it belongs to. Zero: they go into the stream that all programs share.
+  (IntPtr Window, uint Thread) Only { get; set; }
   /// The part of the approved window that has the keyboard, or zero when there is none.
-  IntPtr Part();
+  (IntPtr Window, uint Thread) Part();
   bool Press(int place, bool down);
   bool Move(int dx, int dy);
   bool Point(double x, double y);
@@ -113,8 +113,8 @@ sealed class GameHands : IDisposable {
       if (!l.Long.IsSubsetOf(l.Keys) || l.Keys.Overlaps(l.Theirs) || l.TheirMouse && (l.Axes.Count > 0 || l.Keys.Any(k => k >= GameKeys.Mouse))) return No("shared");
       if (l.Alone && (l.Axes.Count > 0 || l.Keys.Any(k => k >= GameKeys.Mouse))) return new() { ["refused"] = "shared", ["last"] = "the mouse is switched off" };   // it cannot go to one window alone
       if (theirTime != 0 && now < theirTime + 250 * GameClock.Ms) return No("person");
-      var only = l.Alone ? sink.Part() : IntPtr.Zero;
-      if (l.Alone && only == IntPtr.Zero) return No("front");
+      var only = l.Alone ? sink.Part() : default;
+      if (l.Alone && only.Window == IntPtr.Zero) return No("front");
       page.Only = sink.Only = only;   // nothing is down now, so every key comes up where it went down
       l.Since = now;
       (lease, watched, last, caret, shiftRun) = (l, null, "", null, 0);

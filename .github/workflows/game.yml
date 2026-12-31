@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        way: [session, app]
+        way: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["app", "session"]' || '["app"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -39,8 +39,8 @@ jobs:
           path: out/game
           retention-days: 7
           if-no-files-found: warn
-  # One case thousands of times: another window comes to the front while keys are pressed, one that was there already and one that is new. Once with keys through
-  # the stream that all programs share, once with keys as messages to the game alone.
+  # One case thousands of times: another window comes to the front while keys are pressed, one that was there already and one that is new. Keys go as messages to
+  # the game alone, as in the app. Who starts it by hand also gets the way that the app has switched off, the stream that all programs share: there the same check fails now and then.
   front:
     if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'game'
     runs-on: windows-2025
@@ -49,7 +49,7 @@ jobs:
       fail-fast: false
       matrix:
         window: [there, new]
-        way: [session, app]
+        way: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["app", "session"]' || '["app"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -116,8 +116,11 @@ sealed class GamePage : IDisposable {
   public long Mark => Marshal.ReadInt64(at, MarkAt);
   public bool Dead { get => Marshal.ReadInt32(at, DeadAt) != 0; set { Marshal.WriteInt32(at, DeadAt, value ? 1 : 0); Thread.MemoryBarrier(); } }
   public long Beat { get => Marshal.ReadInt64(at, BeatAt); set { Marshal.WriteInt64(at, BeatAt, value); Thread.MemoryBarrier(); } }
-  /// The window that alone gets the keys as messages, or zero when they go into the stream that all programs share. It never changes while a key is down.
-  public IntPtr Only { get => new(Marshal.ReadInt64(at, OnlyAt)); set { Marshal.WriteInt64(at, OnlyAt, value.ToInt64()); Thread.MemoryBarrier(); } }
+  /// The window that alone gets the keys as messages, with its thread, or zero when they go into the stream that all programs share. It never changes while a key is down.
+  public (IntPtr Window, uint Thread) Only {
+    get => (new(Marshal.ReadInt64(at, OnlyAt)), unchecked((uint)Marshal.ReadInt32(at, OnlyAt + 8)));
+    set { Marshal.WriteInt64(at, OnlyAt, value.Window.ToInt64()); Marshal.WriteInt32(at, OnlyAt + 8, unchecked((int)value.Thread)); Thread.MemoryBarrier(); }
+  }
   public bool IsDown(int place) => Marshal.ReadByte(at, DownAt + place) != 0;
   public void SetDown(int place, bool on) { Marshal.WriteByte(at, DownAt + place, (byte)(on ? 1 : 0)); Thread.MemoryBarrier(); }
   public bool IsTheirs(int place) => Marshal.ReadByte(at, TheirsAt + place) != 0;

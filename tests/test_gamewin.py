@@ -170,8 +170,11 @@ class Pictures(unittest.TestCase):
         ring = gamewin.look_into(less.value, 256); self.assertEqual(bytes(ring[64:68]), b'DBXG')
 
 
-STORE = """import faulthandler, runpy, sys, threading, time
-faulthandler.dump_traceback_later(20, file=sys.stderr)   # where each thread stands, if it is not over by then
+START = """import faulthandler, runpy, sys
+print('python', file=sys.stderr, flush=True); faulthandler.dump_traceback_later(20, file=sys.stderr)   # where each thread stands, if it is not over by then
+sys.argv = sys.argv[1:]; runpy.run_path(sys.argv[0], run_name='__main__')
+"""
+STORE = """import runpy, sys, threading, time
 import gc, gamewin, gamewire
 def play():
     say = lambda *a: print(*a, file=sys.stderr, flush=True)
@@ -199,7 +202,7 @@ class Program(unittest.TestCase):
         """The real service: while a request of the page takes its time, lines about a game go both ways, whole. When the input ends, the link does."""
         with tempfile.TemporaryDirectory(prefix='denbox tést ') as folder:
             store = pathlib.Path(folder) / 'store.py'; store.write_text(STORE % str(ROOT / 'upstream' / 'store.py'), encoding='utf-8')
-            with subprocess.Popen([sys.executable, '-I', '-B', '-X', 'utf8', str(ROOT / 'service' / 'denbox_service.py'), str(store)], cwd=folder, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=dict(os.environ, DENBOX_NO_NET='1')) as p:
+            with subprocess.Popen([sys.executable, '-I', '-B', '-X', 'utf8', '-c', START, str(ROOT / 'service' / 'denbox_service.py'), str(store)], cwd=folder, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=dict(os.environ, DENBOX_NO_NET='1')) as p:
                 guard = threading.Timer(25, p.kill); guard.start(); told, seen, n, lock = [], [], [1], threading.Lock()
                 threading.Thread(target=lambda: [told.append((time.monotonic(), l.decode().split())) for l in p.stderr], daemon=True).start()
                 def send(**body):
@@ -285,7 +288,7 @@ class Reading(unittest.TestCase):
         for name in ('ReadProcessMemory', 'WriteProcessMemory', 'VirtualAllocEx', 'CreateRemoteThread', 'QueueUserAPC', 'NtQuery', 'SendMessage', 'SetForegroundWindow', 'AttachThreadInput', 'BlockInput', 'keybd_event', 'mouse_event', 'runas', 'uiAccess', 'DebugActiveProcess',
                      'SetWindowPos', 'ClipCursor', 'SetCursorPos', 'LoadLibrary', 'System.Net', 'Socket', 'AutomationElement', 'DeviceIoControl', 'SetWindowDisplayAffinity'): self.assertNotIn(name, text)
         self.assertEqual(re.findall(r'.*PostMessage.*', text), [   # its number is 0x100, 0x101, 0x104 or 0x105, and it goes to the approved window or a part of it
-            '    return PostMessageW(Only, (uint)((alt ? 0x104 : 0x100) + (down ? 0 : 1)), new IntPtr(GameKeys.Meaning(place, layout)), new IntPtr(GameKeys.About(place, down)));   ',
+            '    return PostMessageW(it, (uint)((alt ? 0x104 : 0x100) + (down ? 0 : 1)), new IntPtr(GameKeys.Meaning(place, layout)), new IntPtr(GameKeys.About(place, down)));   ',
             '  [DllImport("user32.dll")] static extern bool PostMessageW(IntPtr window, uint message, IntPtr first, IntPtr second);'])
         self.assertEqual(re.findall(r'.*\bShared\b.*', CODE['GamePlay.cs']), ['  internal static bool Shared;', '    if (!alone && !Shared) return new() { ["refused"] = "barred", ["last"] = "keys for all programs are switched off" };'])   # off, and nothing in the app switches it on
         self.assertNotRegex(''.join(t for n, t in CODE.items() if n != 'GamePlay.cs'), r'GamePlay\.Shared')
