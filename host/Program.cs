@@ -6,6 +6,7 @@ static class Program {
   [STAThread]
   static int Main(string[] asked) {
     Reports.Off();   // before anything is started
+    if (asked is ["--game-release"]) try { return Release(); } catch (Exception) { return 4; }   // lets go of the keys of a game if the app dies, see host/GameHands.cs. No message: nobody started it by hand
     Application.EnableVisualStyles();   // first, see app.config
     Application.SetCompatibleTextRenderingDefault(false);
     if (asked is ["--pages"]) try { return Pages(); } catch (Exception) { return 4; }   // the browser of the chat, see host/PagesWindow.cs. No message: whoever started it hears that it ended
@@ -66,6 +67,9 @@ static class Program {
   /// Null: only the test program may open pages of this PC.
   [MethodImpl(MethodImplOptions.NoInlining)]
   static int Pages() => PagesWindow.Run(null);
+
+  [MethodImpl(MethodImplOptions.NoInlining)]
+  static int Release() => GameRelease.Run();
 
   static int Say(string text) { MessageBox.Show(text, "DENBOX AI", MessageBoxButtons.OK, MessageBoxIcon.Warning); return 1; }
 }

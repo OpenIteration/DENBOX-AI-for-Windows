@@ -31,6 +31,7 @@ sealed class MainWindow : Form {
   static readonly string[] Editing = ["undo", "redo", "cut", "copy", "paste", "pasteAsPlainText", "pasteAndMatchStyle", "selectAll", "spellCheck"];
   readonly CompControl comp;   // a task in the window of another program
   readonly RestWindow rest;    // what “Do the rest” shows in another program
+  readonly GamePlay play;      // one game window and the keys of a short lease
   internal static Func<ITarget> Windows = () => new DesktopTarget();   // the tests put made-up ones here
   internal string Limiter = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "PerfLimiter", "PerfLimiter.exe");   // where its installer puts it
   internal Action<string>? Linked;   // and here which address
@@ -41,6 +42,7 @@ sealed class MainWindow : Form {
     this.paths = paths; this.log = log;
     comp = new(Windows(), contract, (action, body) => service!.Send(action, body), json => ToPage(json), log.Write) { Keys = StopKeys };
     rest = new(Windows(), (action, body) => service!.Send(action, body), text => Notice(text), log.Write);   // with a reading of its own, so that a task in another window keeps its numbers
+    play = new(contract, (link, line) => service!.Said(link, line), () => service!.Handle, page => new GameWindow(page.Mark, OnWindow, PlayKeys, log.Write), log.Write);
     service = Connect();
     Text = "DENBOX AI";
     try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch (ArgumentException) { }   // it does not take a path on another computer
@@ -55,6 +57,8 @@ sealed class MainWindow : Form {
   Service Connect() {
     var made = new Service(paths, contract, log);
     made.Pages += pages => OnWindow(() => { if (made == service) foreach (var p in pages) if (Heard(p) && p.TryGetProperty("openFile", out var file)) OpenCopy(file.GetString()); else if (p.TryGetProperty("openLink", out var link)) OpenLink(link.GetString()); else if (!comp.FromService(p) && !rest.FromService(p)) ToPage(p.GetRawText(), p.TryGetProperty("rooms", out _)); });
+    made.Game = (name, link, line) => { if (made == service) play.Take(name, link, line); };
+    made.Ended += _ => { if (made == service) play.Drop(); };   // at once, not when the window has time
     made.Ended += why => OnWindow(() => { if (made == service) Ended(why); });
     return made;
   }
@@ -415,18 +419,25 @@ sealed class MainWindow : Form {
   }
 
   protected override void WndProc(ref Message m) {
-    if (m.Msg == 0x218 && (long)m.WParam == 4) try { comp.Drop(); service.Sleep(); } catch (Fault) { }   // WM_POWERBROADCAST, PBT_APMSUSPEND
-    if (m.Msg == 0x2B1 && (long)m.WParam == 7) Try(() => comp.End("lock"));   // WM_WTSSESSION_CHANGE, WTS_SESSION_LOCK
+    if (m.Msg == 0x218 && (long)m.WParam == 4) { play.Away("slept"); try { comp.Drop(); service.Sleep(); } catch (Fault) { } }   // WM_POWERBROADCAST, PBT_APMSUSPEND
+    if (m.Msg == 0x2B1 && (long)m.WParam == 7) { play.Away("locked"); Try(() => comp.End("lock")); }   // WM_WTSSESSION_CHANGE, WTS_SESSION_LOCK
     if (m.Msg == 0x312 && (long)m.WParam == StopKey) Try(() => comp.End("stop"));   // WM_HOTKEY
+    if (m.Msg == 0x312 && (long)m.WParam == PlayKey) play.Stop();
     base.WndProc(ref m);
   }
 
   // Stop also works while the other program has the keyboard. F10 with Ctrl and Alt writes no sign on any keyboard, and it is only taken while a task goes on.
-  const int StopKey = 1;
+  const int StopKey = 1, PlayKey = 2;
   string StopKeys(bool on) {
     if (on) return RegisterHotKey(Handle, StopKey, 0x4003, 0x79) ? "Ctrl+Alt+F10" : "";   // Alt and Ctrl, once for each press
     UnregisterHotKey(Handle, StopKey);
     return "";
+  }
+
+  /// The same keys stop a game. While one is played its ear hears them too, so it does not matter if another program has taken them.
+  bool PlayKeys(bool on) {
+    if (IsDisposed || !IsHandleCreated) return false;
+    return on ? RegisterHotKey(Handle, PlayKey, 0x4003, 0x79) : UnregisterHotKey(Handle, PlayKey);
   }
 
   protected override void OnHandleCreated(EventArgs e) {
@@ -462,6 +473,7 @@ sealed class MainWindow : Form {
   }
 
   protected override void OnFormClosed(FormClosedEventArgs e) {
+    play.Dispose();   // first: every key goes up
     comp.Dispose();
     service.Dispose();   // the service saves what was typed last
     base.OnFormClosed(e);

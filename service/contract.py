@@ -8,8 +8,10 @@ Service to host:  {"v":2,"type":"ready","python":"3.12"}, then one answer per re
 """
 import json, math, pathlib
 
+import gamewire
+
 RULES = json.loads(pathlib.Path(__file__).resolve().parent.parent.joinpath('contracts', 'bridge.json').read_text('utf-8'))
-VERSION, LIMITS = RULES['version'], RULES['limits']
+VERSION, LIMITS, GAME = RULES['version'], RULES['limits'], RULES['game']
 TOP = (1 << 53) - 1
 
 
@@ -65,7 +67,45 @@ def body(x, sent=False):
         if x.get(name) is None:
             if not kind.endswith('?'): raise Fault('field')
         elif not TYPES[kind.rstrip('?')](x[name]): raise Fault('field')
+    if action == 'gameSaid': game_said(x['line'].encode('utf-8', 'surrogatepass'))
     return x
+
+
+def game_ask(raw):
+    """One request about a game, on its way to the host. The forms stand in contracts/bridge.json under game, what their words mean in gamewire.py."""
+    x = parse(raw, GAME['ask_bytes'])
+    op = x.get('op')
+    form = GAME['requests'].get(op) if type(op) is str else None
+    if form is None or not whole(x.get('id'), 1) or not gamewire.right({k: v for k, v in x.items() if k not in ('id', 'op')}, form): raise Fault('field')
+    if op == 'act':
+        must, may = map(set, GAME['needs'][x['kind']])
+        given = set(x) - {'id', 'op', 'lease', 'revision', 'seq', 'basis', 'basis_ns', 'kind'}
+        if must - given or given - may or 'key' in x and x['key'] not in GAME['keys'] + GAME['buttons']: raise Fault('field')
+    return x
+
+
+def game_said(raw):
+    """One line about a game from the host: an event, a refusal, or an answer that fits one of the forms. Which one it has to be knows gamewire.py, which made the request."""
+    x = parse(raw, GAME['said_bytes'])
+    if 'event' in x:
+        form = GAME['events'].get(x['event']) if type(x['event']) is str else None
+        if form is None or not gamewire.right({k: v for k, v in x.items() if k != 'event'}, form): raise Fault('field')
+        return x
+    rest = {k: v for k, v in x.items() if k != 'id'}
+    if not whole(x.get('id')): raise Fault('field')
+    if 'refused' in rest:
+        if set(rest) - {'refused', 'last'} or type(rest['refused']) is not str or rest['refused'] not in GAME['why'] or not gamewire.fits(rest.get('last', ''), 't 40'): raise Fault('field')
+    elif not any(gamewire.right(rest, form) for form in GAME['answers'].values()): raise Fault('field')
+    return x
+
+
+def step(page):
+    """A step that is for the host and not for the page (steps in contracts/bridge.json), checked before it goes out."""
+    (name, x), = page.items()
+    fields = RULES['steps'].get(name)
+    if fields is None or type(x) is not dict or set(x) != set(fields) or not all(TYPES[kind](x[k]) for k, kind in fields.items()): raise Fault('field')
+    if name == 'gameStep': game_ask(x['line'].encode('utf-8', 'surrogatepass'))
+    return page
 
 
 def page(raw): return body(parse(raw, LIMITS['page_bytes']))

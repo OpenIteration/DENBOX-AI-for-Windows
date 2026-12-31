@@ -22,6 +22,9 @@ static partial class Checks {
     if (a.Length == 0) { File.WriteAllText("opened.txt", "without a switch"); return 0; }   // it plays PerfLimiter, see Files()
     if (a[0] == "--pages") return PagesWindow.Run(Environment.GetEnvironmentVariable("DENBOX_BROWSER_TEST"));   // the browser window, which may open pages of this PC only here
     if (a[0] == "--hold") return Hold(a[1], a[2]);
+    if (a[0] == "--game-release") return GameRelease.Run();   // the second process of a game, as in host/Program.cs
+    if (a[0] is "--game-release-made" or "--game-holder") return GameHelper(a);
+    if (a[0] is "--game" or "--game-window" or "--game-player") return GameLive(a);
     if (a[0] == "--answer") return Answer(a[1], a[2], a[3], a[4]);
     if (a[0] is "--desk" or "--live") return RealTasks(a[1], a[2], a[3], a[0] == "--live");
     if (a[0] == "--download") return Fetch(a[1], a[2], a[3], a[4]);
@@ -35,6 +38,7 @@ static partial class Checks {
     var paths = new Paths(Path.GetFullPath(a[0]), folder);
     var log = new Log(paths.LogFile);
     Shared(cases.RootElement);
+    Games(cases.RootElement, Path.Combine(folder, "games"));
     Addresses();
     PageRules();
     Task.Run(PageGate).GetAwaiter().GetResult();   // away from the thread for windows

@@ -18,9 +18,14 @@ sealed class Service(Paths paths, Contract contract, Log log) : IDisposable {
   long last;
   volatile bool stopping;
 
+  readonly object sending = new();   // numbers go out in the order in which they are given
   public event Action<JsonElement[]>? Pages;
+  /// What the service asks about a game (GamePlay.cs). Called on the thread that reads, before the next line.
+  public Action<string, long, string>? Game;
   public event Action<string>? Ended;
   public int Id => process.Id;
+  /// For the pictures of a game, which this process alone may look at. Throws when the service does not run.
+  public IntPtr Handle => process.Handle;
 
   public void Start() {
     Directory.CreateDirectory(paths.Data);
@@ -41,14 +46,19 @@ sealed class Service(Paths paths, Contract contract, Log log) : IDisposable {
     reader = new Thread(Read) { IsBackground = true, Name = "from service" }; reader.Start();
   }
 
-  /// Hands a checked page message to the service. Never waits. Call it from one thread only.
+  /// Hands a checked message to the service. Never waits.
   public void Send(string action, JsonElement body) {
-    if (stopping || open.Count >= Waiting) throw new Fault("busy");
-    var line = contract.Request(last + 1, body);
-    if (contract.Latest(action)) foreach (var (old, what) in open) if (what == action && open.TryUpdate(old, "", what)) queue.Add(contract.Cancel(old));   // once each
-    open[++last] = action;
-    queue.Add(line);
+    lock (sending) {
+      if (stopping || open.Count >= Waiting) throw new Fault("busy");
+      var line = contract.Request(last + 1, body);
+      if (contract.Latest(action)) foreach (var (old, what) in open) if (what == action && open.TryUpdate(old, "", what)) queue.Add(contract.Cancel(old));   // once each
+      open[++last] = action;
+      queue.Add(line);
+    }
   }
+
+  /// A line about a game for the service (GamePlay.cs), from any thread.
+  public void Said(long link, string line) => Send("gameSaid", JsonSerializer.SerializeToElement(new { action = "gameSaid", link, line }));
 
   /// For the tests: the calls that have no answer yet.
   internal IEnumerable<string> Unanswered => open.Values;
@@ -75,7 +85,11 @@ sealed class Service(Paths paths, Contract contract, Log log) : IDisposable {
       while (lines.Next() is { } raw) {
         var (type, id, pages, code) = contract.Answer(raw);
         if (type == "ready") { log.Write("service ready"); continue; }
-        if (type == "step") { if (!stopping) Pages?.Invoke(pages); continue; }
+        if (type == "step") {
+          if (contract.Step(pages) is { } game) { if (!stopping) Game?.Invoke(game.Name, game.Link, game.Line); }
+          else if (!stopping) Pages?.Invoke(pages);
+          continue;
+        }
         if (id == 0) { why = code!; break; }
         if (!open.TryRemove(id, out var action)) throw new Fault("id");
         if (code == "cancelled") continue;
@@ -97,7 +111,7 @@ sealed class Service(Paths paths, Contract contract, Log log) : IDisposable {
   /// Ends the service: first in order, so it can save, and after five seconds by force.
   public void Dispose() {
     if (stopping) return;
-    stopping = true;
+    lock (sending) stopping = true;   // nothing comes after this
     queue.CompleteAdding();
     if (writer != null) {
       var inOrder = process.WaitForExit(5000);
