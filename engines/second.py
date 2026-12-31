@@ -2,7 +2,7 @@
 without a network, by the Python of a copy of the app that belongs to this user.
     python -I -X utf8 -B second.py <app folder> <model file> <new folder for data>
     python -I -X utf8 -B second.py <app folder> measure <new folder for data> <model file>    how long the engine that is in this app needs for a decision of brain.py, and what that costs the model of a person"""
-import json, os, pathlib, shutil, subprocess, sys, threading, time
+import ctypes, json, os, pathlib, shutil, subprocess, sys, threading, time
 
 MEASURE = sys.argv[2] == 'measure'; APP, MODEL, HOME = (pathlib.Path(a).resolve() for a in sys.argv[1:4])
 WORDS = pathlib.Path(__file__).resolve().parent.parent / 'engine/instructions.txt'
@@ -80,6 +80,7 @@ def measure():
     sys.exit(bool(bad))
 
 
+container.kernel.SetPriorityClass(ctypes.c_void_p(-1), 0x20)   # NORMAL, as when a person opens the app. GitHub's runner starts everything below that
 HOME.mkdir(); os.chdir(HOME)
 if MEASURE: measure()
 own = HOME / 'own.gguf'; shutil.copyfile(MODEL, own); file = make(APP / builtin.FOLDER, MODEL)
