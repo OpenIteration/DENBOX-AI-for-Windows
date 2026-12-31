@@ -319,7 +319,7 @@ class Answers(unittest.TestCase):
         with unittest.mock.patch.object(backends, 'chosen', side_effect=backends.NoEngine(backends.NONE)):
             t = self.talk(); t.waits('endless one', self.room); two = t.do(action='new')[0]['current']; t.waits('endless two', two)
         with unittest.mock.patch.object(denbox_service.download, 'AWAKE', .8):
-            t.do(action='load'); t.until(lambda p: 'rows' in p) if not StandIn.asked else None; self.until(lambda: StandIn.open == 1)
+            t.do(action='load'); self.until(lambda: StandIn.open == 1 and len(StandIn.asked) == 1)   # the page with the question may come with the reply or after it, so nothing is read here
             t.do(action='sleep'); self.assertEqual((StandIn.open, StandIn.loads), (0, 1))
             time.sleep(.3); self.assertEqual((StandIn.open, len(StandIn.asked)), (0, 1), [a[-1]['content'] for a in StandIn.asked])
             self.until(lambda: len(StandIn.asked) == 2); self.assertEqual(StandIn.asked[1][-1]['content'], 'endless two')

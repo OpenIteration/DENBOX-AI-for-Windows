@@ -279,6 +279,8 @@ sealed class PagesWindow : Form {
   bool sending, posted, ever;        // whether the page on its way, the one that is shown, and any so far is the answer to a form
   bool gone;                         // an error stands where the page should be
   string main = "";                  // the frame that is the page itself, by Edge's name for it
+  string judged = "";                // the address that Starting has looked at last, until its request comes
+  bool refused;                      // and whether it said no
   string world = "";                 // the document that `context` belongs to
   int context;                       // where page.js runs, apart from the scripts of the page
   TaskCompletionSource<bool> crash = new();
@@ -510,7 +512,8 @@ sealed class PagesWindow : Form {
   void Starting(CoreWebView2NavigationStartingEventArgs e) {
     var byHand = asked != 0 ? askedByHand : e.IsUserInitiated;
     asked = 0;
-    void Stop() { e.Cancel = true; if (going == e.NavigationId) { going = null; way = 0; } }
+    (judged, refused) = (e.Uri.Split('#')[0], false);
+    void Stop() { e.Cancel = refused = true; if (going == e.NavigationId) { going = null; way = 0; } }
     if (e.Uri == "about:blank") { going = e.NavigationId; goingTo = e.Uri; sending = false; return; }
     var sends = e.RequestHeaders.Contains("Content-Type");   // Edge does not tell the method, but only a form that is sent has a content
     if (PagesRules.Host(e.Uri, test != null) is not { } host) { Stop(); Block(PagesRules.Kind(e.Uri), sends && !e.IsRedirected ? " Nothing was sent." : ""); return; }
@@ -533,19 +536,23 @@ sealed class PagesWindow : Form {
     way = owner ? 2 : 1;
   }
 
-  /// Every request for a page or a frame waits here. When a site sends the browser on to another address, NavigationStarting is too late: Edge has asked the other site by then
-  /// and only throws its answer away (seen in tests/host/Pages.cs). So an address that comes by way of another one is looked at before anything is sent to it.
+  /// Every request for a page or a frame waits here until it is known whether it may go. NavigationStarting is too late for that: when a site sends the browser on to another address,
+  /// or a script goes there, Edge has often asked the other site by then and only throws its answer away (seen in tests/host/Pages.cs).
   async void Before(string what) {
     try {
       using var read = JsonDocument.Parse(what);
       var q = read.RootElement;
       var (id, to) = (q.GetProperty("requestId").GetString()!, q.GetProperty("request").GetProperty("url").GetString()!);
-      var stop = false;
-      if (q.TryGetProperty("redirectedRequestId", out _)) {
+      bool stop;
+      if (PagesRules.Text(q, "frameId") != main) stop = !PagesRules.Frame(to, test != null);
+      else {
+        // Whether the person began it is known to NavigationStarting only, so its word is waited for. One that was sent on has the owner of the first.
+        if (!q.TryGetProperty("redirectedRequestId", out _)) for (var until = Net48.Now + 1000; judged != to && Net48.Now < until;) await Task.Delay(10);
         var host = PagesRules.Host(to, test != null);
-        if (PagesRules.Text(q, "frameId") != main) stop = host == null;
-        else if (host == null) { stop = true; Block(PagesRules.Kind(to)); }
-        else if (!(working == 0 && (hand || way == 2 || Net48.Now - touched < 5000)) && !allowed.Any(site => PagesRules.SameSite(site, host))) { stop = true; Refuse(host); }
+        if (judged == to) stop = refused;
+        else if (stop = host == null) Block(PagesRules.Kind(to));
+        else if (stop = !(working == 0 && (hand || way == 2 || Net48.Now - touched < 5000)) && !allowed.Any(site => PagesRules.SameSite(site, host!))) Refuse(host!);
+        judged = "";
       }
       if (stop) await Tool("Fetch.failRequest", new { requestId = id, errorReason = "Aborted" });
       else await Tool("Fetch.continueRequest", new { requestId = id });
