@@ -86,6 +86,7 @@ static partial class Checks {
     var at = MapViewOfFile(new IntPtr(long.Parse(ring.GetProperty("ring").GetString()!.Substring(7), CultureInfo.InvariantCulture)), 4, 0, 0, UIntPtr.Zero);
     var slot = ring.GetProperty("slot").GetInt32();
     var (revision, seq) = (0, 0L);
+    var wrong = new List<string>();
     var turn = new object();
     var refused = new Dictionary<string, int>();
     static string Kind(int place) => place >= GameKeys.Mouse ? "clicks" : GameDoing.Any(k => GameKeys.Codes[k] == place) ? "keys that do something" : "keys that write";
@@ -104,7 +105,7 @@ static partial class Checks {
       revision++;
       var no = "";
       for (var i = 0; i < 40; i++, Thread.Sleep(25)) if ((no = GameNo(talk.Ask("lease", GameLeaseOf("l" + revision, revision, [.. GamePlain, .. GameDoing], ("buttons", alone ? [] : new[] { "mouse_left" }), ("way", alone ? "app" : "session"))))) != "person") break;
-      if (no != "") throw new InvalidOperationException("no lease: " + no);
+      if (no != "") throw new InvalidOperationException($"no lease: {no}; {talk.Ask("status")}; heard {string.Join(" ", talk.News.Select(x => x.What))}\n        {string.Join("\n        ", wrong)}");
       var now = GameClock.Now;
       SpinWait.SpinUntil(() => GameNewest(at, slot) is { } p && p.At >= now, 2000);
     }
@@ -117,7 +118,7 @@ static partial class Checks {
 
     Console.WriteLine($"{count} times {(fresh ? "a new window" : "a window that was there already")} comes to the front, keys {(alone ? "as messages to the game alone" : "in the stream of all programs")}, seed 11");
     var dice = new Random(11);
-    var (changes, withdrawn, wrong) = (0, 0, new List<string>());
+    var (changes, withdrawn) = (0, 0);
     var pressed = new Dictionary<string, int>();
     List<double> told = [], created = [], shown = [], order = [];
     int Got(GameSeen of, string kind) => of.All.Count(x => x.What == "down" && Ours(x) && Kind(x.Place) == kind);
@@ -148,9 +149,9 @@ static partial class Checks {
         if (aimed) { var wait = GameClock.Now + dice.Next(0, fresh ? 30_000 : 2_000) * 1000L; while (GameClock.Now < wait) { } Press(Any()); }
         other.Answer();
       }
-      if (!Gone()) { wrong.Add($"{n}: the other window did not come to the front"); quit.Set(); if (!aimed) player.Join(); continue; }
+      if (!Gone()) { wrong.Add($"{n}: the other window did not come to the front"); quit.Set(); if (!aimed) player.Join(); talk.Ask("revoke", new() { ["why"] = "done" }); continue; }
       changes++;
-      if (!SpinWait.SpinUntil(() => talk.News.Any(x => x.What.GetProperty("event").ValueEquals("released") && x.What.GetProperty("over").GetBoolean()), 2500)) wrong.Add($"{n}: nobody was told");
+      if (!SpinWait.SpinUntil(() => talk.News.Any(x => x.What.GetProperty("event").ValueEquals("released") && x.What.GetProperty("over").GetBoolean()), 2500)) { wrong.Add($"{n}: nobody was told, {(There(target.Window) ? "the target is in front again" : "the other window is in front")}; {talk.Ask("status")}; heard {string.Join(" ", talk.News.Select(x => x.What))}"); talk.Ask("revoke", new() { ["why"] = "done" }); }
       Thread.Sleep(5);
       quit.Set();
       if (!aimed) player.Join();

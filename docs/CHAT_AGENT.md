@@ -35,7 +35,7 @@ The **Secure Folder** (Preferences, Privacy) keeps your name, address and phone 
   windows of Windows itself and programs that run as administrator are refused. Games with a guard against cheating, ranked and online games are refused, too.
 - **One yes** counts for this game, these keys and this time. The same card says what is never done: buying, chat, accounts, terms, overwriting a save, a decision of the story that cannot be taken back.
 - **The controls come back at once** when you press any key, move the mouse, press Ctrl+Alt+F10, press **Take over** or **Stop**, write “I’ve got this part” or “stop”, or when another window comes to the front. After that it needs a new yes.
-- **One thing cannot be ruled out on Windows**, and the card says so: if another window jumps to the front at the very moment of a press, that one press can still land there. Close other programs and switch notifications off first ([GAME_INPUT.md](GAME_INPUT.md)).
+- **Its keys go to the window of the game alone**, so no other window gets one, whatever comes to the front. The price is that some games do not listen to such keys, and that it cannot use the mouse in a game. The card says so ([GAME_INPUT.md](GAME_INPUT.md)).
 - Pictures and words of the game stay on this PC, so it needs a model that runs in DENBOX AI itself. A model of another program or of a service on the internet is refused for this. It is off in temporary chats, and when tasks in windows are switched off.
 
 ## How it is made

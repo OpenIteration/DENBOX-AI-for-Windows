@@ -75,13 +75,13 @@ class Games(test_answers.Answers):
     def test_the_card_is_the_one_of_windows(self):
         t = self.talk(); self.ask(t, PLAY + ' for five minutes'); w = self.waits(t); rows = dict(w['rows'])
         self.assertEqual((rows['Game'], rows['How long'], rows['Saves']), ('Night Courier', '5 minutes at most', 'I save nothing and load nothing. The game can save by itself, as it always does'))
-        self.assertIn('Enter', rows['Keys, at most']); self.assertIn('Ctrl', rows['Keys, at most']); self.assertIn('Ctrl+Alt+F10', w['note']); self.assertIn(macparts.JUMP, w['flags'])
+        self.assertIn('Enter', rows['Keys, at most']); self.assertIn('Ctrl', rows['Keys, at most']); self.assertIn('Ctrl+Alt+F10', w['note']); self.assertIn(macparts.ALONE, w['flags'])
         for mac in ('Command', 'Option', 'macOS', 'Control', 'Return', ' Mac'): self.assertNotIn(mac, json.dumps(w))
         self.assertFalse(w['hears'] or w['names']); self.decide(t, w, ok=False); says, v = self.end(t)
         self.assertEqual((says, v['game']['label'], self.wires[0].sent), ('You did not want it. Nothing was pressed in the game.', 'Not started', []))
 
     def test_only_a_yes_to_this_very_card_counts(self):
-        t = self.talk(); self.ask(t, PLAY); w = self.waits(t); scope = turnwin.GATE['Play'].mark(dict(scope=None, rows=w['rows'], flags=[f for f in w['flags'] if f != macparts.JUMP]))
+        t = self.talk(); self.ask(t, PLAY); w = self.waits(t); scope = turnwin.GATE['Play'].mark(dict(scope=None, rows=w['rows'], flags=[f for f in w['flags'] if f != macparts.ALONE]))
         self.assertNotEqual(scope, w['digest']); self.decide(t, w, note=scope); self.assertIn('Nothing was pressed', self.end(t)[0]); self.assertIsNone(Player.made)
 
     def test_one_yes_and_what_was_seen_at_the_end(self):

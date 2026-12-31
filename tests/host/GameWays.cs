@@ -138,8 +138,8 @@ static partial class Checks {
         if (GameNewest(at, slot) is not { } before) { wrong.Add("no picture"); continue; }
         var began = GameClock.Now;
         if (GameNo(talk.Ask("act", new() { ["lease"] = "l" + way, ["revision"] = way == "app" ? 2 : 1, ["seq"] = ++seq, ["basis"] = before.Seq, ["basis_ns"] = before.At, ["kind"] = "pulse", ["key"] = key, ["ms"] = 180 })) is { Length: > 0 } bar) { wrong.Add($"{key}: {bar}"); Thread.Sleep(100); continue; }
-        // The windows stand still otherwise, but the plain one is always moving, so nothing is said of its picture.
-        if (Within(1, () => GameNewest(at, slot) is { } p && p.At > began && p.At < began + 260 * GameClock.Ms && GameDiffers(before.Rgb, p.Rgb))) changed++;
+        // The windows stand still otherwise, but the plain one is always moving, so nothing is said of its picture. All 24 keys fit into the 20 seconds of the lease.
+        if (SpinWait.SpinUntil(() => GameNewest(at, slot) is { } p && p.At > began && p.At < began + 260 * GameClock.Ms && GameDiffers(before.Rgb, p.Rgb), 350)) changed++;
         while (GameClock.Now < began + 420 * GameClock.Ms) Thread.Sleep(5);
         foreach (var e in ears) if (target.All.Any(x => x.At >= began && x.What == e + "down" && x.Place == GameKeys.Codes[key]) && target.All.Any(x => x.At >= began && x.What == e + "up" && x.Place == GameKeys.Codes[key])) heard[e]++;
       }

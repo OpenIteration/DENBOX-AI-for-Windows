@@ -116,18 +116,18 @@ def rooms(names):
     return dict(Turns=Room, OPS=names['OPS'] + OPS, noted=note)
 
 
-JUMP = 'If another window jumps to the front at the very moment of a press, that one press can still land there. Close other programs and switch notifications off first.'
+ALONE = 'My keys go to the window of the game alone, so no other window gets one. Some games do not listen to such keys, and I cannot use the mouse in a game.'
 
 
 def games(names):
-    """The card in the words of Windows, with the one thing that cannot be ruled out here: Windows gives a press to the window that is in front when it arrives, and not to one program as the Mac does.
+    """The card in the words of Windows, with what is different here: keys go as messages to the window alone (docs/GAME_INPUT.md), which not every game hears, and the mouse has no such way.
     And no questions of the system: Windows has none for this."""
     Over = names['Over']
 
     class Session(names['Session']):
         def card(self, w, make):
             scope, v = super().card(w, make); play = self.G['Play']
-            flags = v['flags'] + ([JUMP] if scope else [])
+            flags = v['flags'] + ([ALONE] if scope else [])
             return scope, dict(v, flags=flags, note=v['note'].replace('Control-Option-Command-Period', 'Ctrl+Alt+F10'), digest=play.mark(dict(scope=scope, rows=v['rows'], flags=flags)))   # the yes is for this line too
 
         def allowed(self):
