@@ -24,11 +24,12 @@ Repairs (False: nothing was done; NotDone(why) says the same; an int is the turn
   ask_again(turn, parent, still, shorter)  continue_answer(turn, parent, still)  make_file_again(turn, parent, still)    with the model the person chose, never another one
   end_worker(turn, still)   ends the engine of this answer and returns when finish() has run; False if it could not. That answer has ended as 'ours'
   drop_double(turn, still)  resume(origin, parent, still)  resume_download(origin, still)  test_model(origin)  read_again(origin, still)  reconnect(origin)  end_stray(origin)  hold_later(origin)
-  look_closer(origin)  think_again(origin, parent, still)  go_deeper(origin, parent, still)  look_up(origin, parent, still)    True if there is a new look, a decision that can be used, a source with its time
+  look_closer(origin)  think_again(origin, parent, still)  look_up(origin, parent, still)    True if there is a new look, a decision that can be used, a source with its time
   start_workflow(origin, parent, still)    one that the person approved before; every step of it goes through the gate as ever
   settled(origin, turn, choice)    what the person pressed: 0 or 1
   barred(name, event)       optional: the sentence with which the person forbids this repair, or '' (limits() and MENDS in broker.py). confirm(event, name, mark): their yes at this moment, for a repair that reaches outside
-  think(job, repairs)       optional, for rules with wants_model: the built-in engine looks at it. repairs: what Mender.offer() gave; its choice comes back through Mender.recover(). Returns an outcome"""
+  needed(event)             optional, for rules with wants_model that only say something: names of repairs of the rule that a plain look calls for now, such as reload_page for a window that does not react
+  think(job, repairs)       optional, for rules with wants_model: the built-in engine looks at it. repairs: what Mender.offer() gave; it does none of them: it puts what it points to, or the ones it would let the person press, into job.more (events.Job). Returns an outcome, or None for the one that stands"""
 import collections, threading, time
 
 OVER, WAIT = 'over', 'wait'            # what a look can say besides True, False and None: it does not matter any more; not yet
@@ -171,7 +172,7 @@ TABLE = dict(
     restart_voice=(_origin('restart_voice'), ('restart_voice',), 'voice_listens', False, True), set_aside=(_origin('set_aside'), ('set_aside',), 'sound', False, True), clear_leftovers=(_('clear_leftovers'), ('clear_leftovers',), 'tidy', False, True),
     look_again=(lambda h, e, j: True, ('effect_state',), 'known', False, True), look_closer=(_origin('look_closer'), ('look_closer',), 'fresh', False, True), settled=(lambda h, e, j: h.settled(e['origin'], e['turn'], j.choice), ('settled',), 'heard', False, True),
     end_stray=(_origin('end_stray'), ('end_stray',), 'ended', False, True), hold_later=(_origin('hold_later'), ('hold_later',), 'held', False, True), think_again=(_origin('think_again', 'parent', 'still'), ('think_again',), 'decided', False, True),
-    go_deeper=(_origin('go_deeper', 'parent', 'still'), ('go_deeper',), 'decided', False, True), look_up=(_origin('look_up', 'parent', 'still'), ('look_up',), 'looked_up', False, True),
+    look_up=(_origin('look_up', 'parent', 'still'), ('look_up',), 'looked_up', False, True),
     start_workflow=(_origin('start_workflow', 'parent', 'still'), ('start_workflow',), 'workflow_done', True, False), safe_mode=(_('safe_mode'), ('safe_mode',), 'heard', False, True),
     tell=(None, (), 'heard', False, True), ask=(None, (), 'heard', False, True))
 del _
@@ -205,8 +206,11 @@ class Mender:
         can = [n for n in job.names if n in self.all and self.all[n].can(job.event)]; last = job.n + 1 >= job.rule['most']
         if not can: outcome, by = 'not_offered', ''
         else: by = can[min(job.n, len(can) - 1)]; outcome = self.one(job, by); last = last or outcome == 'unknown'
+        if job.rule['wants_model'] and outcome == 'told' and callable(getattr(self.host, 'needed', None)):   # what a plain look settles is no matter for a model
+            for n in self.host.needed(job.event):
+                if n in job.rule['may'] and n in self.all and self.all[n].can(job.event) and self.one(job, n) == 'mended': return 'mended', n
         if job.rule['wants_model'] and not job.person and (outcome == 'told' or outcome in ('failed', 'not_offered') and last) and job.alive() and callable(getattr(self.host, 'think', None)):
-            got = self.host.think(job, self.offer(job.event, [n for n in self.all if n in job.rule['may'] or n in ('look_again', 'look_closer', 'wait_and_resume')])); return (got if got in ('mended', 'not_needed', 'unknown', 'stopped') else outcome), by or 'think'
+            got = self.host.think(job, self.offer(job.event, [n for n in self.all if n in job.rule['may']])); return (got if got in ('mended', 'not_needed', 'unknown', 'stopped') else outcome), by or 'think'
         return outcome, by
 
     def one(self, job, name):
@@ -261,8 +265,11 @@ class Mender:
         return self.one(job, name) if job.alive() else 'stopped'
 
 
+# what stands on a button, when the engine would let the person press it
+LABELS = dict(reload_page='Load the window again', free_engine='Let go of the unused model', clear_leftovers='Remove files left half made', test_again='Test the model again', retry_file='Make the file again', retry_download='Try the download again', ask_again='Ask again',
+              continue_once='Let it write on', show_again='Show it again', restart_engine='Start the engine again', save_again='Save it again', read_again='Read it again')
 ABOUT = dict(show_again='draw the saved answer again', reload_page='load the window of the app again: for a window that does not react', find_answer='find where the answer was lost and do what is missing', save_again='save the answer again', continue_once='let the same model write on from where it stopped',
              ask_again='ask the same model once more', shrink_context='ask once more with a shorter history', restart_worker='end the engine that hangs and ask again', restart_engine='start the engine again', free_engine='let go of a loaded model nobody uses: for short memory',
              drop_double='answer only one of two equal messages', wait_and_resume='go on when it is possible', retry_download='go on with the download', test_again='test the model again', retry_file='make the file once more', read_again='read the document again',
              reconnect='connect again without repeating a step', restart_service='start the service again', restart_voice='start the voice again', set_aside='set a damaged record aside', clear_leftovers='remove files left half made: for a full disk', look_again='look whether the step was done',
-             look_closer='take a new look at the present state', end_stray='end a program that nobody uses', hold_later='let the later task wait', think_again='decide again with what was wrong', go_deeper='ask the larger engine', look_up='look it up on the internet')
+             look_closer='take a new look at the present state', end_stray='end a program that nobody uses', hold_later='let the later task wait', think_again='decide again with what was wrong', look_up='look it up on the internet')

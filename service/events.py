@@ -164,10 +164,11 @@ def shipped(path=None):
 
 
 class Job:
-    """One start of one rule, for mend.py. event and rule are copies. n: how many tries went before. names: the repairs that may be used. person: somebody pressed a button for it, choice: which one, from 0."""
+    """One start of one rule, for mend.py. event and rule are copies. n: how many tries went before. names: the repairs that may be used. person: somebody pressed a button for it, choice: which one, from 0.
+    more: what the built-in engine adds to the sentence of the rule: (a sentence with what it points to, buttons [(label, repair)]). A button counts only if the rule names its repair."""
     def __init__(self, desk, number, event, rule, n, names, person, choice=None):
         self.desk, self.number, self.event, self.rule, self.n, self.names, self.person, self.choice = desk, number, event, rule, n, names, person, choice
-        self.over, self.began = threading.Event(), desk.clock()
+        self.over, self.began, self.more = threading.Event(), desk.clock(), None
 
     def alive(self):
         """Whether it still counts: not stopped, not taken over, not deleted, and nothing newer of the same origin. Asked before every step."""
@@ -484,31 +485,36 @@ class Desk:
             if not alive or outcome == 'stopped': return True
             if job.person and i in self.spoke: self.spoke[i] = now - GATHER   # who pressed a button hears it at once
             if outcome == 'mended': c['mended'] += 1; self._put(r, e, 'mended', r['shown'], by=by)
-            elif outcome == 'told': self._put(r, e, 'told', r['then']['say'] if r['wants_model'] else r['shown'] or r['then']['say'], by=by)   # `shown` is then for what the engine put right
+            elif outcome == 'told': offer, more = self._adds(job); self._put(r, e, 'asks' if offer else 'told', r['then']['say'] if r['wants_model'] else r['shown'] or r['then']['say'], offer, more, by)   # `shown` is then for what the engine put right
             elif outcome == 'asked': self._put(r, e, 'asks', r['then']['say'] or r['shown'], r['then']['offer'], by=by)   # `shown` is then what is said when the pressed button helped
             elif outcome in ('later', 'failed'):
                 if outcome == 'later': t[0] = max(0, t[0] - 1)   # it only waited
                 new = self.last.get((e['kind'], origin)) or self.ids.get(e['id']); limit = e['at'] + r['settle'] + r['life']
                 if new and new['revision'] == e['revision'] and not job.person and t[0] < r['most'] and now + r['wait'] <= limit and i not in self.paused and i not in self.removed and self._wants(r, new): self.waits[key] = [now + r['wait'], new, limit, True]
-                else: self._fail(c, t, r, e, by, job.person)
-            elif outcome in ('not_offered', 'unknown'): self._fail(c, t, r, e, by, job.person)
+                else: self._fail(c, t, r, e, by, job)
+            elif outcome in ('not_offered', 'unknown'): self._fail(c, t, r, e, by, job)
         return True
 
-    def _fail(self, c, t, r, e, by, person):
+    def _adds(self, job):
+        """The buttons and the sentence that the engine adds. The buttons of the rule itself go first."""
+        say, offer = job.more or ('', ()); own = job.rule['then']['offer']; offer = own or [o for o in offer if not o[1] or o[1] in job.rule['may']]
+        return offer if own or any(o[1] for o in offer) else (), say
+
+    def _fail(self, c, t, r, e, by, job):
         c['failed'] += 1
-        if person: self._put(r, e, 'failed', r['then']['say'], by=by)   # who pressed a button hears how it went, and is not asked the same again
-        elif not t[2]: t[2] = True; self._put(r, e, 'asks' if r['then']['offer'] else 'failed', r['then']['say'], r['then']['offer'], by=by)
+        if job.person: self._put(r, e, 'failed', r['then']['say'], by=by)   # who pressed a button hears how it went, and is not asked the same again
+        elif not t[2]: t[2] = True; offer, more = self._adds(job); self._put(r, e, 'asks' if offer else 'failed', r['then']['say'], offer, more, by)
 
     # ------------------------------------------------------------ what the person reads
     def _say_plain(self, state, text): self.out.append(dict(rule='', group='', title='', say=text, state=state, origin='app', room=None, turn=None, more=0, ask=None, options=[]))
 
-    def _put(self, r, e, state, text, offer=(), by=''):
+    def _put(self, r, e, state, text, offer=(), more='', by=''):
         """Notes how it went, and what is said about it. A rule speaks once a minute; the others of that minute are counted."""
         now = self.clock(); self.lately.append(dict(at=now, rule=r['id'], group=r['group'], title=r['title'], state=state, by=by, origin=e['origin'], room=e['room'], turn=e['turn']))
         if not text: return
         num = lambda v: self.words['said'].get(v, v.replace('_', ' ')) if isinstance(v, str) else str(round(v)) if abs(v) >= 10 else ('%.1f' % v).removesuffix('.0')
         ask = next(self.number) if offer else None
-        v = dict(rule=r['id'], group=r['group'], title=r['title'], say=re.sub(r'\{(\w+)\}', lambda m: num(e['seen'].get(m[1], 'other')), text), state=state, origin=e['origin'], room=e['room'], turn=e['turn'], more=0, ask=ask, options=[o[0] for o in offer])
+        v = dict(rule=r['id'], group=r['group'], title=r['title'], say=re.sub(r'\{(\w+)\}', lambda m: num(e['seen'].get(m[1], 'other')), text) + (' ' + more if more else ''), state=state, origin=e['origin'], room=e['room'], turn=e['turn'], more=0, ask=ask, options=[o[0] for o in offer])
         if offer:
             self.questions[ask] = (e, r, [o[1] for o in offer])
             while len(self.questions) > 50: self.questions.popitem(last=False)

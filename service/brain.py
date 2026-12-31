@@ -71,7 +71,7 @@ def forms(request):
     if checks: out.append(_form('verify', check=one(checks)))
     if mends := _have(request, 'repairs'): out.append(_form('recover', repair=one(mends)))
     pressed = [str(x['about'])[:240] for k in ('repairs', 'workflows') for x in request.get(k) or []] if not {'recover', 'run_workflow'} & set(may) else []   # then the buttons have the words of the app, and each is one of its repairs or workflows
-    out.append(_form('ask_user', question=say, options=dict(type='array', items=dict(enum=list(dict.fromkeys([*pressed[:7], LEAVE]))) if pressed else _text(), minItems=0, maxItems=4, uniqueItems=True)))
+    buttons = list(dict.fromkeys([*pressed[:7], LEAVE])); out.append(_form('ask_user', question=say, options=dict(type='array', items=dict(enum=buttons), minItems=0, maxItems=4) if pressed else dict(type='array', items=_text(), minItems=0, maxItems=4, uniqueItems=True)))
     if checks: out.append(_form('wait', seconds=dict(type='integer', minimum=1, maximum=60), check=one(checks)))
     out.append(_form('stop', reason=one(list(request.get('reasons') or REASONS)), say=say))
     if checks: out.append(_form('complete', check=one(checks), say=say))
@@ -85,8 +85,8 @@ def grammar(request):
     """The forms as the engine is held to them while it writes."""
     out = []
     for f in _of('turn.py')['sent'](forms(request)):
-        two = f['properties'].get('options')   # one possible answer alone is no question
-        out += [f] if not two else [dict(f, properties=dict(f['properties'], options=o)) for o in (dict(const=[]), dict(two, minItems=2))]
+        two = f['properties'].get('options')   # one possible answer alone is no question, but one button is an offer
+        out += [f] if not two else [dict(f, properties=dict(f['properties'], options=o)) for o in (dict(const=[]), dict(two, minItems=1 if 'enum' in two['items'] else 2))]
     return dict(anyOf=out)
 
 
@@ -101,7 +101,9 @@ def read(text, request):
     try: v = T['strict'](text, mine[0]); json.dumps(v, ensure_ascii=False).encode('utf-8')
     except T['Bad'] as e: raise Bad(str(e))
     except UnicodeEncodeError: raise Bad('That holds signs that are no text.')
-    if do[1] == 'ask_user' and len(v['options']) == 1: raise Bad('Give no options, or 2 to 4.')
+    if do[1] == 'ask_user':   # a button that is named twice is one button; the grammar cannot keep the engine from it
+        if 'enum' in mine[0]['properties']['options']['items']: v['options'] = list(dict.fromkeys(v['options']))
+        elif len(v['options']) == 1: raise Bad('Give no options, or 2 to 4.')
     if do[1] == 'wait' and not 1 <= v['seconds'] <= 60: raise Bad('“seconds” must be from 1 to 60.')
     if do[1] == 'propose_tool':   # what turn.py does not look at
         for k, f in mine[0]['properties']['args']['properties'].items():
@@ -515,6 +517,10 @@ class Case:
         """Level 3, once for an event. The broker puts the question together from states and numbers; the host shows the exact text, asks, and sends. Neither the words of the engine nor those of anybody else are in it."""
         self.shut.add('request_deep'); got = self.b.consult(self.event, self.b.draft(self.event, self.facts, self.trace, self.r, len(self.held)), self.stop); self.waited += got.get('waited') or 0; self.add(got); return got
 
+    def web(self):
+        """A public question, which the host makes from general words of the event, never the engine."""
+        self.shut.add('request_research'); got = self.b.research(self.event, self.b.gap(self.event), self.stop); self.waited += got.get('waited') or 0; self.add(got); return got
+
     def act(self, d, r):
         """Has the host do what was decided. Returns the end, or None to go on."""
         do = d['do']; of = lambda k, lists: next((x for x in r.get(lists) or [] if x['n'] == d.get(k)), {})
@@ -523,9 +529,10 @@ class Case:
         if do == 'ask_user':
             does = {str(x['about'])[:240]: x['name'] if k == 'repairs' else 'workflow' for k in ('workflows', 'repairs') for x in r.get(k) or []} if not {'recover', 'run_workflow'} & set(self.may) else {}
             self.note(do, name, 'asked', d.took); return self.end('ask', question=d['question'], options=d['options'], does=[does.get(o, '') for o in d['options']])
-        if do == 'stop' and 'request_deep' not in self.may and 'request_deep' not in self.shut and self.b.consults(self.event):   # before it is left to the person: help from outside, if they allowed it, with their yes to the words
+        for kind, help_ in (('request_research', self.web), ('request_deep', self.outside)) if do == 'stop' else ():   # before it is left to the person: the web and then an AI service, each once, if they allowed it, with their yes to the words
+            if kind in self.may or kind in self.shut or not (self.b.consults(self.event) if kind == 'request_deep' else self.b.gap(self.event)): continue
             self.note(do, name, 'help from outside is asked for', d.took)
-            if self.outside()['state'] == 'seen': return None
+            if help_()['state'] == 'seen': return None
             if self.stop.is_set(): return self.end('stop', reason='person')
         if do == 'stop': self.note(do, name, 'ended', d.took); return self.end('unknown' if d['reason'] == 'unknown_outcome' else 'stop', reason=d['reason'], say=d['say'])
         if do == 'return_evidence': self.note(do, name, 'given', d.took); return self.end('evidence', refs=[{k: v for k, v in x.items() if k != 'needed'} for x in (*self.facts, *self.others) if x['n'] in d['refs']], say=d['say'])

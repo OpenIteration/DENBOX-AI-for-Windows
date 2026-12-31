@@ -66,7 +66,7 @@ class App:
         self.fixed = dict(stopped=Stopped(), stayed=side.away, talk=None, AppHelper=go(callAfter=side.after, callLater=side.later), quitting=side.over, breaker=Breaker(), drawings=side.drawings, onmain=side.onmain, inview=side.inview, history=side.again, send=side.emit,
                           flights=go(refused=flight.refused), health=go(events=lambda n: [], record=none, bundle=lambda: []), browse=turnwin.BROWSE, link=go(mb=none), thismac=dict(clone=os.link), dev=go(unsaved=0), typed={}, powermode=lambda: ('',), costly=lambda: hardware.known(hardware.metered),
                           background=None, delegate=go(act=lambda x: side.emits(lambda: s.question(x))), boot=dict(safe=False, abnormal=False), halfbackup=False, keepanswers=lambda again=True: side.emits(lambda: s.answers.save(first=False)), putanswer=side.write, quell=side.quell, cool=cleared, restarted=cleared,
-                          routes=routes, perf=go(sense=side.sense), hub=go(active=side.active, registry=dict, installed=dict, trouble=lambda: '', UNKNOWN='?', ENGINE=dict(own=lambda runtime: runtime == 'llama', need=side.need)), view=go(evaluateJavaScript_completionHandler_=side.ask))
+                          routes=routes, know=go(connect=lambda: go(close=none), search=side.search), perf=go(sense=side.sense), hub=go(active=side.active, registry=dict, installed=dict, trouble=lambda: '', UNKNOWN='?', ENGINE=dict(own=lambda runtime: runtime == 'llama', need=side.need)), view=go(evaluateJavaScript_completionHandler_=side.ask))
 
     def __getitem__(self, k): return self.put[k] if k in self.put else self.live[k]() if k in self.live else self.fixed[k]
     def __setitem__(self, k, v): self.put[k] = v
@@ -299,6 +299,10 @@ class Side:
         except OSError: raise Problem('Could not save the file. Check free space and choose a folder where you may save.') from None
         return True
 
+    def search(self, db, words, most, docs):
+        """The passages of the person's documents, found as for a question."""
+        return self.s.shelf.find(words, docs)[0][:most]
+
     # ---- the life of the app
     def look(self):
         """After everything that happens, at most every OFTEN seconds."""
@@ -332,7 +336,7 @@ class Care(H['Care']):
             if room is not None and room != g['store'].current and (title := g['db'].execute('select title from rooms where id=? and trashed=0', (room,)).fetchone()): text = '“%s”: %s' % (title[0], text)
             q = self.desk.questions.get(v['ask']) if v['ask'] else None; does = [[n, o] for n, o in enumerate(v['options']) if q and q[2][n]]
             if does: self.notice = v['ask']
-            self.side.emit(dict(engineSays=dict(text=text, ask=v['ask'] if does else None, options=does)))
+            self.side.emit(dict(engineSays=dict(text=text, ask=v['ask'] if does else None, options=does, offer=bool(does) and 'settled' not in q[2])))   # offer: things to do, not answers to a question
         except Exception as e: self.desk.left['error'] += 1; noted(e)
 
     def tidy(self):
@@ -412,7 +416,11 @@ class Mind(H['Mind']):
             if not at['ok'] and at['kind'] != 'absent': self.care.say('model.damaged', 'engine', ours=True, inner=True)
             if not at['ok']: self.brain, self.at = None, at; return
             now = lambda: dict(system='windows', online=self.care.online(), off=[], also=[]); book = self.X.Book(at['items'].get('abilities') or None); book.known |= ordinary(); context = self.X.Context(book, now)
-            self.brain, self.at = self.s.builtin.brain('.', build=context.build, pace=self.room), at
+            self.book = self.X.Context(self.helps(at), now); self.brain, self.at = self.s.builtin.brain('.', build=context.build, pace=self.room), at
+
+    def helps(self, at):
+        """The articles of the help alone. What the engine points to there stands before the person, and the other lines of that list say what was tried, for whoever makes the app."""
+        book = self.X.Book(at['items'].get('abilities') or None); only = {i: r for i, r in book.lines.items() if r['kind'] == 'help'}; book._index(only, book.known); book.lines = only; return book
 
     def proven(self):
         """After an update the engine has to give one decision of its own before it is trusted."""

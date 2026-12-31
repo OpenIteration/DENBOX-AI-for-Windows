@@ -3,11 +3,13 @@
 Only what a run on Windows has used is in it, and not what met only a stand-in for a program or a site of others. Each line belongs to a row of parity.json that names such a run, and says no more than was seen there; what the row calls open stands behind it. A row that is not built, was
 never run, or is not a part of the app that is given out has no line. So a line here is no promise that something works on every PC.
 
+The articles of Help are in it, too, in the words in which this app shows them (words.json, host/adapter.js), without those that only describe the Mac app. The engine points a person to them.
+
   python -X utf8 parity/abilities.py           says whether the file is up to date (1 if not)
   python -X utf8 parity/abilities.py --write   makes it
 
 A new row with a run needs a line in SAYS, or a reason in NOT; without one nothing is made. A line that was there before and is gone goes to `gone`."""
-import json, pathlib, re, sys
+import functools, json, pathlib, re, runpy, sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 BOOK, RAN, RUN = HERE.parent / 'engine/abilities.json', ('verified', 'implemented', 'partial'), re.compile(r'\b5\d{10}\b')
@@ -55,6 +57,27 @@ def gap(row):
     g = row['gaps'].split(' Mac:')[0].removeprefix('Windows: '); return ' '.join((g[:1].upper() + g[1:]).split())
 
 
+def js(text):
+    """Plain values as they are written in host/adapter.js: words in single quotes, lists and names with values. Nothing is run."""
+    tokens = re.compile(r"'((?:[^'\\]|\\.)*)'|//[^\n]*|([A-Za-z_]\w*)(?=\s*:)")
+    out = tokens.sub(lambda m: json.dumps(re.sub(r'\\(.)', r'\1', m[1]), ensure_ascii=False) if m[1] is not None else json.dumps(m[2]) if m[2] else '', text); return json.loads(re.sub(r',(\s*[\]}])', r'\1', out))
+
+
+@functools.cache
+def helped():
+    """The lines of Help as this app shows it."""
+    tool = runpy.run_path(str(HERE.parent / 'tools/page.py')); page = tool['put'](tool['built']()[0], json.loads((HERE.parent / 'words.json').read_text('utf-8'))['words']); at = page.index('const HELP={') + len('const HELP=')
+    adapter = (HERE.parent / 'host/adapter.js').read_text('utf-8'); part = lambda name, end: adapter[(a := adapter.index(f'  const {name} = ') + len(f'  const {name} = ')):adapter.index(end, a) + len(end)].strip()
+    later = js(part('LATER', '\n')); setup, ours, not_yet = js(part('SETUP', '\n  ]\n')), js(part('OURS', '\n  }\n')), js(part('NOT_YET', '\n  }\n')); notes = js(part('ARTICLES', '\n  }\n').replace(': LATER', ': ' + repr(later)))
+    spoken = lambda s: re.sub(r'\[\[|\]\]', '', s); short = lambda s: s if len(s) <= 160 else s[:158].rpartition(' ')[0].rstrip(',;:') + ' …'; lines = []
+    for a in [not_yet, *setup, *(dict(a, **(dict(after='') | ours[a['id']] if a['id'] in ours else {})) for a in json.JSONDecoder().raw_decode(page[at:])[0]['articles'])]:
+        note = notes.get(a['id'], '')
+        if note == later or 'those of the Mac app' in note: continue
+        said = ' '.join(x for x in (note, spoken(' '.join(a['text']))) if x); steps = ' '.join('%d. %s%s' % (k, spoken(s['text']), ' (Preferences, %s)' % s['page'] if s.get('page') else '') for k, s in enumerate(a['steps'], 1))
+        lines.append(dict(id='help.' + a['id'], kind='help', name=a['title'], about=short(re.split(r'(?<=[.!?]) ', said)[0]), text=' '.join(x for x in (said, 'What to do: ' + steps if steps else '', spoken(a.get('after') or '')) if x), words=a['words'], of=[], on=['windows'], net=False, source='Help#' + a['id']))
+    return lines
+
+
 def make(data, version, before=None):
     """The whole file as text. SystemExit with what is missing."""
     ran = {r['id']: r for r in data['rows'] if r['windows']['result'] in RAN}; bad = [f'{i} has a run, and parity/abilities.py does not say what it means for a person' for i in ran if i not in SAYS and i not in NOT]
@@ -64,10 +87,10 @@ def make(data, version, before=None):
         runs = sorted(set(RUN.findall(row['windows']['evidence']))); bad += [f'{i} names no run of windows_runs'] if not runs or not set(runs) <= data['windows_runs'].keys() else []
         k, about, words, net = SAYS[i]; name = re.sub(r' \((?:0\.\d+(?:, )?)+\)$', '', row['feature']).replace(' (Apple Vision)', '').replace('VoiceOver names and keyboard', 'Keyboard').replace('Disk image (on Windows: installer and portable ZIP)', 'Installer and portable ZIP')
         lines.append(dict(id='feature.' + k, kind='feature', name=name, about=about, text='Open there: ' + gap(row), words=words, of=[], on=['windows'], net=net, source=f'parity/parity.json#{i}, run {", ".join(runs)}'))
-    ids = [r['id'] for r in lines]; bad += [f'{k} is there twice' for k in sorted(set(ids)) if ids.count(k) > 1] + [f'{r["id"]}: more than 160 letters' for r in lines if len(r['about']) > 160]
+    lines += helped(); ids = [r['id'] for r in lines]; bad += [f'{k} is there twice' for k in sorted(set(ids)) if ids.count(k) > 1] + [f'{r["id"]}: more than 160 letters' for r in lines if len(r['about']) > 160]
     if bad: raise SystemExit('engine/abilities.json was not made:\n  ' + '\n  '.join(bad))
     old = before or {}; gone = dict(old.get('gone', [])) | {r['id']: r['name'] for r in old.get('lines', [])}; row = lambda v: json.dumps(v, ensure_ascii=False)
-    return ('{"v": 1,\n"app": ' + row(version) + ',\n"about": "Made by parity/abilities.py from the runs in parity/parity.json. Do not edit it by hand.",\n"lines": [\n' + ',\n'.join(map(row, lines)) + '],\n"gone": '
+    return ('{"v": 1,\n"app": ' + row(version) + ',\n"about": "Made by parity/abilities.py from the runs in parity/parity.json and from the Help of this app. Do not edit it by hand.",\n"lines": [\n' + ',\n'.join(map(row, lines)) + '],\n"gone": '
             + row([[i, n] for i, n in sorted(gone.items()) if i not in ids]) + ',\n"events": {},\n"plain": [],\n"also": {}}\n')
 
 
@@ -76,7 +99,7 @@ def main(args):
     text = make(json.loads((HERE / 'parity.json').read_text('utf-8')), re.search(r'<Version>([\d.]+)</Version>', (HERE.parent / 'Common.props').read_text('utf-8'))[1], json.loads(was) if was else None)
     if '--write' in args: BOOK.write_text(text, 'utf-8', newline='\n')
     elif text != was: print('engine/abilities.json is not what the table says now: run python -X utf8 parity/abilities.py --write'); return 1
-    v = json.loads(text); print(f'{len(v["lines"])} abilities for DENBOX AI for Windows {v["app"]}, each with a run'); return 0
+    v = json.loads(text); print(f'{sum(r["kind"] != "help" for r in v["lines"])} abilities for DENBOX AI for Windows {v["app"]}, each with a run, and {sum(r["kind"] == "help" for r in v["lines"])} articles of its Help'); return 0
 
 
 if __name__ == '__main__': sys.exit(main(sys.argv[1:]))

@@ -1,7 +1,7 @@
 """The built-in engine joined to the service (service/enginewin.py): the real loop of the service, a real history and real threads, with a stand-in for the person's model (test_answers.py) and one for the page,
 which draws and answers as page/engine.js and host/adapter.js do (pageplay.py). Each time that a model was asked is counted, so “it came back without a new answer” is counted, not believed. What a real engine decides is in
 engines/demos.py; here none is asked."""
-import contextlib, io, json, pathlib, sqlite3, threading, time, unittest, unittest.mock
+import contextlib, io, json, pathlib, sqlite3, threading, time, types, unittest, unittest.mock
 
 import test_answers as base
 from test_answers import ROOT, StandIn
@@ -86,7 +86,7 @@ class Repairs(Case):
         for rule in care.desk.all.values():
             if not rule['wants_model']: continue
             mends = [dict(n=300 + n, name=n_, about=care.M.ABOUT[n_]) for n, n_ in enumerate(('free_engine', 'show_again', 'save_again', 'restart_engine'), 1)]
-            r = build(dict(goal=rule['title'] + '. Find out what is stuck in the app and put it right with one of the repairs, or stop if nothing is.', limits=list(enginewin.H['LIMITS']), event=dict(kind=rule['on'], revision=0, seen=dict(place='other')), observations=facts, tools=[], repairs=mends,
+            r = build(dict(goal=enginewin.H['GOALS'][True] % rule['title'], limits=list(enginewin.H['LIMITS']), event=dict(kind=rule['on'], revision=0, seen=dict(place='other')), observations=facts, tools=[], repairs=mends,
                            checks=[dict(n=201, what='The last step did what it was for, as the app itself sees it.')], left=dict(steps=6, seconds=180), may=list(mind.B.KINDS)))
             self.assertEqual((len(r['observations']), len(r['repairs']), r.left_out), (len(facts), 4, []), rule['id'])
         t.end()
@@ -101,6 +101,42 @@ class Repairs(Case):
         real = pathlib.Path.is_file
         with unittest.mock.patch.object(pathlib.Path, 'is_file', lambda p: p.name != 'triggers.json' and real(p)): t = self.start()
         turn = self.ask('one'); self.assertEqual(self.whole(turn), 'You said one. And more.'); v = t.engine_does('view')['ok']; self.assertEqual((v['engine']['state'], v['rules']), ('off', None)); t.end()
+
+
+class Pointing(Case):
+    """What the engine decided is made up here. It does nothing by itself: a button, or a text with its source, and a press begins the repair."""
+    def after(self, **decided):
+        """Five times the same error, and this decision about it."""
+        t = self.start(); t.until(lambda: t.care.mind); m = t.care.mind; self.whole(self.ask('one')); t.quiet(); self.assertIsNotNone(t.service.answers.loaded.held); now = lambda: dict(system='windows', online=False, off=[], also=[])
+        m.at = dict(ok=True, kept=False, items=dict(abilities=ROOT / 'engine/abilities.json')); m.book = m.X.Context(m.helps(m.at), now); m.proven, m.settle, self.told = lambda: True, lambda: None, []
+        def solve(event, goal, limits, broker, stop, **more): self.told.append(dict(event=event, goal=goal, offered=sorted(m.repairs(event)), helps=m.context(event, goal), **more)); return dict(dict(state='left', proven=None, trace=[], used={}, refs=[], does=[]), **decided)
+        m.brain = types.SimpleNamespace(solve=solve, state=lambda: dict(state='resting', checking=False), bad={}, leave=lambda: None, tick=lambda: False, close=lambda: None); real = t.service.store.manage
+        def broken(x):
+            if x['action'] in ('feedback', 'select'): raise OSError('[WinError 1455] The paging file is too small for this operation to complete')
+            return real(x)
+        with unittest.mock.patch.object(t.service.store, 'manage', broken), contextlib.redirect_stderr(io.StringIO()):
+            for n in range(5): t.do(**(dict(action='select', id=t.room) if n % 2 else dict(action='feedback', id=t.rows[-1][0], value='helpful')))
+        t.until(lambda: t.says); t.quiet(); self.assertEqual(len(self.told), 1); return t
+
+    def test_a_repair_is_a_button_and_begins_with_a_press(self):
+        t = self.after(state='ask', does=['free_engine', 'reload_page', 'erase']); v = t.says[-1]; self.assertEqual((v['options'], v['offer']), ([[0, 'Let go of the unused model']], True)); self.assertEqual(self.told[0]['offered'], ['free_engine'])
+        self.assertIsNotNone(t.service.answers.loaded.held, 'nothing happened by itself'); t.press(0); t.until(lambda: t.fired('errors')[1]); self.assertIsNone(t.service.answers.loaded.held); t.until(lambda: t.says[-1] != v); self.assertIn('I put right what was stuck', [s for s in t.says if s][-1]['text']); t.end()
+
+    def test_a_text_is_shown_with_its_source_and_nothing_else_of_the_engine(self):
+        t = self.after(state='evidence', refs=[dict(n=1, text='Without free space DENBOX cannot save chats.', **{'from': 'the help, “The disk is full”'})], say='My own words'); v = t.says[-1]
+        self.assertIn('This may help. From the help, “The disk is full”: “Without free space DENBOX cannot save chats.”', v['text']); self.assertNotIn('My own words', v['text']); self.assertEqual((v['options'], v['ask'], v['offer']), ([], None, False)); t.end()
+
+    def test_what_it_reads(self):
+        """What the program wrote, and the help in the words of this app: never the lines that say what was tried on Windows."""
+        t = self.after(); got = self.told[0]; self.assertEqual([q['from'] for q in got['here']], ['the message of the error']); self.assertIn('paging file', got['here'][0]['text']); self.assertEqual(t.says[-1]['options'], [])
+        self.assertTrue(got['helps']); self.assertEqual({r['kind'] for r in got['helps']}, {'help'})
+        for r in got['helps']: self.assertTrue(r['from'].startswith('the help, “'), r); self.assertNotRegex(r['text'], r'\b5\d{10}\b|commit')
+        t.end()
+
+    def test_documents_only_when_the_person_uses_them(self):
+        t = self.after(); m, event = t.care.mind, dict(room=t.room); self.assertIsNone(m.documents(dict(room=None))); self.assertIsNone(m.documents(event)); t.do(action='pref', key='knowledge', value='1'); found = [dict(name='Plan.pdf', page=3, text='words', added=1.0, doc=7)] * 5
+        with unittest.mock.patch.object(t.service.shelf, 'find', lambda q, docs=None: (found, {})): self.assertEqual(m.documents(event)('plan', 2), [dict(name='Plan.pdf', page=3, text='words', added=1.0)] * 2)
+        t.end()
 
 
 class Learning(Case):

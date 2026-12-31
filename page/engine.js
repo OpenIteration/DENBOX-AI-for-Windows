@@ -24,7 +24,7 @@ const engineDay=t=>new Date(t*1000).toLocaleDateString([],{dateStyle:'medium'}),
 const engineHere=()=>modal.open&&settingsPage==='DENBOX engine'&&!!$('enginebody')
 // ---- the page in Preferences
 PAGES['DENBOX engine']=()=>{
- el(pane,'p','The DENBOX engine is a small AI model that comes with the app. It notices when something goes wrong, looks for the next safe step and checks whether it worked.')
+ el(pane,'p','The DENBOX engine is a small AI model that comes with the app. Fixed rules notice when something goes wrong and put it right where they can. Where no rule settles it, the engine reads what happened and points to the text that helps, or offers a button. It repairs nothing by itself.')
  el(pane,'p','It is not your model. Your model writes every answer in your chats; whatever you download, choose or remove changes nothing here, and the engine never takes its place.','muted')
  let err=el(pane,'p','','toolerror');err.id='engineerror';err.hidden=true;err.setAttribute('role','alert')
  let body=el(pane,'div','','enginebody');body.id='enginebody';if(engineUI.view)engineDraw(engineUI.view);else el(body,'p','Asking the engine…','muted').setAttribute('role','status')
@@ -113,7 +113,7 @@ function engineRules(d,list){
   let key='rules.'+g,off=mine.filter(r=>r.state!=='on').length,s=el(d,'details','','enginepart'),drawn=false;s.dataset.part=key;el(s,'summary',name+' ('+mine.length+(off?', '+off+' off':'')+')')
   // There are many rules, so the rows of a group are made when it is opened.
   const fill=()=>{if(drawn)return;drawn=true;let all=el(s,'div','','row'),on=off===mine.length;all.dataset.key='g'+g;btn(all,on?'play':'pause',on?'Switch all of these on':'Pause all of these',()=>engineDo(all,'rule',{id:g,do:on?'on':'off'},on?'On':'Paused'),(on?'Switch on: ':'Pause: ')+name)
-  for(let x of mine){let gone=x.state==='removed',r=engineRow(s,'r'+x.id,x.title,...(gone?['Removed. Nothing is watched here.']:['Looks at: '+engineEnd(x.notices),'May do: '+engineEnd(x.may)+(x.model?' Needs the model to understand it.':'')]))
+  for(let x of mine){let gone=x.state==='removed',r=engineRow(s,'r'+x.id,x.title,...(gone?['Removed. Nothing is watched here.']:['Looks at: '+engineEnd(x.notices),'May do: '+engineEnd(x.may)+(x.model?' If that does not help, the engine may point to a text or offer a button.':'')]))
    if(gone){btn(r,'undo-2','Put back',()=>engineDo(r,'rule',{id:x.id,do:'restore'},'Put back'),'Put back: '+x.title);continue}
    engineTick(r,x.state==='on','Watch: '+x.title,on=>engineDo(r,'rule',{id:x.id,do:on?'on':'off'},on?'On':'Paused'));btn(r,'trash-2','',()=>engineDo(r,'rule',{id:x.id,do:'remove'},'Removed. You can put it back.'),'Remove: '+x.title)}icons()}
   s.open=engineUI.open.has(key);if(s.open)fill();s.ontoggle=()=>{engineUI.open[s.open?'add':'delete'](key);if(s.open)fill()}}
@@ -206,7 +206,7 @@ function engineQuestion(o){
  for(let t of [o.told,...o.left])if(t)el(modal,'p',t,'muted');let gate=el(modal,'div')
  const answer=ok=>{decided=true;engineUI.outside=null;engineAsk('outside',{id:o.id,mark:o.mark,ok}).then(v=>message(v.said),e=>message(e.message))}
  let yes=command('send',web?'Look this up once':'Send this text once',()=>answer(true));yes.className='primary';askedGate(gate,boxes,ready=>{yes.disabled=!ready});command('x','Do not send it',()=>answer(false)).focus()
- let shut=()=>{if(!decided)answer(false)};modal.addEventListener('close',shut,{once:true});icons()
+ let shut=()=>{if(modal.open)return;modal.removeEventListener('close',shut);if(!decided)answer(false)};modal.addEventListener('close',shut);icons()   // the event of a card before can come late, when this one is open already: that is no answer to this one
 }
 function engineTake(v){
  if(v.offer){if(!engineUI.offers.has(v.offer.id)){engineUI.offers.set(v.offer.id,v.offer);engineOffers();if(v.offer.room===current){announceText('You corrected something. Under your message you can choose whether DENBOX keeps it.');if(followLatest)chatEnd()}}return}

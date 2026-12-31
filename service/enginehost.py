@@ -150,6 +150,7 @@ class Care:
         self.next, self.pulse, self.beat_, self.reloading = None, Pulse(), None, False
         self.level = self.heat = self.wanted = self.waited = self.talkroom = self.nudged = None; self.disk = self.frozen = self.times = 0; self.frozeslept = self.knowstopped = self.degraded = False
         self.mind, self.began, self.notice = None, time.time(), None; care = self
+        self.texts = collections.OrderedDict()   # origin → the last texts about it, for the engine; only in memory, never in an event, a record or a question to somebody outside
 
         class Mender(self.M.Mender):
             def work(self, job):   # the functions of the host hear whether somebody pressed a button. What is to be said now, or tried again, needs the timer
@@ -158,8 +159,8 @@ class Care:
                 finally: care.here.person = care.here.small = False; g['AppHelper'].callAfter(care.arm)
 
         class Desk(self.E.Desk):
-            def _put(self, r, e, state, text, offer=(), by=''):   # for “How this answer was made”
-                super()._put(r, e, state, text, offer, by); t = care.turns.get(e['turn']); care.questions += bool(offer)
+            def _put(self, r, e, state, text, offer=(), more='', by=''):   # for “How this answer was made”
+                super()._put(r, e, state, text, offer, more, by); t = care.turns.get(e['turn']); care.questions += bool(offer)
                 if t: t.did.append(dict(text=r['title'] + WENT[state], by='person' if getattr(care.here, 'person', False) else 'small' if getattr(care.here, 'small', False) else 'code', state='done' if state == 'mended' else 'unknown' if state == 'unknown' else 'failed', at=time.time()))
         self.mender = Mender(self)
         self.questions = 0; self.desk = Desk('.', time.time, self.mender.act, self.told, path); self.before = self.sums()
@@ -199,7 +200,7 @@ class Care:
             for n, t in self.turns.items():
                 if t.room == r[0]: self.desk.close('turn:%d' % n)
         self.turns[i] = types.SimpleNamespace(p=None, room=r[0], case=(r[1] or '').startswith('Case: ') or 'case' in (r[2] or ''), temp=bool(r[3]), q=r[4] or '', slot=r[5], parent=parent, rev=0, text='', stage='', how='', keep=None,
-                                              looped=False, looked=0, away=False, spoken=False, pulse=None, slept=False, down=False, did=[])
+                                              looped=False, looked=0, same=0, away=False, spoken=False, pulse=None, slept=False, down=False, did=[])
         while len(self.turns) > 200: self.turns.popitem(last=False)
         gone = sum(not (pathlib.Path('artifacts') / pathlib.Path(str(c.get('file'))).name).is_file() for c in self.g['store'].records(r[6]) if isinstance(c, dict)) if r[6] not in (None, '', '[]') else 0
         self.g['AppHelper'].callAfter(self.begun, i, gone)
@@ -212,8 +213,7 @@ class Care:
         if g['job'] and not any(o.p is g['job'] for o in self.turns.values() if not o.how) and not t.how: t.p = g['job']
         t.away, t.spoken = i in g['stayed'], bool(g['talk'])
         self.about('answer.asked', i, parent=t.parent, away=t.away, temp=t.temp, waits=False)
-        plain = lambda s: ' '.join(s.split()).casefold(); same = sum(o.room == t.room and not o.parent and plain(o.q) == plain(t.q) for o in self.turns.values())
-        if not t.parent and same > 1: self.say('request.again', 'room:%d' % t.room, room=t.room, times=same, wanted=self.E.wants_repeats(t.q))
+        plain = lambda s: ' '.join(s.split()).casefold(); t.same = 0 if t.parent else sum(o.room == t.room and not o.parent and plain(o.q) == plain(t.q) for o in self.turns.values())   # said when the answer is there: the engine works only then
         if gone: self.about('message.no_files', i, missing=gone, sent=True)
 
     @safe
@@ -274,7 +274,7 @@ class Care:
         short = how == 'signal' and rc == -9 and (self.level or 1) >= 2 or how == 'broke' and bool(re.search(r'\bmemory\b', answer, re.I))   # macOS ends a program by force when memory runs out, but others do that too: only when it had been short
         self.about('answer.ended', i, how=how, chars=len(text), away=t.away, case=t.case, spoken=t.spoken, acted=False, short_memory=short)
         if bare: self.about('answer.thinking', i, share=1.0, deep=g['store'].prefs.get('depth') == 'Deep', away=t.away, acted=False)
-        if render: self.about('file.failed', i, why=because(answer, RENDER, 'other'), away=t.away, stopped=False)
+        if render: self.note('turn:%d' % i, 'the program that makes the file', answer); self.about('file.failed', i, why=because(answer, RENDER, 'other'), away=t.away, stopped=False)
         if text and not stats and how in ('whole', 'broke', 'signal', 'late', 'empty') and not render and ' '.join(text.split())[:-12] not in ' '.join(answer.split()): self.lost[i] = t.text
         return how
 
@@ -295,6 +295,7 @@ class Care:
         before = g['db'].execute('select question,response from turns where room=? and active=1 and slot<? and response is not null order by slot desc limit 1', (r[0], r[1] if r[1] is not None else i)).fetchone() or ('', '')
         self.say('answer.saved', 'turn:%d' % i, revision=t.rev if t else 0, room=r[0], turn=i, open=r[0] == g['store'].current, chars=len(answer), shorter=i in self.lost and plain(self.lost[i]) not in plain(answer),
                  same=bool(t) and t.how in ('whole', 'limit') and plain(answer) == plain(before[1]), same_question=plain(r[2]) == plain(before[0]))
+        if t and t.same > 1 and t.how in ('whole', 'limit'): self.say('request.again', 'room:%d' % r[0], room=r[0], times=t.same, wanted=self.E.wants_repeats(t.q)); t.same = 0
         g['AppHelper'].callAfter(self.peek, i)
 
     @safe
@@ -394,7 +395,7 @@ class Care:
         if does: self.notice = v['ask']   # one question at a time, and it stays until it is answered or over
         if not does: js = 'message(%s)' % say
         elif len(does) == 1: js = "noticeKeep('repair',%s,%s,%s)" % (say, json.dumps(does[0][1]), press(does[0][0]))
-        else: js = "noticeKeep('repair',%s,'Answer',()=>{modalStart('What happened?');el(modal,'p',%s,'muted');%s;command('x','I do not know',()=>{});icons()})" % (say, say, ';'.join("command('check',%s,%s)" % (json.dumps(o), press(n)) for n, o in does))
+        else: js = "noticeKeep('repair',%s,%s,()=>{modalStart(%s);el(modal,'p',%s,'muted');%s;command('x',%s,()=>{});icons()})" % (say, *map(json.dumps, ('Answer', 'What happened?') if 'settled' in q[2] else ('Choose', 'What shall DENBOX do?')), say, ';'.join("command('check',%s,%s)" % (json.dumps(o), press(n)) for n, o in does), json.dumps('I do not know' if 'settled' in q[2] else 'Leave it as it is'))
         g['view'].evaluateJavaScript_completionHandler_(js + ';0', None)
 
     def tidy(self):
@@ -423,7 +424,7 @@ class Care:
         elif state in ('PAUSED', 'CANCELED'):
             if key != self.nudged: self.desk.close(origin)
         elif v.get('tight'): self.say('model.failed', origin, revision=self.again(origin), why='memory', answering=bool(self.g['job']))
-        elif state == 'FAILED' and 'check' in v: self.say('model.failed', origin, revision=self.again(origin), why=because(v.get('message'), FAILED, 'engine'), answering=bool(self.g['job']))
+        elif state == 'FAILED' and 'check' in v: self.note(origin, 'the test of the model', v.get('message')); self.say('model.failed', origin, revision=self.again(origin), why=because(v.get('message'), FAILED, 'engine'), answering=bool(self.g['job']))
         elif state == 'FAILED': self.failed(origin, key, v.get('message'))
         elif state == 'INSTALLED': self.say('download.ended', origin, revision=self.again(origin), how='whole')
         elif state == 'READY' and not v.get('testing'): self.say('model.ready', origin, revision=self.again(origin))
@@ -434,7 +435,7 @@ class Care:
 
     def failed(self, origin, key, message):
         """What a failed download needs to know about the connection takes a moment, so it is asked beside the window."""
-        g = self.g; e = g['hub'].registry().get(key); held = bool(isinstance(e, dict) and e.get('held')); why = because(message, LOST, 'other'); flight = bool(g['flights'].refused('D3')); rev = self.again(origin)
+        self.note(origin, 'the program that loads the model', message); g = self.g; e = g['hub'].registry().get(key); held = bool(isinstance(e, dict) and e.get('held')); why = because(message, LOST, 'other'); flight = bool(g['flights'].refused('D3')); rev = self.again(origin)
         def look():
             costly = None
             with contextlib.suppress(Exception): costly = bool(g['costly']())
@@ -453,20 +454,26 @@ class Care:
     def typed(self, e):
         s = self.g['store']; self.say('typed.unsaved', 'app', why='full' if s.diskfull(e) else 'damaged' if s.damaged(e) else 'locked' if 'locked' in str(e) else 'other')
 
+    def note(self, origin, whose, text):
+        """What a program wrote about a failure, for the engine to read. The last five that differ."""
+        text = str(text or '').replace(str(pathlib.Path.home()), '~').strip()[:600]; rows = self.texts.setdefault(origin, []); self.texts.move_to_end(origin)
+        if text: rows[:] = [r for r in rows if r['text'] != text][-4:] + [{'from': whose, 'text': text, 'private': True}]
+        while len(self.texts) > 50: self.texts.popitem(last=False)
+
     @safe
     def fault(self, e, x):
         """An action of the page ended with an error."""
         s = self.g['store']
         if s.damaged(e): return self.say('database.trouble', 'app', why='damaged')
         if isinstance(e, sqlite3.OperationalError) and 'locked' in str(e): return self.say('database.trouble', 'app', why='locked')
-        self.say('app.error', 'app', place=PLACES.get(x.get('action') if isinstance(x, dict) else '', 'other'))
+        self.note('app', 'the message of the error', '%s: %s' % (type(e).__name__, e)); self.say('app.error', 'app', place=PLACES.get(x.get('action') if isinstance(x, dict) else '', 'other'))
 
     @safe
     def task(self, run):
         """A task of the agent has ended. A step that was sent and whose end nobody saw stays open until somebody has looked."""
         for s in run.get('steps') or ():
             r = s.get('receipt') or {}
-            if r.get('state') == 'unknown' and re.fullmatch(r'\d+-\d+', str(r.get('key'))): self.say('action.unknown', 'step:' + r['key'], turn=run.get('turn'))
+            if r.get('state') == 'unknown' and re.fullmatch(r'\d+-\d+', str(r.get('key'))): self.note('step:' + r['key'], 'the record of the step', '%s. %s %s' % (s.get('title') or s.get('name'), r.get('evidence') or '', s.get('detail') or '')); self.say('action.unknown', 'step:' + r['key'], turn=run.get('turn'))
 
     @safe
     def service(self, do):
@@ -600,6 +607,24 @@ class Care:
     def engine_idle(self): g = self.g; return bool(g['warm'] and g['warm'].poll() is None and not g['job'] and not g['talk'])
     def leftovers(self): return pathlib.Path('watching').is_dir() + len(list(pathlib.Path('artifacts').glob('making-*')))
     def voice_listens(self): return bool(self.g['talk'] and self.g['talk']['state'] == 'listening')
+    def limits(self, event):
+        """The sentences of the person that may forbid something now: their messages in this chat, and the corrections that count for it. The oldest first. Raises if they cannot be read; then nothing is done."""
+        g, room, learn = self.g, event.get('room'), self.g.get('learn')
+        project, said = self.onmain(lambda: ((g['db'].execute('select project from rooms where id=?', (room,)).fetchone() or ('',))[0], [q for q, in g['db'].execute('select question from turns where room=? and active=1 order by slot,id', (room,)) if q])) if room is not None else ('', [])
+        return [*(c['rule'] for c in (learn.mem.view('corrections') if learn else ()) if c['on'] and (c['scope'] not in ('task', 'chat', 'project') or c['place'] and c['place'] == (project if c['scope'] == 'project' else str(room)))), *said]
+
+    def barred(self, name, event):
+        """The sentence with which the person forbids this repair, or ''. Nothing is asked for one that neither deletes nor goes out nor starts anything again."""
+        R = self.mind.R if self.mind else self.broker_(); acts = R.MENDS.get(name)
+        if not acts: return ''
+        try: return R.barred(R.limits(self.limits(event)), acts, None if 'delete' in acts else ())
+        except Exception: return 'What you have forbidden cannot be read now.'
+
+    @functools.cache
+    def broker_(self): return types.SimpleNamespace(**runpy.run_path(str(HERE / 'broker.py')))
+
+    def needed(self, event): return [] if self.page_answers() else ['reload_page']   # after errors that come again: what a look settles
+
     def online(self): return not self.g['flights'].refused('D3')   # whether there is a connection shows only when one is tried, and a download that finds none keeps what it has
 
     def engine_answers(self):
@@ -797,9 +822,11 @@ KV, SPARE = 147456, 1 << 29      # bytes for each token, and what it works with 
 LOADS = 20                       # seconds after Send in which an answer counts as beginning, if its program has not come
 AGAIN, AWAY = 7 * 86400, 600     # seconds after which the files are read in full again, and for which nobody was at the computer
 LEAST = 3072                     # tokens with which it can still read a situation (the instructions alone take about 1,200)
-LIMITS = ('Nothing that may have happened already is done a second time.', 'Do not touch what the person writes, their files or the model that they chose.')
+LIMITS = ('Nothing that may have happened already is done a second time.',)   # what the person has forbidden comes on top, in their own words (Mind.limits)
+GOALS = {False: '%s. Which text under “quoted” tells the person what to do about it? If none does, leave it to the person.',   # nothing to press, so there is nothing to ask
+         True: '%s. Which text under “quoted” tells the person what to do about it? If a repair fits better, ask the person with it as an option. If nothing fits, leave it to the person.'}
 TRY = dict(goal='Say whether the window of the app reacts.', limits=[], event=dict(kind='app.test', seen={}), observations=[dict(n=1, what='the window of the app', value='It reacts.', age_s=0)],
-           checks=[dict(n=201, what='The window reacts.')], left=dict(steps=1, seconds=30), may=['complete', 'verify', 'return_evidence', 'stop'])   # its own small test: any decision in the right form will do
+           checks=[dict(n=201, what='The window reacts.')], left=dict(steps=1, seconds=30), may=['return_evidence', 'ask_user', 'stop'])   # its own small test: any decision in the right form will do
 
 
 class Until:
@@ -823,11 +850,11 @@ class Reading(Until):
 
 
 class Mind:
-    """brain.py, broker.py, enginepace.py and enginefile.py for this app. The plain rules come first; it is asked only by think(), for an event that they could not settle. It never writes an answer, and what it
-    chose is carried out and proven by mend.py. Nothing of it is loaded before that, and it leaves as soon as the person's own model has work."""
+    """brain.py, broker.py, enginepace.py and enginefile.py for this app. The plain rules come first; it is asked only by think(), for an event that they could not settle. It never writes an answer and does no
+    repair: it reads what is there, points to the place that helps, or names repairs of the rule that the person can press. Nothing of it is loaded before that, and it leaves as soon as the person's own model has work."""
     def __init__(self, care):
         g, load = care.g, lambda n: types.SimpleNamespace(**runpy.run_path(str(HERE / n)))
-        self.care, self.g, self.one, self.now, self.failed, self.brain, self.at, self.plan, self.guard, self.seen_at = care, g, threading.Lock(), None, set(), None, None, None, threading.RLock(), 0
+        self.care, self.g, self.one, self.now, self.failed, self.brain, self.at, self.plan, self.guard, self.seen_at, self.book = care, g, threading.Lock(), None, set(), None, None, None, threading.RLock(), 0, None
         self.B, self.F, self.P, self.X, self.R, self.C = map(load, ('brain.py', 'enginefile.py', 'enginepace.py', 'enginectx.py', 'broker.py', 'macpace.py')); self.ago = g['browse']['Person']()._ago
         self.pace, self.kept, self.job, self.size = self.P.Pace(time.monotonic, 'This Mac'), self.F.Kept('engine-kept', g['thismac']['clone']), None, (None, None)
         self.broker = self.R.Broker('.', self); threading.Thread(target=self.open, daemon=True).start()
@@ -844,7 +871,7 @@ class Mind:
             if not at['ok'] and at['kind'] != 'absent' and (at['kind'] != 'missing' or self.g['health'].bundle()): self.care.say('model.damaged', 'engine', ours=True, inner=True)   # one sentence. The source has the description of the engine but not its model, and that is no damage
             if not at['ok']: self.brain, self.at = None, at; return
             now = lambda: dict(system='mac', online=self.care.online(), off=[], also=[]); context = self.X.Context(self.X.Book(at['items'].get('abilities') or None), now)
-            self.brain = self.B.Brain('.', pathlib.Path(at['path']).parent, pace=self.room, build=context.build); self.at = at
+            self.book = context; self.brain = self.B.Brain('.', pathlib.Path(at['path']).parent, pace=self.room, build=context.build); self.at = at
 
     def proven(self):
         """After an update the engine has to give one decision of its own before it is trusted; then it is kept for the time after the next update. False if it does not work here."""
@@ -942,13 +969,16 @@ class Mind:
         if not self.brain or not self.one.acquire(blocking=False): return None
         try:
             if self.g['job'] or self.g['quitting'].is_set() or not job.alive(): return None
-            self.now, self.offered, self.outcome, self.did, self.repairing = Until(job), offered, None, {}, job
-            if not any(r.can(job.event) for r in self.repairs(job.event).values()): return None   # nothing to choose from, so no model is loaded for it
+            self.now, self.offered, self.repairing, e = Until(job), offered, job, {k: job.event.get(k) for k in ('id', 'kind', 'origin', 'revision', 'room', 'turn')}; here = list(self.care.texts.get(e['origin']) or ())
+            e.update(seen=dict(job.event.get('seen') or {}), may=[*(r['name'] for r in offered), 'task_progress', 'model_ready', 'look_in_documents'])
+            can = any(r.can(e) for r in self.repairs(e).values())
+            if not here and not can and not (e['turn'] is None and self.documents(e)): return None   # nothing to read and nothing to choose from, so no model is loaded for it
+            if not here and e['room'] is not None: here = self.asked(e['room'])
             self.job = True; self.g['AppHelper'].callAfter(self.care.arm)
             if not self.proven(): return None
-            e = {k: job.event.get(k) for k in ('id', 'kind', 'origin', 'revision', 'room', 'turn')}; e.update(seen=dict(job.event.get('seen') or {}), may=[*(r['name'] for r in offered), 'task_progress', 'model_ready'])
-            v = self.brain.solve(e, '%s. Find out what is stuck in the app and put it right with one of the repairs, or stop if nothing is.' % job.rule['title'], LIMITS, self.broker, self.now, known=self.look(), may=self.B.KINDS)
-            self.settle(); self.care.here.small = self.outcome == 'mended'; self.done = dict(state=v['state'], proven=v['proven'], trace=v['trace'], used=v['used']); return 'unknown' if v['state'] == 'unknown' else 'mended' if self.outcome == 'mended' else None
+            self.words = ' '.join(q['text'] for q in here)[:600]
+            v = self.brain.solve(e, GOALS[can] % job.rule['title'], LIMITS, self.broker, self.now, known=self.look(), here=here, may=[k for k in self.B.OWN if can or k != 'ask_user'])
+            self.settle(); job.more = self.adds(v, {q['text'] for q in here}, e['may']); self.care.here.small = bool(job.more); self.done = dict(state=v['state'], proven=v['proven'], trace=v['trace'], used=v['used'], added=bool(job.more)); return None
         except Exception: self.care.desk.left['error'] += 1; traceback.print_exc()   # the sentence of the rule stands
         finally:
             self.now = None
@@ -956,7 +986,18 @@ class Mind:
             else: self.over()
             self.one.release(); self.g['AppHelper'].callAfter(self.care.arm)
 
-    done, did, begins, aside = None, None, 0, None
+    done, begins, aside, words = None, 0, None, ''
+
+    def adds(self, v, mine, may):
+        """What the person sees of a decision: a place in a text, with its source, or buttons in the words of the app. The words of the engine itself are never shown."""
+        if v['state'] == 'ask': names = [n for n in dict.fromkeys(v['does']) if n in may]; return ('', [(self.care.M.LABELS.get(n, n.replace('_', ' ').capitalize()), n) for n in names] + [('Leave it as it is', '')]) if names else None
+        found = [r for r in v.get('refs') or () if v['state'] == 'evidence' and r.get('text')]; q = next((r for r in found if r['text'] not in mine), None) or next((r for r in found if not r['from'].startswith('your ')), None)
+        return ('This may help. From %s: “%s”' % (q['from'], ' '.join(q['text'].split())[:320]), []) if q else None
+
+    def asked(self, room):
+        """The question that came again, and its last answer."""
+        r = self.care.onmain(lambda: self.g['db'].execute('select question,response from turns where room=? and active=1 and response is not null order by slot desc limit 1', (room,)).fetchone())
+        return [{'from': w, 'text': str(t)[:600], 'private': True} for w, t in zip(('your question', 'your last answer to it'), r or ()) if t]
 
     def look(self):
         """What the app sees of itself, as facts for the engine: numbers, and yes or no."""
@@ -972,22 +1013,39 @@ class Mind:
         """Not there while nothing may be looked up for the event of now, so that the engine is not offered it."""
         learn, job = self.g.get('learn'), self.repairing; return (lambda event, question, stop=None: learn.look_up(event, question, Reading(self.now or stop))) if learn is not None and job and learn.looks(job.event) else None
 
+    def gap(self, event):
+        """The question for the web: general words of what the program wrote, as specialist.public finds them. No names, places or numbers."""
+        rows = self.care.texts.get(event.get('origin')); return self.g['learn'].parts.S.public(dict(message=rows[-1]['text'], want='error')) if rows and self.research else None
+
     # ----- the host of broker.py. What is not here is not offered: no form, no window of another app
-    def current(self, event): return self.repairing.alive() and self.outcome != 'mended'   # seen to be right: there is nothing left to decide
-    def allow(self, permission, event, name, mark): return permission == 'repair' and name.removeprefix('repair ') in {r['name'] for r in self.offered}   # only what the rule of this event names. Nothing that reaches outside is ever offered here
+    def current(self, event): return self.repairing.alive()
+    def allow(self, permission, event, name, mark): return permission == 'documents'   # nothing else that asks for a permission is offered here
     def online(self): return self.care.online()
+    def limits(self, event): return self.care.limits(event)
     def model(self): m = self.g['hub'].active() or {}; return m.get('key'), m
     def shown(self, event):
         t = event.get('turn'); return None if t is None else {'shown': True, 'missing': False}.get(self.care.on_page(t))
+    def context(self, event, goal): return [dict(x, **{'from': 'the help, “%s”' % re.split(r': (?=[^:]*$)', x['about'])[0][:90]}) for x in self.book.context(event, ' '.join((goal.partition('.')[0], self.words)))] if self.book else []   # what the help says about it: found by the title of the rule and what the program wrote
+
+    def documents(self, event):
+        """The search over the documents that this chat may use, or None. The same rule as for a question: those of its assistant, or all if Knowledge is switched on."""
+        room = event.get('room')
+        if room is None: return None
+        def which():
+            g = self.g; r = g['db'].execute('select assistant,local from rooms where id=? and trashed=0', (room,)).fetchone(); helper = r and g['store'].assistant(r[0]); own = helper and helper['docs']
+            return None if not r or r[1] == 'case' or helper and helper['docs'] is None or not (own or g['store'].prefs.get('knowledge') == '1') else (list(own) if own else None,)
+        docs = self.care.onmain(which)
+        if not docs: return None
+        def search(words, most):
+            db = self.g['know'].connect()
+            try: return [dict(name=p['name'], page=p['page'], text=p['text'], added=p['added']) for p in self.g['know'].search(db, words, most, docs[0])]
+            finally: db.close()
+        return search
 
     def repairs(self, event):
-        """Those of mend.py that the rule allows. Each looks before and after; what was not needed has not helped."""
-        def one(r):
-            def do(e): self.outcome = self.care.mender.recover(self.repairing, self.offered, r['n']); self.did = {**(self.did or {}), r['name']: self.outcome}
-            def proof(e): n = r['name']; return {'mended': True, 'unknown': None}.get(self.did[n], False) if n in (self.did or {}) else None   # begun before the app was started again, or broken off: nobody saw how it ended
-            return types.SimpleNamespace(can=self.care.mender.all[r['name']].can, do=do, proof=proof, outside=False, about=r['about'])
-        c = self.care; to = str(event.get('origin')).partition(':')[0]; idle = dict(clear_leftovers=lambda: not c.leftovers(), free_engine=lambda: not c.engine_idle(), look_again=lambda: to not in ('step', 'task'), look_closer=lambda: to not in ('step', 'task'), wait_and_resume=lambda: to not in ('room', 'task'))   # plain looks: with nothing to do they are not offered
-        return {r['name']: one(r) for r in self.offered if not c.mender.all[r['name']].outside and not idle.get(r['name'], lambda: False)()}
+        """Those of mend.py that the rule allows and that have something to do. The engine only names them: a press of the person begins one, and mend.py looks before and after."""
+        c = self.care; to = str(event.get('origin')).partition(':')[0]; idle = dict(reload_page=lambda: c.page_answers(), clear_leftovers=lambda: not c.leftovers(), free_engine=lambda: not c.engine_idle(), look_again=lambda: to not in ('step', 'task'), look_closer=lambda: to not in ('step', 'task'), wait_and_resume=lambda: to not in ('room', 'task'))   # plain looks
+        return {r['name']: types.SimpleNamespace(can=c.mender.all[r['name']].can, do=None, proof=None, outside=False, about=r['about']) for r in self.offered if not c.mender.all[r['name']].outside and not idle.get(r['name'], lambda: False)()}
 
     # ----- for the page
     def view(self):

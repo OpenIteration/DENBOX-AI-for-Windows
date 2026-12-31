@@ -5,6 +5,7 @@ already. A desk that is missing on this system, or cannot work now, is not offer
 The host is an object with some of these functions. What it does not have is not offered.
   current(event)            whether the event still counts: nobody stopped, edited or deleted it, or took over
   limits(event)             what the person typed that may forbid something, the oldest first: messages of this chat, corrections that count. Read again before every step, whoever proposed it
+  gap(event)                a public question that the app makes from general words of a failure, for research(); or None
   carried(event, name, mark)  whether this very step was carried out already, although it did not go through here and nobody has looked at its result
   confirm(event, name, mark)  a yes of the person at this moment, for exactly this step: asked for everything that cannot be taken back, also if a list with it was looked through before. Without this function nothing of that kind is done
   allow(permission, event, name, mark)   the word of the desk that owns the permission, for exactly this (mark). Asked before everything that changes something; without it nothing changes
@@ -470,6 +471,11 @@ class Broker:
         return [dict(what='an earlier try of ' + op.name, value='It was started, and nobody knows whether it happened. It is not done again.') for op in mine]
 
     def researches(self, event, private=False): return self.online() and not self.forbidden(event, ('online',)) and self._has(('web',) if private or not self._has(('research',)) else ('research',))
+    def gap(self, event):
+        """The public question that belongs to this event, or ''."""
+        try: return self._has(('gap', 'research')) and self.researches(event) and self.h.gap(event) or ''
+        except Exception: return ''
+
     def consults(self, event): return self.online() and not self.forbidden(event, ('online', 'send')) and self._has(('consults', 'consult')) and bool(self.h.consults(event))
 
     # ----- looking
@@ -483,7 +489,7 @@ class Broker:
     def item(self, n):
         x = self.items.get(n)
         if not x: return result('refused', 'number', 'There is no item with this number.')
-        return result('seen', quoted=[quote(str(x['about'])[:80], x['text'], LONG, bool(x.get('private')))])
+        return result('seen', quoted=[quote(str(x.get('from') or x['about'])[:120], x['text'], LONG, bool(x.get('private')))])
 
     def _looked(self, op, args, stop):
         got = op.call(self, self.event, args, stop); private = bool(got.get('private')); return result('seen', observation=dict(what=got.get('what') or op.name.replace('_', ' '), value=got['value'], age_s=0, private=private), quoted=got.get('quoted') or [])

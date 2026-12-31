@@ -56,9 +56,17 @@ class Parity(unittest.TestCase):
         need = dict(id=str, kind=str, name=str, about=str, text=str, words=str, of=list, on=list, net=bool, source=str); self.assertEqual((v['v'], v['app'], {*v}), (1, version, {'v', 'app', 'about', 'lines', 'gone', 'events', 'plain', 'also'}))
         for r in v['lines']: self.assertEqual({k: type(x) for k, x in r.items()}, need); self.assertEqual(r['on'], ['windows']); self.assertLessEqual(len(r['about']), 160)
 
+    def test_the_engine_reads_the_help_of_windows(self):
+        """The words that the app shows, and no article that only describes the Mac app. Everything else in the list is for whoever makes the app."""
+        A = runpy.run_path(str(ROOT / 'parity/abilities.py')); rows = {r['id']: r for r in json.loads(A['BOOK'].read_text('utf-8'))['lines'] if r['kind'] == 'help'}; self.assertEqual([*rows.values()], A['helped']())
+        self.assertLessEqual({'help.windows-start', 'help.windows-not-yet', 'help.disk-full', 'help.engine-missing', 'help.program-silent'}, rows.keys()); self.assertFalse({'help.voice', 'help.microphone', 'help.safe-mode', 'help.restore-waiting'} & rows.keys())
+        self.assertIn('protection program', rows['help.engine-missing']['text']); self.assertTrue(rows['help.engine-failing']['text'].startswith('Restart AI Engine and Verify Model Files do not work on Windows yet.'))
+        for r in rows.values(): self.assertNotRegex(r['text'], r'this Mac\b|macOS|\[\[|⌘', r['id'])
+        self.assertEqual(A['js']("[{id: 'a', words: 'it\\'s, b: c',}, /* no */]".replace(' /* no */', '')), [dict(id='a', words="it's, b: c")])
+
     def test_nothing_is_an_ability_without_a_run(self):
         A = runpy.run_path(str(ROOT / 'parity/abilities.py')); ran = {r['id'] for r in data['rows'] if r['windows']['evidence']}
-        self.assertLessEqual(A['SAYS'].keys(), ran); self.assertEqual({r['source'].split('#')[1].split(',')[0] for r in json.loads(A['BOOK'].read_text('utf-8'))['lines']}, ran - A['NOT'].keys())
+        self.assertLessEqual(A['SAYS'].keys(), ran); self.assertEqual({r['source'].split('#')[1].split(',')[0] for r in json.loads(A['BOOK'].read_text('utf-8'))['lines'] if r['kind'] != 'help'}, ran - A['NOT'].keys())
         for change, said in ((lambda r: r['windows'].update(result='untested'), 'no run on Windows used it'), (lambda r: r['windows'].update(evidence='it worked'), 'names no run'), (lambda r: r['windows'].update(evidence='run 59999999999'), 'names no run'), (lambda r: r.update(id='X99'), 'does not say what it means')):
             changed = copy.deepcopy(data); change(changed['rows'][0])
             with self.subTest(said), self.assertRaisesRegex(SystemExit, said): A['make'](changed, '1.0')

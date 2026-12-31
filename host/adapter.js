@@ -389,11 +389,11 @@
       const press = n => postMessage(JSON.stringify({action: 'chosen', ask: v.ask, n}))
       if (!v.options.length) message(v.text)
       else if (v.options.length === 1) noticeKeep('repair', v.text, v.options[0][1], () => press(v.options[0][0]))
-      else noticeKeep('repair', v.text, 'Answer', () => {
-        modalStart('What happened?')
+      else noticeKeep('repair', v.text, v.offer ? 'Choose' : 'Answer', () => {
+        modalStart(v.offer ? 'What shall DENBOX do?' : 'What happened?')
         el(modal, 'p', v.text, 'muted')
         for (const [n, words] of v.options) command('check', words, () => press(n))
-        command('x', 'I do not know', () => {})
+        command('x', v.offer ? 'Leave it as it is' : 'I do not know', () => {})
         icons()
       })
     }
