@@ -201,7 +201,7 @@ class Service:
     def asked(self, q):
         """The message of the person, which DENBOX AI answers itself. Its number."""
         with self.store.db as db:
-            turn = self.store.insert(q, kind='agent', commit=False)
+            turn = self.store.insert(self.words.hide(q) if self.answers.temporary(self.store.current) else q, kind='agent', commit=False)
             db.execute("update rooms set draft='' where id=?", (self.store.current,))
         self.typed.pop(self.store.current, None)
         return turn
@@ -229,7 +229,7 @@ class Service:
         row = self.store.db.execute("select stats from turns where id=? and kind='agent'", (turn,)).fetchone()
         try: v = json.loads(row[0]) if row else {}
         except (TypeError, ValueError): v = {}
-        return v if isinstance(v.get(kind), dict) else None
+        return self.words.show(v) if isinstance(v.get(kind), dict) else None
 
     def boxes(self, x):
         """Closing the box in a message, or opening the one for a window once more."""

@@ -86,6 +86,6 @@ const turnPrivacy=PAGES.Privacy;PAGES.Privacy=()=>{turnPrivacy();let box=el(pane
 SETTINGS_INDEX.Privacy+=' look up messages current prices news web ask always never'
 async function turnSetting(box){
  let v;try{v=await askAgent('turnweb')}catch(e){return void el(box,'p',e.message,'toolerror')}if(!box.isConnected)return;box.replaceChildren();el(box,'h3','Looking things up for a message')
- el(box,'p','When a message needs something current, such as a price or opening hours, the chosen AI model can look it up in a separate browser that is signed in nowhere. Your files, chats and windows are never used as search words without asking.')
+ el(box,'p','When a message needs something current, such as a price or opening hours, the chosen AI model can look it up in a separate browser that is signed in nowhere. DENBOX asks first when a search holds words from your files, your windows or earlier messages. Known kinds of keys and long random words are not searched for.')
  let r=el(box,'div','','row');r.setAttribute('role','group');r.setAttribute('aria-label','Looking things up for a message');for(let o of ['Ask first','Always','Never']){let b=btn(r,'',o,async()=>{try{await askAgent('turnweb',{to:o});await turnSetting(box);message(o==='Never'?'Messages are answered without the web':o==='Always'?'Messages may use the web':'DENBOX asks before it uses the web')}catch(e){message(e.message)}});b.setAttribute('aria-pressed',v.now===o)}
 }

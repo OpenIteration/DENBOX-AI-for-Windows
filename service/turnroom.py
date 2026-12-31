@@ -93,6 +93,20 @@ class Turns:
         except (ValueError, TypeError): info = {}
         return (info['run'], self.state(info['run'])) if info.get('mode') == MODE and info.get('run') else (None, None)
 
+    def reads(self, turn, kept, past):
+        """What the model is given of the chat before this message, and what of that came from the web or went there: (texts, texts)."""
+        texts, public, last = [re.sub(r'^(?:Owner|Answer): ', '', str(t)) for t in past], [], [kept] if kept else []
+        rows = self.agent.db.execute("select stats from turns where kind='agent' and id<>? and room=(select room from turns where id=?) order by slot desc limit 8", (turn, turn)).fetchall()
+        for s, in rows:
+            try: v = json.loads(s); last += [st] if v.get('mode') == MODE and v.get('run') and (st := self.state(v['run'])) else []
+            except (ValueError, TypeError, AttributeError): pass
+        if kept: texts += [str(t) for t in kept.get('said') or []]
+        for st in last:
+            facts = list((st.get('facts') or {}).values()); texts += [' '.join(str(f.get(k) or '') for k in ('name', 'value', 'quote')) for f in facts if f.get('private')]
+            public += [' '.join((str(f.get('value') or ''), str(f.get('quote') or ''), str((f.get('source') or {}).get('title') or ''), str((f.get('source') or {}).get('url') or ''))) for f in facts if not f.get('private')]
+            public += [m[1] for d in st.get('done') or [] if (m := re.fullmatch(r'searched for “(.*)”: (?:R\d+(?:, R\d+)*|nothing found)', str(d), re.S))] + [str((st.get('weather') or {}).get('words') or '')]
+        return texts, public
+
     @staticmethod
     def brief(st):
         """What was found before, in a few lines, so that the model can tell whether a message goes on with it."""
@@ -112,8 +126,8 @@ class Turns:
         model = (self.model or (lambda **k: WORK['Model'](env=env, **k)))(stop=agent.stopping, tell=lambda says: None, born=agent.born)
         gate = WORK['GATE']['Gate'](agent.stopping, agent.journal, run, agent.holding, WORK['ACTIONS'], WORK['SECONDS'], engine='DENBOX')
         ask = lambda **shown: self.permission(this, gate, shown)
-        leave = WORK['GATE']['Leave'](gate, ask, text)
-        if self.prefs().get('chat.web') == 'Always': leave.covered = frozenset(('search', 'read'))
+        leave = WORK['GATE']['Leave'](gate, ask, text); leave.hears(*self.reads(turn, kept, past))
+        if self.prefs().get('chat.web') == 'Always' and not TURN['unsure'](text): leave.covered = frozenset(('search', 'read'))
         self.pages = pages = self.PAGES['Pages'](web, self.window, self.browse, agent.stopping, local=self.local)
         self.turn = t = TURN['Turn'](text, needs, lambda *a: self.tell(model, *a), leave, pages, lambda kind, **shown: self.question(this, gate, kind, shown), show=lambda **v: self.show(this, v), screen=self.screen(ask, agent.stopping),
                                      kept=kept if needs in ('earlier', 'further', 'watch', 'form') else None, past=past,   # a new question starts anew: no limit of the one before counts for it
@@ -225,7 +239,8 @@ class Turns:
                 else: threading.Thread(target=lambda: (h.done(), h.w.close()), daemon=True).start()
             threading.Thread(target=pages.close, daemon=True).start() if state in ('stopped', 'failed') else None
         if self.agent.stopping.is_set(): state = 'stopped'
-        run['over'], run['stats'] = True, dict(**(dict(chat=view) if view else {}), model=self.agent.who)
+        public = not getattr(t.leave, 'private', True) and not any(f['private'] for f in t.facts.all.values())   # nothing but the web was read for it: later messages need not ask because of it
+        run['over'], run['stats'] = True, dict(**(dict(chat=view) if view else {}), **(dict(public=1) if public else {}), model=self.agent.who)
         run['watch'] = t.st.get('watch') if state not in ('stopped', 'failed') else None
         run['steps'] = [dict(n=n, name='chat_step', target='', said='', state='done', detail=d) for n, d in enumerate(t.st['done'], 1)] + [dict(n=len(t.st['done']) + 1, name='chat_sources', target='', said='', state='done', detail='', sources=(view or {}).get('places', []))]
         self.turn = None
