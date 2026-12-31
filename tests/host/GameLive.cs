@@ -189,7 +189,7 @@ static partial class Checks {
     using var talk = new GameTalk((contract, say) => new GamePlay(contract, say, SharedMemory.GetCurrentProcess, page => { mark = page.Mark; return made = new GameWindow(page.Mark, what => stage.BeginInvoke(what), _ => false, log.Enqueue); }, log.Enqueue, () => Net48.Start(Me, "--game-release")));
     // Sees every key and button of the whole PC as it passes, whoever sent it and whichever window gets it.
     var passed = new ConcurrentQueue<(long At, string Kind, int Place)>();
-    using var watcher = new GameEar(1, h => passed.Enqueue((GameClock.Now, h.Kind, h.Place)), () => { });
+    using var watcher = new GameEar(1, h => passed.Enqueue((GameClock.Now, h.Kind, h.Place)), () => { }, () => true);
     Is(watcher.Ready(), "keys of this PC can be heard");
     var person = new GameSink(0) { Window = target.Window };
     var place = GameKeys.Codes;
