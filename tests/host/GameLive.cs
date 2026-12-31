@@ -172,10 +172,10 @@ static partial class Checks {
     talk.Open();
     var world = made!;
     Is(Front(target), "the target comes to the front");
-    var list = talk.Ask("windows");
-    var row = list.GetProperty("windows").EnumerateArray().FirstOrDefault(w => w.GetProperty("window").GetInt64() == (uint)(long)target.Window);
+    var offered = talk.Ask("windows");
+    var row = offered.GetProperty("windows").EnumerateArray().FirstOrDefault(w => w.GetProperty("window").GetInt64() == (uint)(long)target.Window);
     Is(row.ValueKind == JsonValueKind.Object && row.GetProperty("title").ValueEquals("DENBOX target") && row.GetProperty("pid").GetInt32() == target.Id && row.GetProperty("role").ValueEquals(""), "it is in the list", row);
-    if (row.ValueKind != JsonValueKind.Object) throw new InvalidOperationException("not in the list: " + list);
+    if (row.ValueKind != JsonValueKind.Object) throw new InvalidOperationException("not in the list: " + offered);
     Said Bound(long more) => new() { ["window"] = (long)(uint)(long)target.Window, ["pid"] = target.Id, ["started"] = row.GetProperty("started").GetInt64() + more };
     Is(GameNo(talk.Ask("bind", Bound(1))) == "gone", "not with another start");
     var took = talk.Ask("bind", Bound(0));
