@@ -30,7 +30,7 @@ For 0.5.0. This is a preview, not signed, and tried on no real PC. What was trie
 - A running game was never read from a real page. A game counts as running only if its page shows today's date; otherwise the score stays open. A page can be some minutes behind.
 - DuckDuckGo has not agreed to be asked by a program and may stop it at any time. Then only Wikipedia, Crossref, the few places for scores and news, and addresses that you give are left. It was not asked from Windows. A search service of your own cannot be set up yet.
 - A PC that reaches the internet only through the proxy of a company gets no pages.
-- A small model can misunderstand a message or a page. A page can take minutes on a slow processor.
+- A small model can misunderstand a message or a page. A page can take minutes on a slow processor. If your message has the address of a page, that page is opened first.
 
 ## The rest
 

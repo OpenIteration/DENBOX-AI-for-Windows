@@ -1,6 +1,6 @@
 """Python loads this by itself in the tests of the Mac app that tests/test_mac.py runs, and in the programs that they start. The modules come from service/ with what macparts.py changes in them,
 as in the app. The browser is the one of this system. On Windows the sockets of those tests are named pipes, so what they say about the shared tab is said about service/tabwin.py."""
-import json, os, pathlib, runpy, subprocess, sys
+import json, os, pathlib, runpy, subprocess, sys, time
 
 ROOT, HOME = pathlib.Path(__file__).resolve().parents[2], pathlib.Path(os.environ['DENBOX_MAC_TESTS'])
 sys.path.insert(0, str(ROOT / 'service'))
@@ -53,6 +53,7 @@ class Popen(subprocess.Popen):
 
 
 subprocess.Popen = Popen
+if sys.platform == 'win32': time.sleep = lambda s, was=time.sleep: was(max(s, .02) if s > .005 else s)   # the clock of Windows moves every 0.016 seconds, so after a shorter sleep a test can still read the old time
 macparts.CHANGED['browse.py'] = browser
 runpy.run_path = load
 if sys.platform == 'win32':

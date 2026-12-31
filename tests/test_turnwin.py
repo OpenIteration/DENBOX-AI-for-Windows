@@ -257,6 +257,17 @@ class Chat(test_answers.Answers):
         t = self.talk(); self.look(t, TOWN); StandIn.needs, StandIn.first = 'answer', []; self.ask(t, 'What is the newest version of Python on https://www.python.org/downloads/ right now?'); row = t.done()
         self.assertTrue(StandIn.first); self.assertFalse([m for ms in StandIn.first for m in ms if m['role'] == 'system' and 'got the findings below' in m['content']], 'nobody asks a model whether this is about the weather'); self.assertNotIn('°', row[2])
 
+    def test_a_named_page_is_opened_before_a_search(self):
+        """The yes for it is for that page: the words of a later search are shown first."""
+        for before, after in ((frozenset(), {'read'}), (frozenset(('search', 'read')), {'search', 'read'})):
+            t = object.__new__(turnwin.TURN['Turn']); did = []; t.given, t.needs, t.local, t.leave, t.st = ['https://a.example/x'], 'web', False, types.SimpleNamespace(covered=before), dict(refs={}); t.pages = types.SimpleNamespace(host=lambda a: 'a.example')
+            def opens(refs): did.append([t.st['refs'][r]['url'] for r in refs]); t.leave.covered = frozenset(('search', 'read'))
+            t.show, t.open = lambda *a, **k: None, opens
+            with unittest.mock.patch.object(turnwin.TURN['Turn'].__mro__[1], 'next', lambda s: did.append('model')): self.assertTrue(t.next()); t.next()
+            self.assertEqual((did, t.leave.covered), ([['https://a.example/x'], 'model'], after))
+            t.opened, t.given = False, []
+            with unittest.mock.patch.object(turnwin.TURN['Turn'].__mro__[1], 'next', lambda s: 'as always'): self.assertEqual(t.next(), 'as always')
+
     def test_what_was_waited_for_is_said_in_any_chat(self):
         chats, real = [], turnwin.Chat
         with unittest.mock.patch.object(turnwin, 'Chat', lambda *a, **k: chats.append(real(*a, **k)) or chats[-1]):

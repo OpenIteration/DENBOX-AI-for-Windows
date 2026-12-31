@@ -45,6 +45,7 @@ Corrected here around the files of `upstream/`, until an import brings the same 
 |---|---|
 | Every passage of a table in Knowledge begins with its first row; the fields of a PDF form are read | `passages()` in `service/knowledge.py`, `service/office.py`, `filled()` in `service/reader.py` |
 | Attached files count beside the passages when the numbers of an answer are looked at, and `\[1\]` counts as a source | `finished()` in `service/knowledge.py` |
+| A page whose address stands in the message is opened before a search, and a message that names another page begins a new question | `asked_first()` in `service/macparts.py`, `elsewhere()` in `service/turnwin.py` |
 | The number of a removed document, or of a message with files after the history was lost, is not given again | `last()` in `service/knowledge.py`, `open()` in `service/denbox_service.py` |
 | Later questions get the attached files whole and the end of the last answer. A cloud model still gets what `outgoing.py` sends: 1,200 characters of a question and 3,000 of an answer | `earlier()`, `less()` and `ends()` in `service/answers.py` |
 | A short notice stays long enough to be read | `window.receive` in `host/adapter.js` |

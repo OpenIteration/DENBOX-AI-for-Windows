@@ -135,13 +135,27 @@ def room(dir, prefix):
 
 
 EXE = next((str(f) for f in [HERE.parent / 'DENBOX AI.exe'] if f.is_file()), '')   # the program that shows pages; '' where only the service is there, as in the tests
+def asked_first(names):
+    """turn.py: a page whose address stands in the message is opened before anything is searched for. A model on a processor alone takes a minute or more for each page, and results of a search would be read before the page that was named."""
+    class Turn(names['Turn']):
+        opened = False
+
+        def next(self):
+            if self.opened or not self.given or self.needs not in ('web', 'further') or not self.pages or self.local: return super().next()
+            self.opened, was = True, self.leave.covered
+            self.show('observing', 'Opening ' + ', '.join(dict.fromkeys(map(self.pages.host, self.given)))); self.open([self.ref('R', a, 'the address in the message', '') for a in self.given[:3]])
+            if 'search' not in was: self.leave.covered -= {'search'}   # the yes was for this page. The words of a search are shown before they go out
+            return True
+    return dict(ROOM=4200, Turn=Turn)   # ROOM: characters of one page for the model: the conversation has 4,096 tokens here, half of what it has on the Mac
+
+
 CHANGED = {
     'browse.py': browser,
     'weather.py': sky,
     'webpage.py': lambda names: dict(request=lambda url, host, ip: fetched(names, url, host, ip)),
     'research.py': lambda names: dict(get=webfetch.asked(load(HERE / 'webpage.py'))),
     'tabshare.py': lambda names: dict(tempfile=types.SimpleNamespace(mkstemp=tempfile.mkstemp, TemporaryDirectory=room)),
-    'turn.py': lambda names: dict(ROOM=4200),   # characters of one page for the model: the conversation has 4,096 tokens here, half of what it has on the Mac
+    'turn.py': asked_first,
 }
 
 
