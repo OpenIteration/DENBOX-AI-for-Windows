@@ -4,7 +4,7 @@ A draft first, on this computer only: the page is read, and every question gets 
 The AI model only says which words belong to which question. A value that stands nowhere is not used, and the question stays open. The person sees the whole draft, changes it, and allows it to be typed:
 from then on the site can read it, because many pages send every letter at once. Then the page is read again, and what really stands in it now is shown once more. Only that version can be sent,
 once. Whether it worked is taken from what the page says afterwards. Consent, signatures, passwords, cards, codes and files are never filled in here, and a button that pays is never pressed."""
-import contextlib, datetime, hashlib, json, re, time, urllib.parse
+import contextlib, datetime, hashlib, json, pathlib, re, runpy, time, urllib.parse
 
 PAGES = 8      # pages of one form
 LONG = 4000    # characters of one answer: as many as page.js types and gives back
@@ -17,10 +17,112 @@ LABELS = (('first', r'(?:first|given) name|vorname|prénom|nombre'), ('last', r'
 OTHERS = re.compile(r"\b(?:recipient|gift|emergency|partner|spouse|guardian|parent|mother|father|child|guest|passenger|pet|friend|referr\w+|employer|manager|school|doctor|previous|old|empfänger|begleit\w+|notfall\w*)\b|['’]s\b", re.I)
 CONSENT = re.compile(r"\b(?:i|we|ich|wir) (?:have read|agree|accept|consent|confirm|certify|declare|understand|acknowledge|authori[sz]e|am (?:over|at least)|would like|want|stimme|bestätige|akzeptiere|möchte|willige)|\b(?:terms|conditions|privacy|policy|newsletter|marketing|offers by|subscribe|consent|signature|sign here|agb|datenschutz|unterschrift|einwilligung|over 18|years old|agree|accept)\b", re.I)
 IDENTITY = re.compile(r"\b(?:date of birth|birth ?day|born|gender|sex|nationality|citizen(?:ship)?|ethnic\w*|religion|disab\w+|marital|income|salary|eligib\w+|criminal|convict\w+|passport|social security|tax (?:id|number)|driv\w+ licen[cs]e|geburtsdatum|staatsangehörigkeit)\b", re.I)
-PAYS = re.compile(r"\b(?:pay(?: now| with)?|place (?:my |your |the )?order|buy(?: now)?|purchase|complete (?:my |your |the )?(?:order|purchase)|order (?:now|and pay)|confirm (?:and pay|payment|order|purchase)|submit (?:order|payment)|donate|subscribe|start (?:my |your )?(?:free )?(?:trial|membership|subscription)|bezahlen|(?:zahlungs|kosten)pflichtig\w*|kaufen|jetzt (?:bestellen|buchen)|check ?out|rent now|hire now|place (?:my |your |the )?bid|payer|commander|acheter|régler|pagar|comprar|acquista\w*|paga|betalen|kopen|bestellen en betalen|zapłać|kup teraz|köp|betal|apple pay|google pay|paypal)\b", re.I)
-ORDERS = re.compile(r'\W*(?:(?:submit|send|confirm|complete|finish|finali[sz]e|review and)\s+)?(?:(?:my|your|the)\s+)?(?:order|bestell\w*|bestätigen|confirm|complete|finish|book(?: now| it)?|buchen|rent|hire|commande|pedido|ordine)\W*', re.I)   # a button like this pays if the page names an amount to pay
-TOTAL = re.compile(r'\b(?:total|amount due|to pay|summe|gesamt\w*|zu zahlen|à payer|a pagar|totale|totaal)\b', re.I)
+class Names:
+    """A search over names of controls: a pattern for some languages, and a list of words for many, written and compared as in labels.py. tab/reader.py makes both for the shared tab."""
+    def __init__(self, latin, words): self.latin, self.listed, self.rule = latin, words, None
+    @property
+    def words(self): return labels()['pattern'](self.listed)
+    def by(self, how, name): self.rule = self.rule or re.compile(self.words); return how(str(name)) or self.rule.search(labels()['words'](name))
+    def search(self, name): return self.by(self.latin.search, name)
+    def fullmatch(self, name): return self.by(self.latin.fullmatch, name)   # the words of such a list are whole names
+
+
+def labels(kept=[]):
+    if not kept: kept.append(runpy.run_path(str(pathlib.Path(__file__).resolve().with_name('labels.py'))))
+    return kept[0]
+
+
+PAYS = Names(re.compile(r"\b(?:pay(?: now| with)?|place (?:my |your |the )?order|buy(?: now)?|purchase|complete (?:my |your |the )?(?:order|purchase)|order (?:now|and pay)|confirm (?:and pay|payment|order|purchase)|submit (?:order|payment)|donate|subscribe|start (?:my |your )?(?:free )?(?:trial|membership|subscription)|bezahlen|(?:zahlungs|kosten)pflichtig\w*|kaufen|jetzt (?:bestellen|buchen)|check ?out|rent now|hire now|place (?:my |your |the )?bid|payer|commander|acheter|régler|pagar|comprar|acquista\w*|paga|betalen|kopen|bestellen en betalen|zapłać|kup teraz|köp|betal|apple pay|google pay|paypal)\b", re.I), """1_click one_click 1click oneclick swipe_to_order swipe_to_pay swipe_to_buy get_it_now charge_my
+    bestellung_abschick bestellung_aufgeb bestellung_absend bestellung_abschließ bestellung_bestätig bestellung_send kauf_abschließ kauf_bestätig kauf_tätigen jetzt_bestell verbindlich_bestell verbindlich_buch zahlung_abschließ zahlung_bestätig zahlen. bezahle. sofort_kauf gebot_abgeben mieten.
+    achetez payez passer_la_commande passer_ma_commande passer_commande passez_commande passez_la_commande valider_la_commande valider_ma_commande valider_et_payer valider_le_paiement valider_l_achat valider_mon_achat confirmer_la_commande confirmer_ma_commande confirmer_l_achat confirmer_le_paiement confirmer_et_payer finaliser_la_commande finaliser_ma_commande
+    finaliser_l_achat finaliser_commande commandez régler. procéder_au_paiement effectuer_le_paiement faire_un_don louer. enchérir.
+    realizar_pedido realizar_el_pedido realizar_mi_pedido realizar_la_compra realizar_compra realizar_pago realizar_el_pago finalizar_compra finalizar_la_compra finalizar_pedido finalizar_el_pedido finalizar_mi_pedido tramitar_pedido tramitar_el_pedido tramitar_mi_pedido hacer_pedido hacer_el_pedido hacer_mi_pedido confirmar_pedido confirmar_el_pedido confirmar_mi_pedido
+    confirmar_compra confirmar_la_compra confirmar_pago confirmar_y_pagar enviar_pedido enviar_el_pedido completar_compra completar_la_compra completar_pedido completar_el_pedido pedir_ahora pídelo cómpralo compra_ahora compre_ahora paga_ahora pague_ahora donar. alquilar. pujar.
+    ordina_ora ordina_adesso ordina_e_paga effettua_ordine effettua_l_ordine effettua_il_pagamento invia_ordine invia_l_ordine inoltra_ordine inoltra_l_ordine conferma_ordine conferma_l_ordine conferma_e_paga conferma_acquisto conferma_l_acquisto completa_ordine completa_l_ordine completa_l_acquisto completa_acquisto concludi_ordine concludi_l_ordine procedi_all_acquisto procedi_al_pagamento vai_al_pagamento compra_ora compra_subito compra_adesso paga_ora
+    finalizar_a_compra finalizar_encomenda fazer_pedido fazer_encomenda fechar_pedido fechar_compra concluir_compra concluir_a_compra concluir_pedido confirmar_encomenda confirmar_a_compra efetuar_pagamento efetuar_compra compre_agora comprar_agora pagar_agora encomendar. doar.
+    bestelling_plaats plaats_bestelling plaats_je_bestelling plaats_uw_bestelling bestelling_afrond bestelling_bevestig bestelling_verzend bevestig_bestelling bevestig_je_bestelling bestel_nu nu_bestellen koop_nu koop. afrekenen. betaal. doneer huur_nu
+    slutför_köp slutför_beställning slutför_order bekräfta_köp bekräfta_order bekräfta_beställning lägg_beställning lägg_order skicka_beställning beställ. betala. genomför_köp gennemfør_køb gennemfør_ordre gennemfør_betaling bekræft_køb bekræft_ordre bekræft_bestilling afgiv_ordre afgiv_bestilling send_ordre bestil. køb.
+    fullfør_kjøp fullfør_ordre fullfør_bestilling bekreft_kjøp bekreft_ordre bekreft_bestilling legg_inn_bestilling legg_inn_ordre send_bestilling bestill. kjøp. vahvista_tilaus lähetä_tilaus tee_tilaus viimeistele_tilaus viimeistele_osto tilaa. osta. maksa.
+    złóż_zamówienie składam_zamówienie potwierdź_zamówienie potwierdzam_zamówienie potwierdź_zakup zamawiam kupuję kup. zapłać zapłat płacę zamów. przejdź_do_płatności finalizuj sfinalizuj wyślij_zamówienie objednat. objednať. závazně_objedn záväzne_objedn odeslat_objednávku odoslať_objednávku dokončit_objednávku dokončiť_objednávku potvrdit_objednávku potvrdiť_objednávku dokončit_nákup koupit. kúpiť. zaplatit zaplatiť
+    naruči. završi_narudžbu potvrdi_narudžbu pošalji_narudžbu kupi. plati. oddaj_naročilo potrdi_naročilo naroči. zaključi_nakup plačaj поручи. наручи. потврди_поруџбину megrendel rendelés_leadás rendelés_elküld rendelés_véglegesít rendelés_megerősít megveszem megvásárol fizetés. fizetek kifizet
+    trimite_comanda finalizează_comanda plasează_comanda confirmă_comanda comandă. cumpără. plătește поръчай. завърши_поръчката потвърди_поръчката изпрати_поръчката направи_поръчка купи. плати. плащане.
+    оплат платить. заплат купить. купите. оформить_заказ оформить_покупку оформить_подписку подтвердить_заказ подтвердить_покупку сделать_заказ заказать. завершить_заказ завершить_покупку разместить_заказ отправить_заказ пожертвов оформити_замовлення підтвердити_замовлення зробити_замовлення надіслати_замовлення замовити. купити. сплатити придбати.
+    ολοκλήρωση_παραγγελίας ολοκλήρωση_αγοράς υποβολή_παραγγελίας αποστολή_παραγγελίας επιβεβαίωση_παραγγελίας παραγγελία_τώρα αγορά. αγόρασε αγοράστε πληρωμή. πληρώστε siparişi_ver siparişi_tamamla siparişi_onayla sipariş_ver sipariş_tamamla satın_al alışverişi_tamamla ödeme_yap öde. hemen_al şimdi_al
+    إتمام_الطلب إرسال_الطلب تأكيد_الطلب تقديم_الطلب اطلب_الآن إتمام_الشراء تأكيد_الشراء شراء_الآن اشتر ادفع. الدفع. בצע_הזמנה ביצוע_הזמנה שלח_הזמנה אישור_הזמנה אשר_הזמנה סיום_הזמנה השלם_הזמנה הזמן_עכשיו קנה_עכשיו קנה. שלם. תשלום. לתשלום. ऑर्डर_करें ऑर्डर_दें ऑर्डर_की_पुष्टि अभी_खरीदें खरीदें. भुगतान
+    ซื้อเลย ซื้อทันที ซื้อตอนนี้ ซื้อสินค้า สั่งซื้อสินค้า ยืนยันการสั่งซื้อ ยืนยันคำสั่งซื้อ ชำระเงิน จ่ายเงิน đặt_hàng đặt_mua mua_ngay mua. thanh_toán trả_tiền hoàn_tất_đơn xác_nhận_đơn beli. bayar pesan_sekarang buat_pesanan konfirmasi_pesanan selesaikan_pesanan
+    购买 購買 立即买 立即買 下单 下單 提交订单 提交訂單 送出訂單 确认订单 確認訂單 付款 支付 结算 結算 结账 結帳 抢购 搶購 秒杀 購入する 購入を確定 購入手続 購入に進 今すぐ買 今すぐ購入 注文する 注文を確定 注文確定 注文を完了 注文を送信 支払う お支払い 決済 レジに進 予約を確定 구매하기 바로구매 바로_구매 즉시구매 주문하기 주문_하기 주문완료 주문_확정 결제 구입하기
+    comprar. fer_la_comanda realitza_la_comanda finalitza_la_compra esita_tellimus telli. kinnita_tellimus pirkt veikt_pasūtījumu apstiprināt_pasūtījumu maksāt pirkti pateikti_užsakymą patvirtinti_užsakymą mokėti apmokėti kaupa. staðfesta_pöntun""")
+SENDS = """=submit =send =ok =okay =yes =done =absenden =abschicken =senden =ja =envoyer =valider =confirmer =oui =enviar =confirmar =aceptar =sí =finalizar =invia =conferma =sì =sim =concluir =verzenden =bevestigen =skicka =bekräfta =send_inn =bekræft =bekreft =lähetä =vahvista =wyślij =potwierdź =tak =odeslat =potvrdit =odoslať =potvrdiť =potvrdi =pošalji =küldés =megerősítés
+    =trimite =confirmă =изпрати =потвърди =отправить =подтвердить =да =готово =надіслати =підтвердити =так =αποστολή =επιβεβαίωση =gönder =onayla =إرسال =تأكيد =שלח =אישור =ส่ง =ยืนยัน =gửi =xác_nhận =kirim =konfirmasi =提交 =确认 =確認 =确定 =確定 =送信 =送信する =確定 =確認する =확인 =제출 =보내기"""   # like ORDERS: this pays if the page names an amount to pay
+SUMS = """итого к_оплате всего. разом. до_сплати 合計 合计 总计 總計 应付 應付 お支払い 합계 총액 结算 suma. razem. do_zapłaty celkem spolu. ukupno skupaj. za_plačilo összesen fizetendő de_plată σύνολο toplam ödenecek المجموع الإجمالي סהכ לתשלום कुल ยอดรวม tổng_cộng tổng_tiền jumlah yhteensä summa. att_betala at_betale å_betale importe_total"""
+PRICE = re.compile(r'(?:[$€£¥₹₩₽฿₫₺₴₪₱]|(?:USD|EUR|GBP|CHF|CAD|AUD|JPY|Rs)[ .]?)\s?[0-9](?:[.,\' ]?[0-9])*|[0-9](?:[.,\' ]?[0-9])*[\s-]?(?:[$€£¥₹₩₽฿₫₺₴₪₱円元원]|(?:USD|EUR|GBP|CHF|CAD|AUD|JPY|kr|zł|Kč|Ft|lei|лв|руб|грн|TL)(?![A-Za-z]))')   # an amount on a button is one to pay
+ORDERS = Names(re.compile(r'\W*(?:(?:submit|send|confirm|complete|finish|finali[sz]e|review and)\s+)?(?:(?:my|your|the)\s+)?(?:order|bestell\w*|bestätigen|confirm|complete|finish|book(?: now| it)?|buchen|rent|hire|commande|pedido|ordine)\W*', re.I), SENDS)   # a button like this pays if the page names an amount to pay
+TOTAL = Names(re.compile(r'\b(?:total|amount due|to pay|summe|gesamt\w*|zu zahlen|à payer|a pagar|totale|totaal)\b', re.I), SUMS)
 LATER = re.compile(r'\b(?:pay (?:in|at) (?:the )?(?:store|shop|counter|pickup|collection|hotel|property|door|venue|restaurant)|pay (?:when|on) (?:you |pick|collect|arriv|deliver)\w*|(?:no|without) payment|nothing to pay|you (?:will )?pay (?:in|at|when)|free of charge|vor ort (?:be)?zahlen|barzahlung)\b', re.I)
+AMOUNT = re.compile(r'[$€£¥₹₩₽฿₫₺₴₪₱円元원]|\b[A-Z]{3}\b|\b(?:kr|zł|Kč|Ft|lei)\b')
+# An address that orders, pays or signs up by being opened. The second one is for an address that a form sends to.
+DEEDS = re.compile(r"""(?:buy|pay|order|purchase)[-_+ .]?now|(?:place|submit|confirm|complete|finali[sz]e|process)[-_+ .]*(?:my|your|the)?[-_+ .]*(?:order|payment|purchase)|(?:one|1)[-_+ .]?click|/(?:buy|pay)(?:[/?#]|$)|[?&#;](?:action|act|do|cmd|command|op|operation|step|event|task|mode|submit|button)=(?:do[-_]?)?(?:buy|pay|order|purchase|subscribe|donate|confirm|submit|join|sign[-_+ ]?up)(?:[&#;]|$)|[?&#;](?:buy|pay|purchase|subscribe|donate)=(?!(?:0|false|no|off)?(?:[&#;]|$))""", re.I)
+POSTS = re.compile(r"/(?:payments?|purchases?|subscri(?:be|ptions?)|donat(?:e|ions?)|sign[-_]?up|join|enrol+|checkouts?/(?:[^?#]*/)?(?:submit|complete|confirm|process|place|finish)|orders?/(?:submit|complete|confirm|place|finish|create|new))(?:\.\w+)?(?:[/?#]|$)", re.I)
+LOOKED = re.compile(r'(?<=[?&])(?:q|query|search|keywords?|k|s|term|text|field-keywords)=[^&#]*', re.I)   # what somebody looks for is no deed
+
+
+def deed(address, posts=False):
+    """Whether this address does more than open a page: by its path, by what it carries, and by what stands behind #."""
+    try: u = urllib.parse.urlsplit(str(address))
+    except ValueError: return True
+    t = u.path + '?' + LOOKED.sub('', '?' + u.query)[1:] + '#' + u.fragment
+    for _ in range(3): t = urllib.parse.unquote(t)
+    return bool(DEEDS.search(t) or posts and POSTS.search(t))
+
+
+def pays(names, address='', gives=(), text=''):
+    """Whether a button pays, orders or subscribes: by any of its names, by an amount on it, by where its form goes, by what goes along unseen ((name, value) pairs), or because the page (text) names an amount to pay."""
+    if any(PAYS.search(n) or (m := PRICE.search(n)) and re.search('[1-9]', n[m.start():]) for n in names) or deed(address, True): return True
+    if any(DEEDS.search(a) or len(b) < 60 and DEEDS.search('/?%s=%s' % (a, b)) for n, (a, b) in enumerate(gives) if not n or b.lower() not in ('', '0', 'false', 'no', 'off')): return True
+    return any(ORDERS.fullmatch(n) for n in names) and not LATER.search(text) and any(TOTAL.search(l) and re.search('[1-9]', l) and AMOUNT.search(l) for l in text.split('\n'))
+
+
+# ---- the tab that the person shares from their own browser (tabshare.py): only buttons whose name is known to be harmless are pressed there. tab/reader.py puts these lists into the extension
+JOINS = Names(re.compile(r"\b(?:sign[- ]?up|join(?: now| us| free| today)?$|^join\b|become a|enrol+|try .{0,40}\bfree|free trial|opt[- ]in|auto[- ]?renew\w*|per month|a month|monthly|yearly|a year|/ ?mo(?:nth)?\b|/ ?ye?a?r\b)", re.I), """subscri subscrib membership mitglied_werden mitgliedschaft jetzt_beitreten beitreten. probeabo abonnier kostenlos_testen im_monat pro_monat monatlich jährlich
+    s_abonner abonnez abonnement s_inscrire inscrivez devenir_membre devenez_membre adhérer essai_gratuit par_mois suscrib suscríb hazte_socio hazte_miembro únete prueba_gratis al_mes abbonat iscriviti iscriversi diventa_membro prova_gratuita al_mese assine. assinar. assinatura inscreva seja_membro por_mês
+    lid_worden word_lid abonneer proefperiode per_maand prenumerera bli_medlem bliv_medlem tilmeld abonner per_månad om_måneden i_måneden liity. tilaa. subskryb dołącz zostań_członk miesięcznie předplat měsíčně подпис вступить стать_участник в_месяц підпис üye_ol abone aylık اشترك اشتراك הרשמה הצטרף
+    会員登録 会員になる 定期購入 定期便 定期おトク 入会 無料体験 月額 订阅 訂閱 加入会员 加入會員 成为会员 开通会员 每月 구독 가입 정기배송 สมัคร đăng_ký langganan berlangganan""")
+KNOWN = """go|cart|basket|bag|my cart|your cart|shopping cart|shopping bag|show cart|open cart|view bag|go to cart|go to basket|go to bag|see cart|orders|my orders|your orders|order history|view orders|show orders|order details|view order|review order|review your order|review my order|continue shopping|keep shopping|apply filters|clear all|move to cart|quantity|my account|account|back to top|play video|watch video|compare|cookie settings|manage cookies|check availability|shipping returns|shipping and returns|back to shopping|view order details|show order details|older orders|newer orders|more orders|track package
+    |product details|product description|product information|description|specifications|technical details|specs|features|reviews|ratings|customer reviews|questions|shipping|shipping information|delivery information|returns|return policy|size guide|size chart|size|colour|color|sizes|colours|colors|all colours|all colors|all sizes|more colours|more colors|more sizes|show all sizes|show all colors|choose size|choose colour|choose color|select size|select colour|select color
+    |increase quantity|decrease quantity|clear filters|clear all filters|reset filters|show products|show all products|more products|next|previous|next product|previous product|no thanks|not now|dismiss|reject all|decline all|reject all cookies|decline cookies|necessary only|only necessary|necessary cookies only|continue without accepting|skip to content|skip to main content
+    |los|warenkorb|einkaufswagen|zum warenkorb|mein warenkorb|bestellungen|meine bestellungen|alle bestellungen|bestellübersicht|bestelldetails|produktdetails|produktbeschreibung|beschreibung|technische daten|bewertungen|versand|größentabelle|größe|farbe|größe wählen|farbe wählen|menge erhöhen|menge verringern|filter zurücksetzen|alle ablehnen|nur notwendige|nur erforderliche|nein danke|nicht jetzt|weiter ohne zustimmung|weiter einkaufen
+    |panier|mon panier|voir le panier|voir mon panier|commandes|mes commandes|historique des commandes|description|caractéristiques|avis|livraison|guide des tailles|taille|couleur|choisir la taille|choisir une taille|choisir la couleur|suivant|précédent|page suivante|tout refuser|continuer sans accepter|non merci|plus tard
+    |carrito|mi carrito|ver carrito|ver el carrito|cesta|ver cesta|pedidos|mis pedidos|descripción|características|opiniones|envío|guía de tallas|talla|color|elegir talla|elegir color|siguiente|anterior|rechazar todo|rechazar todas|no gracias|ahora no
+    |carrello|il mio carrello|vai al carrello|vedi carrello|ordini|i miei ordini|descrizione|caratteristiche|recensioni|spedizione|guida alle taglie|taglia|colore|successivo|precedente|rifiuta tutto|no grazie|non ora|carrinho|ver carrinho|meus pedidos|as minhas encomendas|descrição|avaliações|guia de tamanhos|tamanho|cor|próximo|rejeitar tudo|não obrigado|agora não
+    |winkelwagen|winkelmandje|naar winkelwagen|bestellingen|mijn bestellingen|beschrijving|specificaties|beoordelingen|maattabel|maat|kleur|volgende|vorige|alles weigeren|nee bedankt|niet nu|varukorg|till varukorgen|mina beställningar|storleksguide|storlek|färg|nästa|föregående|nej tack|avvisa alla|kurv|gå til kurv|mine ordrer|størrelse|farve|næste|nej tak|afvis alle|handlekurv|mine bestillinger|farge|neste|nei takk|avvis alle
+    |ostoskori|omat tilaukset|koko|väri|seuraava|edellinen|ei kiitos|koszyk|do koszyka|zobacz koszyk|moje zamówienia|zamówienia|opis|opinie|rozmiar|kolor|następna|poprzednia|nie dziękuję|odrzuć wszystkie|košík|zobrazit košík|moje objednávky|velikost|barva|další|předchozí|odmítnout vše|ne děkuji|košarica|kosár|rendeléseim|méret|szín|következő|előző|coș|comenzile mele|mărime|culoare|количка|моите поръчки|размер|цвят
+    |корзина|моя корзина|перейти в корзину|мои заказы|заказы|история заказов|описание|характеристики|отзывы|размер|цвет|таблица размеров|далее|назад|вперед|не сейчас|нет спасибо|отклонить все|кошик|мої замовлення|розмір|колір|далі|καλάθι|οι παραγγελίες μου|μέγεθος|χρώμα|επόμενο|προηγούμενο|sepetim|sepet|sepete git|siparişlerim|beden|renk|sonraki|önceki|hayır teşekkürler|السلة|عربة التسوق|طلباتي|المقاس|اللون|التالي|السابق|סל קניות|ההזמנות שלי|מידה|צבע|הבא|הקודם
+    |カート|カートを見る|注文履歴|商品の詳細|商品説明|レビュー|サイズ|カラー|色|サイズ表|サイズを選択|次へ|前へ|すべて拒否|後で|购物车|購物車|查看购物车|查看購物車|我的订单|我的訂單|全部订单|商品详情|商品詳情|评价|評價|尺码|尺寸|颜色|顏色|下一页|下一頁|上一页|上一頁|全部拒绝|暂不|장바구니|장바구니 보기|주문내역|주문 내역|상품 상세|리뷰|사이즈|색상|다음|이전|모두 거부|ตะกร้า|คำสั่งซื้อของฉัน|ขนาด|สี|ถัดไป|giỏ hàng|đơn hàng của tôi|kích thước|màu sắc|tiếp theo|keranjang|pesanan saya|ukuran|warna|berikutnya
+    |black|white|grey|gray|blue|navy|red|green|pink|purple|yellow|orange|beige|brown|cream|schwarz|weiß|grau|blau|rot|grün|rosa|lila|gelb|braun|noir|blanc|gris|bleu|rouge|vert|rose|violet|jaune|marron|negro|blanco|azul|rojo|verde|amarillo|marrón|nero|bianco|grigio|blu|rosso|giallo|marrone|preto|branco|cinza|vermelho|zwart|wit|grijs|blauw|rood|groen|xs|s|m|l|xl|xxl|xxxl|2xl|3xl|4xl"""   # silver, gold and platinum are also names of memberships, so they need the word colour beside them
+FORTH = """checkout|check out|go to checkout|proceed to checkout|continue to checkout|proceed to check out|secure checkout|start checkout|begin checkout|zur kasse|zur kasse gehen|weiter zur kasse|passer à la caisse|aller à la caisse|ir a la caja|pasar por caja|vai alla cassa|procedi alla cassa|passa alla cassa|ir para a caixa|naar de kassa|naar kassa|ga naar de kassa|verder naar de kassa
+    |till kassan|gå till kassan|til kassen|gå til kassen|fortsæt til kassen|fortsett til kassen|kassalle|siirry kassalle|przejdź do kasy|do kasy|k pokladně|přejít k pokladně|k pokladni|prejsť k pokladni|на кассу|レジに進む|レジへ進む|去结算|去結算|前往结算|前往結算"""   # opens the page after the cart. Pressed only on a cart, if ordering.py asks for just that, and only if nothing around it speaks of paying (extension/tab.js, onward)
+CARTS = r'cart|basket|bag|trolley|warenkorb|einkaufswagen|panier|carrito|cesta|carrello|carrinho|cesto|winkelwagen|winkelmandj?e?|varukorg(?:en)?|kundvagn|kurv(?:en)?|handlekurv(?:en)?|ostoskori|koszyk|ko[sš][ií]k|кошик|корзина|sepet(?:im)?|カート|购物车|購物車|장바구니'
+BESIDE = """or and of in at the to a is are not yet for with by if your you we us my our all subtotal sub total estimated est shipping delivery standard free tax taxes vat incl including included inclusive excl excluding excluded plus before next step checkout calculated discount discounts code codes coupon coupons promo voucher savings save cart basket bag trolley item items product products price quantity qty left only stock day days business working easy return returns refund refunds within secure safe ssl encrypted tomorrow today qualify over gift wrap message options add note instructions need help questions contact chat continue shopping may might also like recommended recently viewed update remove edit later apply summary
+    oder und zwischensumme inkl zzgl exkl mwst ust versand versandkosten versandkostenfrei kostenloser kostenlose kostenlos lieferung lieferzeit lieferkosten tagen werktagen rückgabe rücksendung rabatt gutschein gutscheincode einlösen artikel produkt preis menge dein ihr mein warenkorb sicher berechnet im nächsten schritt an der die das wird werden auf lager entfernen voraussichtlich gratis ab nur noch
+    ou et sous livraison gratuite gratuit gratuits offerte calculée à l étape suivante estimée frais de port tva incluse inclus comprises hors retours retour jours remise en articles article produit prix quantité la le les d expédition votre panier
+    o y envío gratis gratuito estimado iva incluido impuestos incluidos devoluciones gratuitas días código descuento artículos artículo producto precio cantidad calculado el siguiente paso gastos tu carrito
+    e subtotale spedizione gratuita stimata inclusa resi gratuiti entro giorni codice sconto articoli articolo prodotto prezzo quantità calcolata al passo successivo spese di il tuo carrello parcial envio frete grátis incluído carrinho
+    of subtotaal verzending verzendkosten btw retourneren dagen binnen korting kortingscode artikelen aantal je uw winkelwagen eller og och delsumma delsum frakt fragt fri fritt moms rabat rabatkode rabattkod dage dagar dager retur varer varor levering leverans leveranse din kurv varukorg handlekurv
+    välisumma toimitus ilmainen sis alv palautus päivää suma częściowa dostawa darmowa zwroty dni kod rabatowy produkty mezisoučet doprava zdarma vč dph vrácení dní sleva 小計 送料 無料 送料無料 税込 消費税 商品 数量 カート 小计 运费 免运费 商品 数量 소계 배송비 무료 수량"""   # every word of an ordinary line beside that button. None of them says that something is bought, paid, skipped or done by pressing; a line with any other word is one that nobody has understood
+BESIDE = sorted(set(BESIDE.split()))
+KINDS = 'colo(?:u?r|re)? cou?leur farbe kleur farge farve farg vari kolor barva cor size gross?e taille talla taglia tamanho maat storlek storrelse koko rozmiar velikost цвет размер колір розмір χρωμα μεγεθος renk beden サイズ カラー 色 尺码 尺寸 颜色 顏色 사이즈 색상'.split()   # what a choice of colour or size is called, as part of words()
+VOUCHER = re.compile(r'discount|promo|coupon|voucher|gift.?code|offer.?code|gutschein|rabatt|aktionscode|code promo|réduction|descuento|cup[oó]n|sconto|desconto|cupom|korting|rabat|промокод|купон|クーポン|优惠|優惠|折扣|쿠폰|할인', re.I)   # what the fields of a form are about whose “Apply” only takes off a price
+
+
+def known():
+    """The names that are pressed in the shared tab, as words() gives them: (all of them, those that put something into the cart, and those of buttons that lead from the cart to the next page)."""
+    L = labels(); w = L['words']; cart = {w(n) for t in L['PUTS'].values() for n in t.split('|')}
+    return sorted({w(n) for t in (*L['SHOWS'].values(), KNOWN) for n in t.split('|')} | cart), sorted(cart), sorted({w(n) for n in FORTH.split('|')})
+
+
+def leads(name):
+    """Whether a button is called like one that leads from the cart to the next page. Whether this one does no more than that is looked at in the tab (extension/tab.js, onward)."""
+    return labels()['words'](re.sub(r'\(\d{1,3}(?: \w+)?\)\s*$', '', name)) in known()[2]
 CARD = re.compile(r"\b(?:card (?:number|no)|credit card|debit card|cvv|cvc|security code|expir\w+|iban|kartennummer|prüfnummer)\b", re.I)
 ONWARD = re.compile(r"^\W*(?:continue|next(?: step)?|weiter|proceed|review(?: \w+)?|to (?:review|step \d))\b", re.I)
 ASIDE = re.compile(r"\b(?:cancel|back|reset|clear|log ?in|sign ?in|search|apply (?:code|coupon|voucher)|add|remove|delete|edit|abbrechen|zurück|löschen|suchen|anmelden)\b", re.I)
@@ -190,7 +292,7 @@ def draft(questions, said, facts, details, model, now, clocks=None):
 
 def digest(form, send):
     """What a yes to send stands for: this page, this destination, exactly these answers, this button."""
-    return hashlib.sha256(json.dumps([form['at'], send['to'], send['label'], [[key(q), q['value'] if not q['secret'] else bool(q['value'])] for q in form['questions']]], ensure_ascii=False).encode()).hexdigest()
+    return hashlib.sha256(json.dumps([form['at'], send['to'], send['label'], send.get('names'), send.get('gives'), [[key(q), q['value'] if not q['secret'] else bool(q['value'])] for q in form['questions']]], ensure_ascii=False).encode()).hexdigest()
 
 
 def buttons(form):
@@ -380,7 +482,7 @@ class Fill:
         while True:
             text = self.controls(self.hand.look().get('text', ''))[0]; f = self.read(); own = [q for q in f['questions'] if (q['secret'] or q['kind'] == 'file picker' or CARD.search(q['label']))]; ways = buttons(f)
             if not ways: return dict(state='open', why='I found no button that sends this form.')
-            s = ways[0]; pay = bool(PAYS.search(s['label']) or ORDERS.fullmatch(s['label']) and not LATER.search(text) and any(TOTAL.search(l) and any(c.isdigit() and c != '0' for c in l) and re.search(r'[$€£¥₹]|\b[A-Z]{3}\b', l) for l in text.split('\n')) or any(CARD.search(q['label']) or 'cc-' in q['auto'] for q in f['questions']))
+            s = ways[0]; pay = pays([s['label'], *(s.get('names') or [])], s['to'], s.get('gives') or [], text) or any(CARD.search(q['label']) or 'cc-' in q['auto'] for q in f['questions'])
             if f['gate'] or f.get('more') or pay or [q for q in own if not q['value'] and (q['required'] or q['secret'])]: return self.yours(f, s, pay, own)
             to = urllib.parse.urlsplit(s['to'] or f['at']).hostname or self.host; onward = bool(ONWARD.search(s['label']))
             stamp = digest(f, s); self.t.show('awaiting', 'Waiting for you')

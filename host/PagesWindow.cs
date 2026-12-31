@@ -371,11 +371,11 @@ sealed class PagesWindow : Form {
       how.IsInPrivateModeEnabled = true;   // in memory only, as far as Edge can
       await view.EnsureCoreWebView2Async(edge, how);
       Prepare(view.CoreWebView2);
-      await Tool("Page.enable", new { });
-      main = (await Tool("Page.getFrameTree", new { })).GetProperty("frameTree").GetProperty("frame").GetProperty("id").GetString()!;
+      await Rule("Page.enable", new { });
+      main = (await Rule("Page.getFrameTree", new { })).GetProperty("frameTree").GetProperty("frame").GetProperty("id").GetString()!;
       view.CoreWebView2.GetDevToolsProtocolEventReceiver("Fetch.requestPaused").DevToolsProtocolEventReceived += (_, e) => Before(e.ParameterObjectAsJson);
-      await Tool("Fetch.enable", new { patterns = new[] { new { urlPattern = "*", resourceType = "Document", requestStage = "Request" } } });
-      await Tool("Page.addScriptToEvaluateOnNewDocument", new { source = OneWindow, worldName = "denbox" });
+      await Rule("Fetch.enable", new { patterns = new[] { new { urlPattern = "*", resourceType = "Document", requestStage = "Request" } } });
+      await Rule("Page.addScriptToEvaluateOnNewDocument", new { source = OneWindow, worldName = "denbox" });
       await Files();
     }
     catch (Exception) {   // nothing above this method could catch it
@@ -694,6 +694,14 @@ sealed class PagesWindow : Form {
     if (await Task.WhenAny(call, crash.Task, Task.Delay(40_000)) != call) throw new InvalidOperationException("no answer");
     using var read = JsonDocument.Parse(await call);
     return read.RootElement.Clone();
+  }
+
+  /// No page is opened before the rules hold. Setting one can fail for a moment while several windows start; after three times it ends without them.
+  async Task<JsonElement> Rule(string method, object with) {
+    for (var tries = 3; ; tries--) {
+      try { return await Tool(method, with); }
+      catch (Exception e) when (tries > 1 && !ending && Lost(e)) { await Task.Delay(300); }
+    }
   }
 
   /// Runs page.js in a world of its own in the page: it sees the same document, but what the scripts of the page have made of its functions is not there, and they do not see its notes.

@@ -52,6 +52,7 @@ WindowsVersionNotSupported=DENBOX AI cannot be installed on this PC. It needs Wi
 Type: filesandordirs; Name: "{app}\runtime"; Check: Older
 Type: filesandordirs; Name: "{app}\runtimes"; Check: Older
 Type: filesandordirs; Name: "{app}\service"; Check: Older
+Type: filesandordirs; Name: "{app}\tab"; Check: Older
 Type: filesandordirs; Name: "{app}\contracts"; Check: Older
 Type: filesandordirs; Name: "{app}\licences"; Check: Older
 Type: filesandordirs; Name: "{app}\upstream"; Check: Older

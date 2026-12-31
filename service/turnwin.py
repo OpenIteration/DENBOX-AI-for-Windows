@@ -4,10 +4,10 @@ what is different here: the one model of answers.py, the first thread of the ser
 One thing at a time: while a message is looked up, `Lookup` stands in answers.job, so no other answer begins, and Stop, sleep and the end reach it like an answer."""
 import base64, json, os, pathlib, queue, re, runpy, sqlite3, sys, threading, traceback, types
 
-import answers, contract, engine, files, flight, folder, guard, macparts, memory, offline, orders, places, vault
+import answers, contract, engine, files, flight, folder, guard, macparts, memory, offline, orders, places, tabwin, vault
 
 # macparts changes how these are loaded
-AGENTS, ROOM, BROWSE, PUBLIC, SAID = (runpy.run_path(str(macparts.HERE / n)) for n in ('agent.py', 'turnroom.py', 'browse.py', 'publicweb.py', 'said.py'))
+AGENTS, ROOM, BROWSE, PUBLIC, SAID, SEARCH, PAGE, ROBOTS = (runpy.run_path(str(macparts.HERE / n)) for n in ('agent.py', 'turnroom.py', 'browse.py', 'publicweb.py', 'said.py', 'searchers.py', 'searchpage.py', 'robots.py'))
 TURN, GATE, WORK = ROOM['TURN'], ROOM['WORK']['GATE'], ROOM['WORK']
 SLOW = 8        # seconds that a stopped lookup may take to end before the PC sleeps or the app closes
 LOST = 'This could not be looked up. Send the message again.'
@@ -142,17 +142,19 @@ class Folder(folder.Folder):
 
 class Chat:
     """Between the service and the shared modules. Everything but Mind.said and the thread of a turn runs on the first thread."""
-    def __init__(self, store, later, answers_, desk, web=None, window=None, line=None, keys=None, show=None):
-        """The last five are for tests. show: draws a page of the browser window for the person."""
+    def __init__(self, store, later, answers_, desk, web=None, window=None, line=None, keys=None, show=None, tab=None, robots=None):
+        """The last seven are for tests. show: draws a page of the browser window for the person. tab: more for the shared tab of tabwin.py. robots: who knows the rules of a site for programs."""
         self.store, self.later, self.answers, self.desk = store, later, answers_, desk
         self.closed, self.first, self.resting, self.offers, self.queued, self.over = False, threading.get_ident(), False, {}, None, queue.SimpleQueue()
         AGENTS['Agent'].start.__globals__['traceback'] = ROOM['Turns'].start.__globals__['traceback'] = QUIET
-        TURN['LATER']['Watches'].start.__globals__['traceback'] = QUIET
+        TURN['LATER']['Watches'].start.__globals__['traceback'] = tabwin.DESK['Desk'].changed.__globals__['traceback'] = QUIET
         self.agent = AGENTS['Agent'](store.db, types.SimpleNamespace(root=None, unsaved=0), self.emit, Problem, onmain=self.onmain, far={}, gate=GATE['Gate'], journal=GATE['Journal']())
         self.keys, self.task = keys, lambda turn, text: None   # `task`: opens the panel for a window of another program in this message
         self.safe = Folder(pathlib.Path('secure').resolve(), self, lambda reason: True) if keys is None else folder.Folder(pathlib.Path('secure').resolve(), keys, lambda reason: True)   # no question who is there: Windows has asked that when the person signed in, and the page says so
-        web, window = web or (lambda: PUBLIC['Web']()), window or (lambda: BROWSE['Window'](lambda e: None, quiet=True))
-        self.turns = ROOM['Turns'](self.agent, AGENTS, web, window, BROWSE, lambda: store.prefs, store.setting, self.link, model=self.mind, grounded=lambda: bool(flight.refused('D4')), folder=self.safe, **(dict(line=line) if line else {}))
+        self.tab = tabwin.Desk(told=lambda v: self.emit(dict(agent=dict(tab=v))), grounded=lambda: bool(flight.refused('D4')), reveal=lambda p: self.queued.append(dict(tabFolder=1)), **(tab or {}))   # one tab of the person's own browser; nothing of it is there before a browser was allowed
+        robots = robots or ROBOTS['Robots']()
+        web, window = web or (lambda: PUBLIC['Web'](SEARCH['chosen']({}, standard=PUBLIC['SERVICES'], page=PAGE['service'](robots)))), window or (lambda: BROWSE['Window'](lambda e: None, quiet=True))
+        self.turns = ROOM['Turns'](self.agent, AGENTS, web, window, BROWSE, lambda: store.prefs, store.setting, self.link, model=self.mind, grounded=lambda: bool(flight.refused('D4')), folder=self.safe, desk=self.tab, robots=robots, **(dict(line=line) if line else {}))
         for run, turn in store.runs().items():   # what was under way when the app ended is told in its message
             row = store.db.execute("select id from turns where id=? and (response is null or response like 'Interrupted.%')", (turn,)).fetchone()
             if row and (one := self.agent.one(run)): self.write(row[0], one['answer'] or 'DENBOX AI closed before this message was answered.', dict(run=run, mode=one['mode'], state='interrupted', steps=len(one['steps']), noted=AGENTS['noted'](one['mode'], 'interrupted', one['steps'], [])))
@@ -200,14 +202,20 @@ class Chat:
     # ---- the way of a message
     def mind(self, stop, tell, born): return Mind(self.answers, *self.using, stop)
 
-    def lookup(self, q, turn, slot, entry, context, chosen, past, plain):
+    def lookup(self, q, turn, slot, entry, context, chosen, plain):
         """Whether the model is asked what this message needs before it answers: what run() in answers.py goes by, or None. Most messages are plain, and nothing changes for them."""
         if plain: return None
         store = self.store
+        at = (store.db.execute('select slot from turns where id=?', (turn,)).fetchone() or (slot,))[0]   # this message is stored already, and is none of the answers before it
+        past = store.past(at)
         never, hidden = store.prefs.get('chat.web') == 'Never', self.answers.temporary(store.current)
         if never or hidden or 'path' not in entry: return dict(kinds=[], closed=1, say='' if chosen else TURN['unseen'](q, 'never' if never else 'hidden' if hidden else 'unable'))
         if not chosen and FEELS.fullmatch(q.strip()): return None
         meant = '' if chosen else TURN['meant'](q, past); q = meant or q   # “look it up”: the question before it
+        offer = dict(text=q, env={}, who=entry.get('name', ''), seen=(), past=[], knew=[], using=(entry['path'], context))
+        if not chosen and (own := self.turns.own(q, store.current, at, [a for a, *_ in past[-2:]])) is not None:   # “how much did I pay?”: the record of orders answers it, not a model
+            self.offers = {turn: dict(offer, kept=own or None)}
+            return dict(kinds=['buy'], earlier='', meant='', text=q, talk=[], files=False)
         run, kept = self.turns.before(store.current, slot); how = TURN['quick'](q, bool(kept), bool(chosen))
         does = not chosen and bool(orders.meant(q))   # it may be meant for a program: the model says which
         if does and how == 'plain': how = 'maybe'
@@ -220,8 +228,8 @@ class Chat:
             for r in chosen: out.append((r['name'], self.desk.again(r, pathlib.Path('artifacts'), reader).text(), None))
             return out
         talked = [t for a, b, _ in past[-2:] for t in ('Owner: ' + a[:280], 'Answer: ' + str(b or '')[:280])]
-        self.offers = {turn: dict(text=q, env={}, who=entry.get('name', ''), seen=seen if chosen else (), kept=kept, past=talked, knew=TURN['knew'](kept, past[-2:]), using=(entry['path'], context))}
-        kinds = [] if how != 'maybe' else [k for k in TURN['offered'](q, bool(kept), bool(chosen), store.prefs.get('comporder') != 'Off') if k != 'window']
+        self.offers = {turn: dict(offer, seen=seen if chosen else (), kept=kept, past=talked, knew=TURN['knew'](kept, past[-2:], self.turns.states(store.current, at)))}
+        kinds = [] if how != 'maybe' else [k for k in TURN['offered'](q, bool(kept), bool(chosen), store.prefs.get('comporder') != 'Off', kept) if k != 'window']
         if does and kinds and 'act' not in kinds: kinds.append('act')
         return dict(kinds=kinds, earlier=self.turns.brief(kept) if kept and kinds else '', meant=meant, text=q, talk=talked, files=bool(chosen))
 
@@ -305,11 +313,11 @@ class Chat:
             if op == 'pause': return self.agent.pause(x.get('on') is True)
             if op == 'decide':
                 note = x.get('note') or ''
-                if ((self.agent.run or {}).get('waiting') or {}).get('kind') != 'chatform':   # words for the chat, not for a field of a page
+                if ((self.agent.run or {}).get('waiting') or {}).get('kind') not in ('chatform', 'chatorder'):   # words for the chat, not for a field of a page or the sum over an order
                     note, left = folder.out(note)
                     if left: self.queued.append(dict(notice=folder.leftout(left)))
                 return self.agent.decide(x.get('ask'), x.get('ok') is True, x.get('always') is True, note)
-            if op in ROOM['OPS']: return self.turns.do(op, dict({k: x[k] for k in ('run', 'turn', 'n', 'to') if x.get(k) is not None}, **(dict(id=x['ref']) if x.get('ref') else {})))
+            if op in ROOM['OPS']: return self.turns.do(op, dict({k: x[k] for k in ('run', 'turn', 'n', 'to', 'do', 'browser') if x.get(k) is not None}, **(dict(id=x['ref']) if x.get('ref') else {})))
             raise Problem('This is not available on Windows.')
         try: v, pages = self.pages(do)
         except (Problem, KeyError, ValueError, TypeError) as e: return self.reply(id, error=str(e) if isinstance(e, Problem) else 'That is not there any more.')
@@ -324,7 +332,8 @@ class Chat:
     def link(self, address):
         """Opens a page in the person's own browser."""
         if flight.refused('D15'): raise Problem(str(flight.Grounded('D15')))
-        self.queued.append(dict(openLink=address))
+        if threading.get_ident() == self.first and self.queued is not None: self.queued.append(dict(openLink=address))
+        else: self.later(lambda: [dict(openLink=address)])   # the page of a shop, which the person has just pressed the button for
 
     def folderview(self):
         names = webforms()['DETAILS']
@@ -334,8 +343,10 @@ class Chat:
 
     # ---- the life of the app
     def resume(self):
-        """What is watched goes on, a few seconds after the chats are shown."""
+        """What is watched goes on, a few seconds after the chats are shown. DENBOX listens for a browser if one was allowed before."""
         if self.closed: return []
+        try: self.tab.begin()
+        except Exception as e: said(e)
         _, pages = self.pages(self.turns.resume); return pages
 
     def asleep(self): return []   # a watch looks at the clock itself when the PC is awake again, and names the time in which nobody looked (watch.py)

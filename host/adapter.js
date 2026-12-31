@@ -127,7 +127,7 @@
     // The agent's questions and the Secure Folder have their fields in an object of their own; the bridge takes only plain ones.
     if (text.startsWith('{"action":"agent"')) {
       const {op, id, args} = JSON.parse(text), m = {action: 'agent', op, id}
-      for (const k of ['ask', 'ok', 'always', 'note', 'on', 'run', 'turn', 'n', 'to']) if (args?.[k] !== undefined && args[k] !== null) m[k] = args[k]
+      for (const k of ['ask', 'ok', 'always', 'note', 'on', 'run', 'turn', 'n', 'to', 'do', 'browser']) if (args?.[k] !== undefined && args[k] !== null) m[k] = args[k]
       if (typeof args?.id === 'string') m.ref = args.id
       text = JSON.stringify(m)
     }
@@ -275,7 +275,12 @@
         {text: '“Not enough free disk space”: the message says how much is needed, with 2 GB in reserve. A download that starts by itself also leaves 6 GB free.'},
         {text: '“could not confirm that the site that answered is really Hugging Face”: check the date and the time of this PC. A protection program, or a network that wants a sign-in first, can also cause this.'},
         {text: '“The proxy server that is set in Windows did not let DENBOX AI through”: a proxy that wants a sign-in, or one that a setup script chooses, is not supported.'},
-        {text: 'A download that stopped goes on where it ended: choose [[Go on]] above the message box, or [[Resume]] on the page Model.'}], see: ['download-stopped', 'disk-full']}
+        {text: 'A download that stopped goes on where it ended: choose [[Go on]] above the message box, or [[Resume]] on the page Model.'}], see: ['download-stopped', 'disk-full']},
+    {id: 'windows-tab', topic: 'Working with DENBOX', title: 'Share one tab of your browser to buy something', words: 'share shop store orders member price cart extension chrome edge buy order pay checkout purchase developer mode load unpacked',
+      text: ['Ask for something to buy in an ordinary message, with the most you want to pay and the day it has to be there. DENBOX AI compares offers by their whole price. To look at your own orders, your member price and your cart it needs one tab of your own browser, and only if you share it.',
+        'It is off until you allow Chrome or Edge in Preferences, Privacy. You press the DENBOX button in your browser each time, and [[Stop sharing]] ends it. Your other tabs, passwords, cookies and cards are never seen. DENBOX AI does not pay: you do that yourself on the page of the shop.'],
+      steps: [{text: 'In Preferences, Privacy, press [[Allow Google Chrome]] or [[Allow Microsoft Edge]].'}, {text: 'In that browser open [[chrome://extensions]] or [[edge://extensions]], switch on [[Developer mode]], press [[Load unpacked]], and choose the folder that [[Show the folder]] opens.'},
+        {text: 'Pin DENBOX Tab, so that its button stands beside the address bar.'}, {text: '[[Take back]] on the same page ends it. Then remove the extension in the browser, too.'}], see: ['privacy', 'look-up']}
   ]
   // Articles of the Mac app that would send a person on Windows to places that are not there.
   const OURS = {
@@ -302,7 +307,7 @@
       'Showing the page of a cited PDF. The file opens in your own program. Files in chats that came from the Mac app are kept and listed, but they cannot be opened, saved elsewhere or deleted one by one here.',
       'Looking at pictures. Only text in them is read.',
       'The workspace for code, the coding agent, and tasks that DENBOX does alone. In another program a task works in one window that you choose.',
-      'Opening links that a model wrote into an answer. The address of a link stands behind its words. The sources of something that was looked up do open, in your own browser.',
+      'Opening links that a model wrote into an answer. The address of a link stands behind its words. The sources of something that was looked up do open, in your own browser, and so does the page of a shop when you press its button.',
       'Settings for the engine of one answer, one model in several roles, Model Lab, and the local API for other programs.',
       'Models in MLX format, and model files other than the three that Preferences, Model, names.',
       'Scheduled tasks, skills, plugins and connected tools.',

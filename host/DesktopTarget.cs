@@ -250,7 +250,22 @@ sealed class DesktopTarget : ITarget {
   }
 
   /// The name that is shown. The digits of the calculator of Windows are called One, Two and so on in the language of the PC; their number is in a name that programs use.
-  internal static string Label(string name, string id) => Regex.Match(id, @"\Anum(\d)Button\z") is { Success: true } digit ? digit.Groups[1].Value : Clean(name, 200);
+  /// A button can be called one thing and show another. Then both stand here, and what is shown comes first, so that the person reads it and the rules see it (TWO in service/compcontrol.py).
+  internal static string Label(string name, string id, string drawn = "") {
+    if (Regex.Match(id, @"\Anum(\d)Button\z") is { Success: true } digit) return digit.Groups[1].Value;
+    return name.Trim() == "" || drawn == "" || Letters(name).Contains(Letters(drawn)) ? Clean(name, 200) : $"{Clean(drawn, 90)} (named: {Clean(name, 90)})";
+  }
+
+  static string Letters(string text) => new(text.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
+
+  /// The words that are drawn on a button and are not in its name. Signs without letters do not count.
+  static string Drawn(AutomationElement e, string kind) {
+    if (kind is not ("button" or "link" or "control")) return "";
+    var name = Letters(e.Cached.Name);
+    using (Wanted.Activate())
+      return string.Join(" ", e.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text)).Cast<AutomationElement>()
+        .Where(t => !t.Cached.IsOffscreen).Select(t => t.Cached.Name ?? "").Where(t => t.Any(char.IsLetter) && !name.Contains(Letters(t))).Take(12));
+  }
 
   static T? Pattern<T>(AutomationElement e, AutomationPattern p) where T : BasePattern => e.TryGetCurrentPattern(p, out var found) ? found as T : null;
 
@@ -359,7 +374,7 @@ sealed class DesktopTarget : ITarget {
         else if (name != "" && name != label && (type == ControlType.Text || type == ControlType.Group || type == ControlType.StatusBar || type == ControlType.HeaderItem)) lines.Append(Plain(name)).Append('\n');
         return true;
       }
-      label = Label(e.Cached.Name, e.Cached.AutomationId);
+      label = Label(e.Cached.Name, e.Cached.AutomationId, Drawn(e, kind));
       var (held, value) = Value(e, kind);
       if (kind == "scroll area" && value == "") return true;   // it has nothing to scroll now
       var runtime = Runtime(e);
@@ -396,7 +411,7 @@ sealed class DesktopTarget : ITarget {
     string held;
     try {
       e = item.Element.GetUpdatedCache(Wanted);
-      if (Runtime(e) != item.Runtime || Kind(e) != act.Kind || Label(e.Cached.Name, e.Cached.AutomationId) != act.Label || item.Window != act.Window || e.Cached.IsOffscreen) return Again(Changed);
+      if (Runtime(e) != item.Runtime || Kind(e) != act.Kind || Label(e.Cached.Name, e.Cached.AutomationId, Drawn(e, act.Kind)) != act.Label || item.Window != act.Window || e.Cached.IsOffscreen) return Again(Changed);
       if (e.Cached.IsPassword || item.Secret) return new("refused", "That field is private. Only you fill it in.");
       if (!e.Cached.IsEnabled) return Again(new("missed", "That control is switched off in the program."));
       held = Value(e, act.Kind).Held;

@@ -2,7 +2,7 @@
 import contextlib, io, json, os, pathlib, re, runpy, shutil, sys, tempfile, threading, unittest, unittest.mock, zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / 'service'))
+sys.path[:0] = [str(ROOT / 'service'), str(ROOT / 'tests')]
 import backends, cloud, container, files, guard, leave, servers
 
 P = runpy.run_path(str(ROOT / 'tools/package.py'))
@@ -24,8 +24,8 @@ class Said(unittest.TestCase):
     def test_the_size_of_the_model(self):
         sizes = [f'{m["size"] / 1e9:.1f}' for m in sorted(backends.MODELS, key=lambda m: m['size'])]
         size = f'{sizes[0]} to {sizes[-1]} GB'
-        for m, gb in zip(sorted(backends.MODELS, key=lambda m: m['size']), sizes): self.assertIn(f'| {m["say"]} | {gb} GB |', self.text('docs/RELEASE-0.4.0.md'))
-        for name in ('installer/READ ME.txt', 'docs/RELEASE-0.4.0.md', 'README.md'): self.assertIn(size, self.text(name), name)
+        for m, gb in zip(sorted(backends.MODELS, key=lambda m: m['size']), sizes): self.assertIn(f'| {m["say"]} | {gb} GB |', self.text('docs/RELEASE-0.5.0.md'))
+        for name in ('installer/READ ME.txt', 'docs/RELEASE-0.5.0.md', 'README.md'): self.assertIn(size, self.text(name), name)
 
     def test_older_copies_and_foreign_backups(self):
         words = [w['to'] for w in json.loads(self.text('words.json'))['words']]
@@ -59,12 +59,12 @@ class Said(unittest.TestCase):
         host = self.text('host/Program.cs')
         self.assertIn('!Listed(app).All(', host.split('string? Unfit')[1].split('static int Run')[0])
         kinds = tuple(re.findall(r'"(\.\w+)"', re.search(r'string\[\] Kinds = \[(.*?)\]', host)[1]))
-        needed = lambda name: not name.startswith(re.search(r'!name\.StartsWith\("(\w+/)"', host)[1]) and name.endswith(kinds)
+        needed = lambda name: not name.startswith(tuple(re.findall(r'!name\.StartsWith\("([\w/]+/)"', host))) and name.endswith(kinds)
         shared = re.search(r'\nCopy-Item (upstream\\store\.py.*?) out\\app\\upstream\n', self.text('build.ps1'))[1].replace('\\', '/').split(', ')
         ours = [f'service/{p.name}' for p in (ROOT / 'service').glob('*.py')]
         for name in ['System.Text.Json.dll', 'WebView2Loader.dll', 'DENBOX AI.exe.config', 'contracts/bridge.json', 'web/index.html', 'runtime/python.exe', 'runtime/DLLs/_sqlite3.pyd', *ours, *(n for n in shared if n.endswith('.py'))]:
             with self.subTest(name): self.assertTrue(needed(name))
-        for name in ('engine/llama-server.exe', 'licences/dotnet.txt', 'READ ME.txt', 'upstream/LICENSE'):
+        for name in ('engine/llama-server.exe', 'licences/dotnet.txt', 'READ ME.txt', 'upstream/LICENSE', 'tab/DENBOX Tab.exe', 'upstream/extension/manifest.json'):
             with self.subTest(name): self.assertFalse(needed(name))
         self.assertIn("f'{digest(p)}  {n}\\n'", self.text('tools/package.py')); self.assertIn('line.Substring(66)', host)   # the hash and two spaces
         main = host.split('static int Main')[1].split('const string Missing')[0]
@@ -73,29 +73,29 @@ class Said(unittest.TestCase):
     def test_the_version_of_the_shared_files(self):
         version = json.loads(self.text('UPSTREAM.json'))['version']
         self.assertEqual(re.findall(r'come from the Mac app ([\d.]+\d)', self.text('installer/READ ME.txt')), [version])
-        self.assertEqual(re.findall(r'has the shared files of the Mac app ([\d.]+\d)', self.text('docs/RELEASE-0.4.0.md')), [version])
+        self.assertEqual(re.findall(r'has the shared files of the Mac app ([\d.]+\d)', self.text('docs/RELEASE-0.5.0.md')), [version])
 
     def test_a_disk_without_rights(self):
         """The words only; installer/check.ps1 starts the app from a made-up stick."""
         self.assertIn('OneCopy.Keeps(app)', self.text('host/Program.cs').split('string? Unfit')[1].split('static int Run')[0])
-        for name in ('installer/READ ME.txt', 'docs/RELEASE-0.4.0.md'): self.assertRegex(self.text(name), r"on the PC's own disk, not on a USB stick or memory card", name)
+        for name in ('installer/READ ME.txt', 'docs/RELEASE-0.5.0.md'): self.assertRegex(self.text(name), r"on the PC's own disk, not on a USB stick or memory card", name)
 
     def test_an_update_cannot_be_cancelled_halfway(self):
         """The old files go first, so Cancel would leave no app. installer/check.ps1 looks at the button."""
         self.assertIn('\nAllowCancelDuringInstall=no\n', self.text('installer/DENBOX.iss'))
 
     def test_windows_in_s_mode(self):
-        for name in ('installer/READ ME.txt', 'docs/RELEASE-0.4.0.md', 'docs/SUPPORT.md'): self.assertIn('S mode', self.text(name), name)
-        for name in ('installer/READ ME.txt', 'docs/RELEASE-0.4.0.md'): self.assertIn('do not leave S mode only for this preview; that cannot be undone', self.text(name), name)
+        for name in ('installer/READ ME.txt', 'docs/RELEASE-0.5.0.md', 'docs/SUPPORT.md'): self.assertIn('S mode', self.text(name), name)
+        for name in ('installer/READ ME.txt', 'docs/RELEASE-0.5.0.md'): self.assertIn('do not leave S mode only for this preview; that cannot be undone', self.text(name), name)
 
     def test_what_webview2_can_send_is_named(self):
-        for name in ('README.md', 'SECURITY.md', 'docs/RELEASE-0.4.0.md'): self.assertRegex(self.text(name), r'WebView2[^|]*diagnostic\s+data', name)
+        for name in ('README.md', 'SECURITY.md', 'docs/RELEASE-0.5.0.md'): self.assertRegex(self.text(name), r'WebView2[^|]*diagnostic\s+data', name)
 
     def test_the_line_that_checks_the_download(self):
         """It works as it is copied, and names the files as package.ps1 and the installer do. installer/check.ps1 runs it."""
         version = re.search(r'<Version>([\d.]+)</Version>', self.text('Common.props'))[1]; name = f'DENBOX-AI-{version}-Windows-x64'
         self.assertIn('$name = "DENBOX-AI-$version-Windows-x64"', self.text('package.ps1')); self.assertIn('OutputBaseFilename=DENBOX-AI-{#Version}-Windows-x64-Setup\n', self.text('installer/DENBOX.iss'))
-        for paper in ('installer/READ ME.txt', 'docs/RELEASE-0.4.0.md'):
+        for paper in ('installer/READ ME.txt', 'docs/RELEASE-0.5.0.md'):
             self.assertEqual(re.findall(r'Get-FileHash "(.*?)"', self.text(paper)), [rf'$HOME\Downloads\{name}{end}' for end in ('-Setup.exe', '.zip')], paper)
             self.assertNotIn('certutil', self.text(paper)); self.assertIn('Terminal', self.text(paper))
 
@@ -190,6 +190,15 @@ class Leave(unittest.TestCase):
         self.assertEqual(leave.leave(self.root), 0)
         self.assertEqual(self.done, [('back', True), guard.NAME, files.NAME])
         self.assertTrue((self.root / 'data/history.db').exists())
+
+    def test_no_browser_can_start_what_is_gone(self):
+        """The entry goes also when the data stays, and only if it is ours."""
+        import registry, tabwin
+        real = tabwin.Browsers; ours, theirs = (r'Software\Google\Chrome\NativeMessagingHosts\local.denbox.tab', str((self.root / 'data/shared-tab/local.denbox.tab.json').resolve())), (r'Software\Microsoft\Edge\NativeMessagingHosts\local.denbox.tab', 'C:\\elsewhere\\local.denbox.tab.json')
+        with registry.made() as reg, unittest.mock.patch.object(tabwin, 'Browsers', lambda folder, _=None: real(folder, reg)):
+            for key, file in (ours, theirs): registry.told(reg, reg.HKEY_CURRENT_USER, key, file)
+            self.assertEqual(leave.leave(self.root), 0); self.assertEqual([registry.read(reg, reg.HKEY_CURRENT_USER, key) for key, _ in (ours, theirs)], [None, theirs[1]])
+        with unittest.mock.patch.object(tabwin, 'leave', unittest.mock.Mock(side_effect=PermissionError)): self.assertEqual(leave.leave(self.root), 1)   # said, and nothing else is held up
 
     def test_everything_goes_after_a_yes(self):
         other = self.home / 'Documents'; other.mkdir(); (other / 'mine.gguf').write_text('mine')

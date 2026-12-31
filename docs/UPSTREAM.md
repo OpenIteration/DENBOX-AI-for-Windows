@@ -16,11 +16,15 @@ The app's icon, `host/app.ico`, shows Denbo too, and the same holds for it. The 
 | `scene.js`, `scene/`, `scene_store.py` | The 3D workspace and its movements: its page, whose parts `bundle.py` packs together, and its place in the database. `service/scenewin.py` calls the store, and the host opens the windows for files |
 | `flow.js`, `flow.css` | The movement of the page itself |
 | `turn.js`, `netuse.js`, `flight.js`, `safe.js`, `rest.js`, `rest.css`, `compcontrol.js` | The parts of the chat agent in the page: questions in a message, the sign of the internet, flight mode, the Secure Folder, “Do the rest” |
+| `extension/` | The extension DENBOX Tab for Chrome and Edge, the same as for the Mac. `service/tabwin.py` copies it into the data folder when a browser is allowed |
 | `rescue.py` | Reads the projects out of a damaged history for `service/spare.py`. Its reader of single pages is for the Mac only |
 | `docs/ARTWORK-LICENSE.md`, `licences/texts/katex/` | The licences of Denbo's artwork and of the fonts for formulas, which are both in the page |
 | `shared/fixtures/`, `tests/made_by_0.16.0.json` | Test data that both apps must pass |
+| The other files of `tests/` | The Mac's own tests of the modules for buying, orders, the shared tab, scores and news, with their made-up shops and pages. `tests/test_mac.py` and `tests/test_mac_pages.py` run them on the copies in `service/`, and `tests/talks.py` has whole conversations with the same shops |
 
 Some modules of the Mac's service run here unchanged, too. They are in `service/`, because that is what the app is made of, and `tests/copies.json` and `tests/test_rest.py` have their SHA-256. `service/macparts.py` puts in what is different on Windows when it loads them.
+Two have another name here, because ours had it first: the Mac's `online.py` is `offline.py`, and its `orders.py`, which answers from the record of orders, is `ownorders.py`. `host/page.js` is the Mac's `browser/page.js`.
+`tab/Program.cs` is written new for Windows. It does what `tab/main.swift` of the Mac app does, by the protocol in the Mac's `docs/TAB_SHARING.md`. When that changes there, it has to change here.
 `service/skydive.py` stays at the one of 0.22.0: the newer one has steps that the host here cannot do yet.
 
 Not taken: Swift programs, Mac packaging, built files, models, and every part that needs macOS or MLX. The published package
@@ -49,7 +53,7 @@ Corrected here around the files of `upstream/`, until an import brings the same 
 
 ## Taking a newer commit
 
-1. Write the commit into `COMMIT` in `tools/import_mac.py`, add new files to `NEW`, and run `python tools/import_mac.py <folder of the Mac repository>`. It only reads that repository, and lists what changed. The files in `scene/` are taken as they are in that commit.
+1. Run `python tools/import_mac.py <folder of the Mac repository> <commit>`. It takes the files of `upstream/`, the copies in `service/` with their SHA-256 and `host/page.js`, writes the commit down, and lists what changed. It only reads that repository. New files go into `NEW` in it first.
 2. Read the changes: new imports, new files a program loads, new messages of the page (`contracts/bridge.json`), changes to stored data,
    new licences.
 3. The commit must be on GitHub. An import from a commit that no branch of the GitHub repository has, as far as the folder knows from its last fetch, records

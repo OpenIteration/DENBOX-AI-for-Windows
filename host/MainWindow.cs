@@ -54,7 +54,7 @@ sealed class MainWindow : Form {
 
   Service Connect() {
     var made = new Service(paths, contract, log);
-    made.Pages += pages => OnWindow(() => { if (made == service) foreach (var p in pages) if (Heard(p) && p.TryGetProperty("openFile", out var file)) OpenCopy(file.GetString()); else if (p.TryGetProperty("openLink", out var link)) OpenLink(link.GetString()); else if (!comp.FromService(p) && !rest.FromService(p)) ToPage(p.GetRawText(), p.TryGetProperty("rooms", out _)); });
+    made.Pages += pages => OnWindow(() => { if (made == service) foreach (var p in pages) if (Heard(p) && p.TryGetProperty("openFile", out var file)) OpenCopy(file.GetString()); else if (p.TryGetProperty("openLink", out var link)) OpenLink(link.GetString()); else if (p.TryGetProperty("tabFolder", out _)) OpenExtension(); else if (!comp.FromService(p) && !rest.FromService(p)) ToPage(p.GetRawText(), p.TryGetProperty("rooms", out _)); });
     made.Ended += why => OnWindow(() => { if (made == service) Ended(why); });
     return made;
   }
@@ -359,10 +359,19 @@ sealed class MainWindow : Form {
   }
 
   /// Shows the folder with the chats in File Explorer. The page asks for it, but never says which folder.
-  void OpenData() {
-    var folder = paths.Data + Path.DirectorySeparatorChar;   // with the sign at its end it can only be a folder
+  void OpenData() => ShowFolder(paths.Data);
+
+  void ShowFolder(string place) {
+    var folder = place + Path.DirectorySeparatorChar;   // with the sign at its end it can only be a folder
     try { Opened?.Invoke(folder); if (Opened == null) { var start = new ProcessStartInfo(folder) { UseShellExecute = true }; Process.Start(start)?.Dispose(); } }
-    catch (Exception x) when (x is Win32Exception or FileNotFoundException) { Notice("Windows did not open the folder. It is " + paths.Data); }
+    catch (Exception x) when (x is Win32Exception or FileNotFoundException) { Notice("Windows did not open the folder. It is " + place); }
+  }
+
+  /// Shows the folder with the extension for Chrome and Edge, which the person chooses there (docs/BROWSER-TAB.md). The service asks for it after a press, and never says which folder.
+  internal void OpenExtension() {
+    var folder = Path.Combine(paths.Data, "shared-tab", "extension");
+    if (!Directory.Exists(folder) || new[] { folder, Path.Combine(paths.Data, "shared-tab") }.Any(f => new DirectoryInfo(f).Attributes.HasFlag(FileAttributes.ReparsePoint))) { Notice("The folder with the extension is not there. Allow the browser again in Preferences, Privacy."); return; }
+    ShowFolder(folder);
   }
 
   /// Opens PerfLimiter as a click on its icon does, or the page to get it, after the person has pressed the button for that. PerfLimiter is a separate app.

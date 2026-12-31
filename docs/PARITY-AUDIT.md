@@ -22,7 +22,7 @@ Made from [parity.json](../parity/parity.json) by `parity/audit.py`, table of 20
 - Run 52929452994: check, windows-2025, commit f3b5736, with the shared files of 0.23.0: every test file, the fence, the real window without a model, the window for pages, and tasks in Notepad and the calculator without a model; passed.
 - Run 52929600122: commands, windows-2025, commit f3b5736: Qwen3 4B gave the real weather of a place and the newest finished version from a real page of python.org, after a yes each; and it worked in the real calculator (2 of 3 sums) and Notepad.
 
-Run 52929452994 (the main checks) used the shared files of the Mac app 0.23.0, which are the ones here now. A row that names an older run was not tried again by hand with them.
+Run 52929452994 (the main checks) used the shared files of the Mac app 0.23.0. The ones here now are those of 0.24.0, and no run has used them yet. A row that names an older run was not tried again by hand with them.
 
 A pass is a pass of the commit that its run names; a row that names an older run was not read again. All runs were on rented Windows Server 2025 machines without
 a graphics card. Never done: a PC that people use, Windows 11 or 10 itself, a screen reader, a real cloud account, the real Ollama, LM Studio or PerfLimiter, a
@@ -30,12 +30,12 @@ download of a model over a home or a metered connection, a signed build.
 
 ## Counts
 
-59 rows.
+63 rows.
 
 | Result for Windows | Rows |
 |---|---|
 | unbuilt | 16 |
-| untested | 4 |
+| untested | 8 |
 | partial | 39 |
 | implemented | 0 |
 | verified | 0 |
@@ -81,7 +81,7 @@ A run on Windows saw part of the feature. What is under "Open" was not seen ther
 - **F26 Computer use** (run 52873418855, 52873493355)
   Open: Not tried on Windows 11 or a PC that people use, in large windows, with a program that really hangs, or with locking and sleep during a task. Qwen3 1.7B passed the test once in twelve times, and the smallest model was not tried. Without voice, pictures of a window and a pause when the person uses the other program (docs/COMPCONTROL.md).
 - **F27 Browsing with approval** (run 52929452994, 52929600122)
-  Open: Not tried on Windows 11 or a PC that people use, behind the proxy of a company, or with the window in the hands of a person. Forms were tried with a stand-in for the window only (docs/CHAT_AGENT.md). Without a search service it cannot search the web in general.
+  Open: Not tried on Windows 11 or a PC that people use, behind the proxy of a company, or with the window in the hands of a person. Forms were tried with a stand-in for the window only (docs/CHAT_AGENT.md). The search without a key is X24.
 - **F30 Help before a model is there** (run 51555873133)
   Open: The text and the search of Help come from the shared page, with articles of Windows (host/adapter.js) for what goes wrong before and after the start and for what Windows is asked for. Their search passes tests/test_page.py on a Mac; searching and reading articles were never tried in the window.
 - **F32 Diagnostics, safe mode, report** (run 51555873133)
@@ -125,7 +125,7 @@ A run on Windows saw part of the feature. What is under "Open" was not seen ther
 - **X20 Secure Folder for details of forms and receipts (0.23)** (run 52929452994)
   Open: Windows does not ask who is there when it is opened, and that is said in the app. The Credential Manager and DPAPI were tried by tests/test_vault.py for other keys, not by hand for this one.
 
-## There, and unproven on Windows (4)
+## There, and unproven on Windows (8)
 
 The code is in the app. No run on Windows has used it.
 
@@ -133,6 +133,10 @@ The code is in the app. No run on Windows has used it.
 - **X11 Denbo, the living robot on the start page (0.17)**. The page of Windows carries the module, his model and his sounds (imported from 0.17.1); he was never drawn, heard or clicked in WebView2, and what he costs on a PC was not measured.
 - **X12 A chat from a damaged history stays on the computer until it is allowed (0.17)**. tests/test_chats.py, tests/test_servers.py and tests/test_spare_torn.py pass on a Mac. The button was never pressed in a window. A damaged history is read with the spare copy, not with the page by page reader of the Mac (rescue.py uses calls that Windows does not have), and damage to an index alone is not looked for.
 - **X13 The licences of everything in the app, from the app (0.17)**. The button only says where the folder with the licences is; it does not open it.
+- **X21 Buying from an ordinary message: offers compared by their whole price (0.24)**. The Mac's tests of the same modules passed on a Mac with the copies that are here (tests/test_mac.py, tests/test_mac_pages.py). No real shop and no real model.
+- **X22 One shared tab of the own browser, Chrome or Edge (0.24)**. The pipe, the program and the entry in the registry have tests that run only there (tests/test_tabwin.py, tests/host/Tab.cs). The extension was not tried in a real Chrome or Edge, and nobody has set it up by hand.
+- **X23 An order prepared, shown once, and paid by the person on the page of the shop (0.24)**. No payment service is joined, so DENBOX AI cannot pay. No real order was made.
+- **X24 Search without a key, the rules of sites, scores and news (0.24)**. DuckDuckGo was not asked from there, and it has not agreed to be asked by a program. A search service of the person's own cannot be set up.
 
 ## Not built for Windows (16)
 

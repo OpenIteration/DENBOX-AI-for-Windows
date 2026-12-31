@@ -36,7 +36,7 @@ with Qwen3 4B, which needs a PC with about 12 GB of memory. A model that passes 
 Locking the PC, sleep, closing the window, a new page and the end of the service all end the task. The record of the steps stays in the panel and names controls, never what was typed; nothing of the window is saved, and nothing of it gets into a chat.
 
 **Never available:** a mouse or keyboard that is imitated, a shell or script, starting programs, DENBOX AI itself, programs that run as administrator, the secure screen of Windows, browsers, terminals, tools for code, File Explorer and the Start menu,
-settings and system tools, remote control, passwords, finance, other AI apps, and fields for passwords. A program is known by its file name and by what the file says about itself, so an unknown one of these kinds can still be in the list.
+settings and system tools, remote control, passwords, finance, other AI apps, and fields for passwords, codes and cards. Where a window asks for a card, none of its fields is read or filled in. A button that shows other words than its name says is written with both, and is always asked about by itself (new in 0.5.0, not run on Windows yet). A program is known by its file name and by what the file says about itself, so an unknown one of these kinds can still be in the list.
 
 ## What comes from MiniSkydive
 

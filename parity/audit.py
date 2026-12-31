@@ -21,7 +21,7 @@ def render(data):
            '## What this rests on', '']
     out += [f'- Run {n}: {what}.' for n, what in data['windows_runs'].items()]
     out += ['',
-            'Run 52929452994 (the main checks) used the shared files of the Mac app 0.23.0, which are the ones here now. A row that names an older run was not tried again by hand with them.', '',
+            'Run 52929452994 (the main checks) used the shared files of the Mac app 0.23.0. The ones here now are those of 0.24.0, and no run has used them yet. A row that names an older run was not tried again by hand with them.', '',
             'A pass is a pass of the commit that its run names; a row that names an older run was not read again. All runs were on rented Windows Server 2025 machines without',
             'a graphics card. Never done: a PC that people use, Windows 11 or 10 itself, a screen reader, a real cloud account, the real Ollama, LM Studio or PerfLimiter, a',
             'download of a model over a home or a metered connection, a signed build.', '',

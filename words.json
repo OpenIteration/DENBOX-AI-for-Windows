@@ -139,6 +139,8 @@
   {"from": "⌘0", "to": "Ctrl+0"},
   {"from": "An Apple silicon Mac (M1 or later) with macOS 14 or later", "to": "A PC with an x64 processor and Windows 11"},
   {"from": "Only an M4 Max with 48 GB on macOS 27 has been tested.", "to": "Tested only on rented Windows machines."},
+  {"from": "Your files, chats and windows are never used as search words without asking.", "to": "Your files, chats and windows are used as search words only after you have said yes. The search words go to DuckDuckGo, whose page DENBOX opens in that browser, and to Wikipedia. They see your internet address. DuckDuckGo has not agreed to this use and may stop it."},
+  {"from": "Chrome or Edge was not found here. Safari and Firefox cannot do this yet.", "to": "Chrome or Edge was not found here. Other browsers cannot do this yet."},
   {"from": "your Mac", "times": 4, "to": "your PC"},
   {"from": "on this Mac", "times": 95, "to": "on this PC"},
   {"from": "this Mac", "times": 45, "to": "this PC"},

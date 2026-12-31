@@ -557,8 +557,14 @@ class Leave:
     - files are written only into the folder of the task, and only new ones or those the task made itself. One that the owner did not ask for needs a yes,
       and so does one that can do more than show something when it is opened (all but KINDS);
     - programs of the model run only if they stood on the card.
+    For an answer in a chat (turn.py) three things are asked about less often, and nothing else is looser than above:
+    - a search that DENBOX's own code put together (`search`, ours) is compared with the words that this code vouches for: those of its fixed lists and those that the person typed. Any other word in it is asked about;
+    - pages that the code, not the model, takes unchanged from the results of a search or from its own list (`takes`) are asked about in one question that shows every address (`together`). What the owner said no to, what may do more than
+      show a page, a link of a page and what the model picks are asked about one by one as before, and a site that sends on is held to the same rules;
+    - a yes to a search holds for the same words at the same place as long as this message is worked on (`once`).
     `ask(**shown)` puts a question to the owner and returns (yes, always, note). Nothing else is a yes: no text from a page, a file or the model."""
-    no = no_names = no_pairs = no_places = no_typed = no_files = noted = frozenset()
+    no = no_names = no_pairs = no_places = no_typed = no_files = noted = granted = frozenset()
+    once = False   # whether a yes to a search holds for the same words again. Not for a task that works by itself
 
     def __init__(self, gate, ask, said, folder=None, secrets=lambda text: []):
         self.gate, self.ask, self.folder, self.secrets = gate, ask, folder and P(folder), secrets
@@ -568,6 +574,7 @@ class Leave:
         self.shown, self.alone, self.bits, self.pairs = False, 0, set(), set()   # bits, pairs: the names of the files in parts (`lists`). shown: a result of the last search was opened. alone: how many were, without a question, since the task holds private text
         self.no, self.no_names, self.no_pairs, self.no_places, self.no_files = set(), set(), set(), set(), set()   # what was declined (`refuses`)
         self.no_typed, self.noted = set(), set()   # addresses that the owner forbade in their own words (`bars`). noted: those of `no` that only stood in a note beside a no
+        self.taken, self.granted, self.agreed = set(), set(), {}   # taken: addresses that code took as they were found. granted: those of them that the owner said yes to in one question, until they are read. agreed: {(words, place): a search as the owner saw it and said yes to}
         self.says(said)
 
     def refuses(self, title, sent='', note='', yes=False):
@@ -577,7 +584,7 @@ class Leave:
         self.noted = self.noted - hard | (bare(note) | named) - hard - self.no
         self.no_files |= {fold(n) for n in re.findall(r'[\w%s-]+\.[A-Za-z][A-Za-z0-9]{1,4}\b' % MARKS, str(note))}
         if title.startswith('Search'): note += ' ' + sent
-        if title.startswith('Open'): self.no_places.add(place(sent))
+        if title.startswith('Open'): self.no_places |= {place(a) for a in sent.split('\n')}   # one question can hold several
         if title.startswith('Write'): self.no_files.add(fold(sent.split('\n')[0]))
         self.no |= bare(note) | named; self.no_pairs |= pairs(note)
 
@@ -663,13 +670,18 @@ class Leave:
             self.addresses[address] = how
         if label: self.labels.setdefault(address, label)
 
-    def doubt(self, address):
-        """Why opening an address that is known has to be asked about, or ''."""
+    def risk(self, address):
+        """Why an address that is known is asked about by itself, whatever the task holds, or ''."""
         if self.turned_down(address): return 'You said no to this address, or to one like it, before.'
         how = self.addresses.get(address)
         label = self.labels.get(address, '') if how == 'page' else ''
         why = acting(address, label) or ('Its name on the page is “%s”.' % LABELS['tidy'](label, 60) if label and LABELS['on_link'](label) else '')
-        if why and (how != 'result' or urllib.parse.urlsplit(address).query): return 'This address may do more than show a page. ' + why   # also one that the owner wrote: “do not open …” names it too
+        return 'This address may do more than show a page. ' + why if why and (how != 'result' or urllib.parse.urlsplit(address).query) else ''   # also one that the owner wrote: “do not open …” names it too
+
+    def doubt(self, address):
+        """Why opening an address that is known has to be asked about, or ''."""
+        if why := self.risk(address): return why
+        how = self.addresses.get(address)
         if not (secret := self.secret()) or how == 'owner': return ''
         if how == 'page': return 'This task holds text from %s, and this address comes from a web page.' % secret
         if address != next((a for a in self.results if a not in self.opened), ''): return 'This task holds text from %s, and this address was picked from the results of a search, not in their order.' % secret
@@ -692,7 +704,7 @@ class Leave:
             raise nothing('Stopped.')
         return ok is True, str(note or '')
 
-    def _do(self, op, title, where, send, seen, why='', sent='', note='', before=''):
+    def _do(self, op, title, where, send, seen, why='', sent='', note='', before='', risk=''):
         """One step: the question if there has to be one, the permission, the record, the step. before: what tells one try from another."""
         this = (op, frozenset(words(sent)) if op == 'search' else sent, where)   # a search in another order is the same one
         while True:
@@ -704,11 +716,12 @@ class Leave:
                     if ok:
                         self.agrees(self.frees(title, sent))
                         if reason: self.refuses('', note=reason, yes=True)   # “yes, but never …”
+                        if op == 'search' and self.once: self.agreed[this[1], where] = sent   # also if the connection is lost now
                     else:
                         self.refused.add(this); self.refuses(title, sent, reason)
                         self.gate.declined(title, where)
                         raise refusal(NO)
-                self.gate.permit(op, title, where, risk='asked' if why else 'covered', what=sent)
+                self.gate.permit(op, title, where, risk=risk or ('asked' if why else 'covered'), what=sent)
                 failed = []
 
                 def guarded():
@@ -734,8 +747,21 @@ class Leave:
                     continue   # paused: what was allowed before counts no more, so the step is made anew when the owner goes on
                 raise
 
-    def search(self, web, text):
-        """A search with words the model proposed."""
+    def foreign_words(self, text, ours=None):
+        """The words of a search that neither the owner typed nor the code vouches for."""
+        return [w for w in self.plain(text)[1] if w not in (ours or ())]
+
+    def shows(self, web, text, ours=None):
+        """Why this search would be asked about because of private text, for a card that shows its words anyway, or ''. A yes on that card is told with `saw`."""
+        text = unicodedata.normalize('NFC', ' '.join(str(text).split())); secret = self.secret(); more = self.foreign_words(text, ours) if secret else []
+        return 'This chat holds text from %s. These words did not come from you: %s.' % (secret, ', '.join(more)) if more else ''
+
+    def saw(self, where, text):
+        """The owner saw exactly these words, and that they go there, and said yes."""
+        text = unicodedata.normalize('NFC', ' '.join(str(text).split())); self.agreed[frozenset(words(text)), where] = text
+
+    def search(self, web, text, ours=None):
+        """A search with words the model proposed. ours: only for one that code put together, the plain words that this code vouches for."""
         text, self.sent = unicodedata.normalize('NFC', ' '.join(str(text).split())), ''
         if 'search' not in self.covered: raise Refused('Searching the web was not allowed for this task.')
         if not 2 <= len(text) <= 180 or TURNS.search(text): raise Refused('A search has 2 to 180 characters.')
@@ -748,8 +774,10 @@ class Leave:
         named = self.like(text)
         if named and not self.private: why = 'These words come from the names of your files: %s.' % ', '.join(dict.fromkeys(named))
         elif secret := self.secret():
-            mine, more = self.plain(text)
-            if more: why = 'This task holds text from %s. These words did not come from you: %s.' % (secret, ', '.join(more))
+            mine, more = self.plain(text)[0], self.foreign_words(text, ours)
+            if more and self.once and (yes := self.agreed.get((frozenset(words(text)), web.where))): self.sent = text = yes   # as the owner saw it: a word more or less, or twice, is another search
+            elif more: why = 'This task holds text from %s. These words did not come from you: %s.' % (secret, ', '.join(more))
+            elif ours is not None: pass   # each word of it is accounted for, and code put them in their order
             elif len(mine) < 2: raise Refused('A search has 2 to 180 characters.')
             elif long_number(mine): raise Refused(looks)   # the owner's words, put in the owner's order, are what goes out
             else: self.sent = text = mine
@@ -760,8 +788,31 @@ class Leave:
             return web.search(text)
         found = self._do('search', 'Search the web', web.where, send, lambda v: ('verified', '%d results' % len(v)), why, text, 'The words go to %s.' % web.where)
         self.results, self.foreign, self.shown = [r['url'] for r in found], self.foreign or bool(found), False
-        for r in found: self.knows(r['url'], 'result')
+        for r in found: self.knows(r['url'], 'result'); self.taken.add(r['url'])
         return found
+
+    def takes(self, addresses):
+        """Addresses from a fixed list of DENBOX, or of pages that it opened before: code takes them as they are."""
+        for a in addresses: self.knows(a, 'result'); self.taken.add(a)
+
+    def together(self, web, addresses):
+        """One question for several pages that code, never the model, takes unchanged from the results. It shows each address in full. Afterwards read() and read_all() open those with a yes. Nothing is asked if none of them
+        would be asked about, or if only one is left: that one is judged by itself. A no counts for each of them."""
+        if 'read' not in self.covered or not self.secret(): return
+        some = [a for a in dict.fromkeys(addresses) if a in self.taken and self.addresses.get(a) == 'result' and a not in self.granted and ('read', a, web.host(a)) not in self.refused and not self.risk(a)]
+        if len(some) < 2 or not any(self.doubt(a) for a in some): return
+        title, where, sent = 'Open these %d pages' % len(some), ', '.join(dict.fromkeys(web.host(a) for a in some)), '\n'.join(some)
+        while True:
+            try: self.gate.check(); break
+            except Refused:
+                if self.gate.stop.is_set(): raise   # else it was paused, and the question comes when the owner goes on
+        ok, note = self._ask(kind='step', title=title + '?', where=where, sent=sent, why='This chat holds text from %s.' % self.secret(), note='DENBOX takes these addresses as they were found; the AI model picked none of them. The sites are %s. Each sees its own address and that you visit it.' % where, yes='Open them')
+        if ok:
+            self.granted |= set(some)
+            if note: self.refuses('', note=note, yes=True)
+        else: self.refused |= {('read', a, web.host(a)) for a in some}; self.refuses(title, sent, note); self.gate.declined(title, where)
+
+    def let(self, address): return address in self.granted and not self.risk(address)
 
     def onward(self, address, to, yes=False):
         """A site sends on from one address to another. What the owner said no to is not reached in this way; a yes to an address also holds for the same one with a stroke at its end, and, if they
@@ -772,13 +823,13 @@ class Leave:
         """A page, by an address that did not come from the model. again: a page that shows something and had trouble for the moment may be asked for a third time."""
         if 'read' not in self.covered: raise Refused('Reading web pages was not allowed for this task.')
         if address not in self.addresses: raise Refused('That address was neither written by the owner nor found by a search or on a page, so it was not opened.')
-        why = self.doubt(address)
-        if not why and address in self.results and address not in self.opened and self.secret() and not again: self.alone += 1   # also if it cannot be read: the site has seen it
-        try: page = self._do('read', 'Open this link' if why else 'Read a web page', web.host(address), lambda: web.read(address, self.gate.stop.is_set, lambda to: self.onward(address, to, bool(why))), lambda v: ('verified', 'The page was read.'), why, address, 'The site sees this address and that you visit it.', before='%s %d' % (address, again) if again and not why else '')
+        let = self.let(address); why = '' if let else self.doubt(address)
+        if not why and not let and address in self.results and address not in self.opened and self.secret() and not again: self.alone += 1   # also if it cannot be read: the site has seen it
+        try: page = self._do('read', 'Open this link' if why else 'Read a web page', web.host(address), lambda: web.read(address, self.gate.stop.is_set, lambda to: self.onward(address, to, bool(why))), lambda v: ('verified', 'The page was read.'), why, address, 'The site sees this address and that you visit it.', before='%s %d' % (address, again) if again and not why else '', risk='asked' if let else '')
         except Exception as e:
             if again > 1 or not getattr(e, 'busy', False): self.opened.add(address)   # its turn in the order of the results is over
             raise
-        self.opened.add(address)
+        self.opened.add(address); self.granted -= {address}
         self.learnt(web, address, page)
         return page
 
@@ -787,12 +838,12 @@ class Leave:
         page['links'] = [(t, a) for t, a in page['links'] if web.same_site(web.host(a), page['host'])]   # a page cannot send the task to another site; only a search or the owner can
         for t, a in page['links']: self.knows(a, 'page', t)
 
-    def read_all(self, web, addresses):
+    def read_all(self, web, addresses, seen=None):
         """Several pages at the same time: {address: page or the error}. Every address is judged as in read(). Those that need no question are one step of the record, with each address
-        in it; a question is still asked for one address at a time."""
+        in it; a question is still asked for one address at a time. seen(page): called for each page as soon as it is there, only to show it."""
         out, free = {}, []
         for a in dict.fromkeys(addresses):
-            if 'read' in self.covered and a in self.addresses and not self.doubt(a) and not self.secret() and ('read', a, web.host(a)) not in self.refused: free.append(a)
+            if 'read' in self.covered and a in self.addresses and (self.let(a) or not self.doubt(a) and not self.secret()) and ('read', a, web.host(a)) not in self.refused: free.append(a)
             else:
                 try: out[a] = self.read(web, a)
                 except Exception as e:
@@ -806,6 +857,7 @@ class Leave:
             def one(a):
                 try: got[a] = web.read(a, self.gate.stop.is_set, lambda to: self.onward(a, to))
                 except Exception as e: got[a] = e
+                if seen and not self.gate.stop.is_set(): seen(got[a])
             crew = [threading.Thread(target=one, args=(a,), daemon=True) for a in free]
             for t in crew: t.start()
             for t in crew:
@@ -814,10 +866,10 @@ class Leave:
                     t.join(.05)
             return got
         fine = lambda v: sum(not isinstance(p, Exception) for p in v.values())
-        got = self._do('read', 'Read %d web pages' % len(free), ', '.join(dict.fromkeys(web.host(a) for a in free)), send, lambda v: ('verified' if fine(v) else 'failed', '%d of %d pages were read.' % (fine(v), len(v))), sent='\n'.join(free))
+        got = self._do('read', 'Read %d web pages' % len(free), ', '.join(dict.fromkeys(web.host(a) for a in free)), send, lambda v: ('verified' if fine(v) else 'failed', '%d of %d pages were read.' % (fine(v), len(v))), sent='\n'.join(free), risk='asked' if any(self.let(a) for a in free) else '')
         for a, page in got.items():
             self.opened.add(a)
-            if not isinstance(page, Exception): self.learnt(web, a, page)
+            if not isinstance(page, Exception): self.granted -= {a}; self.learnt(web, a, page)
         return {**out, **got}
 
     def _quiet(self, web, a):

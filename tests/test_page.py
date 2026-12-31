@@ -132,7 +132,7 @@ class Page(unittest.TestCase):
             self.assertEqual(text.count("post('agent',{op,id,args})"), file.name == 'agent.js'); self.assertEqual(text.count("post('agent'"), file.name == 'agent.js')
             if file.name != 'turn.js': continue
             for m in re.finditer(r"\b(?:askAgent|agentTry)\('(\w+)'(?:,\{([^}]*)\})?\)", text): ops.add(m[1]); self.assertLessEqual({'ref' if f.split(':')[0] == 'id' else f.split(':')[0] for f in (m[2] or '').split(',') if f}, known, m[0])
-        self.assertEqual(ops, {'decide', 'turnshow', 'turnopen', 'turnweb', 'watchstop'})
+        self.assertEqual(ops, {'decide', 'turnshow', 'turnopen', 'turnweb', 'watchstop', 'tabset', 'tabvisit'})
         adapter = (ROOT / 'host/adapter.js').read_text('utf-8'); taken = re.search(r"for \(const k of \[([^\]]*)\]\) if \(args", adapter)[1]
         self.assertEqual({k.strip(" '") for k in taken.split(',')} | {'op', 'id', 'ref'}, known); self.assertIn("m.ref = args.id", adapter)
 
@@ -214,6 +214,7 @@ class Page(unittest.TestCase):
                      'DENBOX does not start and says that files are missing': 'windows-start',
                      'the model download does not work on my company network': 'windows-download',
                      'it says that WebView2 is missing': 'windows-part',
+                     'how do I share a tab of my browser with my orders and member price?': 'windows-tab',
                      'does it want access to my microphone?': 'permissions'}
             script = pathlib.Path(folder) / 'ask.js'
             script.write_text('\n'.join(['const HELP=' + articles, part[part.index('const HELP_SKIP'):part.index('\nfunction helpOpen')],

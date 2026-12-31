@@ -1,6 +1,6 @@
 """The proposal for a companion's pipe (docs/proposals/companion-pipe.md), with a stand-in on both ends. No companion has such a pipe today, so a pass here is no
 connection to PerfLimiter. The lines are tested everywhere, the pipe only on Windows."""
-import json, pathlib, sys, time, unittest
+import json, pathlib, re, sys, time, unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / 'service'), str(ROOT / 'tests')]
@@ -68,8 +68,13 @@ class Lines(unittest.TestCase):
         """DENBOX AI works alone: nothing in the app opens this pipe or needs these files."""
         files = [f for folder in ('service', 'host', 'contracts') for f in (ROOT / folder).rglob('*') if f.suffix in ('.py', '.cs', '.js', '.json') and not {'bin', 'obj'} & set(f.parts)]
         self.assertGreater(len(files), 15)
-        for f in [*files, ROOT / 'build.ps1']:
-            for word in ('DENBOX.Companion', 'import companion', 'NamedPipeClient', 'companion.py'): self.assertNotIn(word, f.read_text('utf-8'), f.name)
+        for f in [*files, ROOT / 'build.ps1', *(ROOT / 'tab').glob('*.cs')]:
+            text = f.read_text('utf-8')
+            for word in ('DENBOX.Companion', 'import companion', 'companion.py'): self.assertNotIn(word, text, f.name)
+            if f.name == 'tabwin.py':   # the pipe for the shared tab, which has another name and opens no other
+                self.assertNotIn('WaitNamedPipe', text); self.assertNotIn('CreateFile', text); self.assertEqual(re.findall(r'\\pipe\\([\w.]*)', text), ['DENBOX.Tab.'])
+            elif f.parent.name == 'tab': self.assertEqual(re.findall(r'"(DENBOX\.[\w.]*)"', text), ['DENBOX.Tab.']); self.assertEqual(text.count('new NamedPipeClientStream('), 1)
+            else: self.assertNotIn('NamedPipe', text, f.name)
 
 
 class Release(unittest.TestCase):

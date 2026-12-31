@@ -69,7 +69,7 @@ class Web:
             try: found = s['ask'](text)
             except Exception as e:
                 failed += 1
-                self.last.append((name, str(e)[:160] if type(e).__name__ == 'Trouble' else 'It did not answer.'))
+                self.last.append((name, str(e)[:160] if type(e).__name__ in ('Trouble', 'Refused') else 'It did not answer.'))
                 continue
             self.last.append((name, len(found)))
             for title, about, address in found:

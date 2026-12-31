@@ -47,6 +47,14 @@ def flat(text):
     return re.sub(r'\s*[\r\n\v\f\x85\u2028\u2029]\s*', ' ⏎ ', text)
 
 
+# What labels.py does not call private: a code asked for by its digits, and the parts of a card beside its number.
+CODE = re.compile(r'(?i)\b(?:\d+|four|five|six|seven|eight)[ -]?digits?\b|\b(?:enter|type|the) (?:\w+ )?digits\b')
+CARD = re.compile(r'(?i)(?<![/.-])(?<!dd )\bmm ?[/. -] ?(?:yy|jj|aa)|\bexpir|\bvalid (?:thru|until)\b|\bablauf|gültig bis|\bcaducidad|\bvencimiento|\bvalidade|\bscadenza|\bname on (?:the |your )?card|\bcard ?holder|karteninhaber|titular de la tarjeta|titulaire de la carte'
+                  r'|\bcard ?(?:number|no\b)|\bcvc|\bcvv|\bsecurity code|kartennummer|kreditkarte')
+JOIN = re.compile(r'(?i)\bbecome an? |\bget (?:plus|pro|premium|prime)\b|\btry (?:it )?(?:for )?free\b|\bmitglied werden')   # signing up, in words that labels.py does not know
+TWO = ' (named: '   # how the host writes a button that shows other words than its name says (DesktopTarget.Label)
+
+
 def held(line):
     """(the text that stands in a field, whether there is more of it than is shown)"""
     m = re.search(r'" = "([^"]*)"(.*)$', line)
@@ -55,10 +63,12 @@ def held(line):
 
 def safe(text):
     """The text of a window without what is private. The host leaves out what Windows calls a password; this looks at the names and at numbers of cards and accounts, too."""
-    out = []
-    for line in text.split('\n'):
-        m = skydive.LINE.match(line)
-        if m and m[2] == 'text field' and 'private: only the owner' not in m[4] and (labels.private(m[3]) or labels.looks_private(held(line)[0])):
+    out, card = [], False
+    lines = [(line, skydive.LINE.match(line)) for line in text.split('\n')]
+    for i, (line, m) in enumerate(lines):
+        if i == 0 or line.startswith('## Window: '):   # where a card is asked for, every field of that window is only for the owner
+            card = any(n and n[2] == 'text field' and CARD.search(n[3]) for _, n in itertools.takewhile(lambda x: not x[0].startswith('## Window: '), lines[i + 1:]))
+        if m and m[2] == 'text field' and 'private: only the owner' not in m[4] and (card or labels.private(m[3]) or CODE.search(m[3]) or CARD.search(m[3]) or labels.looks_private(held(line)[0])):
             line = '[%s text field "%s", private: only the owner fills it]' % (m[1], m[3])
         out.append(line)
     return '\n'.join(out)
@@ -335,8 +345,8 @@ class Control:
         return got if got in (None, 'pause') else got[2]
 
     def fine(self, task, c, text):
-        """Whether a yes to a plan can cover this step. Not what can send, delete, buy or save, not links, no field that is not empty, and no name that is hidden, odd, missing or there twice."""
-        if not c['label'] or c['private'] or labels.hides(c['label']) or task.seen.many[c['kind'], c['label']] > 1: return False
+        """Whether a yes to a plan can cover this step. Not what can send, delete, buy, sign up or save, not links, no field that is not empty, and no name that is hidden, odd, missing, there twice or other than what the button shows."""
+        if not c['label'] or c['private'] or TWO in c['label'] or JOIN.search(c['label']) or labels.hides(c['label']) or task.seen.many[c['kind'], c['label']] > 1: return False
         if c['kind'] == 'text field': return not c['old'] and not labels.looks_private(text or '')
         return c['kind'] != 'link' and labels.weigh(c['label'], c['kind'] == 'tick box', app=True) != 'grave'
 

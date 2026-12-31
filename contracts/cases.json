@@ -1,6 +1,16 @@
 {
  "about": "Shared by the C# and the Python tests. page: what the page sends. request: host to service, with the last number seen. answer: service to host. trips: one page message on its whole way, sent in this order to a new, empty store. %PAD% stands for pad times the letter a.",
  "page": [
+  {"name": "how the shared tab stands", "text": "{\"action\":\"agent\",\"op\":\"tabset\",\"id\":1}", "expect": "ok"},
+  {"name": "a browser is allowed", "text": "{\"action\":\"agent\",\"op\":\"tabset\",\"id\":1,\"do\":\"allow\",\"browser\":\"edge\"}", "expect": "ok"},
+  {"name": "a browser without a name", "text": "{\"action\":\"agent\",\"op\":\"tabset\",\"id\":1,\"do\":\"allow\",\"browser\":1}", "expect": "field"},
+  {"name": "the page names a folder of the extension", "text": "{\"action\":\"agent\",\"op\":\"tabset\",\"id\":1,\"do\":\"show\",\"path\":\"C:\\\\x\"}", "expect": "field"},
+  {"name": "the page of the shop in the question", "text": "{\"action\":\"agent\",\"op\":\"tabvisit\",\"id\":1}", "expect": "ok"},
+  {"name": "the page names a page to open", "text": "{\"action\":\"agent\",\"op\":\"tabvisit\",\"id\":1,\"address\":\"https://shop.example/\"}", "expect": "field"},
+  {"name": "the page asks for the folder itself", "text": "{\"action\":\"tabFolder\"}", "expect": "unknown_action"},
+  {"name": "the page opens a link itself", "text": "{\"action\":\"openLink\",\"address\":\"https://shop.example/\"}", "expect": "unknown_action"},
+  {"name": "a yes to an order", "text": "{\"action\":\"agent\",\"op\":\"decide\",\"id\":1,\"ask\":3,\"ok\":true,\"note\":\"abababababababababababababababababababababababababababababababab\"}", "expect": "ok"},
+  {"name": "a yes to an order with its rows", "text": "{\"action\":\"agent\",\"op\":\"decide\",\"id\":1,\"ask\":3,\"ok\":true,\"rows\":[[\"Total\",\"$0\"]]}", "expect": "field"},
   {"name": "the panel for a task in a window", "text": "{\"action\":\"compControl\",\"op\":\"open\"}", "expect": "ok"},
   {"name": "a task in a window", "text": "{\"action\":\"compControl\",\"op\":\"start\",\"task\":\"Press Seven\",\"target\":\"w1\",\"model\":\"\"}", "expect": "ok"},
   {"name": "the page names the program of a task", "text": "{\"action\":\"compControl\",\"op\":\"start\",\"task\":\"x\",\"target\":\"w1\",\"app\":\"Calculator\"}", "expect": "field"},

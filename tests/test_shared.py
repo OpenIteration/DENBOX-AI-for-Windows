@@ -143,7 +143,7 @@ class Shared(unittest.TestCase):
 class Imports(unittest.TestCase):
     """Nothing that ships needs a module of the Mac, or one that only Unix has. The one part from elsewhere is pypdf, and only the reader in its container may load it.
     What the shared files load of the Mac stands in MAC: in one function each, which does without it or which nothing here calls."""
-    MAC = {'linked_export.py': {'_pdf': {'Foundation', 'Quartz', 'WebKit'}}, 'agent.py': {'ondisk': {'fcntl'}}, 'browse.py': {'_ago': {'Quartz'}, '_front': {'AppKit'}}, 'folder.py': {'person': {'objc'}, '_aes': {'cryptography.hazmat.primitives.ciphers.aead'}},
+    MAC = {'linked_export.py': {'_pdf': {'Foundation', 'Quartz', 'WebKit'}}, 'agent.py': {'ondisk': {'fcntl'}}, 'checkout.py': {'alone': {'fcntl'}}, 'browse.py': {'_ago': {'Quartz'}, '_front': {'AppKit'}}, 'folder.py': {'person': {'objc'}, '_aes': {'cryptography.hazmat.primitives.ciphers.aead'}},
            'weather.py': {'region': {'Foundation'}}}
     def test_every_import_is_in_python_itself(self):
         own = {p.stem for p in (ROOT / 'service').glob('*.py')}

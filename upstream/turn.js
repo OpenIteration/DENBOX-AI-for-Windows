@@ -5,6 +5,11 @@ const TURN_PHASE={planning:'Thinking',observing:'Looking',waiting:'Asking you',a
 const turnHost=u=>{try{return new URL(u).host.replace(/^www\./,'')}catch{return ''}}
 AWAY.push('Chat')
 // ---- while it works
+function turnPlan(box,plan){
+ let list=box.querySelector(':scope>.turnplan');if(!plan.length)return void list?.remove()
+ if(!list){list=document.createElement('ol');list.className='turnplan';list.setAttribute('aria-label','What I will do');box.prepend(list)}
+ let key=JSON.stringify(plan);if(list.dataset.key===key)return;list.dataset.key=key;list.replaceChildren();for(let p of plan)el(list,'li',p)
+}
 function turnFound(box,found){
  let list=box.querySelector(':scope>.turnfound');if(!found.length)return void list?.remove()
  if(!list){list=document.createElement('ul');list.className='turnfound';list.setAttribute('aria-label','Found so far');box.prepend(list)}
@@ -18,6 +23,8 @@ function turnAsk(end,w){
  if(w.kind==='chatline'){let h=el(a,'b');icon(h,'wifi-off');h.append(' '+w.title);if(w.note)el(a,'small',w.note);let r=el(a,'div','','row');btn(r,'message-square','Answer without the internet',()=>reply(true,false,'offline'));return}
  el(a,'b',w.title)
  if(w.kind==='chatweb'){let t=el(a,'div',w.sent,'turnsent');t.setAttribute('aria-label','What is sent');if(w.note)el(a,'small',w.note);let r=el(a,'div','','row');btn(r,'check',w.yes,()=>reply(true,false)).className='primary';btn(r,'x',w.no,()=>reply(false,false));if(w.always){let b=btn(a,'repeat',w.always,()=>reply(true,true));b.className='always'}return}
+ if(w.kind==='chattab')return turnTab(a,w,reply)
+ if(w.kind==='chatorder')return turnOrder(a,w,reply)
  if(w.kind==='chatform')return turnForm(a,w,reply)
  if(w.kind==='chatsend')return turnSend(a,w,reply)
  if(w.kind==='chatyours'){el(a,'small',w.note);let r=el(a,'div','','row');btn(r,'check',w.yes,()=>reply(true,false)).className='primary';btn(r,'x',w.no,()=>reply(false,false));return}
@@ -53,12 +60,22 @@ function turnSend(a,w,reply){
  if(w.empty.length)el(a,'small','Still empty, though the page needs it: '+w.empty.join(', '),'turnopen')
  el(a,'small',w.note);let r=el(a,'div','','row');btn(r,'send','Press “'+w.yes+'”',()=>reply(true,false)).className='primary';btn(r,'pencil-line','Change something',()=>reply(true,false,'change'));btn(r,'x','Do not send',()=>reply(false,false))
 }
-workAround('agentApproval',was=>(box,w)=>/^chat(web|line|ask|form|send|yours)$/.test(w.kind)?turnAsk(box,w):was(box,w))
-workAround('agentData',was=>v=>{if(!v.watch)return was(v);let w=v.watch,r=rows.find(r=>r[0]===w.turn);if(r)try{r[8]=JSON.stringify({...JSON.parse(r[8]||'{}'),watch:w})}catch{}let box=document.querySelector('#t'+w.turn+' .turnwatch');if(box)turnWatch(box,w,w.turn);if(v.news)announceText(v.news)})
+// ---- something to buy (buying.py): sharing one tab, and the one look at an order before it is paid
+function turnTab(a,w,reply){
+ if(w.note)el(a,'p',w.note,'turnnote');if(w.steps?.length){let l=el(a,'ol','','turnsteps');for(let s of w.steps)el(l,'li',s)}
+ if(w.small)el(a,'small',w.small);let r=el(a,'div','','row');if(w.setup)btn(r,'settings-2','Set up',()=>settings('Privacy')).className='primary';if(w.address)btn(r,'external-link','Open the shop’s page',()=>agentTry('tabvisit',{}),'Open in your browser: '+w.address);for(let c of w.choices||[])btn(r,'x',c,()=>reply(true,false,c))
+}
+function turnOrder(a,w,reply){
+ a.classList.add('turnform','turnorder');let d=el(a,'dl','','turnreview');for(let [k,v] of w.rows){el(d,'dt',k);el(d,'dd',v,k==='Total'?'total':'')}
+ for(let x of w.flags||[]){let p=el(a,'p','','turnopen');icon(p,'triangle-alert');p.append(' '+x)}
+ if(w.note)el(a,'small',w.note);let r=el(a,'div','','row');btn(r,w.hand?'external-link':'lock',w.yes,()=>reply(true,false,w.digest)).className='primary';btn(r,'x',w.no||'Not now',()=>reply(false,false))
+}
+workAround('agentApproval',was=>(box,w)=>/^chat(web|line|ask|form|send|yours|tab|order)$/.test(w.kind)?turnAsk(box,w):was(box,w))
+workAround('agentData',was=>v=>{if(v.tab)return turnShared(v.tab);if(!v.watch)return was(v);let w=v.watch,r=rows.find(r=>r[0]===w.turn);if(r)try{r[8]=JSON.stringify({...JSON.parse(r[8]||'{}'),watch:w})}catch{}let box=document.querySelector('#t'+w.turn+' .turnwatch');if(box)turnWatch(box,w,w.turn);if(v.news)announceText(v.news)})
 workAround('chatLive',was=>()=>{
  let v=agentUI.live,box=$('agentchat');if(v?.mode!=='Chat')return was();if(!box||!v.turn||box.parentElement.id!=='t'+v.turn)return
  v={...v,steps:[],stream:'',status:v.status||TURN_PHASE[v.chat?.phase]||'Thinking'};let live=agentUI.live;agentUI.live=v;box.classList.add('turnlive');try{liveInto(box,$('chat'))}finally{agentUI.live=live}
- turnFound(box,v.waiting?.kind==='chatline'?[]:v.chat?.found||[]);let says=v.paused?'Paused':v.waiting?'Waiting for you':v.status;$('statusText').textContent=says;if(turnUI.said!==says){turnUI.said=says;announceText(v.waiting?v.waiting.title:says)}
+ turnFound(box,v.waiting?.kind==='chatline'?[]:v.chat?.found||[]);turnPlan(box,v.waiting?[]:v.chat?.plan||[]);let says=v.paused?'Paused':v.waiting?'Waiting for you':v.status;$('statusText').textContent=says;if(turnUI.said!==says){turnUI.said=says;announceText(v.waiting?v.waiting.title:says)}
 })
 const turnUI={said:'',section:null}
 workAround('guardInto',was=>(box,v)=>{was(box,v);if(v?.mode==='Chat'&&!v.paused){let t=box.querySelector('.grow');if(t)t.textContent='Working on your message'}})
@@ -75,15 +92,31 @@ function turnDraw(section,reply,info){
  let v=info.chat;reply.replaceChildren();reply.classList.add('turnanswer');const open=n=>{d.open=true;let row=d.querySelectorAll('li')[n-1];row?.scrollIntoView({block:'nearest'});row?.focus({preventScroll:true})}
  for(let c of v.clauses){let p=el(reply,'div','','turnclause'+(c.changed?' changed':''));renderText(p,c.text);if(!c.places.length)continue;let last=p.lastElementChild||p;for(let n of c.places){let s=v.places[n-1],b=document.createElement('button');b.type='button';b.className='turnmark';b.textContent=n;b.setAttribute('aria-label','Source '+n+': '+(s.title||s.url));b.title=(s.title||s.url)+'\n“'+(s.quotes[0]||'')+'”\nChecked at '+s.at;b.onclick=()=>open(n);last.append(b)}}
  if(info.watch){let w=document.createElement('div');w.className='turnwatch';reply.append(w);turnWatch(w,info.watch,+section.id.slice(1))}
- if(v.open.length)el(reply,'p','Not settled: '+v.open.map(o=>o.replace(/\.$/,'')).join('; ')+'.','turnopen')
+ if(v.open.length)el(reply,'p',(v.de?'Nicht geklärt: ':'Not settled: ')+v.open.map(o=>o.replace(/\.$/,'')).join('; ')+'.','turnopen')
  let d=document.createElement('details');d.className='turnsources';if(!v.places.length&&!v.remarks.length)return;reply.after(d);let latest=v.places.map(s=>s.at).at(-1)
  el(d,'summary',v.places.length?(v.places.length===1?'1 source':v.places.length+' sources')+' · checked at '+latest:'Notes');let list=el(d,'ol')
  for(let s of v.places){let li=el(list,'li');li.tabIndex=-1;let h=el(li,'div','','row'),t=el(h,'span','','grow');el(t,'b',s.title||s.url);el(t,'small',' '+(s.url?turnHost(s.url):s.private?'stays on this Mac':'')+' · '+s.at+(s.url&&!s.rendered?' · plain text only':''));if(s.url)btn(h,'external-link','Open',()=>agentTry('turnopen',{run:info.run,n:s.n}),'Open this page in your browser: '+s.url);for(let q of s.quotes)el(li,'small','“'+q+'”','quote')}
  for(let r of v.remarks)el(d,'small',r,'quote')
 }
+// ---- the one tab that is shared (tabdesk.py): a line above the message box as long as it lasts, with its own Stop
+function turnShared(v){
+ let box=$('tabline'),on=v.state==='on'||v.state==='suspended';if(!on){box?.remove();return}
+ if(!box){box=document.createElement('div');box.id='tabline';box.setAttribute('role','status');$('composerBox').before(box)}
+ let back=keepFocus(box);box.replaceChildren();box.dataset.is=v.state;icon(box,'app-window');el(box,'span',v.state==='on'?'Your tab at '+v.site+' is shared with DENBOX until '+v.until+'.':v.why||'Your tab at '+v.site+' is not looked at now.','grow');btn(box,'square','Stop sharing',()=>agentTry('tabset',{do:'stop'})).className='ghost';back();icons()
+}
+async function turnBrowsers(box){
+ let v;try{v=await askAgent('tabset')}catch(e){return void el(box,'p',e.message,'toolerror')}if(!box.isConnected||!v?.browsers)return;let back=keepFocus(box);box.replaceChildren();el(box,'h3','One tab of your own browser')
+ el(box,'p','For a message about buying, DENBOX can look at your orders, your member price and your cart in one tab that you share. You press the DENBOX button in your browser each time. It never sees your other tabs, passwords, cookies or cards, and it never pays.')
+ if(!v.browsers.length)el(box,'p','Chrome or Edge was not found here. Safari and Firefox cannot do this yet.')
+ for(let b of v.browsers){let r=el(box,'div','','row');el(r,'span',b.name+(b.on?': allowed':''),'grow');btn(r,b.on?'x':'check',b.on?'Take back':'Allow '+b.name,async()=>{try{await askAgent('tabset',{do:b.on?'forbid':'allow',browser:b.id});await turnBrowsers(box);message(b.on?b.name+' cannot share a tab any more':'Now add the extension once in '+b.name)}catch(e){message(e.message)}})}
+ if(v.why)el(box,'p',v.why,'toolerror')
+ if(v.folder){let l=el(box,'ol','','turnsteps');for(let s of ['Open the page for extensions in your browser: chrome://extensions or edge://extensions.','Switch on “Developer mode”.','Press “Load unpacked” and choose the folder below.','Pin “DENBOX Tab”, so that its button stands beside the address bar.'])el(l,'li',s)
+  let r=el(box,'div','','row');btn(r,'folder-open','Show the folder',()=>agentTry('tabset',{do:'show'}));el(r,'small',v.joined?'The extension is connected.':'The extension connects only while its window is open or a tab is shared. To see whether it is there, press the DENBOX button beside the address bar of your browser.','grow')}
+ back();icons()
+}
 // ---- Preferences, Privacy
-const turnPrivacy=PAGES.Privacy;PAGES.Privacy=()=>{turnPrivacy();let box=el(pane,'section','','linkcard turnweb');pane.insertBefore(box,pane.querySelector('.websearch'));turnSetting(box)}
-SETTINGS_INDEX.Privacy+=' look up messages current prices news web ask always never'
+const turnPrivacy=PAGES.Privacy;PAGES.Privacy=()=>{turnPrivacy();let box=el(pane,'section','','linkcard turnweb');pane.insertBefore(box,pane.querySelector('.websearch'));turnSetting(box);let tab=el(pane,'section','','linkcard turnweb');box.after(tab);turnBrowsers(tab)}
+SETTINGS_INDEX.Privacy+=' look up messages current prices news web ask always never share tab browser extension chrome edge shop orders member price'
 async function turnSetting(box){
  let v;try{v=await askAgent('turnweb')}catch(e){return void el(box,'p',e.message,'toolerror')}if(!box.isConnected)return;box.replaceChildren();el(box,'h3','Looking things up for a message')
  el(box,'p','When a message needs something current, such as a price or opening hours, the chosen AI model can look it up in a separate browser that is signed in nowhere. Your files, chats and windows are never used as search words without asking.')

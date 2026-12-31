@@ -1,12 +1,13 @@
 """Messages that need something current (service/turnwin.py, docs/CHAT_AGENT.md), through the real loop of the service, a real database and the modules of the Mac app. The model, the weather service and
 the other sites are made up here; nothing goes online. What a real model does with it, and the window for pages (host/PagesWindow.cs), are tried where they run."""
-import contextlib, datetime, functools, hashlib, json, os, pathlib, sys, time, types, unittest, unittest.mock
+import contextlib, datetime, functools, hashlib, json, os, pathlib, re, sys, time, types, unittest, unittest.mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / 'service'), str(ROOT / 'tests')]
 import test_answers
-import answers, contract, engine, flight, folder, macparts, offline, orders, turnwin, webfetch
+import answers, contract, engine, flight, folder, macparts, offline, orders, registry, tabwin, turnwin, webfetch
 from test_answers import StandIn
+from test_tabwin import Silent
 
 COPIES = json.loads((ROOT / 'tests' / 'copies.json').read_text('utf-8'))   # {file: sha256}: byte for byte from the Mac app. A fault in one is mended there first and then copied
 TOWN = 'how is the weather in san mateo'
@@ -29,8 +30,8 @@ class Chat(test_answers.Answers):
     def setUp(self):
         super().setUp()
         StandIn.needs, StandIn.first = 'web', []; self.addCleanup(setattr, StandIn, 'needs', 'answer')
-        self.got, self.line = [], True
-        for thing, name, new in ((webfetch, 'asked', lambda page: service(self.got)), (turnwin, 'Chat', functools.partial(turnwin.Chat, line=lambda: self.line))):
+        self.got, self.line = [], True; made = registry.made(); self.reg = reg = made.__enter__(); self.addCleanup(made.__exit__, None, None, None)   # no real browser is seen or changed by these tests
+        for thing, name, new in ((webfetch, 'asked', lambda page: service(self.got)), (turnwin, 'Chat', functools.partial(turnwin.Chat, line=lambda: self.line, tab=dict(reg=reg, listener=Silent)))):
             p = unittest.mock.patch.object(thing, name, new); p.start(); self.addCleanup(p.stop)
         self.addCleanup(lambda: setattr(flight, 'meter', None))
 
@@ -143,6 +144,59 @@ class Chat(test_answers.Answers):
         pages = t.do(action='agent', op='turnopen', id=60, run=run, n=0); links = [p['openLink'] for p in pages if 'openLink' in p]
         self.assertTrue(not links or links[0].startswith('https://open-meteo.com'), pages)
 
+    # ---- the shared tab and an order
+    def tab(self, t, id=70, **more):
+        """What Preferences ask about the shared tab: (the answer, the other pages)."""
+        pages = t.do(action='agent', op='tabset', id=id, **more); return next(p['dev'] for p in pages if p.get('dev', {}).get('id') == id), [p for p in pages if 'dev' not in p]
+
+    def test_a_browser_is_allowed_and_taken_back(self):
+        chrome = self.home / 'chrome.exe'; chrome.write_bytes(b''); registry.told(self.reg, self.reg.HKEY_CURRENT_USER, tabwin.HERE + 'chrome.exe', str(chrome)); program = self.home / 'app' / 'DENBOX Tab.exe'; program.parent.mkdir(); program.write_bytes(b'made up')
+        entry = lambda: registry.read(self.reg, self.reg.HKEY_CURRENT_USER, r'Software\Google\Chrome\NativeMessagingHosts\local.denbox.tab')
+        with unittest.mock.patch.object(tabwin, 'PROGRAM', program):
+            t = self.talk(); v, _ = self.tab(t); self.assertEqual(([(b['id'], b['on']) for b in v['ok']['browsers']], v['ok']['folder']), ([('chrome', False)], '')); self.assertFalse((self.home / 'shared-tab').exists())
+            v, _ = self.tab(t, do='allow', browser='chrome'); self.assertTrue(v['ok']['browsers'][0]['on'], v); self.assertEqual(entry(), str(self.home / 'shared-tab' / 'local.denbox.tab.json'))
+            _, other = self.tab(t, do='show'); self.assertEqual(other, [dict(tabFolder=1)], 'the host opens the folder, and the page does not say which')
+            v, _ = self.tab(t, do='allow', browser='opera'); self.assertIn('not on this computer', json.dumps(v)); self.assertNotIn('ok', v)
+            v, _ = self.tab(t, do='forbid', browser='chrome'); self.assertFalse(v['ok']['browsers'][0]['on']); self.assertIsNone(entry())
+
+    def test_something_to_buy_asks_before_it_looks(self):
+        StandIn.needs = 'buy'; t = self.talk(); w, row = self.look(t, 'Find a new black Sony WH-1000XM5 for under $300 including tax, delivered by Friday.', ok=False)
+        self.assertEqual(w['kind'], 'chatweb'); self.assertIn('WH-1000XM5', w['sent']); self.assertNotIn('300', w['sent']); self.assertEqual(self.got, []); self.assertNotIn('$', row[2])
+
+    def test_a_yes_is_for_the_order_that_was_shown(self):
+        """The questions of an order as they reach the page, and the ways to answer them: only the button that sends back this very order counts."""
+        C = types.SimpleNamespace(**tabwin.DESK['C']); said = []
+        quote = C.Quote(order='cart-1', merchant='Example Store', host='shop.example', recipient='Example Store', lines=(('Sony WH-1000XM5, Black', 1, 26300),), currency='USD', tax=2160, delivery=0, tip=0, total=28460, handover='Delivery', cancel='Until it ships', recurring='', until=time.time() + 600, method='Visa •••• 4242', destination='Home, your saved address')
+        class Shop:
+            def __init__(self, t): self.t = t
+            def go(self, _):
+                said.append(self.t.ask('tab', title='Share your shop tab?', note='To look into your orders', steps=['One', 'Two'], small='', setup=True, address='https://shop.example/', wait=lambda: False, choices=['Go on without a tab'], again=lambda: 'To look into your orders'))
+                for _ in range(4): said.append(self.t.ask('order', hand=True, **C.review(quote, hand=True)))
+                return self.t.closed([dict(text='Nothing was ordered.', facts=[])])
+        opened = []
+        with unittest.mock.patch.object(turnwin.tabwin.Desk, 'buyer', lambda *_: Shop), unittest.mock.patch.object(turnwin.Chat.func, 'link', lambda this, u: opened.append(u)):
+            StandIn.needs = 'buy'; t = self.talk(); self.ask(t, 'Buy a new black Sony WH-1000XM5 for under $300 including tax'); w = self.waits(t); self.assertEqual((w['kind'], w['setup'], w['choices']), ('chattab', True, ['Go on without a tab']))
+            self.assertTrue(next(p['dev'] for p in t.do(action='agent', op='tabvisit', id=71) if 'dev' in p)['ok']); self.assertEqual(opened, ['https://shop.example/'], 'the page of the shop in the question')
+            self.decide(t, w, note='Go on without a tab'); was = w['ask']
+            for more in (dict(note=''), dict(note='f' * 64), dict(note='DIGEST', always=True), dict(note='DIGEST')):
+                w = t.until(lambda p: (p.get('agent') or {}).get('live') and (p['agent']['live']['waiting'] or {}).get('ask', was) != was)['agent']['live']['waiting']; was = w['ask']
+                self.assertEqual(w['kind'], 'chatorder'); self.assertIn(['Total', '$284.60 (USD)'], [list(r)[:2] for r in w['rows']]); self.assertNotIn('Juniper', json.dumps(w)); self.decide(t, w, **{k: w['digest'] if v == 'DIGEST' else v for k, v in more.items()})
+            row = t.done()
+        self.assertEqual(said, ['Go on without a tab', None, None, None, 'yes']); self.assertIn('Nothing was ordered.', row[2])
+        self.assertNotIn('ok', next(p['dev'] for p in t.do(action='agent', op='tabvisit', id=72) if 'dev' in p), 'the question is over')
+
+    def test_what_was_paid_comes_from_the_record_of_orders(self):
+        """“How much did I pay?”: no model, no question and no look at the web. The record is read from the disk each time, and what nobody knows stays open."""
+        C = types.SimpleNamespace(**tabwin.DESK['C']); os.makedirs('shared-tab', exist_ok=True); record = C.Orders(pathlib.Path('shared-tab/orders.json'))
+        row = dict(state='captured', way='hand', things=['Sony WH-1000XM5, Black'], total='284.60 USD', host='shop.example', shop='Example Store', number='EX-1', reference='EX-1', at=time.time(), promise='', by='', returns='', cancel='', tax='', delivery='')
+        with record.alone(): record.write(dict(n=row))
+        StandIn.first.clear(); t = self.talk(); self.ask(t, 'How much did I pay for my order?'); row_ = t.done()
+        self.assertIn('$284.60', row_[2]); self.assertIn('EX-1', row_[2]); self.assertEqual((self.got, StandIn.first, StandIn.asked), ([], [], []))
+        with record.alone(): record.write(dict(n=dict(row, state='unknown', number=None, reference=None)))
+        self.ask(t, 'What is my order number?'); row_ = t.done(); self.assertIn('do not know whether', row_[2]); self.assertNotIn('EX-1', row_[2])
+        pathlib.Path('shared-tab/orders.json').write_text('{', 'utf-8')
+        self.ask(t, 'Did I order anything?'); row_ = t.done(); self.assertNotIn('no order', row_[2].lower()); self.assertIn('cannot be read', row_[2])
+
     # ---- the service's other new messages
     def test_flight_mode_of_the_page(self):
         t = self.talk(); ok = lambda: t.until(lambda p: p.get('dev', {}).get('id') == 7)['dev']['ok']
@@ -215,10 +269,11 @@ class Copies(unittest.TestCase):
 
     def test_what_is_changed_of_them_is_there(self):
         """A name that a new version of the Mac app does not have any more would be replaced without any effect."""
-        for file, names in {'browse.py': ('Window', 'Person', 'Browse', 'Trouble', 'FLIGHT'), 'weather.py': ('Sky', 'region'), 'webpage.py': ('request', 'Refused'), 'research.py': ('get',), 'turn.py': ('ROOM',)}.items():
+        for file, names in {'browse.py': ('Window', 'Person', 'Browse', 'Trouble', 'FLIGHT'), 'weather.py': ('Sky', 'region'), 'webpage.py': ('request', 'Refused'), 'research.py': ('get',), 'turn.py': ('ROOM',), 'tabshare.py': ('tempfile',)}.items():
             text = (ROOT / 'service' / file).read_text('utf-8')
-            for n in names: self.assertRegex(text, r'(?m)^(?:class|def) %s\b|^%s\b|^[A-Z_, ]*\b%s\b.* = ' % (n, n, n))
-        self.assertEqual(set(macparts.CHANGED), {'browse.py', 'weather.py', 'webpage.py', 'research.py', 'turn.py'})
+            for n in names: self.assertRegex(text, r'(?m)^(?:class|def) %s\b|^%s\b|^[A-Z_, ]*\b%s\b.* = ' % (n, n, n) if n != 'tempfile' else r'(?m)^import .*\btempfile\b')
+        self.assertEqual(set(macparts.CHANGED), {'browse.py', 'weather.py', 'webpage.py', 'research.py', 'turn.py', 'tabshare.py'})
+        used = set(re.findall(r'\btempfile\.(\w+)', (ROOT / 'service' / 'tabshare.py').read_text('utf-8'))); self.assertEqual(used, {'mkstemp', 'TemporaryDirectory'}, 'these two are what macparts.py gives it')
 
 
 OWN = {n for n in vars(Chat) if n.startswith('test_')}

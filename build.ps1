@@ -1,4 +1,4 @@
-# Builds the app into out\app and its test program into out\checks. Everything it needs is in parts.json or downloaded by it into
+# Builds the app into out\app, with the small program for browsers, and its test program into out\checks. Everything it needs is in parts.json or downloaded by it into
 # out\cache; nothing is installed. -Cache takes the downloads of another copy. -Test leaves the check of the parts to check.ps1.
 # -Engine is the folder with our build of llama.cpp (engines\build.ps1). Without it the app is complete except that it has no model engine.
 # -Release is for package.ps1, which makes the installer and the ZIP. It refuses an app with a file that may not be in them, see "microsoft" in parts.json. -Publish gives the files their published names.
@@ -10,7 +10,7 @@ Set-Location $PSScriptRoot
 if ($Publish) { $Release = $true }
 if ($Release -and $Test) { throw 'A release is not a test' }
 
-Remove-Item out\app, out\checks, out\sdk, out\nuget, out\inno, host\obj, tests\host\obj -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item out\app, out\checks, out\sdk, out\nuget, out\inno, out\tab, host\obj, tab\obj, tests\host\obj -Recurse -Force -ErrorAction SilentlyContinue
 New-Item $Cache, $Cache\packages, $Cache\licences, out\app, out\sdk -ItemType Directory -Force | Out-Null
 $python = Get-Part 'Python' $Cache
 (Get-Content parts.json -Raw | ConvertFrom-Json).parts | Where-Object file -like 'packages/*' | ForEach-Object { $null = Get-Part $_.name $Cache }
@@ -25,13 +25,16 @@ $env:MSBUILDDISABLENODEREUSE = '1'; $env:UseSharedCompilation = 'false'   # no h
 $dotnet = "$env:DOTNET_ROOT\dotnet.exe"
 Write-Host "  info  .NET SDK $(& $dotnet --version)"
 
-foreach ($p in @(@('host\DenboxAI.csproj', 'out\app'), @('tests\host\Checks.csproj', 'out\checks'))) {
+foreach ($p in @(@('host\DenboxAI.csproj', 'out\app'), @('tab\DenboxTab.csproj', 'out\tab'), @('tests\host\Checks.csproj', 'out\checks'))) {
   # Only the packages that were just compared with parts.json. If another one is needed, this stops.
   & $dotnet restore $p[0] --source "$Cache\packages" -v q
   if ($LASTEXITCODE) { throw "Restore failed: $($p[0])" }
   & $dotnet build $p[0] -c Release --no-restore -nologo -v q -o $p[1]
   if ($LASTEXITCODE) { throw "Build failed: $($p[0])" }
 }
+
+New-Item out\app\tab -ItemType Directory | Out-Null
+Copy-Item 'out\tab\DENBOX Tab.exe' out\app\tab   # alone, as a browser starts it: it needs nothing but Windows
 
 tar -xf $python -C out\app
 if ($LASTEXITCODE) { throw 'Python could not be unpacked' }
@@ -67,6 +70,7 @@ $py = Resolve-Path out\app\runtime\python.exe
 & $py -X utf8 -B tools\page.py out\app\web\index.html; if ($LASTEXITCODE) { throw 'The page could not be built' }
 Copy-Item upstream\store.py, upstream\own.py, upstream\rescue.py, upstream\backends.py, upstream\characters.py, upstream\agent.py, upstream\doctor.py, upstream\servers.py, upstream\knowledge.py, upstream\casestore.py, upstream\caseingest.py, upstream\outgoing.py, upstream\redact.py, upstream\linked.py, upstream\linked_core.py, upstream\linked_export.py, upstream\linked_extract.py, upstream\linked_formula.py, upstream\linked_store.py, upstream\scene_store.py, upstream\LICENSE, upstream\THIRD_PARTY_NOTICES.md out\app\upstream
 Copy-Item upstream\vendor\*LICENSE* out\app\upstream\vendor
+Copy-Item upstream\extension out\app\upstream -Recurse   # for Chrome and Edge, only if the person allows one (service\tabwin.py)
 Copy-Item upstream\docs, upstream\licences out\app\upstream -Recurse   # only licence texts are in these two
 if (Test-Path $Engine) {
   & $py -X utf8 -B engines\build.py verify $Engine engines\built.json; if ($LASTEXITCODE) { throw 'The model engine is not the one on the list' }

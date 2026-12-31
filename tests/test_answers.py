@@ -31,7 +31,7 @@ class StandIn:
     def stream(self, messages, limit, think=False, **how):
         q, self.busy = messages[-1]['content'], True
         if 'schema' in how and self.needs is not None:   # what a message needs (turnwin.py) is asked first, and only for some messages
-            StandIn.first.append(messages); yield engine.Step(json.dumps(dict(needs=self.needs)), False, 1, 20.0, 5); self.busy = False; return
+            StandIn.first.append(messages); yield engine.Step(json.dumps(dict.fromkeys(how['schema']['properties'], self.needs)), False, 1, 20.0, 5); self.busy = False; return
         StandIn.how.append(how)
         self.halt.clear()
         try: yield from self.words(q, messages, limit, think)

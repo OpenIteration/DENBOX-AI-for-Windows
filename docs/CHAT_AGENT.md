@@ -1,6 +1,6 @@
 # Ordinary messages that need more than an answer
 
-New in 0.4.0. There is one place to begin: the message box. You write as always. If a message needs something current, something in another program, a form, or a look again later, DENBOX AI does that inside this message, asks there, and answers there.
+New in 0.4.0; buying and one shared tab are new in 0.5.0. There is one place to begin: the message box. You write as always. If a message needs something current, something in another program, a form, or a look again later, DENBOX AI does that inside this message, asks there, and answers there.
 
 | You write | What happens |
 |---|---|
@@ -8,6 +8,8 @@ New in 0.4.0. There is one place to begin: the message box. You write as always.
 | u check · look it up | It means the question before, if that one was not looked up. |
 | What is the newest version of Python on https://www.python.org/downloads/? | It reads that page in a separate browser and answers with numbered sources and the time it checked. |
 | What if I already have the cable? | It goes on with what it found. Nothing is asked of the web again. |
+| Find me the cheapest black Sony WH-1000XM5, new, from an authorized seller, for under $300 including tax and shipping | It asks before it looks, compares offers by their whole price, and says which one fits, what was left out and why ([below](#buying)). |
+| What is the score of the Packers game? · What is new today? | It reads scores and news from a short list of places, with the source and the time. |
 | Watch this for 15 minutes and tell me if it drops below $80 | It looks again at the same pages, shows the last look and the end, and tells you once. It never buys. |
 | Fill in the form at https://… for me | A draft in the message, then a last look, then one press. |
 | Multiply 24 by 7 in Calculator | The panel for a task in a window opens in the message ([COMPCONTROL.md](COMPCONTROL.md)). |
@@ -17,6 +19,19 @@ New in 0.4.0. There is one place to begin: the message box. You write as always.
 “Don't go online” in a message is kept before anything goes out, also the look-up of a name. Temporary chats and legal cases are never looked up. Preferences, Privacy has **Ask first**, **Always** and **Never**.
 
 **Without a connection** it says “There is no internet connection”, offers to answer without it, and goes on when the connection is back. The sign below the message box shows how fast DENBOX AI uses the internet and which address it is at. The plane beside it is flight mode, for DENBOX AI only.
+
+## Buying
+
+You say what you want, the most it may cost, and by when. DENBOX AI then:
+
+1. **Asks for your tab, only if it helps.** To look at earlier orders, your member price and your cart it needs one tab of your own Chrome or Edge. You share it with a button there, or go on without it ([BROWSER-TAB.md](BROWSER-TAB.md)).
+2. **Looks whether you have ordered it before.** Only the exact model counts. If it could not see your orders, it says so, and does not say that there are none.
+3. **Compares whole prices**, in cents, by the program and not by the model: price, tax, shipping and fees. What a page does not say is named as not known. A price of another colour, a used one, a part or a seller that is not authorized is left out, with the reason.
+4. **Prepares the order.** Putting it into the cart is asked for by itself.
+5. **Shows the order once**: things, tax, shipping, total, shop, way to pay, place by its short name, day, returns. Your yes is for exactly this order, for two minutes. If anything in it changes, the yes is void and you are asked again.
+6. **You pay.** The button says “Go to the checkout page of …”. You sign in, choose the card and press the button of the shop yourself. DENBOX AI does not look at the page meanwhile. It looks again when you say that you are done, and says “paid” only if the page of the shop says so.
+
+**DENBOX AI cannot pay on Windows or on the Mac.** No payment service is joined to it. If nobody knows whether an order went through, it says what is known and where to look, and does not order again. “Leave it” ends it at any time.
 
 ## Forms, and what stays yours
 
@@ -36,10 +51,19 @@ turnwin.py   joins the shared modules to this service: its threads, its model, i
  ├ gate.py, evidence.py      one permission for one step; each fact with its words, page and time
  ├ weather.py, watch.py      the weather service; looking again until a time
  ├ webforms.py, folder.py    the form; the Secure Folder
+ ├ deal.py, buying.py, shoppages.py   the wish, the offers and what a page of a shop says; money in whole cents
+ ├ ordering.py, checkout.py  the cart and the order; the review, one yes, and the record of orders
+ ├ robots.py, searchpage.py, sources.py, live.py, current.py   the rules of sites, the search without a key, scores and news
+ ├ tabdesk.py, tabshare.py   the one shared tab: who may ask, for how long, and what is refused
  └ browse.py                 drives the window for pages: “DENBOX AI.exe --pages” (host/PagesWindow.cs)
+tabwin.py    the shared tab on Windows: the named pipe, the entry of the browser, the folder with the parts
 orders.py    whether a message wants something done in a program, by the names of the open windows
 macparts.py  what is different on Windows in the modules above
 flight.py    flight mode and the count for the sign of the internet
+```
+
+```
+page of the shop ─ extension ─ Chrome or Edge ═ standard input and output ═ DENBOX Tab.exe (tab/Program.cs) ═ named pipe ═ tabwin.py, tabshare.py
 ```
 
 The modules in the middle are the files of the Mac app, byte for byte (`tests/copies.json` has their numbers). `macparts.py` puts the differences in when they are loaded, so no line of them is changed.
@@ -48,6 +72,9 @@ The modules in the middle are the files of the Mac app, byte for byte (`tests/co
 - Text of pages is given to the model as data, apart from the rules. An order in it has no way to a tool.
 - The window for pages opens public https addresses only. Its connections go through a small gate of our own, which looks up the name, refuses private addresses, and connects to the very address that it has looked at.
 - Prices, times and limits are compared by the program, not by the model. The chosen model of the chat does all of it, and no other one is loaded.
+- `DENBOX Tab.exe` passes messages on and reads none. It works only for our extension, checks that the secret of this start of the app is readable by you alone and that the pipe is yours, and both sides prove that they know the secret. The protocol is that of the Mac app, version 1.
+- The pipe is there only after you have allowed a browser. It is open to your account only, not to other computers and not to programs in a sandbox. Its name is new at each start.
+- The entry of the browser is written under `HKEY_CURRENT_USER` only. An entry that names another folder is never changed or removed, unless you press **Allow**.
 - An answer that goes round in circles ends after a few rounds. One that says it made or saved something, though nothing was, gets a line that says so.
 
 ## Where private data is
@@ -59,14 +86,19 @@ In `%LOCALAPPDATA%\DENBOX AI\data`:
 | Facts, their words and addresses; that a form was sent, to whom | `checkpoints` | erase the message or chat |
 | Names of steps, such as “Fill in “Email” on …”, not what was typed | `agent-journal` | Preferences, Privacy, **Remove data from this PC…**, with the chats |
 | Details for forms, receipts | `secure`, encrypted | Preferences, Privacy, **Remove…** in the Secure Folder |
+| Offers that were compared, the last order that was shown | `checkpoints` | erase the message or chat |
+| Orders begun with you: site, number, total, state. No card, name or address | `shared-tab\orders.json` | Preferences, Privacy, **Remove data from this PC…**, with the chats |
 | Pages, cookies | in a temporary folder of Edge, not kept | gone when the window ends |
 
 ## Limits
 
-- Without a search service of your own, only Wikipedia, Crossref and addresses that you or a page name can be used. They do not know shops, opening hours, prices and news. The weather has its own service.
+- For searching it asks DuckDuckGo, whose page is opened in the separate window, Wikipedia and Crossref. DuckDuckGo has not agreed to be asked by a program: it may want to know whether a person is there, and then DENBOX AI stops searching there and says so. A search service of your own cannot be set up on Windows yet.
+- For scores and news there is a short list of places, which is not the whole web: the NFL, German football and ice hockey, the Premier League, and three places for news. The sites of the NBA, MLB and NHL do not let such programs in, so a score from there depends on what the search finds. The weather has its own service.
+- It compares the shops that it found, not every shop. What a page does not say stays open.
+- Shops word their pages in many ways. Where the words are not known, it says that it could not find out.
 - The conversation has 4,096 tokens here, half of what it has on the Mac, and the models are small. Long pages are read in part, and it says so.
 - A PC that reaches the internet only through the proxy of a company gets neither pages nor the weather.
-- It cannot look at a window to explain an error, and it cannot be spoken to. Your own browser with your sign-ins stays closed to it.
+- It cannot look at a window to explain an error, and it cannot be spoken to. Your own browser stays closed to it, but for the one tab that you share.
 - Files are never saved from the window for pages.
 
 ## What was tried
@@ -78,4 +110,9 @@ All of it on GitHub's Windows Server 2025, a rented machine without a graphics c
 - **The window for pages** with made-up pages, run 52929452994: it reads, presses, keeps no file, says when a page is missing, and asks no site that is not allowed, neither by a redirect nor by a script (`tests/host/Pages.cs`).
 - **Watching, forms, the Secure Folder, flight mode and a lost connection**, the same run: with stand-ins for the model, the network and the window (`tests/test_turnwin.py`). No real form was sent and nothing was bought.
 
-Not tried: Windows 11, a PC that people use, a real form, a watch that runs for an hour, and a PC that goes to sleep while it watches.
+**Buying, the shared tab, scores and news (new in 0.5.0):** the tests of the Mac app for these modules ran on a Mac with the copies that are in this app: made-up shops, orders, scores and pages on the same computer, and stand-ins for the model, the shared tab and the payment service (`tests/test_mac.py`, `tests/test_mac_pages.py`). The Mac app also went through one whole order with a real model and the real extension in a Chromium, with made-up shops.
+The parts that only Windows has are the named pipe, `DENBOX Tab.exe` and the entry in the registry. They have tests (`tests/test_tabwin.py`, `tests/host/Tab.cs`), which can run on GitHub's Windows Server only and have not run there yet.
+
+**No real shop was asked, nothing was ordered, and nothing was paid.** Not tried on Windows: the extension in a real Chrome or Edge, a real sign-in, a real search at DuckDuckGo, and a real model that buys something.
+
+Also not tried: Windows 11, a PC that people use, a real form, a watch that runs for an hour, and a PC that goes to sleep while it watches.

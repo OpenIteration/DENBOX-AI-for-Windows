@@ -6,7 +6,6 @@ Microsoft.Web.WebView2.Core.dll
 Microsoft.Web.WebView2.WinForms.dll
 NOTICES.txt
 READ ME.txt
-TERMS.txt
 System.Buffers.dll
 System.IO.Pipelines.dll
 System.Memory.dll
@@ -15,6 +14,7 @@ System.Runtime.CompilerServices.Unsafe.dll
 System.Text.Encodings.Web.dll
 System.Text.Json.dll
 System.Threading.Tasks.Extensions.dll
+TERMS.txt
 WebView2Loader.dll
 contracts/bridge.json
 runtime/DLLs/_asyncio.pyd
@@ -870,6 +870,7 @@ runtime/python3.dll
 runtime/python312.dll
 runtime/pythonw.exe
 runtimes/win-x64/native/WebView2Loader.dll
+tab/DENBOX Tab.exe
 upstream/LICENSE
 upstream/THIRD_PARTY_NOTICES.md
 upstream/agent.py
@@ -879,15 +880,25 @@ upstream/casestore.py
 upstream/characters.py
 upstream/docs/ARTWORK-LICENSE.md
 upstream/doctor.py
+upstream/extension/icons/128.png
+upstream/extension/icons/16.png
+upstream/extension/icons/32.png
+upstream/extension/manifest.json
+upstream/extension/page.js
+upstream/extension/popup.css
+upstream/extension/popup.html
+upstream/extension/popup.js
+upstream/extension/tab.js
+upstream/extension/worker.js
 upstream/knowledge.py
+upstream/licences/texts/katex/OFL-openfontlicense.txt
+upstream/licences/texts/katex/fonts-notice.txt
 upstream/linked.py
 upstream/linked_core.py
 upstream/linked_export.py
 upstream/linked_extract.py
 upstream/linked_formula.py
 upstream/linked_store.py
-upstream/licences/texts/katex/OFL-openfontlicense.txt
-upstream/licences/texts/katex/fonts-notice.txt
 upstream/outgoing.py
 upstream/own.py
 upstream/redact.py

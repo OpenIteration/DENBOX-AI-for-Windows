@@ -64,7 +64,7 @@ class Health(Data):
     def test_about(self):
         """What Privacy and About show, in the form in which the page reads it."""
         got = self.act('about')[0]['about']; self.assertEqual((got['folder'], got['packs']), (os.getcwd(), [])); self.assertTrue(got['version'])
-        self.assertGreater(dict(got['stored'])['Chats with their spare copy, the files made in them, Knowledge documents, notes, prompts, assistants, settings, and legal cases and skills from a Mac backup'], 0); self.assertEqual(got['model']['bytes'], 0)
+        self.assertGreater(dict(got['stored'])['Chats with their spare copy, the files made in them, Knowledge documents, notes, prompts, assistants, settings, and legal cases and skills from a Mac backup. Also the way for a browser to share a tab, with the record of orders begun there'], 0); self.assertEqual(got['model']['bytes'], 0)
 
     def test_the_engine(self):
         self.assertEqual(self.act('health', op='status', id=1)[0]['dev']['ok']['engine'], 'None in this copy')

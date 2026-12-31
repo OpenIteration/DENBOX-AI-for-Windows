@@ -115,6 +115,25 @@ class Core(unittest.TestCase):
         text = compcontrol.safe('## Window: A\n[1 text field "PIN code" = "4711"]\n[2 text field "Number" = "4111 1111 1111 1111"]\n[3 text field "Title" = "x"]\n4111')
         self.assertNotIn('4711', text); self.assertNotIn('1111 1111', text)
         self.assertEqual([c['private'] for c in K.window(compcontrol.HEAD + text)['controls']], [True, True, False])
+        for name in ('Enter the 6 digits', '6-digit code', 'Type the digits', 'MM/YY', 'MM / JJJJ', 'Expiry date', 'Name on card', 'Cardholder'):
+            with self.subTest(name): self.assertNotIn('4812', compcontrol.safe('## Window: A\n[1 text field "%s" = "4812"]' % name))
+        for name in ('Zip code', 'Date of birth (DD/MM/YYYY)', 'DD MM YYYY', 'Decimal digits', 'Error text'):
+            with self.subTest(name): self.assertIn('4812', compcontrol.safe('## Window: A\n[1 text field "%s" = "4812"]' % name))
+
+    def test_a_card_makes_its_whole_window_private(self):
+        text = compcontrol.safe('## Window: Pay\n[1 text field "Name" = "Ada Example"]\n[2 text field "Card number"]\n## Window: Notes\n[3 text field "Title" = "x"]')
+        self.assertNotIn('Ada Example', text)
+        self.assertEqual([c['private'] for c in K.window(compcontrol.HEAD + text)['controls']], [True, True, False])
+
+    def test_what_a_yes_to_a_plan_never_covers(self):
+        """A button that shows other words than its name says, and one that signs up. Each is asked about by itself."""
+        def fine(label):
+            seen = compcontrol.Seen('## Window: A\n[1 button "%s"]' % label)
+            return compcontrol.Control.fine(None, types.SimpleNamespace(seen=seen), seen.controls[1], None)
+        for label in ('Buy now with 1-Click (named: Add to cart)', 'Multiply (named: Add)', 'Become a member', 'Get Plus', 'Try it free', 'Place your order'):
+            with self.subTest(label): self.assertFalse(fine(label))
+        for label in ('7', 'Multiply by', 'Bold'):
+            with self.subTest(label): self.assertTrue(fine(label))
 
 
 class Model(StandIn):

@@ -2,7 +2,7 @@
 differences are put in there: every copy gets them, and no line of the modules is changed. What is copied and from where stands in tests/test_turnwin.py.
 
 A name without a folder means this folder here, never the current one, which is the data folder."""
-import ctypes, os, pathlib, runpy, subprocess, threading
+import contextlib, ctypes, os, pathlib, runpy, shutil, subprocess, tempfile, threading, types, uuid
 
 import webfetch
 
@@ -29,7 +29,7 @@ def load(path, *a, **k):
     return names
 
 
-OTHER = {'online.py': 'offline.py', 'flight.py': 'flight.py'}   # what the Mac calls online.py says what to tell when there is no internet; ours loads files. Flight mode is one for the whole program
+OTHER = {'online.py': 'offline.py', 'orders.py': 'ownorders.py', 'flight.py': 'flight.py'}   # what the Mac calls online.py says what to tell when there is no internet, and its orders.py answers from the record of orders; ours are others. Flight mode is one for the whole program
 
 
 # ---- what is different
@@ -96,12 +96,21 @@ def sky(names):
     return dict(region=region)
 
 
+@contextlib.contextmanager
+def room(dir, prefix):
+    """A folder for new parts, with the rights of the one it is in. The program that was replaced may still run in there: then it stays until the next start (tabwin.py) and is no failure."""
+    at = pathlib.Path(dir) / (prefix + uuid.uuid4().hex[:8]); at.mkdir()
+    try: yield str(at)
+    finally: shutil.rmtree(at, ignore_errors=True)
+
+
 EXE = next((str(f) for f in [HERE.parent / 'DENBOX AI.exe'] if f.is_file()), '')   # the program that shows pages; '' where only the service is there, as in the tests
 CHANGED = {
     'browse.py': browser,
     'weather.py': sky,
     'webpage.py': lambda names: dict(request=lambda url, host, ip: fetched(names, url, host, ip)),
     'research.py': lambda names: dict(get=webfetch.asked(load(HERE / 'webpage.py'))),
+    'tabshare.py': lambda names: dict(tempfile=types.SimpleNamespace(mkstemp=tempfile.mkstemp, TemporaryDirectory=room)),
     'turn.py': lambda names: dict(ROOM=4200),   # characters of one page for the model: the conversation has 4,096 tokens here, half of what it has on the Mac
 }
 

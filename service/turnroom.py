@@ -7,7 +7,7 @@ P = pathlib.Path
 HERE = P(__file__).resolve().parent
 TURN, WORK = runpy.run_path(str(HERE / 'turn.py')), runpy.run_path(str(HERE / 'work.py'))
 MODE, STATE = 'Chat', 'turn.json'
-OPS = ('turnopen', 'turnshow', 'turnfacts', 'turnweb', 'watchstop')
+OPS = ('turnopen', 'turnshow', 'turnfacts', 'turnweb', 'watchstop', 'tabset', 'tabvisit')
 stamp = TURN['E']['stamp']
 
 
@@ -27,7 +27,7 @@ def drawn(st):
             row = sources[used.index(key)]
             if f['quote'] and f['quote'] not in row['quotes'] and len(row['quotes']) < 6: row['quotes'].append(f['quote'][:300])
     def marks(c): return sorted({used.index(s.get('url') or s.get('app') or s.get('title')) + 1 for k in c['facts'] for s in [st['facts'][k]['source']]})
-    return dict(clauses=[dict(text=c['text'], places=marks(c), changed=bool(c.get('changed'))) for c in st['clauses']], places=sources, open=st['open'], remarks=st['remarks'])
+    return dict(clauses=[dict(text=c['text'], places=marks(c), changed=bool(c.get('changed'))) for c in st['clauses']], places=sources, open=st['open'], remarks=st['remarks'], de=bool(st.get('de')))
 
 
 def fit(model, can=None):
@@ -69,7 +69,9 @@ def words(line):
 class Turns:
     """web(): the Web of publicweb.py with the search service of the owner. window(): a new quiet window of the browser. prefs(): the settings. link(address): opens a page in the owner's browser.
     screen(ask, stop): what reads windows of apps, or None."""
-    def __init__(self, agent, agents, web, window, browse, prefs, setting=lambda k, v: None, link=lambda a: None, screen=lambda ask, stop: None, model=None, grounded=lambda: False, pages=None, local=False, line=None, now=None, folder=None):
+    def __init__(self, agent, agents, web, window, browse, prefs, setting=lambda k, v: None, link=lambda a: None, screen=lambda ask, stop: None, model=None, grounded=lambda: False, pages=None, local=False, line=None, now=None, folder=None, desk=None, robots=None):
+        self.robots = robots   # robots.py: the rules of a site for programs, asked before a page that a search or a page named is opened. None: nobody is asked (tests)
+        self.desk = desk   # the person's own shop tab (tabdesk.py), or None
         self.now, self.folder = now, folder   # folder: the Secure Folder (folder.py), or None
         self.FORMS = self.left = None
         self.agent, self.web, self.window, self.browse, self.prefs, self.setting, self.link, self.screen, self.model, self.grounded, self.local, self.line = agent, web, window, browse, prefs, setting, link, screen, model, grounded, local, line
@@ -78,6 +80,10 @@ class Turns:
         self.watches = TURN['LATER']['Watches'](self.look, self.watched, agent.onmain, self.line or TURN['ONLINE']['connected'], grounded, TURN['ONLINE']['lost'], clock=lambda: now().timestamp() if now else time.time(), may=self.may)
         agent.far.setdefault(MODE, None)
         setattr(agents['noted'], MODE, noted); setattr(agents['fit'], MODE, fit)
+
+    def rules(self, leave):
+        """Whether a page may be opened: the person's own addresses always, others if the site lets programs in and is not one that DENBOX leaves alone."""
+        return (lambda a: leave.addresses.get(a) == 'owner' or not TURN['NOW']['S']['barred'](a) and self.robots.may(a)) if self.robots else None
 
     def file(self, run): return P('checkpoints') / str(int(run)) / STATE
 
@@ -92,6 +98,24 @@ class Turns:
         try: info = json.loads(row[1]) if row and row[0] == 'agent' else {}
         except (ValueError, TypeError): info = {}
         return (info['run'], self.state(info['run'])) if info.get('mode') == MODE and info.get('run') else (None, None)
+
+    def states(self, room, slot=None, most=2):
+        """What is kept of the last answers before this place of the chat, the last one first, in the order of store.past(): None for each that was not given here."""
+        out = []
+        for kind, stats in self.agent.db.execute('select kind,stats from turns where room=? and active=1' + (' and slot<?' if slot is not None else '') + ' order by slot desc limit ?', (room, *([slot] if slot is not None else []), most)).fetchall():
+            try: info = json.loads(stats) if kind == 'agent' else {}
+            except (ValueError, TypeError): info = {}
+            out.append(self.state(info['run']) if isinstance(info, dict) and info.get('mode') == MODE and info.get('run') else None)
+        return out
+
+    def own(self, text, room, slot=None, said=()):
+        """Whether a message asks about an order of the person: the state to go on from, or None (turn.py, own). What it says about the record is read from the disk each time, so it holds after a restart too."""
+        if not self.desk or not TURN['BUY']['OWN']['ASKS'].search(' '.join(text.split())): return None
+        try: all_ = self.desk.orders().all()
+        except Exception as e:
+            if type(e).__name__ != 'No': raise
+            return next((s for s in self.states(room, slot, 12) if s), {}) if TURN['BUY']['OWN']['asks'](text, (), True) else None   # that it cannot be read is the answer
+        return TURN['own'](text, all_, self.states(room, slot, 12), said)
 
     @staticmethod
     def brief(st):
@@ -114,10 +138,13 @@ class Turns:
         ask = lambda **shown: self.permission(this, gate, shown)
         leave = WORK['GATE']['Leave'](gate, ask, text)
         if self.prefs().get('chat.web') == 'Always': leave.covered = frozenset(('search', 'read'))
-        self.pages = pages = self.PAGES['Pages'](web, self.window, self.browse, agent.stopping, local=self.local)
+        self.pages = pages = self.PAGES['Pages'](web, self.window, self.browse, agent.stopping, local=self.local, rules=self.rules(leave))
         self.turn = t = TURN['Turn'](text, needs, lambda *a: self.tell(model, *a), leave, pages, lambda kind, **shown: self.question(this, gate, kind, shown), show=lambda **v: self.show(this, v), screen=self.screen(ask, agent.stopping),
-                                     kept=kept if needs in ('earlier', 'further', 'watch', 'form') else None, past=past,   # a new question starts anew: no limit of the one before counts for it
-                                      seen=seen, grounded=self.grounded, local=local, knew=knew, now=self.now, filler=lambda t: self.filler(this, t, ask), **(dict(line=self.line) if self.line else {}))
+                                     kept=kept if needs in ('earlier', 'further', 'watch', 'form', 'buy') else None, past=past,   # a new question starts anew: no limit of the one before counts for it
+                                      seen=seen, grounded=self.grounded, local=local, knew=knew, now=self.now, robots=self.robots, filler=lambda t: self.filler(this, t, ask), **(dict(line=self.line) if self.line else {}))
+        if self.desk and needs == 'buy':
+            own = self.browse['GATE']['Gate'](agent.stopping, agent.journal, run, agent.holding, WORK['ACTIONS'], WORK['SECONDS'], engine='Shared tab'); own.n = 2000   # numbers of its own in the same journal
+            t.buyer = self.desk.buyer(TURN['BUY']['Buy'], ask, own, agent.stopping, self.browse, self.link)
         this['hand'] = types.SimpleNamespace(gate=gate, where=lambda: '', done=lambda: None, task=text)
         agent.run, agent.proc, agent.last = this, None, None
         db.execute("update agent_runs set chat=1 where id=?", (run,))
@@ -133,7 +160,7 @@ class Turns:
         return '' if v['said'] is None or v.get('cut') else v['said']
 
     def show(self, run, v):
-        run['status'] = v['doing'] or run['status']; run['chat'] = dict(phase=v['phase'], found=[dict(f, at=stamp(f['at'])) for f in v['found']])
+        run['status'] = v['doing'] or run['status']; run['chat'] = dict(phase=v['phase'], found=[dict(f, at=stamp(f['at'])) for f in v['found']], plan=v.get('plan') or [])
         self.agent.push(run)
 
     def put(self, run, gate, kind, shown):
@@ -160,23 +187,30 @@ class Turns:
             if r and r[0] and r[1]: self.agent.onmain(lambda: self.setting('chat.web', 'Always'))
             return 'yes' if r and r[0] else None
         if kind == 'address': r = self.put(run, gate, 'chatweb', dict(shown, yes='Open it', no='Do not open it')); return 'yes' if r and r[0] else None
-        back = shown.pop('wait', None)
+        back, again = shown.pop('wait', None), shown.pop('again', None)
         if back:   # goes on by itself when the connection is back
             over = threading.Event()
 
             def watch():
                 while not over.wait(1):
                     w = run.get('waiting')
-                    if w and back(): self.agent.decide(w['ask'], True, False, 'back')
+                    if not w: continue
+                    if back(): self.agent.decide(w['ask'], True, False, 'back')
+                    elif again and again() != w.get('note'): self.agent.decide(w['ask'], True, False, 'again')   # the browser called meanwhile: the question is put anew
             threading.Thread(target=watch, daemon=True).start()
-            try: r = self.put(run, gate, 'chatline', shown)
+            try:
+                r = self.put(run, gate, 'chattab' if kind == 'tab' else 'chatline', shown)
+                while again and r and r[2] == 'again': shown.update(note=again(), setup=bool(self.desk and self.desk.ready())); r = self.put(run, gate, 'chattab', shown)
             finally: over.set()
-            return None if not r or r[2] == 'back' else shown['choices'][0]
+            return ('back' if r and kind == 'tab' else None) if not r or r[2] == 'back' else shown['choices'][0]
         if kind == 'form':
             r = self.put(run, gate, 'chatform', shown)
             try: return json.loads(r[2]) if r and r[0] else None
             except ValueError: return None
         if kind == 'formsend': r = self.put(run, gate, 'chatsend', shown); return ('change' if r[2] == 'change' else 'yes') if r and r[0] else None
+        if kind == 'order':   # a yes is for the order that was on the screen and no other: the button sends back which one it was
+            r = self.put(run, gate, 'chatorder', shown)
+            return None if not r or not r[0] or r[1] else 'yes' if r[2] == shown['digest'] else None
         if kind == 'formyours': r = self.put(run, gate, 'chatyours', shown); return 'yes' if r and r[0] else None
         r = self.put(run, gate, 'chatask', shown)
         return r[2].strip() or None if r and r[0] else None
@@ -220,6 +254,7 @@ class Turns:
             answer = (self.FORMS['UNSURE'] if sent else 'Stopped.' if stopped else str(e) if type(e).__name__ in ('Refused', 'Trouble', 'Problem', 'Bad') else 'This answer could not be finished.') + (' What was found before that: ' + '; '.join('%s: %s' % (f['name'] or f['title'], f['value']) for f in found) + '.' if found else '')
         finally:
             model.close()
+            if self.desk and self.agent.stopping.is_set(): self.desk.halt()
             if h := run.pop('form', None):
                 if (t.st.get('form') or {}).get('open'): self.left = h
                 else: threading.Thread(target=lambda: (h.done(), h.w.close()), daemon=True).start()
@@ -236,6 +271,21 @@ class Turns:
 
     def do(self, op, a):
         Problem = self.agent.Problem
+        if op == 'tabset':   # Preferences, Privacy, and the line above the message box
+            if not self.desk: raise Problem('Sharing a tab is not available here.')
+            do, d = a.get('do'), self.desk
+            try:
+                if do in ('allow', 'forbid'): return (d.allow if do == 'allow' else d.forbid)(str(a.get('browser') or ''))
+                if do == 'stop': d.halt()
+                if do == 'show': d.reveal(d.folder / 'extension')
+                return d.view()
+            except Exception as e:
+                if type(e).__name__ != 'Refused': raise
+                raise Problem(str(e))
+        if op == 'tabvisit':   # the page of the shop that the question names, in the person's own browser
+            u = ((self.agent.run or {}).get('waiting') or {}).get('address') or ''
+            if not u.startswith('https://') and not (self.local and u): raise Problem('That question is over.')
+            self.link(u); return True
         if op == 'watchstop': return self.watches.stop(int(a['turn']))
         if op == 'turnweb':   # what Preferences show and set
             if a.get('to') in ('Ask first', 'Always', 'Never'): self.setting('chat.web', a['to'])
@@ -259,7 +309,7 @@ class Turns:
         """One page once more, for a watch: only this address, through the same gate and in a browser of its own that is closed afterwards."""
         gate = WORK['GATE']['Gate'](stop, self.agent.journal, 0, None, WORK['ACTIONS'], WORK['SECONDS'], engine='DENBOX')
         leave = WORK['GATE']['Leave'](gate, lambda **shown: (False, False, ''), ''); leave.covered = frozenset(('read',)); leave.knows(address, 'result')
-        pages = self.PAGES['Pages'](self.web(), self.window, self.browse, stop, local=self.local)
+        pages = self.PAGES['Pages'](self.web(), self.window, self.browse, stop, local=self.local, rules=self.rules(leave))
         try: got = leave.read_all(pages, [address])[address]
         finally: pages.close()
         if isinstance(got, Exception): raise got
@@ -306,5 +356,6 @@ class Turns:
 
     def close(self):
         self.watches.close()
+        if self.desk: self.desk.close()
         if self.left: self.left.w.close()
         if self.pages: self.pages.close()
