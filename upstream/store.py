@@ -280,6 +280,7 @@ class Store:
             return None
         return dict(id=row[0], name=row[1], instructions=row[2] or '', docs=[d for d in records(row[3]) if type(d) is int] if shaped(row[3], list) else None)
 
+    CITED = "extract like '%Numbered passages from the owner''s own documents%' or response like '%**Sources**%- [%' or response like '%*This answer cites no passage.%'"   # how an answer from Knowledge looks
     KEPT = '\n\n*Stayed on this Mac: '   # begins the remark below an answer of another model that was not given everything (also in 0.16.1)
 
     def outside(self, turn):
@@ -307,6 +308,37 @@ class Store:
         rows = [i for i, in self.db.execute('select id from turns where room=? and active=1 and slot<?', (self.current, before if before is not None else 1 << 62))]
         if away and any(self.older(i) for i, in self.db.execute('select id from turns where room=?', (self.current,)).fetchall()): rows = [i for i in rows if self.outside(i)]
         return max(0, len(rows) - limit)
+
+    OWNED = dict(files='the files of this chat', knowledge='your documents in Knowledge', case='a legal case', read='what was read earlier in this chat', lost='an older chat that was repaired', imported='an imported chat')
+
+    def came(self, room, known=()):
+        """Which of OWNED stands in a chat, by its messages, also in a version of one that is not shown. known: what need not be looked for."""
+        one = lambda test: self.db.execute('select 1 from turns where room=? and (%s) limit 1' % test, (room,)).fetchone(); local = ((self.db.execute('select local from rooms where id=?', (room,)).fetchone() or [''])[0] or '').split()
+        def files(): return one("kind='edit' or coalesce(attached,'') not in ('','[]') or coalesce(extract,'')<>''") or any(self.brings(q, kind, stats) for q, kind, stats in self.db.execute("select question,kind,stats from turns where room=? and kind='import'", (room,)))
+        def read():
+            for s, in self.db.execute("select stats from turns where room=? and kind='agent'", (room,)):
+                v = json.loads(s) if shaped(s, dict) else {}
+                if v.get('public') != 1 and not (v.get('mode') == 'Chat' and 'run' not in v): return True   # what turnroom.py looked up on the web alone says so
+        tests = dict(files=files, knowledge=lambda: 'knowledge' in local or one(self.CITED.replace('extract', 'substr(extract,1,2000)')), case=lambda: 'case' in local, read=read, lost=lambda: 'lost' in local or 'mended' in local)
+        return [k for k, test in tests.items() if k not in known and test()]
+
+    @staticmethod
+    def brings(question, kind, stats):
+        """Whether a message of a kind of its own brings a file of the owner into the chat. A page of the web is none."""
+        return kind == 'edit' or kind == 'import' and not (re.match(r'Read web page https?://\S+$', question or '') and not (shaped(stats, dict) and 'source' in json.loads(stats)))
+
+    def noted(self, room): return ((self.db.execute("select v from settings where k=?", ('private.%d' % room,)).fetchone() or [''])[0] or '').split()
+
+    def note(self, room, *what):
+        """Remembers for good what of the owner's own came into a chat: also when the message with it is deleted or replaced, later answers can repeat it. It does not keep the chat from anything but looking up without a question."""
+        old = self.noted(room); new = [w for w in dict.fromkeys([*old, *what]) if w]
+        if new != old: self.db.execute('insert or replace into settings values(?,?)', ('private.%d' % room, ' '.join(new)))
+
+    def owned(self):
+        """What of the owner's own came into the open chat, in words, however long ago."""
+        old = self.noted(self.current); new = self.came(self.current, old)
+        if new: self.note(self.current, *new); self.db.commit()
+        return [says for k, says in self.OWNED.items() if k in old or k in new]
 
     def past(self, before=None, limit=8, room=None, only=None):
         """Question, answer, files of the active messages before a slot (or all), oldest first. only: the numbers of those that count."""
@@ -522,6 +554,7 @@ class Store:
     def keep_local(self, why):
         """Marks the open chat: from now on nothing in it goes to a cloud model (outgoing.py). The mark is never taken away."""
         self.db.execute("update rooms set local=ltrim(local||' '||?) where id=? and local in ('','mended')", (why, self.current))
+        if why in self.OWNED: self.note(self.current, why)   # a chat has one mark, the first; this is kept beside it
         self.db.commit()
 
     def keep_all_files_local(self):
@@ -558,7 +591,7 @@ class Store:
         """Marks chats that carry no mark yet by what is in them: all, or the given ones (imported, written to since the last start, or read out of a damaged history)."""
         turn = 'exists(select 1 from turns t where t.room=rooms.id and (%s))'
         for why, test in (('case', "project like 'Case: %' or " + turn % "t.response like 'Added to case “%' or t.response like 'Already in case “%'"),
-                          ('knowledge', turn % "t.extract like '%Numbered passages from the owner''s own documents%' or t.response like '%**Sources**%- [%' or t.response like '%*This answer cites no passage.%'"),
+                          ('knowledge', turn % self.CITED.replace('extract', 't.extract').replace('response', 't.response')),
                           ('agent', turn % "t.kind='agent'")):
             self.db.execute("update rooms set local=ltrim(local||' '||?) where local in ('','mended') and (%s)%s" % (test, '' if rooms is None else ' and id in (%s)' % ','.join(map(str, rooms))), (why,))
 
@@ -593,6 +626,7 @@ class Store:
             db.execute('update turns set active=0 where room=? and slot=?', (room, slot))
         db.execute("insert into turns(id,question,files,room,slot,active,kind,known) values(?,?,'[]',?,?,1,?,1)",
                    (i, q, room, i if slot is None else slot, kind))
+        if self.brings(q, kind, ''): self.note(room, 'files')
         db.execute("update rooms set updated=?%s where id=?" % (",draft=''" if typed else ''), (time.time(), room))
         if commit:
             db.commit()
@@ -632,7 +666,7 @@ class Store:
             if attached:
                 self.db.execute('update turns set question=?,attached=?,files=? where id=?',
                                 (text,json.dumps(attached),json.dumps([a['file'] for a in attached]),turn))
-                self.keep_files_local([turn])
+                self.keep_files_local([turn]); self.note(self.current, 'files')
             self.db.commit()
         except Exception:
             self.db.rollback()
@@ -682,6 +716,7 @@ class Store:
                    (new, (prefix + title)[:64], old_project if project is None else project, instructions, time.time(), temporary,
                     source if before is not None and not temporary else None, helper, who, local))
         if (local or '').startswith('mended'): db.execute("update rooms set local='mended case' where id=? and local='case'", (new,))   # copied into a legal case
+        self.note(source, *self.came(source, self.noted(source))); self.note(new, *self.noted(source))   # a version that is not copied can have brought it
         for q, r, f, kind, attached, extract, stats, pick, known in db.execute('select question,response,files,kind,attached,extract,stats,pick,known from turns where room=? and active=1 and slot<? and response is not null order by slot',   # one that is being answered stays where its answer will come
                                         (source, before if before is not None else 1 << 62)).fetchall():
             i = self.next_turn()
@@ -719,6 +754,7 @@ class Store:
         """Delete message rows and any generated file that no remaining message refers to."""
         db, names = self.db, set()
         self.keep_files_local(turns)   # what was added to Knowledge or a case since: the record of the file is about to go
+        for room in {r for t in turns for r, in db.execute('select room from turns where id=?', (t,))}: self.note(room, *self.came(room, self.noted(room)))
         for turn in turns:
             for (files,) in db.execute('select files from turns where id=?', (turn,)):
                 names.update(json.loads(files or '[]'))
@@ -742,7 +778,7 @@ class Store:
                 runpy.run_path(str(pathlib.Path(__file__).with_name('linked_store.py')))['delete_rooms'](self.db, [room])   # in the same commit as the chat
             if self.db.execute('select 1 from scenes where room=?', (room,)).fetchone():
                 runpy.run_path(str(pathlib.Path(__file__).with_name('scene_store.py')))['delete_rooms'](self.db, [room])
-            self.db.execute('delete from rooms where id=?', (room,))
+            self.db.execute('delete from rooms where id=?', (room,)); self.db.execute('delete from settings where k=?', ('private.%d' % room,))
             for (sid,) in self.db.execute('select id from staged where room=?', (room,)).fetchall():
                 card = self.unstage(sid)
                 if card:
@@ -868,7 +904,7 @@ p{white-space:pre-wrap}aside{border:2px solid #888;border-radius:8px;padding:.6r
                 room = self.db.execute('insert into rooms(id,title,project,instructions,updated,pin,fav,archive,parent,local) values(?,?,?,?,?,?,?,?,?,?)', (
                     self.number('rooms'), (chat.get('title') or 'Imported chat')[:64], (chat.get('project') or '')[:64], (chat.get('instructions') or '')[:1800],
                     time.time(), chat.get('pin', False), chat.get('fav', False), chat.get('archive', False), parent, str(chat.get('local') or '')[:20])).lastrowid
-                imported.append(room)
+                imported.append(room); self.note(room, 'imported')   # an export names no files, so nobody can say what was in it
                 for m in chat['messages']:
                     i = self.next_turn()
                     self.db.execute("insert into turns(id,question,response,files,room,slot,active,known,stats) values(?,?,?,'[]',?,?,1,?,?)", (i, m['question'], m['answer'], room, i, int(chat.get('known') is True), json.dumps(dict(noted=m['record'], imported=True)) if 'record' in m else ''))

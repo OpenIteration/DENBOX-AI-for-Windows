@@ -220,7 +220,8 @@ class Chat:
             for r in chosen: out.append((r['name'], self.desk.again(r, pathlib.Path('artifacts'), reader).text(), None))
             return out
         talked = [t for a, b, _ in past[-2:] for t in ('Owner: ' + a[:280], 'Answer: ' + str(b or '')[:280])]
-        self.offers = {turn: dict(text=q, env={}, who=entry.get('name', ''), seen=seen if chosen else (), kept=kept, past=talked, knew=TURN['knew'](kept, past[-2:]), using=(entry['path'], context))}
+        # `knew`: what of the person's own stands in this chat so far. The whole chat counts, not only the messages that go along: an answer can repeat what an earlier one had from a file.
+        self.offers = {turn: dict(text=q, env={}, who=entry.get('name', ''), seen=seen if chosen else (), kept=kept, past=talked, knew=list(dict.fromkeys(TURN['knew'](kept, ()) + store.owned())), using=(entry['path'], context))}
         kinds = [] if how != 'maybe' else [k for k in TURN['offered'](q, bool(kept), bool(chosen), store.prefs.get('comporder') != 'Off') if k != 'window']
         if does and kinds and 'act' not in kinds: kinds.append('act')
         return dict(kinds=kinds, earlier=self.turns.brief(kept) if kept and kinds else '', meant=meant, text=q, talk=talked, files=bool(chosen))
@@ -270,7 +271,11 @@ class Chat:
         return pages
 
     def write(self, turn, text, stats):
-        self.answers.unsaved[turn] = contract.mended(text), json.dumps(contract.mended(stats))
+        """The answer of a message that DENBOX AI answers itself. In a temporary chat its words stay in memory, as those of every other answer there."""
+        text, stats, hide = contract.mended(text), contract.mended(stats), self.answers.words.hide
+        def hidden(v): return {k: hide(x) if k == 'text' and isinstance(x, str) else hidden(x) for k, x in v.items()} if isinstance(v, dict) else [hidden(x) for x in v] if isinstance(v, list) else v
+        if self.store.db.execute('select 1 from turns t join rooms r on r.id=t.room where t.id=? and r.temp=1', (turn,)).fetchone(): text, stats = hide(text), hidden(stats)
+        self.answers.unsaved[turn] = text, json.dumps(stats)
         return self.answers.save()
 
     def ended(self, job):

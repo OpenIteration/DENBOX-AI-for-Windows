@@ -22,7 +22,7 @@ Made from [parity.json](../parity/parity.json) by `parity/audit.py`, table of 20
 - Run 52929452994: check, windows-2025, commit f3b5736, with the shared files of 0.23.0: every test file, the fence, the real window without a model, the window for pages, and tasks in Notepad and the calculator without a model; passed.
 - Run 52929600122: commands, windows-2025, commit f3b5736: Qwen3 4B gave the real weather of a place and the newest finished version from a real page of python.org, after a yes each; and it worked in the real calculator (2 of 3 sums) and Notepad.
 
-Run 52929452994 (the main checks) used the shared files of the Mac app 0.23.0, which are the ones here now. A row that names an older run was not tried again by hand with them.
+Run 52929452994 (the main checks) used the shared files of the Mac app 0.23.0. Those here now are of 0.23.1, where only what is looked up from a chat changed. A row that names an older run was not tried again by hand with them.
 
 A pass is a pass of the commit that its run names; a row that names an older run was not read again. All runs were on rented Windows Server 2025 machines without
 a graphics card. Never done: a PC that people use, Windows 11 or 10 itself, a screen reader, a real cloud account, the real Ollama, LM Studio or PerfLimiter, a
