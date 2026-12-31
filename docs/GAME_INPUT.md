@@ -19,9 +19,11 @@ a screen that is really locked, exchanged mouse buttons, or a program that runs 
 | Age of a picture when it is seen, Windows.Graphics.Capture, some 30 in a second | 59 | 36 ms | 65 ms | 65 ms |
 | Age of a picture when it is seen, PrintWindow, some 20 in a second | 37 | 55 ms | 88 ms | 88 ms |
 
-There were 1,100 random interruptions and 400 more in which another window came to the front, and afterwards no key was down. That other window got no press and no movement of ours; ten were held back at the
-last moment. Before the last correction one press did reach it, in one of three runs, and Windows gives no way to rule that out. "The screen is locked" was only said to the host there, and the service that
+There were 1,100 random interruptions and 400 more in which another window came to the front, and afterwards no key was down. "The screen is locked" was only said to the host there, and the service that
 goes silent was made up.
+
+**A press can still reach a window that nobody approved.** In two such runs another window came to the front 938 times. 24 presses and movements of ours were held back at the last moment, and **one press
+got through**; every key was up again within 18 ms of the change in that run. The check in `tests/game.ps1` allows none, so it fails now and then, and that is left so.
 
 ## The parts
 
