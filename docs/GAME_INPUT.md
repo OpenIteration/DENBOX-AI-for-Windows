@@ -1,11 +1,25 @@
 # How DENBOX sees a game and presses its keys (Windows)
 
 The host watches **one** window that the person approved and presses **only** the keys of a short permission, the lease. It reads no memory of the game, puts nothing into it and never asks for more
-rights. It sees what the window shows, and it sends ordinary input with a mark of its own (31 bits: Windows hands on no more of an event of the mouse). It never tries to look like a person, and where a game or Windows refuses, it stops.
+rights. It sees what the window shows, and it sends ordinary input with a mark of its own (31 bits: Windows hands on no more of an event of the mouse). It never tries to look like a person, and where a
+game or Windows refuses, it stops.
 The messages are the ones of DENBOX Game on the Mac: `service/gamewire.py` is the same file, and the page of the Mac app about it describes every field.
 
-**What was tried, and what was not.** So far only the Python side: the messages, the pictures in memory and the real service with a made-up host (`tests/test_gamewin.py`). The C# was written on a Mac.
-It has **not been compiled or run**, no picture was taken and no key was sent. No commercial game was tried. The two ways to do that are at the end of this page.
+**What was tried, and what was not.** Everything below ran on GitHub's Windows Server 2025, which has a screen but no graphics card, with test windows of our own and made input that plays the person
+(`tests/game.ps1`, 31 December 2026). It was **not** tried with a commercial game, a real keyboard or mouse, a graphics card, Windows 10 or 11, a game that has the screen to itself, several screens, HDR,
+a screen that is really locked, exchanged mouse buttons, or a program that runs as administrator beside an app that does not.
+
+| What was measured there | How often | Median | 99 of 100 | Longest |
+|---|---|---|---|---|
+| The person stops (key, mouse, click, wheel, stop keys, the button), until our last key is up | 513 | 1.1 ms | 26 ms | 30 ms |
+| Another window comes to the front | 69 | 5.7 ms | 41 ms | 41 ms |
+| The host is ended by force | 25 | 18 ms | 19 ms | 19 ms |
+| The host is stopped in the middle; the second process waits a second before it acts | 10 | 1,026 ms | 1,102 ms | 1,102 ms |
+| Age of a picture when it is seen, Windows.Graphics.Capture, 32 in a second | 64 | 36 ms | 62 ms | 62 ms |
+| Age of a picture when it is seen, PrintWindow, 21 in a second | 43 | 48 ms | 82 ms | 82 ms |
+
+The first two rows are part of 1,100 random interruptions, after which no key was down. The window beside the game got no press and no movement, only 114 keys that came up. "The screen is locked" was
+only said to the host there, and the service that goes silent was made up.
 
 ## The parts
 
@@ -38,6 +52,7 @@ The service asks with a step `gameStep`, which the page never gets, and hears `g
 ## Limits, said plainly
 
 - **Input that was sent is no proof that the game took it.** `sent_ns` says when Windows had it. Only a later picture shows an effect.
+- While the pointer is hidden, a movement goes out as from the mouse itself, so the pointer speed and the acceleration that are set in Windows change it: 15 came out as 13 to 20.
 - Games that read the devices themselves, or that ignore made input, do not react. DENBOX does not get around that. There is no made-up controller.
 - A text field that belongs to Windows is noticed. One that the game draws itself, such as its chat, is not. The part that reads the screen has to.
 - A game that has the screen to itself can hide the banner. Any key of the person still ends the lease.
@@ -51,8 +66,8 @@ The service asks with a step `gameStep`, which the page never gets, and hears `g
 pictures, and the whole way of the messages with a made-up window (`tests/host/Game.cs`).
 
 `tests/game.ps1` does it for real and refuses to run anywhere but on GitHub's own machine, because it takes the keyboard and the mouse (`tests/host/GameLive.cs`, `.github/workflows/game.yml`; the label
-"game" starts it). It opens a window to play in and one beside it, plays the person with input that has no mark, and measures how long it takes until the last key is up. It cannot show a real keyboard,
-a real game, a screen that is locked, or a program that runs as administrator beside an app that does not.
+"game" starts it). It builds the same sources once more as `Boats.exe`, because DENBOX AI never plays in a window of its own. That one opens a window to play in and one beside it. The check plays the
+person with input that has no mark, and measures how long it takes until the last key is up.
 
 ## Where the calls are described
 

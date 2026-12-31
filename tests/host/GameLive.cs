@@ -415,8 +415,9 @@ static partial class Checks {
         Wrong("still down: " + string.Join(" ", world.Down().Select(GameKeys.Name)) + (wrong.Count < 3 ? $", brought to the front with {clicks} clicks\n" + raw.Last(30, mark) : ""));
         foreach (var p in world.Down()) person.Press(p, false);   // so that the next one begins with nothing down
       }
-      // The last of our keys that came up, seen where all keys of the PC pass.
-      var ups = passed.Where(x => x.Kind == "up" && x.Place != left && ours.Contains(x.Place) && x.At >= start).Select(x => (x.At - start) / (double)GameClock.Ms).ToArray();
+      // The last of our keys that came up, seen where all keys of the PC pass. When the service is silent, the time counts from the end of what is allowed, and its last word was a moment earlier: so
+      // that one can be less than nothing.
+      var ups = passed.Where(x => x.Kind == "up" && x.Place != left && ours.Contains(x.Place) && x.At >= start - (kind == "service silent" ? GameHands.Silent : 0)).Select(x => (x.At - start) / (double)GameClock.Ms).ToArray();
       if (kind is "hold runs out" or "lease runs out") ups = [.. talk.News.Where(x => x.What.GetProperty("event").ValueEquals("released") && x.What.GetProperty("why").GetString() is "hold" or "time").Select(x => (x.What.GetProperty("done_ns").GetInt64() - x.What.GetProperty("asked_ns").GetInt64()) / (double)GameClock.Ms)];
       if (ups.Length > 0 && kind != "caret") { if (!times.TryGetValue(kind, out var list)) times[kind] = list = []; list.Add(ups.Max()); }
       if (kind == "the link ends") { talk.Open(); talk.Ask("bind", Bound(0)); Again(); }
@@ -430,6 +431,7 @@ static partial class Checks {
     }
     Is(wrong.Count == 0 && loud == count, $"{loud} interruptions, and no key stayed down", string.Join("\n        ", wrong.Take(20)));
     foreach (var (kind, t) in times.OrderBy(p => p.Key, StringComparer.Ordinal)) Console.WriteLine("        " + GameSpread(kind, t));
+    if (times.Count > 0) Console.WriteLine("        " + GameSpread("every kind together", [.. times.SelectMany(p => p.Value)]));
     Console.WriteLine($"        another window in front: asked {asked} times more than once; presses and movements of ours held back at the last moment: {GameEar.Late}");
     var stops = times.Where(p => p.Key is "their other key" or "their same key" or "their mouse" or "their click" or "their wheel" or "stop keys" or "revoke").SelectMany(p => p.Value).OrderBy(x => x).ToList();
     if (stops.Count > 0) { Console.WriteLine("        " + GameSpread("all stops by the person", stops)); Is(stops[Math.Max(0, (int)Math.Ceiling(stops.Count * .99) - 1)] <= 100, "99 of 100 stops take at most 100 ms until the last key is up"); }
