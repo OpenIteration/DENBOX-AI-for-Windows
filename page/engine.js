@@ -1,7 +1,7 @@
 // The DENBOX engine, the small model that belongs to the app (docs/ENGINE_PAGE.md): its page in Preferences, its part of “How this answer was made”, the line under a correction, the question before
 // anything goes to an outside AI, and the word to the app that a finished answer stands on the page. Everything shown is what the app reported; null is “not known”, never a guess.
 const engineAsk=(op,args={})=>new Promise((ok,no)=>{let id=dev.next++;dev.waiting.set(id,[ok,no]);post('engine',{op,id,args})})
-const engineUI={offers:new Map(),outside:null,open:new Set(),view:null,pick:null}
+const engineUI={offers:new Map(),lates:new Map(),outside:null,open:new Set(),view:null,pick:null}
 // ---- does the answer stand there? The app names the answers it waits for. Each is confirmed after the page was painted, with the text that was really drawn; nothing is said while the window is hidden.
 const drawnWait=new Map
 function drawnAsk(list){drawnWait.clear();for(let [t,r] of list||[])drawnWait.set(t,r);drawnSoon()}
@@ -16,7 +16,7 @@ function drawnTell(){
 }
 document.addEventListener('visibilitychange',drawnSoon)
 // ---- small words
-const ENGINE_STATE={working:'It is working on something now.',resting:'Ready. It starts when something has to be worked out, and rests otherwise.',checking:'Its file is being checked.',waiting:'It waits, because your model needs the memory now.',missing:'Its model is not here. The plain rules below still work.',broken:'Its model cannot be used. The plain rules below still work.',off:'Switched off.',unknown:'Not known.'}
+const ENGINE_STATE={working:'It is working on something now.',resting:'Ready. It starts when something has to be worked out, and rests otherwise.',checking:'Its file is being checked.',waiting:'It waits.',missing:'Its model is not here. The plain rules below still work.',broken:'Its model cannot be used. The plain rules below still work.',off:'Switched off.',unknown:'Not known.'}
 const ENGINE_GROUP={A:'Answers that do not come, repeat themselves or are not shown',B:'Steps that need more thought',C:'Tools, pages and tasks',D:'Your corrections',E:'Current information',F:'The app and this Mac'}
 const ENGINE_SCOPE={task:'Only for one task',chat:'Only in one chat',project:'In one project',person:'For you, everywhere',app:'About the app itself'}
 const ENGINE_LEARNT={candidate:'On trial, not used by itself yet',proven:'Worked in tests',used:'In use',retired:'No longer used'},ENGINE_BY={code:'plain code, no model',small:'the small model',deep:'the stronger model',person:'you'},ENGINE_END={done:'',failed:'did not work',unknown:'not known how it ended'}
@@ -24,7 +24,7 @@ const engineDay=t=>new Date(t*1000).toLocaleDateString([],{dateStyle:'medium'}),
 const engineHere=()=>modal.open&&settingsPage==='DENBOX engine'&&!!$('enginebody')
 // ---- the page in Preferences
 PAGES['DENBOX engine']=()=>{
- el(pane,'p','The DENBOX engine is a small AI model that comes with the app. Fixed rules notice when something goes wrong and put it right where they can. Where no rule settles it, the engine reads what happened and points to the text that helps, or offers a button. It repairs nothing by itself.')
+ el(pane,'p','The DENBOX engine is a small AI model that comes with the app. Fixed rules notice when something goes wrong and put it right where they can. Where no rule settles it, the engine reads what happened and points to the text that helps, or offers a button. It repairs nothing by itself. When you send the same question again and again, it also reads that question and its last answer, up to 600 letters of each, to look for a better place in your documents. That stays on this Mac.')
  el(pane,'p','It is not your model. Your model writes every answer in your chats; whatever you download, choose or remove changes nothing here, and the engine never takes its place.','muted')
  let err=el(pane,'p','','toolerror');err.id='engineerror';err.hidden=true;err.setAttribute('role','alert')
  let body=el(pane,'div','','enginebody');body.id='enginebody';if(engineUI.view)engineDraw(engineUI.view);else el(body,'p','Asking the engine…','muted').setAttribute('role','status')
@@ -36,7 +36,7 @@ function engineSay(t){let e=$('engineerror');if(!engineHere()||!e)return message
 // One press: the buttons of its row rest until the app has answered, and the page shows what is so then. A button that rests loses the keyboard, so its place is noted before.
 async function engineDo(row,op,args,said){
  let e=$('engineerror'),back=engineHere()?keepFocus($('enginebody')):()=>{};if(e)e.hidden=true;for(let b of row?.querySelectorAll('button,input')||[])b.disabled=true
- try{let v=await engineAsk(op,args);row?.querySelector('.engineedit')?.classList.remove('engineedit');engineShow(v);if(engineHere())back();if(said)announceText(said);return v}catch(x){if(engineHere()){engineDraw(engineUI.view);back()}engineSay(x.message)}
+ try{let v=await engineAsk(op,args);row?.querySelector('.engineedit')?.classList.remove('engineedit');engineShow(v);if(engineHere())back();if(said)announceText(said);return v}catch(x){if(engineHere()){engineDraw(engineUI.view);for(let b of row?.isConnected?row.querySelectorAll('.engineedit button,.engineedit input'):[])b.disabled=false;back()}engineSay(x.message)}
 }
 const engineRow=(box,key,title,...lines)=>{let r=el(box,'div','','note'),t=el(r,'div');r.dataset.key=key;el(t,'b',title);for(let l of lines)if(l)el(t,'small',l);return r}
 const engineTick=(r,on,name,fn)=>{let c=document.createElement('input');c.type='checkbox';c.checked=on;c.setAttribute('aria-label',name);c.onchange=()=>fn(c.checked);r.prepend(c);return c}
@@ -57,19 +57,16 @@ function engineDraw(v){   // held: a row where somebody writes or reads just now
  enginePart(box,'rules','What it watches','Each rule can be paused, removed and put back. None of them gives a new permission.',v?.rules,'No rule is there.',engineRules)
  enginePart(box,'memory','What it remembers','Corrections and preferences, each with where it counts and where it comes from. The notes for your own model are in Preferences, Memory.',v?.memory,'Nothing yet.',engineMemory)
  if(v?.memory?.some(m=>m.edit))btn(el(box.querySelector('[data-part=memory]'),'div','','row'),'file-down','Save as a file…',async()=>{try{if((await engineAsk('export')).saved)message('Saved')}catch(x){engineSay(x.message)}})
- enginePart(box,'learnt','Ways that worked','Steps that solved a problem before. They hold no permission, no password and no program.',v?.procedures,'None yet.',engineWays)
- enginePart(box,'work','Work you approved','The engine may start these again by itself. What needs your yes each time still asks. Take one back, and it is no longer started.',v?.workflows,'None.',(d,l)=>{for(let w of l){let r=engineRow(d,'w'+w.id,w.name,w.does,engineLine(w.at&&'Approved on '+engineDay(w.at),w.used===null?'':w.used?'done '+engineTimes(w.used):'not done yet'));btn(r,'x','Take back',()=>engineDo(r,'workflow',{id:w.id,do:'forget'},'Taken back'),'Take back the approval for '+w.name)}})
- enginePart(box,'waiting','Questions waiting for a connection','Each is looked up once when there is a connection again, if looking things up is still allowed then. A question to an AI service never waits here.',v?.waiting,'None.',(d,l)=>{for(let w of l){let sure=w.state==='waiting',r=engineRow(d,'q'+w.id,w.question,engineLine('asked '+engineWhen(w.at),sure&&'dropped after '+engineWhen(w.until)),!sure&&(w.state==='sending'?'It is being looked up now.':'It was broken off and may have been looked up already, so it is not repeated by itself.'));btn(r,sure?'x':'trash-2',sure?'Withdraw':'Remove',()=>engineDo(r,'withdraw',{id:w.id},sure?'Withdrawn. It will not be looked up.':'Removed'),(sure?'Withdraw the question: ':'Remove the question: ')+w.question)}})
- enginePart(box,'knowledge','Facts that age','Looked up once, kept with their source, and refreshed only when looking things up is allowed.',v?.knowledge,'None.',(d,l)=>{for(let k of l){let r=engineRow(d,'k'+k.id,k.claim,engineLine(k.source||'source not known',k.fetched===null?'date not known':'from '+engineDay(k.fetched),k.old?'too old to rely on':k.until&&'good until '+engineDay(k.until)));btn(r,'trash-2','',()=>engineDo(r,'knowledge',{id:k.id,do:'forget'},'Forgotten'),'Forget: '+k.claim)}})
- enginePart(box,'examples','Examples waiting for you',v?.allowed?.training===false?'Learning is switched off above, so none of them is used, whatever you answer here.':'Read one, then decide. Only what you approve here can train the engine.',v?.examples,'None is waiting.',engineExamples)
+ enginePart(box,'learnt','Ways that worked','When you pressed a button that the engine offered, and a look at the app showed that it helped, that button is offered at once the next time, without the model. Nothing is done before you press it.',v?.procedures,'None yet.',engineWays)
+ enginePart(box,'waiting','Questions waiting for a connection','They come from a message that could not be looked up, when you said that it should be done later. Each is looked up once when there is a connection again, if looking things up is still allowed then.',v?.waiting,'None.',(d,l)=>{for(let w of l){let sure=w.state==='waiting',r=engineRow(d,'q'+w.id,w.question,engineLine('asked '+engineWhen(w.at),sure&&'dropped after '+engineWhen(w.until)),!sure&&(w.state==='sending'?'It is being looked up now.':'It was broken off and may have been looked up already, so it is not repeated by itself.'));btn(r,sure?'x':'trash-2',sure?'Withdraw':'Remove',()=>engineDo(r,'withdraw',{id:w.id},sure?'Withdrawn. It will not be looked up.':'Removed'),(sure?'Withdraw the question: ':'Remove the question: ')+w.question)}})
+ enginePart(box,'knowledge','Facts that age','Looked up for a question of yours and kept with their source. While one is good, it goes along with a message that asks for the same.',v?.knowledge,'None.',(d,l)=>{for(let k of l){let r=engineRow(d,'k'+k.id,k.claim,engineLine(k.source||'source not known',k.fetched===null?'date not known':'from '+engineDay(k.fetched),k.old?'too old to rely on':k.until&&'good until '+engineDay(k.until)));btn(r,'trash-2','',()=>engineDo(r,'knowledge',{id:k.id,do:'forget'},'Forgotten'),'Forget: '+k.claim)}})
  enginePart(box,'versions','Versions and details','',v&&(v.versions||[]),'',()=>{});engineVersions(box.querySelector('[data-part=versions]'),v)
  if(held)[...box.querySelectorAll('.note')].find(n=>n.dataset.key===held.dataset.key)?.replaceWith(held)
  icons();at&&at.isConnected?at.focus({preventScroll:true}):back()
 }
-// Three switches of the engine alone. The settings for your own model (looking things up for a message, cloud answers) are others: they open nothing here, and nothing here changes them.
+// Two switches of the engine alone; the second one is there only when something can use it, or to switch it off. The settings for your own model (looking things up for a message, cloud answers) are others: they open nothing here, and nothing here changes them.
 const ENGINE_ALLOW=[['research','engineweb','Looking things up on the web',(on)=>on?'Allowed. The engine may look up short public questions, never your files or a private word, in a browser that is signed in nowhere. Each time you see the exact words first, and nothing goes out without your yes.':'Off. The engine looks nothing up.','This is for the engine only. What a message of yours may look up is set in Preferences, Privacy.'],
- ['outside','engineout','Asking an outside AI',(on,v)=>(on?'Allowed when neither model here can go on. Each time you see the provider, the exact text, the purpose and the cost first, and nothing goes out without your yes.':'Off. The engine sends nothing to an outside AI. If you switch it on, each text still needs your yes after you have seen it.')+engineWho(v.service),'This is for the engine only. Cloud models for your chats are set under “Cloud AI” in Preferences, Model.'],
- ['training','enginetrain','Learning from examples you approve',(on)=>on?'Allowed. Only examples that you have read and approved are used, on this Mac, and a new version counts only if it does better in a test.':'Off. Nothing is collected and no example trains the engine. Chats are never used by themselves.','']]
+ ['outside','engineout','Asking an outside AI',(on,v)=>(on?'Allowed when neither model here can go on. Each time you see the provider, the exact text, the purpose and the cost first, and nothing goes out without your yes.':'Off. The engine sends nothing to an outside AI. If you switch it on, each text still needs your yes after you have seen it.')+engineWho(v.service),'This is for the engine only. Cloud models for your chats are set under “Cloud AI” in Preferences, Model.']]
 const engineWho=s=>!s?' Which service it would ask is not known.':!s.name?' '+s.missing:' Chosen: '+engineEnd(s.name+(s.model?', with the model '+s.model:''))+(s.missing?' It cannot be asked now: '+s.missing:s.told?' '+s.told:'')
 // Which service: only those that are connected already, so no key is entered here. Choosing one sends nothing and allows nothing.
 function engineService(c,v){
@@ -98,7 +95,7 @@ async function enginePick(c,button){
  icons();if(document.activeElement===document.body)button.focus({preventScroll:true})
 }
 function engineAllow(box,v){
- for(let [what,id,title,say,other] of ENGINE_ALLOW){let on=v?.allowed?.[what]??null,c=el(box,'section','','linkcard'),l=el(c,'label','','consentline'),i=el(l,'input'),s
+ for(let [what,id,title,say,other] of ENGINE_ALLOW){if(what==='outside'&&!v?.asks&&!v?.allowed?.outside)continue;let on=v?.allowed?.[what]??null,c=el(box,'section','','linkcard'),l=el(c,'label','','consentline'),i=el(l,'input'),s
   c.id=id;i.type='checkbox';el(el(l,'span'),'b',title);s=el(c,'small',on===null?'Not known.':say(on,v)+(other&&' '+other));s.id=id+'say';i.setAttribute('aria-describedby',s.id);i.checked=!!on;i.disabled=on===null
   i.onchange=()=>engineDo(null,'allow',{what,on:i.checked},title+': '+(i.checked?'on':'off'));if(what==='outside')engineService(c,v)}
 }
@@ -132,19 +129,11 @@ function engineWays(d,list){
  for(let p of list){let r=engineRow(d,'p'+p.id,p.name,p.when&&'When: '+engineEnd(p.when),engineLine(ENGINE_LEARNT[p.state],p.tried===null||p.worked===null?'how often it worked is not known':p.tried>1?'worked '+p.worked+' of '+p.tried+' times':p.tried?'tried once, '+(p.worked?'and it worked':'and it did not work'):'not tried yet',p.version&&'for version '+p.version))
   if(p.state!=='retired')engineTick(r,p.on,'Use: '+p.name,on=>engineDo(r,'procedure',{id:p.id,do:on?'on':'off'},on?'Used again':'Not used any more'));btn(r,'trash-2','',()=>engineForget(r,'Forget “'+p.name+'”? This cannot be undone.','Forget',row=>engineDo(row,'procedure',{id:p.id,do:'forget'},'Forgotten')),'Forget: '+p.name)}
 }
-function engineExamples(d,list){
- for(let x of list){let r=engineRow(d,'x'+x.id,x.title,engineLine('From: '+(x.source||'not known'),x.at===null?'date not known':engineDay(x.at)));btn(r,'eye','Read it',async()=>{
-  let v;try{v=await engineAsk('example',{id:x.id})}catch(e){return engineSay(e.message)}if(!r.isConnected)return
-  r.replaceChildren();let t=el(r,'div','','engineedit'),boxes=[];el(t,'b',v.title);el(t,'small','This is all of the example. Nothing else goes along.');for(let p of v.parts){el(t,'small',p.title);boxes.push(askedText(t,p.text,p.title))}
-  let gate=el(t,'div'),row=el(t,'div','','row'),yes=btn(row,'check','Approve for training',()=>engineDo(r,'examplesay',{id:v.id,mark:v.mark,ok:true},'Approved for training'));btn(row,'x','Do not use it',()=>engineDo(r,'examplesay',{id:v.id,mark:v.mark,ok:false},'Not used'));btn(row,'','Later',()=>{t.classList.remove('engineedit');engineDraw(engineUI.view)}).focus()
-  askedGate(gate,boxes,ready=>{yes.disabled=!ready});icons()},'Read the example: '+x.title)}
-}
 const ENGINE_VERSION={active:'Used now',before:'The one before',kept:'Kept',rejected:'Not good enough, never used'}
 function engineVersions(d,v){
  let e=v?.engine,fact=(a,b)=>{let r=el(d,'div','','shortcut');el(r,'span',a);el(r,'small',b)},size=(n,f)=>n==null?'Not known.':f(n);if(!v)return;d.querySelector('p')?.remove()
- if(!v.versions)el(d,'p','Which versions there are is not known.','muted')
  for(let x of v.versions||[]){let r=engineRow(d,'v'+x.id,x.name,engineLine(ENGINE_VERSION[x.state],x.at!==null&&engineDay(x.at)),x.note);if(x.state==='before')btn(r,'undo-2','Go back to this one',()=>engineDo(r,'version',{to:x.id},'The engine uses '+x.name+' now'),'Go back to the one before: '+x.name)}
- fact('Memory while it works',size(e.memory,bytes));fact('How much it can read at a time',size(e.context,n=>n.toLocaleString('en-US')+' tokens'));fact('Stronger model for hard steps',e.deep===null?'Not known.':!e.deep.here?'Not on this Mac.':engineLine(e.deep.name,e.deep.bytes!==null&&bytes(e.deep.bytes)));fact('Exact build',e.revision||'Not known.')
+ fact('Memory while it works',size(e.memory,bytes));fact('How much it can read at a time',size(e.context,n=>n.toLocaleString('en-US')+' tokens'));if(e.deep?.here)fact('Stronger model for hard steps',engineLine(e.deep.name,e.deep.bytes!==null&&bytes(e.deep.bytes)));fact('Exact build',e.revision||'Not known.')
 }
 // ---- “How this answer was made”: work stands before the sources, rest after them
 async function engineMade(work,rest,turn,room,v){
@@ -153,7 +142,8 @@ async function engineMade(work,rest,turn,room,v){
  const show=(m,a=keepFocus(work))=>{work.replaceChildren();rest.replaceChildren()
   el(work,'h3','The DENBOX engine');el(work,'p',by?'The answer was written by '+by+'. What the engine did beside it:':'Which model wrote the answer is not known. What the engine did beside it:','muted')
   if(!m?.did)el(work,'p','Not known.'+(why?' '+why:' Nothing was recorded for this answer.'));else if(!m.did.length)el(work,'p','Nothing. It was not needed.')
-  else{let o=el(work,'ol','','runtools');for(let x of m.did){let i=el(o,'li',x.text);el(i,'small',' · '+engineLine(ENGINE_BY[x.by],ENGINE_END[x.state],x.at!==null&&engineWhen(x.at)),'muted')}engineMarks(work,m,turn,room,show)}
+  else{let o=el(work,'ol','','runtools');for(let x of m.did){let i=el(o,'li',x.text);el(i,'small',' · '+engineLine(ENGINE_BY[x.by],ENGINE_END[x.state],x.at!==null&&engineWhen(x.at)),'muted')}}
+  if(m)engineMarks(work,m,turn,room,show)
   let from=[...(v.sources.length?[]:(places?.places||[]).map(s=>({name:s.title||s.url||'',place:s.url?turnHost(s.url):'',seen:s.at}))),...(m?.sources||[])]
   if(from.length){el(rest,'h3',v.sources.length?'More sources':'Sources');let o=el(rest,'ul','','runtools');for(let s of from)el(o,'li',engineLine(s.name,s.place,s.seen?'checked at '+s.seen:s.at&&'checked '+engineWhen(s.at)))}
   el(rest,'h3','Outside help');if(!m?.outside)el(rest,'p','Not known whether the engine asked an outside AI.');else if(!m.outside.length)el(rest,'p','None. The engine asked no outside AI.');else{let o=el(rest,'ul','','runtools');for(let x of m.outside)el(o,'li',engineLine(x.provider,x.purpose,x.chars===null?'':x.chars.toLocaleString('en-US')+' characters sent',x.cost===null?'cost not known':x.cost,x.at!==null&&engineWhen(x.at)))}
@@ -161,8 +151,8 @@ async function engineMade(work,rest,turn,room,v){
   icons();a()}
  show(m)
 }
-// Three things that stay three: none of them does what another says.
-const ENGINE_MARK=[['helped','thumbs-up','This helped','A note, nothing more. It is not remembered as a rule and trains nothing.'],['remember','bookmark','Remember this way','Used again for the same kind of problem. You can take it back in Preferences, DENBOX engine.'],['train','graduation-cap','Train on this','Puts one example there for you to read. It trains nothing until you approve it.']]
+// null: there is nothing in this message that could be remembered, and then it is not shown.
+const ENGINE_MARK=[['remember','bookmark','Remember this','Keeps how you want things done from now on. You can take it back here or in Preferences, DENBOX engine.']]
 function engineMarks(box,m,turn,room,show){
  let set=ENGINE_MARK.filter(x=>m[x[0]]!==null);if(!set.length)return;let l=el(box,'div','','enginemarks')
  for(let [what,i,t,about] of set){let b=btn(l,i,t,async()=>{let back=keepFocus(box);for(let x of l.querySelectorAll('button'))x.disabled=true;try{show(await engineAsk('mark',{turn,room,what,on:!m[what]}),back);announceText(t+(m[what]?': taken back':': noted'))}catch(e){show(m,back);message(e.message)}});b.setAttribute('aria-pressed',m[what]);let s=el(l,'small',about,'muted');s.id='enginemark'+what;b.setAttribute('aria-describedby',s.id)}
@@ -170,7 +160,7 @@ function engineMarks(box,m,turn,room,show){
 // ---- a correction in the chat: one line under its message, never a window. Until one is pressed nothing is kept.
 function engineOffers(){
  for(let o of engineUI.offers.values()){
-  let s=o.room===current&&document.querySelector('#thread>#t'+o.turn);if(!s||s.querySelector(':scope>.engineoffer'))continue
+  let s=o.room===current&&document.querySelector('#thread>#t'+o.turn);if(!s||s.querySelector(':scope>.engineoffer:not(.enginelate)'))continue
   let a=el(s,'div','','engineoffer');a.tabIndex=-1;a.setAttribute('role','group');a.setAttribute('aria-label','Your correction');if(o.said){engineSaid(a,o);continue}
   el(a,'span','Should DENBOX keep “'+o.text+'”?','grow');let r=el(a,'div','','row')
   for(let [where,i,t] of [['here','message-square','Only here'],o.project&&['project','folder','Remember for this project','Remember for the project “'+o.project+'”'],['always','globe','Remember for all chats'],['no','x','Not now']].filter(Boolean))btn(r,i,t,async()=>{
@@ -179,8 +169,24 @@ function engineOffers(){
  }
  icons()
 }
+// ---- what could not be looked up without a connection: an offer to do it later, with the exact words, and then to answer again with what was found
+function engineLates(){
+ for(let o of engineUI.lates.values()){
+  let s=o.room===current&&document.querySelector('#thread>#t'+o.turn);if(!s||s.querySelector(':scope>.enginelate'))continue
+  let a=el(s,'div','','engineoffer enginelate');a.tabIndex=-1;a.setAttribute('role','group');a.setAttribute('aria-label','Looking it up later')
+  const go=async(ok,b)=>{for(let x of a.querySelectorAll('button'))x.disabled=true;try{let v=await engineAsk('lateron',{id:o.id,ok});if(ok){o.state='waiting';o.said=v.said}else engineUI.lates.delete(o.id);a.remove();engineLates();if(ok)document.querySelector('#t'+o.turn+'>.enginelate')?.focus({preventScroll:true});else $('q').focus();announceText(v.said)}catch(e){for(let x of a.querySelectorAll('button'))x.disabled=false;message(e.message)}}
+  if(o.state==='ask'){
+   el(a,'span','There was no connection. Shall DENBOX look this up when there is one again? “'+o.question+'”'+(o.allowed?'':' Looking things up is switched off for the DENBOX engine.'),'grow');let r=el(a,'div','','row')
+   if(o.allowed)btn(r,'search','Look it up later',()=>go(true));else btn(r,'settings-2','Open the setting',()=>{settings('DENBOX engine')},'Open the setting for looking things up');btn(r,'x','No',()=>go(false),'Do not look it up')
+  }else{
+   icon(a,o.state==='waiting'?'clock':'search');el(a,'span',o.state==='waiting'?o.said:'“'+o.question+'”: '+o.said,'grow');let again=o.state==='found'&&rows.find(r=>r[0]===o.turn)
+   if(again)btn(a,'refresh-cw','Answer again with this',()=>{engineUI.lates.delete(o.id);s.querySelector('[data-retry="'+o.turn+'"]')?.click()});if(o.state!=='waiting')btn(a,'x','',()=>{engineUI.lates.delete(o.id);a.remove();$('q').focus()},'Close').className='ghost'
+  }
+ }
+ icons()
+}
 function engineSaid(a,o){a.replaceChildren();icon(a,'check');el(a,'span',o.said,'grow');btn(a,'','Show',()=>{engineUI.open.add('memory');settings('DENBOX engine')},'Show what the engine remembers').className='ghost';icons()}
-workAround('draw',was=>()=>{was();if(engineUI.offers.size){for(let [i,o] of engineUI.offers)if(o.said&&o.room!==current)engineUI.offers.delete(i);engineOffers();if(followLatest)chatEnd()}})
+workAround('draw',was=>()=>{was();if(engineUI.offers.size){for(let [i,o] of engineUI.offers)if(o.said&&o.room!==current)engineUI.offers.delete(i);engineOffers();if(followLatest)chatEnd()}if(engineUI.lates.size){engineLates();if(followLatest)chatEnd()}})
 // ---- before a message is sent: the corrections that go with it, in one quiet line above the message box, with “Not this time” beside each. Nothing is read out while somebody writes.
 const engineAlong={key:'',t:0}
 function alongSoon(){
@@ -210,8 +216,9 @@ function engineQuestion(o){
 }
 function engineTake(v){
  if(v.offer){if(!engineUI.offers.has(v.offer.id)){engineUI.offers.set(v.offer.id,v.offer);engineOffers();if(v.offer.room===current){announceText('You corrected something. Under your message you can choose whether DENBOX keeps it.');if(followLatest)chatEnd()}}return}
+ if(v.later){let o=v.later,here=o.room===current;engineUI.lates.set(o.id,o);document.querySelector('#t'+o.turn+'>.enginelate')?.remove();engineLates();if(o.state==='found'||o.state==='over')here?announceText('Looked up: '+o.said):message('Looked up: “'+o.question+'”. It stands under your message.');else if(here&&o.state==='ask')announceText('This could not be looked up. Under your message you can choose to have it looked up later.');if(here&&followLatest)chatEnd();return}
  if(v.outside)return engineOutside(v.outside)
- if(v.gone){engineUI.offers.delete(v.gone);if(engineUI.outside?.id===v.gone){engineUI.outside=null;if(noticeKept.delete('engineoutside'))noticeRest()}for(let a of document.querySelectorAll('.engineoffer'))a.remove();engineOffers();return}
+ if(v.gone){engineUI.offers.delete(v.gone);if(engineUI.lates.delete(v.gone))for(let a of document.querySelectorAll('.enginelate'))a.remove();if(engineUI.outside?.id===v.gone){engineUI.outside=null;if(noticeKept.delete('engineoutside'))noticeRest()}for(let a of document.querySelectorAll('.engineoffer'))a.remove();engineOffers();engineLates();return}
  if(v.changed){engineAlong.key='';alongSoon();if(engineHere())engineLoad()}
 }
-engineAsk('open').then(v=>{for(let o of v.offers)engineTake({offer:o});if(v.outside)engineTake({outside:v.outside})},()=>{})   // what was open before the page was loaded again
+engineAsk('open').then(v=>{for(let o of v.offers)engineTake({offer:o});for(let o of v.later)engineUI.lates.set(o.id,o);engineLates();if(v.outside)engineTake({outside:v.outside})},()=>{})   // what was open before the page was loaded again

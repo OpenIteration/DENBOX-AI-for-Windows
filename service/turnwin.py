@@ -9,6 +9,7 @@ import answers, contract, engine, files, flight, folder, guard, macparts, memory
 # macparts changes how these are loaded
 AGENTS, ROOM, BROWSE, PUBLIC, SAID = (runpy.run_path(str(macparts.HERE / n)) for n in ('agent.py', 'turnroom.py', 'browse.py', 'publicweb.py', 'said.py'))
 TURN, GATE, WORK = ROOM['TURN'], ROOM['WORK']['GATE'], ROOM['WORK']
+OFFLINE = {'Nothing could be looked up: ' + why for why in ('there is no internet connection', 'flight mode is on')}   # as turn.py writes it
 SLOW = 8        # seconds that a stopped lookup may take to end before the PC sleeps or the app closes
 LOST = 'This could not be looked up. Send the message again.'
 
@@ -96,6 +97,11 @@ class Mind:
         return messages
 
     def close(self): self.closed = True
+
+
+def unseen(run, state):
+    """The words of a message that was answered without the internet, because there was no connection. Otherwise ''."""
+    return run['task'] if state not in ('stopped', 'failed') and OFFLINE.intersection(((run.get('stats') or {}).get('chat') or {}).get('open', ())) else ''
 
 
 class Lookup:
@@ -260,7 +266,7 @@ class Chat:
             try: self.agent.finish(run, answer, state)
             except sqlite3.Error as e: said(e)
         _, pages = self.pages(do)
-        turn = run['turn']; self.answers.engine.task(run, answer)
+        turn = run['turn']; self.answers.engine.task(run, answer, unseen(run, state))
         if self.store.db.execute('select 1 from turns where id=? and response is null', (turn,)).fetchone():
             stats = dict(run=run['id'], mode=run['mode'], state=state, steps=len(run['steps']), noted=AGENTS['noted'](run['mode'], state, run['steps'], run['saved']), **(run.get('stats') or {}))
             pages += self.write(turn, answer or 'This answer could not be finished.', stats)

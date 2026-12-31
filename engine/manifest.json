@@ -22,7 +22,8 @@
    "context": 40960,
    "template": {"sha256": "57f1fd00f0013a2be96aa79b857391f27e23df5b5f847072b524c897e24d0361"},
    "tokenizer": {"kind": "gpt2", "pre": "qwen2", "tokens": 151936, "sha256": "6dd93b64c6dbaaa9502ea5e37c2b53904ad41b82ff82e84e043e1f4b9eb2e385"},
-   "adapter": null
+   "adapter": null,
+   "passed": []
   },
   {
    "level": "8b",
@@ -41,7 +42,8 @@
    "context": 40960,
    "template": {"sha256": "57f1fd00f0013a2be96aa79b857391f27e23df5b5f847072b524c897e24d0361"},
    "tokenizer": {"kind": "gpt2", "pre": "qwen2", "tokens": 151936, "sha256": "6dd93b64c6dbaaa9502ea5e37c2b53904ad41b82ff82e84e043e1f4b9eb2e385"},
-   "adapter": null
+   "adapter": null,
+   "passed": []
   }
  ],
  "items": {"instructions": null, "abilities": null}

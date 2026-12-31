@@ -5,7 +5,7 @@ repairs that go the ways of this service. What Windows does not have is None bel
 Everything but the looks of a repair runs on the first thread of the service. Nothing here runs all the time: a timer lives only while an answer is written, while an event is open, or while a model is loaded."""
 import collections, contextlib, hashlib, json, os, queue, re, shutil, sqlite3, sys, threading, time, types
 
-import backends, builtin, cloud, contract, engine as llama, flight, folder, guard, hardware, macparts, memory, places, routes, servers, turnwin
+import backends, builtin, cloud, contract, effects, engine as llama, flight, folder, guard, hardware, macparts, memory, places, routes, servers, turnwin, windows
 
 H, L = macparts.load('enginehost.py'), macparts.load('enginelearn.py')
 page, real = types.SimpleNamespace(**macparts.load('enginepage.py')), macparts.its(H, 'enginehost.py')
@@ -66,7 +66,7 @@ class App:
         def cleared(): s.answers.loaded.drop()
         self.live = dict(db=lambda: s.store.db, store=lambda: s.store, job=lambda: s.answers.job, unsaved=lambda: s.answers.unsaved, agent=lambda: s.chat.agent, measuring=lambda: s.fetch.testing, warm=lambda: side.warm if s.answers.loaded.held else None,
                          learn=lambda: side.learn, set_aside=lambda: s.set_aside)
-        self.fixed = dict(stopped=Stopped(), stayed=side.away, talk=None, AppHelper=go(callAfter=side.after, callLater=side.later), quitting=side.over, breaker=Breaker(), drawings=side.drawings, onmain=side.onmain, inview=side.inview, history=side.again, send=side.emit,
+        self.fixed = dict(VERSION=windows.VERSION, stopped=Stopped(), stayed=side.away, talk=None, AppHelper=go(callAfter=side.after, callLater=side.later), quitting=side.over, breaker=Breaker(), drawings=side.drawings, onmain=side.onmain, inview=side.inview, history=side.again, send=side.emit,
                           flights=go(refused=flight.refused), health=go(events=lambda n: [], record=none, bundle=lambda: []), browse=turnwin.BROWSE, link=go(mb=none), thismac=dict(clone=os.link), dev=go(unsaved=0), typed={}, powermode=lambda: ('',), costly=lambda: hardware.known(hardware.metered),
                           background=None, delegate=go(act=lambda x: side.emits(lambda: s.question(x))), boot=dict(safe=False, abnormal=False), halfbackup=False, keepanswers=lambda again=True: side.emits(lambda: s.answers.save(first=False)), putanswer=side.write, quell=side.quell, cool=cleared, restarted=cleared,
                           routes=routes, know=go(connect=lambda: go(close=none), search=side.search), perf=go(sense=side.sense), hub=go(active=side.active, registry=dict, installed=dict, trouble=lambda: '', UNKNOWN='?', ENGINE=dict(own=lambda runtime: runtime == 'llama', need=side.need)), view=go(evaluateJavaScript_completionHandler_=side.ask))
@@ -86,11 +86,12 @@ class Side:
         self.drawings, self.page, self.learn = page.Drawn(), types.SimpleNamespace(), None; self.app = App(self)
         self.care = Care(self, left) if (macparts.HERE / 'triggers.json').is_file() else H['Off']('The list of its rules is not in this copy of DENBOX AI.')
         s, store = service, service.store
-        self.learn = L['Learn']('experience', types.SimpleNamespace(db=lambda: store.db, remembers=self.remembers, names=self.names, stays=self.stays, doors=self.door, helped=self.helped, save=self.save, away=self.elsewhere, services=self.services), self.told, self.onmain, keys=self.key)
+        self.learn = L['Learn']('experience', types.SimpleNamespace(db=lambda: store.db, remembers=self.remembers, names=self.names, stays=self.stays, doors=self.door, save=self.save, away=self.elsewhere, services=self.services), self.told, self.onmain, keys=self.key)
         self.learn._main = self.onmain   # the first thread of the service is not always the first one of the program
         remove = store.remove_turns
         def removed(turns): remove(turns); self.over.is_set() or self.learn.lost(turns)   # what was remembered from a message goes with it. While the app closes only temporary chats go, and of them nothing is remembered
-        store.gone, store.remove_turns = self.learn.gone, removed; self.page.drawn = self.drawn; self.care.page(self.page, page.Wrong); self.learn.page(self.page, Problem)
+        def gone(rooms): effects.forget(service.ledger, rooms); self.learn.gone(rooms)
+        store.gone, store.remove_turns = gone, removed; self.page.drawn = self.drawn; self.care.page(self.page, page.Wrong); self.learn.page(self.page, Problem)
         self.learn.gone([r for r, in store.db.execute('select id from rooms')], only=True)
 
     # ---- threads
@@ -208,6 +209,10 @@ class Side:
         own = x.get('style') != 'Spoken' and not x.get('made') and (not x.get('replace') or bool(x.get('edit')))
         return self.learn.notes(notes, self.s.store.current, q, slot, away, fresh=own)
 
+    def known(self, x):
+        """Whether this message is answered from what was looked up for it before: asked again, or without a connection."""
+        return self.learn.found() and (bool(x.get('replace')) or turnwin.TURN['ONLINE']['connected']() is False)
+
     def heard(self, turn, q, x, waited):
         """After the message was stored: what of it is meant for later."""
         own = (waited or x.get('style') == 'Spoken' or type(x.get('room')) is int) and not x.get('made') and (not x.get('replace') or bool(x.get('edit')))
@@ -248,7 +253,10 @@ class Side:
     def done(self, job, text): self.care.kept(job.turn, dict(answer=text, stats=job.stats | dict(key=job.key)))
     def cannot(self, turn, e): self.care.cannot(turn, e)
     def halt(self): self.care.halt()
-    def task(self, run, answer): self.care.task(run, 'done', answer)   # how a looked-up message ended stands in its answer
+    def task(self, run, answer, unseen=''):
+        """A looked-up message has ended, and how stands in its answer. unseen: its words, if they could not be looked up because there was no connection. Then the page offers to do it later."""
+        self.care.task(run, 'done', answer)
+        if unseen: self.learn.unseen(run['turn'], unseen)
     def follow(self, job):
         """While a message is looked up: whether it waits for a yes that nobody sees."""
         if job is not self.s.answers.job: return
@@ -290,10 +298,6 @@ class Side:
         except cloud.Trouble: return ''
         return cloud.refused(db, room)
     def elsewhere(self, room): m = routes.decide(self.s.store.db, room, self.s.answers.models())['model']; return bool(m) and m.get('runtime') != 'llama'
-    def helped(self, turn, on):
-        store = self.s.store
-        if on is not None: store.manage(dict(action='feedback', id=turn, value='helpful' if on else ''))
-        return store.db.execute('select 1 from feedback where turn=? and vote=1', (turn,)).fetchone()
 
     def door(self, event, stop):
         robots = macparts.load('robots.py')['Robots'](); return L['door'](turnwin.GATE, macparts.load('pages.py'), turnwin.PUBLIC['Web'](), lambda: turnwin.BROWSE['Window'](lambda e: None, quiet=True), turnwin.BROWSE, macparts.load('sources.py')['barred'], robots, stop)
@@ -356,8 +360,21 @@ class Care(H['Care']):
             q = self.desk.questions.get(v['ask']) if v['ask'] else None; does = [[n, o] for n, o in enumerate(v['options']) if q and q[2][n]]
             if not does: text = SHALL.sub('', text)   # no question without a button for it
             if does: self.notice = v['ask']
-            self.side.emit(dict(engineSays=dict(text=text, ask=v['ask'] if does else None, options=does, offer=bool(does) and 'settled' not in q[2])))   # offer: things to do, not answers to a question
+            self.side.emit(dict(engineSays=dict(text=text, ask=v['ask'] if does else None, options=does, offer=bool(does) and 'settled' not in q[2], **({} if does else self.way(v)))))   # offer: things to do, not answers to a question
         except Exception as e: self.desk.left['error'] += 1; noted(e)
+
+    def way(self, v):
+        """The button of a sentence that offers no repair, as enginehost.py chooses it: dict(help=an article) or dict(page=a page of Preferences). The page of this app makes the button itself (host/adapter.js)."""
+        got = super().way(v)
+        if not got: return {}
+        do, name = re.fullmatch(r'\(\)=>(helpOpen|settings)\((".*")\)', got[1]).groups(); return {'help' if do == 'helpOpen' else 'page': json.loads(name)}
+
+    def whose(self, turn):
+        """'near' if a program on this PC answers this message, and 'far' for a cloud model."""
+        def look():
+            db = self.s.store.db; r = db.execute('select room from turns where id=?', (turn,)).fetchone(); m = r and routes.decide(db, r[0], self.s.answers.models(), None, turn)['model']
+            return 'near' if m and m.get('runtime') in servers.shared()['KINDS'] else 'far'   # servers.py connects only to addresses of this PC
+        return self.onmain(look)
 
     def tidy(self):
         if self.notice is not None and self.notice not in self.desk.questions: self.notice = None; self.side.emit(dict(engineSays=None))
@@ -444,12 +461,18 @@ class Mind(H['Mind']):
             if at['ok'] and self.failed(at): at = dict(at, ok=False, kind='fails', say=builtin.SAYS['broken'])
             if not at['ok'] and at['kind'] != 'absent': self.care.say('model.damaged', 'engine', ours=True, inner=True, whole=at['kind'] == 'fails')
             if not at['ok']: self.brain, self.at = None, at; return
-            now = lambda: dict(system='windows', online=self.care.online(), off=[], also=[]); book = self.X.Book(at['items'].get('abilities') or None); book.known |= ordinary(); context = self.X.Context(book, now)
-            self.book = self.X.Context(self.helps(at), now); self.brain, self.at = self.s.builtin.brain('.', build=context.build, pace=self.room), at
+            self.passed = tuple(n for n in at['manifest']['models'][0]['passed'] if n in WATCHED)   # the rules of this app in which this model has shown that it helps. For any other it is not asked
+            now = lambda: dict(system='windows', online=self.care.online(), off=self.off(), also=[]); book = self.X.Book(self.list(at)); book.known |= ordinary(); context = self.X.Context(book, now, memory=self.remembers)
+            self.book = self.X.Context(self.helps(at), now, memory=self.remembers); self.brain, self.at = self.s.builtin.brain('.', build=context.build, pace=self.room), at
+
+    def off(self): got = super().off(); return got + ['feature.browse'] * ('feature.web_page' in got)   # one more name for it in the list of this app
+
+    @staticmethod
+    def list(at): return None if at['kept'] else at['items'].get('abilities') or None   # the kept engine is one of an earlier version, and what the app can do is that of this one
 
     def helps(self, at):
         """The articles of the help alone. What the engine points to there stands before the person, and the other lines of that list say what was tried, for whoever makes the app."""
-        book = self.X.Book(at['items'].get('abilities') or None); only = {i: r for i, r in book.lines.items() if r['kind'] == 'help'}; book._index(only, book.known); book.lines = only; return book
+        book = self.X.Book(self.list(at)); only = {i: r for i, r in book.lines.items() if r['kind'] == 'help'}; book._index(only, book.known); book.lines = only; return book
 
     def asked(self, room): return [] if self.care.onmain(lambda: self.s.answers.temporary(room)) else super().asked(room)   # what stands in a temporary chat is for its own model only
 

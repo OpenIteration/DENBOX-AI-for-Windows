@@ -76,6 +76,14 @@ class Chat(test_answers.Answers):
         self.assertIn('There is no internet connection', w['title']); self.decide(t, w, ok=False); row = t.done()
         self.assertEqual(self.got, [])
         for word in ('Error', 'Traceback', 'Errno', 'failed'): self.assertNotIn(word, row[2])
+        # The page offers to look it up when there is a connection again, with the exact words, and first of all the switch for that
+        o = t.until(lambda p: (p.get('engine') or {}).get('later'))['engine']['later']; self.assertEqual((o['turn'], o['state'], o['allowed']), (row[0], 'ask', False)); self.assertIn('san mateo', o['question']); self.assertEqual(self.got, [])
+
+    def test_only_an_answer_without_a_connection_is_offered_for_later(self):
+        run = lambda *left: dict(task=TOWN, stats=dict(chat=dict(open=list(left)))); unseen = turnwin.unseen
+        for why in ('there is no internet connection', 'flight mode is on'): self.assertEqual(unseen(run('for which town', 'Nothing could be looked up: ' + why), 'partly'), TOWN); self.assertIn("'%s'" % why, (ROOT / 'service/turn.py').read_text('utf-8'))
+        self.assertIn("'Nothing could be looked up: ' + (", (ROOT / 'service/turn.py').read_text('utf-8'))
+        for r, state in ((run('Nothing was looked up, as you wished'), 'partly'), (run(), 'done'), (dict(task=TOWN), 'done'), (run(*turnwin.OFFLINE), 'stopped')): self.assertEqual(unseen(r, state), '')
 
     def test_flight_mode(self):
         flight.turn(on=True); t = self.talk(); self.ask(t, TOWN)
@@ -205,7 +213,7 @@ class Safe(unittest.TestCase):
 
     def test_it_is_in_no_backup(self):
         import backup
-        self.assertFalse({'secure', *backup.ALONG} & {*backup.FOLDERS})
+        self.assertFalse({'secure', *backup.ALONG, *backup.BOOK} & {*backup.FOLDERS})
 
 
 class Copies(unittest.TestCase):

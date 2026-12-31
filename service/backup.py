@@ -13,6 +13,7 @@ from places import Refused
 HISTORY, LIST = spare.FILE, 'manifest.json'
 FOLDERS = ('artifacts', 'drafts', 'cases', 'knowledge', 'skills')   # cases and skills come only with a backup of the Mac app; nothing here opens them yet
 ALONG = ('checkpoints', 'agent-journal', 'engine-journal')   # what was looked up for the chats, and the record of it. It is not in a backup: it belongs to a run on this PC
+BOOK = ('ledger',)   # what became of each step that had an effect. In no backup, and it stays when an older history is put back, so that nothing is done twice. It goes with the chats
 ENGINE = ('experience', 'system-events.json', 'system-events.json.new', 'system-events.copy.json', 'system-events.copy.json.new', 'system-events.damaged.json', 'system-engine.json', 'specialist.json', 'specialist.new', 'specialist.research', 'specialist.outside', 'specialist.training', 'specialist.paid')   # what the built-in engine remembers, its switches and its records. As in the Mac app they are in no backup and go with the chats
 TORN = re.compile(r'specialist\.json\.damaged-[\w-]+')
 SESSION = 'session.json'   # also in a backup of the Mac app: whether it was closed in order. Checked, but of no use here
@@ -461,7 +462,7 @@ def exchange():
 def groups():
     """{group: (what the person reads, the names that belong to it and are there)}. The spare copy belongs to the chats: alone, it would bring them back."""
     there = sorted(os.listdir())
-    return {'chats': ('Chats with their spare copy, the files made in them, Knowledge documents, notes, prompts, assistants, settings, what DENBOX remembers of you, and legal cases and skills from a Mac backup', [n for n in there if n in FOLDERS + ALONG + ENGINE or HISTORIES.fullmatch(n) or TORN.fullmatch(n) or n == backends.ACTIVE and not download.names() or n in ('servers.json', *guard.BOXES.values(), SESSION)]),
+    return {'chats': ('Chats with their spare copy, the files made in them, Knowledge documents, notes, prompts, assistants, settings, what DENBOX remembers of you, and legal cases and skills from a Mac backup', [n for n in there if n in FOLDERS + ALONG + BOOK + ENGINE or HISTORIES.fullmatch(n) or TORN.fullmatch(n) or n == backends.ACTIVE and not download.names() or n in ('servers.json', *guard.BOXES.values(), SESSION)]),
             'secure': ('The Secure Folder with your details and receipts. It is not in a backup', [n for n in there if n == 'secure']),
             'backups': ('Chats and files that earlier restores have set aside', [n for n in there if n == KEPT]),
             'models': ('The downloaded AI model, or the part of it that is here', (files := [n for m in backends.MODELS for n in (download.file(m), download.part(m)) if os.path.lexists(n)]) + [download.RECORD] * bool(os.path.lexists(download.RECORD) and (files or download.begun()))),

@@ -6,9 +6,9 @@ for the session that is open, once, and only with a yes of the person that it ha
 
 Every step and every question has a number of its own. What comes with another session or number is dropped, so an answer that is late does nothing. What the window shows is
 kept in memory until the task ends. It is never written into a file or the log; the message that asked for the task gets the one sentence of the model about its result."""
-import collections, hashlib, itertools, json, os, pathlib, queue, re, sys, threading
+import collections, hashlib, itertools, json, os, pathlib, queue, re, secrets, sys, threading
 
-import answers, attach, backends, comptest, contract, engine, guard, labels, linkedwin, memory, places, routes, skydive
+import answers, attach, backends, comptest, contract, effects, engine, guard, labels, linkedwin, memory, places, routes, skydive
 
 STATES = ('observing', 'planning', 'reviewing', 'acting', 'verifying', 'paused', 'testing')   # while a task goes on. Before it: ready, and editing in the page
 ENDS = ('completed', 'cancelled', 'blocked', 'failed')   # nothing follows one of these
@@ -85,6 +85,7 @@ class Task(linkedwin.Task):
         self.session, self.goal, self.app, self.title, self.chosen, self.testing = session, goal, app, title, model, testing
         self.state, self.ending, self.result, self.asked, self.step = 'testing' if testing else 'observing', 'stop', None, None, 0   # `asked`: the question that is open; `step`: the number of the one the host is at
         self.paused, self.again, self.before, self.ready = threading.Event(), False, '', False   # `again`: there was a pause, so the window has to be read anew; `before`: the state to go back to; `ready`: the model is loaded
+        self.pressed = self.plan = ''   # the receipts of the last press of a yes, and of the yes to the plan
         self.agreed, self.tried, self.record, self.seen, self.steps, self.lost = [], None, [], None, 0, set()   # `agreed`: [(step, whether the yes covers it)] in the order of the plan; `tried`: the last one of them
 
     def stop(self, why='stop'):
@@ -99,8 +100,9 @@ class Task(linkedwin.Task):
 
 
 class Control:
-    def __init__(self, store, later, answers_, linked):
-        """`linked`: linkedwin.Linked, whose work uses the same model."""
+    def __init__(self, store, later, answers_, linked, book):
+        """`linked`: linkedwin.Linked, whose work uses the same model. `book`: the ledger, which says what became of each step (effects.py)."""
+        self.book = book
         self.store, self.later, self.answers, self.linked, self.task, self.closed = store, later, answers_, linked, None, False
         self.turn, self.finished = 0, lambda turn, text: []   # the message whose panel is open, and what writes the result into it
 
@@ -186,7 +188,7 @@ class Control:
         if loaded.ready(path) and loaded.context > context: context, short = loaded.context, ''
         if not context: return self.refused(short)
         model = {k: m[k] for k in ('key', 'name', 'about')} | dict(able='passed' if not testing else '', mark=self.mark(m))
-        task = self.answers.job = self.task = Task(self, room, x.get('session') or 'test', goal, x.get('app') or '', x.get('title') or '', model, m['entry'], context, testing)
+        task = self.answers.job = self.task = Task(self, room, x.get('session') or 'test', goal, x.get('app') or '', x.get('title') or '', model, m['entry'], context, testing); task.hidden = self.answers.temporary(room)
         loaded.do(lambda: self.run(task))
         return [self.page(task, started=True)]
 
@@ -332,6 +334,7 @@ class Control:
             return [self.page(task)]
         self.later(ask)
         got = self.wait(task, 'answer', id)
+        if got not in (None, 'pause') and got[2] == 'yes': task.pressed = 'button:%s-%d-%s' % (re.sub(r'\W', '', task.session)[:20], id, secrets.token_hex(8))   # the receipt of this one press
         return got if got in (None, 'pause') else got[2]
 
     def fine(self, task, c, text):
@@ -365,7 +368,7 @@ class Control:
             if len(grants) < 2: return 'each'
             got = self.question(task, 'Do these steps?', lines, 'Nothing else is pressed or typed without asking you. The steps marked “asks again” still ask you by themselves. If the window changes, DENBOX AI stops and asks.', 'Allow these steps', grants, 'Ask me at each step')
             if got == 'pause': continue
-            if got == 'yes': task.agreed[:], task.tried = cover, None
+            if got == 'yes': task.agreed[:], task.tried, task.plan = cover, None, task.pressed
             return got and dict(yes='all', each='each', no='no')[got]
 
     def covered(self, task, grant):
@@ -405,6 +408,7 @@ class Control:
             if typing and labels.looks_private(text): return no('refused', 'That is the number of a card or account. Only you fill it in.', 'Refused: ')
             if typing and old['cut']: return no('refused', 'That field holds more text than can be read here. Typing would delete the rest, so nothing was typed.', 'Refused: ')
             if not typing and labels.hides(old['label']): return no('refused', OWNERS, 'Refused: ')
+            receipt, under = 'gate:' + secrets.token_hex(8), ''   # to move what is seen needs no yes
             if do != 'scroll':
                 grant = self.grant(do, old, text if typing else direction if do == 'adjust' else None)
                 if not self.covered(task, grant) or (do, old['n']) in task.lost:
@@ -415,9 +419,18 @@ class Control:
                     if got is None: return None
                     if got == 'pause': continue
                     if got == 'no': return no('declined', 'You declined this step.', 'The owner declined. ')
+                    receipt = task.pressed
+                else: under = task.plan   # one yes stands behind several steps
             self.show(task, 'acting', said=said[:200] if said and not typing else line)
-            x = self.host(task, do, old, text, direction)
+            entry = None
+            if do != 'scroll':
+                try: entry = effects.begin(self.book, task.room, task.hidden, task.session, '%s, %s' % (line, labels.tidy(task.app)), dict(task=task.session, step=task.steps, do=do, kind=old['kind'], label=old['label'], window=old['window'], text=text, direction=direction, seen=task.seen.text), receipt, under)
+                except effects.L['Refused'] as e: return no('refused', str(e), 'Not done: ')
+            x = None
+            try: x = self.host(task, do, old, text, direction)
+            finally: sure = not entry or effects.end(self.book, entry, x['state'] if x else 'lost', [x['said'], task.seen.text] if x else '')
             if x is None: return None
+            if not sure and x['state'] in ('verified', 'failed'): x = dict(x, state='unknown', said=x['said'] + effects.UNSURE)
             if x['state'] == 'held': continue   # it was paused before the host got to it, so nothing was done
             state, why = x['state'], x['said'][:300]
             if state == 'lost': task.lost.add((do, old['n']))

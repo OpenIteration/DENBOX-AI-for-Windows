@@ -1,37 +1,39 @@
 {
  "about": "Files of the Mac app, byte for byte, with their SHA-256. A fault in one is mended there first and then copied. engine: taken with tools/copies.py. before: in service/, from an earlier version of the Mac app.",
  "engine": {
-  "commit": "76dc43451b2df0c4bce497c2dcf01a270436e022",
+  "commit": "2d946cb7c50dc1db4e289190bbfd87c4b1357757",
   "upstream": "2083062cd03f60beb5a44a17ec7268b5c8c30096",
   "files": {
-   "page/bundle.py": "dae283857e685f4ac1f9b33187d6f0d028d1533393121d8cadddc824afb44214",
-   "page/engine.js": "bfa4844f99ed7e4f4e6ab04e38fa69f158c863c08fca4e8bb8d7a2fd3dc4a861",
+   "page/bundle.py": "3f6b5969ac35d22e4b93d7056e05cc66e451c1d95bad0c82366bc7a58656fbe2",
+   "page/engine.js": "40afab57e7f5464606296bbd60e0d2205eb1d63543e88158fe2a7a04aee91259",
+   "page/engine/abilities.json": "93afd704aa6cbc5bf75a3b72cee5531af63bd455a374341400cc56f3aa49e337",
    "page/firstrun.js": "0e0ae8e2d03baf1f30da706cf5b604aae709145839b2376f63521b0cdbe2e41b",
-   "page/help.json": "da4c2912e47664a60661f687049c2e3bb349291eb721264ecf5bbab5395881c5",
+   "page/help.js": "e9be88a48201f552653d6abec8a83bf8ad6cddc6ad12473a570a7d73059c99e8",
+   "page/help.json": "85c369326de41b2cb26677e6a61f6f8d556053a4bbca52c5c470684342baabfc",
    "page/lab.css": "690a191af71546cd5fd770f9f76945c0e401cf4f9a5eb7599cea2b926dbe9796",
    "page/runview.js": "4cfde43fd1294c6de0e36f3b1e21839c8534e1bfd6cfd871eaf4665c50451a3e",
-   "page/studio.html": "18fbdc4230849341969d4a4f26444f174516560e20700e8f9e6577859d843c5a",
-   "service/brain.py": "f4bc0276b8857718ba9341a1cfe6c0911c241c02e7dbcaef046caf15e836d394",
+   "page/studio.html": "7fe8835738ddfd29c091152b3a00c016fce992567a1cd918d79082ffdb251183",
+   "service/brain.py": "36b9553a1271e147f8e6bd0f5e61ee4d5acb833c4d1c6fba1b26f48f01f6ec34",
    "service/brainworker.py": "af0110d49bed92f9e75a565d7a29a8e1b7ad2cd2d8590d77c818b44c55fe90aa",
-   "service/broker.py": "cafafdd68a399375f1ecbe7171d9ed354b1f25b7ef5480c318885dda8f26d9ac",
+   "service/broker.py": "2c5e4d12dae3197c08bf81d33330b004774280eef1f438aaf24c59e6304d8b39",
    "service/dataset.py": "fd2cb88d6581e4a20f2e723e1c1706b673bc84abb219f2921645ca214b59f826",
-   "service/enginectx.py": "2aaf8abe5abca69c0ca50505d00e45526e0db2657e2fa24b174a8be4549b9803",
-   "service/enginefile.py": "90c538d53f7c1eebfb141b55285e054539814d65ee4fabd68bce888713d537d9",
-   "service/enginehost.py": "381df012dbc88d87ce8b98c3c4eb27146a45fc76d5712e159147523578fb8e4c",
-   "service/enginelearn.py": "cde89441aa2c874b306045b3890ed6193a688632258f3e497b1e041ab346eb55",
-   "service/enginepace.py": "27cc6ac4547e185e8f792ed5e940532d98aea1f20e5c5c72d705bb5820d4ed0f",
-   "service/enginepage.py": "d182eac7df7e8137b0ff45bb937f32c4832d16da19bf202bfa116fc85ec66361",
-   "service/events.py": "9fedc4bd21771260e0b424c87c61b544ada15dc284de3549a269c9e58f07ca60",
-   "service/experience.py": "4c01f21c88e68ef0e02b5c79fba697d1265071ab17037bb6a3f34593ffbcff58",
+   "service/enginectx.py": "54bd9fc22f43e12e0348d77ef3ddea0ff3c588d13865a7b2d044e57f1d6fde3d",
+   "service/enginefile.py": "152754fb1fe5d4e2d04ffc45a103a647e1740a31c30ffbe55e370aeee8587245",
+   "service/enginehost.py": "962e48fec3f9e28652e4f980de51bf391d84b281284f7a54ed35d1decba4a349",
+   "service/enginelearn.py": "e6bd76d36324d31881ba0fae8cd3d3211bd01f04a98cfd90c5aa62f77895655f",
+   "service/enginepace.py": "7b2df2d8bd4a59f4fd29e9df9e5bd5f27cddb404218b1d8b8c876893252f2db5",
+   "service/enginepage.py": "75c493ae43317512f41568ea681a559a737bdb59f69edb3ba5aa03ffb278f743",
+   "service/events.py": "8556c50c4283f41f735634f81b593413b747ba828c2f9a22e0b6aab6135b6d43",
+   "service/experience.py": "209da39c4e2d2722aea9cd46bbac79253a6b3069b0ea921dfcf4453c79ba8168",
    "service/gate.py": "099dceeb28e027a2edb863db9b50cee9557d362640bd804d847894106c7bc291",
    "service/live.py": "8e18e5f3a9fb3bf42971d258e628be9fe00a16e1d6bd7fe2c809aea6d1348651",
-   "service/mend.py": "3e18b6f02b66e0efb90dc9e1d0a6330e2a91e43d493573fb3b6601b3ea8f6548",
+   "service/mend.py": "276f93c19cfdca8ed4ecefcb6e9b5f7ef97fa8e27cd55689fbf5cb7067fbbfb6",
    "service/pages.py": "2cc3d5e78e478b4035573dafb769f8c08c720d41b4d6e13971e264362f00c4d5",
    "service/redact.py": "48a1721a3a9d12c0e64f7abd3aaf813cbbe5c10caed8b92c03fc7a14700f6341",
    "service/robots.py": "c2260b1321980fcccca9e3defa08d2c692443f48028956cc70bd4ad77dc75a0d",
    "service/sources.py": "71c18e62b9ae3b83fcd031ff4d1876661ddc4d5945f8fcd184ce539612605924",
-   "service/specialist.py": "0a68ec509172b71163cb7230fa5823866b5375867afb422814db08aa9ac0fce8",
-   "service/triggers.json": "64816448f63c9aeaf70847d94549868abfd4134ffa54a3c1c63be9a6c0398101"
+   "service/specialist.py": "0e825e5475f00bffc5e950d4b0348dd26f6e6fd385e45740338dd180710ecf49",
+   "service/triggers.json": "2955ecab72d2dedf4d5c86de3d9d7fcd38a1a4dee15b696c66ac6ff4375272be"
   }
  },
  "before": {
@@ -50,6 +52,7 @@
   "webpage.py": "b8f4bb7cf01a7651b3743be48e1ec7e608f7c72cb1cdcc9c1b25e5dfab3e4409",
   "said.py": "708817d21f523c955f0d01773b1051d47bfff0217319c4134967565f31ddbde0",
   "folder.py": "924b2fb4da9091b6731c0d3d596cc3fea4ced41366fcdb5a1bc15748e8f80975",
-  "offline.py": "321b997cf0b1aab627a6c1293e0a6e8716eeda1f8a8237921b6db5f93af7d0d3"
+  "offline.py": "321b997cf0b1aab627a6c1293e0a6e8716eeda1f8a8237921b6db5f93af7d0d3",
+  "ledger.py": "d35ce0606105b378017773897b5fa2437484694ccbd3994953c7a71c39068208"
  }
 }

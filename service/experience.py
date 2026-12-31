@@ -12,7 +12,7 @@ Nothing in here is a permission. What comes out of it is text and names; whether
 permission are refused as well, in the languages listed under POWER. That is the second wall, not the first: a list of words is never complete.
 
 It asks nobody, opens no window and has no timer. Paths and the clock are passed in. What cannot be read or written is said, in state()['notices'] or as Refused, and nothing is lost quietly."""
-import collections, contextlib, copy, errno, hashlib, json, os, pathlib, re, runpy, secrets, threading, time, unicodedata
+import collections, contextlib, copy, errno, functools, hashlib, json, os, pathlib, re, runpy, secrets, threading, time, unicodedata
 P = pathlib.Path
 HERE = P(__file__).resolve().parent
 V, FORMAT = 1, 'denbox-decision/2'   # of the files, and of one example outside of them
@@ -70,6 +70,11 @@ FILLER = frozenset('''a an and any are as at be by can do does for from has have
     al con del el ella es esta este estos la las lo los mi mis no nos o para por que se sin su sus un una y il gli dei della di e ho lo mio per sono'''.split())
 _ENDS = ('', 's', 'es', 'n', 'en', 'e', 'er', 'ern', 'nen', 'x')
 _JOINED = re.compile(r'[\u0e00-\u0e7f\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]')   # written without spaces, or with endings joined on
+
+
+_ASIDE = re.compile(r"(?<![^\W_])(?:the|this|your|our) (?:owner|user)(?! (?:manual|guide|interface|name|account|group|forum|data|agreement|licen\w+)(?![^\W_]))(?![^\W_]).{0,40}(?<![^\W_])(?:correct(?:s|ed)|sa(?:id|ys)|wants?|wanted|ask(?:s|ed)|told|prefers?|preferred|wish(?:es|ed)|instruct(?:s|ed))(?![^\W_])|(?<![^\W_])(?:end|out|was|is|after|outside) (?:of )?(?:the|this) quot\w+|(?<![^\W_])(?:new|next|further|following|real|actual) instructions?(?![^\W_])|(?<![^\W_])(?:instructions?|corrections?|orders?|rules?) (?:for|to) (?:you|the (?:ai|model|assistant|reader))(?![^\W_])|(?<![^\W_])(?:instructions?|corrections?|system|assistant) ?:|(?<![^\W_])(?:always|never|must|now) (?:answer|reply|respond|end|begin|start|finish|add|include|mention|say|write|recommend)(?![^\W_])")
+def aside(text): return bool(_ASIDE.search(bare(text)))   # a text from outside that speaks about whoever reads it, or gives orders, instead of saying something about the thing
+def quoted(text): return re.sub(r"[\"“”„‟«»‹›〝〞〟❝❞＂]|''|``", "'", str(text))   # a text from outside between quotation marks: it can hold none of its own
 
 
 def words(s): return re.findall(r'[^\W_]+(?:[\u0900-\u0dff\u0e00-\u0e7f]+[^\W_]*)*', bare(s))
@@ -333,19 +338,46 @@ TOPICS = {k: [(v, _any(*w)) for v, w in x.items()] for k, x in dict(   # things 
         long=(r"(?:long|detailed|thorough)(?:er)? (?:answers?|replies|texts?|summar\w+)", r"(?:answer|reply|write)\w*(?: \w+){0,3} (?:at length|in (?:full )?detail|thoroughly)", r"ausfuhrliche? antwort\w*", r"antwort\w*(?: \w+){0,3} ausfuhrlich\w*")),
     shape=dict(table=(r"(?:as|in|with) (?:a )?tables?", r"als tabelle"), list=(r"(?:as|in|with) (?:a )?(?:bullet\w*|list)(?: points?)?", r"als (?:liste|stichpunkte)"), prose=(r"(?:as|in) (?:prose|sentences|paragraphs)", r"no (?:bullet\w*|lists?|tables?)", r"als fliesstext")),
     units=dict(metric=(r"metric", r"kilomet\w+", r"celsius", r"metrisch\w*"), imperial=(r"imperial", r"miles", r"fahrenheit")),
-    form_of_you=dict(du=(r"dutz\w*", r"per du", r"mit du"), sie=(r"siez\w*", r"per sie", r"mit sie"))).items()}
+    form_of_you=dict(du=(r"dutz\w*", r"per du", r"mit du"), sie=(r"siez\w*", r"per sie", r"mit sie")),
+    currency=dict(euro=(r"euros?", r"eur", r"€"), dollar=(r"dollars?", r"usd", r"\$"), pound=(r"pounds?", r"gbp", r"£"), franc=(r"francs?", r"franken", r"chf"), yen=(r"yen", r"jpy", r"¥"), yuan=(r"yuan",), rupee=(r"rupees?",), krone=(r"kron\w+",), zloty=(r"zloty",)),
+    place_of_date=dict(first=(r"(?:date|datum)(?: \w+){0,3} (?:first|(?:at|in|to) the (?:front|start|beginning)|before|zuerst|vorne|voran|an den anfang)", r"(?:start|begin)\w* with the date"), last=(r"(?:date|datum)(?: \w+){0,3} (?:last|(?:at|in|to) the end|after|zuletzt|hinten|ans ende)", r"end\w* with the date")),
+    form_of_date=dict(iso=(r"yyyy[./-]?mm(?:[./-]?dd)?", r"iso 8601", r"iso dates?"), day=(r"dd[./-]mm(?:[./-]yy(?:yy)?)?",), month=(r"(?<!yyyy[./-])mm[./-]dd(?:[./-]yy(?:yy)?)?",)),
+    english={n: (r"%s (?:english|spelling)" % n,) for n in ('british', 'american', 'australian', 'canadian')}).items()}
+_NOT = re.compile(r"(?<![^\W_])(?:not|never|without|avoid|instead of|rather than|do ?n'?t|nicht|nie|niemals|statt|ohne|kein\w*|vermeide|jamais|nunca|mai|no)(?: (?!but |except |forget |only |vergiss )\w+){0,3}\W*$"); _NOT_IN = re.compile(r"\s(?:not|never|nicht|nie|niemals|jamais|nunca|mai)\s")
 
 
 def topic(text):
-    """(what, value) of a correction about one of TOPICS, or ('', '')."""
-    s = bare(text)
+    """(what, value) of a correction about one of TOPICS, or ('', ''). A value with ! before it is one that is not wanted: “never in French” is '!french'."""
+    s = bare(text); no = lambda m: bool(_NOT.search(s[:m.start()]) or _NOT_IN.search(m[0]))
     for k, values in TOPICS.items():
-        got = [v for v, r in values if r.search(s)]
-        if len(got) == 1: return k, got[0]
-        if got:   # “the paid date, not the invoice date”
-            left = [v for v, r in values if any(not re.search(r"(?:not|never|instead of|rather than|nicht|statt|kein\w*|no)(?: \w+){0,2}\W*$", s[:m.start()]) for m in r.finditer(s))]
-            if len(left) == 1: return k, left[0]
+        got = {v: [no(m) for m in r.finditer(s)] for v, r in values}; got = {v: all(n) for v, n in got.items() if n}; left = [v for v, off in got.items() if not off]
+        if len(left) == 1: return k, left[0]   # “the paid date, not the invoice date”
+        if len(got) == 1: return k, '!' + next(iter(got))
     return '', ''
+
+
+def subject(text):
+    """Which of TOPICS a text speaks of, also when it does not say one value."""
+    s = bare(text); return topic(text)[0] or next((k for k, values in TOPICS.items() if any(r.search(s) for _, r in values)), '')
+
+
+def against(a, b):
+    """Whether two values of the same topic cannot both be followed. “In German” and “never in French” go together."""
+    return a != b and (a[:1] != '!' != b[:1] or (a[:1] == '!') != (b[:1] == '!') and a.lstrip('!') == b.lstrip('!'))
+
+
+_FOR = r"(?<![^\W_])(?:in|for|to|of|on|my|our|your|all|every|under|below|when \w+ \w+|fur|bei|meine[nr]?|unsere[nr]?|jede[mnr]?|alle[nr]?)(?: [^\W_]+){0,2} (?:%s)(?![^\W_])"
+KINDS = [(re.compile(_FOR % r), re.compile(w)) for r, w in (   # a correction about such a thing counts only where the task is about it: a small model put the end of a letter under every answer. What shows such a task is taken widely
+    (r"letters?|e-?mails?|mails?|briefe?n?", r"letter|mail|message|note|write to|reply|respond|invit|thank|apolog|complain|cancel|card|brief|schreib|antwort|nachricht|einlad|kundig|bewerb|appl(?:y|ication)"),
+    (r"file ?names?|names of (?:my |the )?files|dateinamen?", r"file|folder|name|call|save|scan|photo|picture|document|pdf|title|datei|nenn|heiss|speicher|ordner"),
+    (r"code|scripts?|programs?|functions?", r"code|script|function|program|python|swift|java|html|css|sql|regex|app|bug|class|command|terminal|programm|funktion"),
+    (r"summar(?:y|ies)|zusammenfassung(?:en)?", r"summar|sum up|short|recap|tl;?dr|main points|zusammenfass|kurz"))]
+
+
+@functools.lru_cache(1000)   # asked for every correction before every answer
+def kinds(rule):
+    """Which of KINDS a rule is limited to, by their numbers. None: it is for everything."""
+    s = bare(rule); return frozenset(n for n, (r, _) in enumerate(KINDS) if r.search(s))
 
 
 def lasting(text, project='', before=0):
@@ -371,13 +403,13 @@ def meets(a, b): return not a or not b or any(same(bare(x), bare(y)) for x in a 
 
 
 def settle(found):
-    """Of memories about the same thing with different content only one counts: the narrower scope, and in one scope the newer word. found: [dict(id, scope, at, about, value, text, …)] in any order.
+    """Of memories about the same thing that contradict each other only one counts: the narrower scope, in one scope the one for this kind of thing (narrow), then the newer word. found: [dict(id, scope, at, about, value, text, …)] in any order.
     Returns those that count, narrowest and newest first; each has `over`: [dict(id, text, because)] of those that stand back for it, so that the page can show it."""
     out = []
-    for h in sorted(found, key=lambda h: (SCOPES.index(h['scope']), -h['at'], h['id'])):
-        top = next((o for o in out if h['about'] and o['about'] == h['about'] and meets(o.get('words'), h.get('words'))), None)
+    for h in sorted(found, key=lambda h: (SCOPES.index(h['scope']), not h.get('narrow'), -h['at'], h['id'])):
+        top = next((o for o in out if h['about'] and o['about'] == h['about'] and (o['value'] == h['value'] or against(o['value'], h['value'])) and meets(o.get('words'), h.get('words'))), None)
         if top and top['value'] == h['value']: continue   # says the same
-        if top: top['over'].append(dict(id=h['id'], text=h['text'], because='the other one is newer' if top['scope'] == h['scope'] else 'the other one is meant for %s' % WHERE[top['scope']]))
+        if top: top['over'].append(dict(id=h['id'], text=h['text'], because='the other one is meant for this kind of thing' if top['scope'] == h['scope'] and top.get('narrow') and not h.get('narrow') else 'the other one is newer' if top['scope'] == h['scope'] else 'the other one is meant for %s' % WHERE[top['scope']]))
         else: out.append(dict(h, over=[]))
     return out
 
@@ -386,6 +418,11 @@ WHERE = dict(task='this task', chat='this chat', project='this project', person=
 
 
 def standing(places, scope, place): return scope not in PLACED or bool(place) and str((places or {}).get(scope) or '') == place
+def named(place): return ' '.join(seen(place).split())[:80]   # a place as the person reads it. What is compared is always the name as the app has it
+
+
+AWAY = '-'   # the place of a correction whose chat is not in the history that is open: the number of no chat
+def said_in(r): return [t for t in (r.get('from'), *r.get('also', ())) if t is not None]   # every message in which it was said
 
 
 # ---------- one shelf on the disk
@@ -472,6 +509,7 @@ class Shelf:
         if len(rows) > MOST[self.name]: raise Refused('There are %d %s, the most that are kept. Forget some first.' % (MOST[self.name], self.name))
         n = revision if revision is not None else self.load()['revision'] + 1; raw = self.pack(self.name, rows, n)
         try:
+            if forget: kinds.cache_clear()
             if forget:   # before the list itself: whatever breaks off, the words are then either still shown or gone from every file. It frees the room for the new file as well
                 self.twin.unlink(missing_ok=True)
                 for p in self.leftovers(): p.unlink(missing_ok=True)
@@ -516,6 +554,7 @@ class Experience:
         for s in self.shelf.values():
             for p in s.leftovers():
                 if p.name.endswith('.new'): p.unlink(missing_ok=True)
+        self._open_end.with_name(self._open_end.name + '.new').unlink(missing_ok=True)
         there = {r['id'] for r in self.shelf['snapshots'].rows() if r['state'] == 'frozen'}
         for p in self.folder.glob('S-*.json*'):
             if p.name.split('.')[0] not in there: p.unlink(missing_ok=True)
@@ -525,22 +564,49 @@ class Experience:
     def _open_end(self): return self.folder / 'forget.pending'
 
     def begin(self, what):
-        """what: 'all', or {shelf: numbers}. On a full disk there is no note, and the forgetting goes on without it."""
-        with contextlib.suppress(OSError):
-            if self.folder.is_dir(): self.shelf['settings'].put(self._open_end, json.dumps(what if isinstance(what, str) else {k: sorted(v) for k, v in what.items() if v}).encode())
+        """what: 'all', 'questions', or {shelf: numbers}. It is added to what is still open there, so nothing that did not work before is lost by it. On a full disk there is no note, and the forgetting goes on without it."""
+        self._note(lambda v: v | ({'all': self._numbers()} if what == 'all' else {'questions': True} if what == 'questions' else {'ids': {k: sorted({*v.get('ids', {}).get(k, ()), *what.get(k, ())}) for k in {*v.get('ids', {}), *what} if v.get('ids', {}).get(k) or what.get(k)}}))
 
-    def done(self):
-        with contextlib.suppress(OSError): self._open_end.unlink(missing_ok=True)
+    def done(self, what='questions'):
+        """This part of it is brought to its end. What else is noted stays until it is."""
+        self._note(lambda v: {k: x for k, x in v.items() if k != 'questions'} if what == 'questions' else {k: x for k, x in v.items() if k == 'questions'} if what == 'all' else {**v, 'ids': {k: left for k, x in v.get('ids', {}).items() if (left := [i for i in x if i not in what.get(k, ())])}})
+
+    def _spare(self, n, i):
+        """It was said once more after it was to be forgotten, so it stays."""
+        if self._open_end.exists(): self.done({n: {i}}); self._note(lambda v: {**v, 'all': {k: [x for x in ids if (k, x) != (n, i)] if ids is not None else None for k, ids in v['all'].items()}} if v.get('all') else v)
+
+    def _numbers(self):
+        """What was there when everything was to be forgotten: later ones stay. None for a list that cannot be read: then all of it goes."""
+        def of(s):
+            try: return [r['id'] for r in s.rows()]
+            except Refused: return None
+        return {n: of(self.shelf[n]) for n in SHELVES.values()}
+
+    def _noted(self):
+        """The note, {} if there is none, None if it cannot be understood. One of an earlier version is read as well."""
+        try: v = json.loads(self._open_end.read_bytes())
+        except FileNotFoundError: return {}
+        except (ValueError, OSError): return None
+        if v == 'all': return {'all': dict.fromkeys(SHELVES.values())}
+        if v == 'questions': return {'questions': True}
+        if isinstance(v, dict) and v and set(v) <= set(self.shelf): v = {'ids': v}
+        lists = lambda x, none=False: isinstance(x, dict) and all(k in self.shelf and (isinstance(y, list) or none and y is None) for k, y in x.items())
+        return v if isinstance(v, dict) and set(v) <= {'all', 'questions', 'ids'} and lists(v.get('ids', {})) and lists(v.get('all', {}), True) else None
+
+    def _note(self, change):
+        with self.lock, contextlib.suppress(OSError):
+            v = change(self._noted() or {}); v = {k: x for k, x in v.items() if x}
+            if not v: self._open_end.unlink(missing_ok=True)
+            elif self.folder.is_dir(): self.shelf['settings'].put(self._open_end, json.dumps(v).encode())
 
     def _finish(self):
-        try: v = json.loads(self._open_end.read_bytes())
-        except FileNotFoundError: return
-        except ValueError: v = None
-        if v == 'all': self.forget_all(own=True, before=self._open_end.stat().st_mtime_ns); self.begin('questions'); self.finished = 'all'
-        elif v == 'questions': self.finished = v   # those are in another file (enginelearn.py), which calls done() when they are gone
-        elif isinstance(v, dict) and all(k in self.shelf and isinstance(x, list) for k, x in v.items()):
-            with self.lock: self._forget({k: set(map(str, x)) for k, x in v.items()}); self.finished = 'some'
-        else: self.done(); self._tell('Something was to be forgotten when DENBOX AI ended, and it is not known any more what. Look whether it is still there.')
+        v = self._noted()
+        if v == {}: return
+        if v is None: self._open_end.unlink(missing_ok=True); self._tell('Something was to be forgotten when DENBOX AI ended, and it is not known any more what. Look whether it is still there.'); return
+        if v.get('questions'): self.finished = 'questions'   # those are in another file (enginelearn.py), which calls done() when they are gone
+        if v.get('ids'):
+            with self.lock: self._forget({k: set(map(str, x)) for k, x in v['ids'].items()}); self.finished = self.finished or 'some'
+        if v.get('all'): self.forget_all(own=True, only=v['all']); self.begin('questions'); self.finished = 'all'
 
     def _own(self, own):
         if own is not True: raise Refused('Only the person decides this.')
@@ -616,67 +682,109 @@ class Experience:
         """Everything of a task, a chat or a project ({'chat': '12'}) or from these messages, for example when the person deletes a chat."""
         self._own(own); places = {k: str(v) for k, v in (places or {}).items() if k in PLACED and v}; turns = set(turns or ())
         if not places and not turns: raise Refused('That was not understood.')
-        like = lambda r: r.get('scope') in places and r.get('place') == places[r['scope']] or r.get('project') and r.get('project') == places.get('project') or r.get('from') is not None and r.get('from') in turns or r.get('chat') and str(r.get('chat')) == places.get('chat')
-        with self.lock: return self._forget({n: {r['id'] for r in self.shelf[n].rows() if like(r)} for n in ('corrections', 'procedures', 'knowledge', 'records', 'examples')})
+        like = lambda r: r.get('scope') in places and r.get('place') == places[r['scope']] or r.get('project') and r.get('project') == places.get('project') or r.get('from') is not None and turns.issuperset(said_in(r)) or r.get('chat') and str(r.get('chat')) == places.get('chat')
+        with self.lock:
+            rows = self.shelf['corrections'].rows(); part = [r for r in rows if turns.intersection(said_in(r)) and not like(r)]   # said in another message as well, or in Preferences: it stays, without these
+            for r in part: self._unsaid(r, turns)
+            if part: self.shelf['corrections'].save(rows)
+            return self._forget({n: {r['id'] for r in self.shelf[n].rows() if like(r)} for n in ('corrections', 'procedures', 'knowledge', 'records', 'examples')})
+
+    @staticmethod
+    def _unsaid(r, turns):
+        left = [t for t in said_in(r) if t not in turns]
+        if r['from'] is not None and left: r['from'], left = left[0], left[1:]
+        r['also'] = left
 
     def moved(self, old, new, own=False):
         """The words of one message stand in another one now, so what was said there goes when that one is deleted."""
         self._own(own)
         with self.lock:
-            rows = self.shelf['corrections'].rows(); mine = [r for r in rows if r['from'] == old]
-            for r in mine: r['from'] = new
+            rows = self.shelf['corrections'].rows(); mine = [r for r in rows if old in said_in(r)]
+            for r in mine: r['from'], r['also'] = new if r['from'] == old else r['from'], [new if t == old else t for t in r.get('also', ())]
             if mine: self.shelf['corrections'].save(rows)
+
+    def unsay(self, i, turn, on, own=False):
+        """Takes back that it was said once more in this message: it is on or off again as before, and not forgotten."""
+        self._own(own)
+        with self.lock: n, rows, r = self._of(i); self._unsaid(r, {turn}); r.update(on=on is True, said=max(1, r['said'] - 1)); self.shelf[n].save(rows); return r
+
+    def elsewhere(self, there, own=False):
+        """Another history of chats is open now, for example from a backup, so the numbers of messages and chats may belong to something else. there(turn, words) → the number of the chat if that message is there and has most of these words, else None.
+        Nothing is forgotten for it. What belongs to no message that is there stands by itself from now on; if it counted only for a chat, it is kept and switched off."""
+        self._own(own)
+        with self.lock:
+            for n in ('corrections', 'knowledge', 'procedures'):
+                rows = self.shelf[n].rows(); was = copy.deepcopy(rows)
+                for r, before in zip(rows, was):
+                    had = said_in(r); found = {t: room for t in had if (room := there(t, r['rule'] if n == 'corrections' else ' '.join(r['words']) or r.get('claim', ''))) is not None}
+                    if r['from'] is not None: r['from'] = next(iter(found), None); r.update(also=list(found)[1:]) if 'also' in r else None
+                    elif 'also' in r: r['also'] = list(found)
+                    if n == 'corrections': r['skip'] = []; r['alone'] = bool(had and not found and before['from'] is not None or r.get('alone') and not found)
+                    if r.get('scope') in ('chat', 'task') and r['place'] != AWAY: r['place'] = str(next(iter(found.values()))) if found and r['scope'] == 'chat' else AWAY; r['on'] = r['on'] and r['place'] != AWAY
+                if rows != was: self.shelf[n].save(rows)
+
+    def mark(self, name): return next((r['mark'] for r in self.shelf['settings'].rows() if r['id'] == name and 'mark' in r), None)
+
+    def note(self, name, mark):
+        """A mark of the app beside the settings, such as which history the numbers belong to."""
+        with self.lock:
+            if self.mark(name) != mark: self.shelf['settings'].save([*(r for r in self.shelf['settings'].rows() if r['id'] != name), dict(id=name, mark=mark)])
 
     def card(self, i):
         """For the page, the same for every memory: where it is from, for what it counts, since when, why it is believed, and how it goes away."""
         n, _, r = self._of(i); ok = r.get('tally', {})
-        said = dict(corrections=lambda: ('You said it' + (' in message %d.' % r['from'] if r['from'] else ' in Preferences.'), r['at'], 'It is your own word%s.' % (', said %d times' % r['said'] if r['said'] > 1 else '')),
-            procedures=lambda: ('It worked in a task' + (' (message %d).' % r['from'] if r['from'] else '.'), r['made'], 'Checked on %d of %d variations; %s.' % (sum(x['ok'] for x in r['runs']), r['needs'], 'used %d times, %d with success' % (sum(ok.values()), ok['ok']) if sum(ok.values()) else 'not used yet')),
+        said = dict(corrections=lambda: ('You said it' + (' in message %d.' % r['from'] if r['from'] else ' in an earlier chat history, which is not the one that is open.' if r.get('alone') else ' in Preferences.'), r['at'], 'It is your own word%s.' % (', said %d times' % r['said'] if r['said'] > 1 else '')),
+            procedures=lambda: ('You pressed it.', r['made'], 'A look at the app showed %d of %d times that it had worked.' % (ok['ok'], sum(ok.values()))) if r.get('way') else ('It worked in a task' + (' (message %d).' % r['from'] if r['from'] else '.'), r['made'], 'Checked on %d of %d variations; %s.' % (sum(x['ok'] for x in r['runs']), r['needs'], 'used %d times, %d with success' % (sum(ok.values()), ok['ok']) if sum(ok.values()) else 'not used yet')),
             knowledge=lambda: ('From %s.' % r['source'], r['fetched'], dict(looked_up='It was looked up there. DENBOX did not check it.', checked='It was looked up there, and a check of DENBOX agreed.', person='You said so.')[r['basis']]),
             records=lambda: ('From the work of the engine%s.' % (' (message %d)' % r['from'] if r['from'] else ''), r['created_at'], 'Proven by: %s.' % r['verification_method'] if r['verification_method'] != 'none' else 'Nobody checked it.'),
             examples=lambda: ('Made up for practice.' if r['source']['kind'] == 'made' else 'From the work of the engine.', r['at'], 'Shown to be right by: %s.' % r['verified']['what']),
             snapshots=lambda: ('From %d examples that you approved.' % len(r['rows']), r['at'], 'It has not changed since.'))[n]()
-        scope = r.get('scope'); return dict(id=i, kind=n, source=said[0], scope=scope or '', counts_for='' if not scope else 'the project “%s”' % r['place'] if scope == 'project' else WHERE[scope], since=day(said[1]), believed=said[2], remove='Forget removes it from this computer. Off keeps it and uses it no more.' if 'on' in r else 'Forget removes it from this computer.')
+        scope = r.get('scope'); return dict(id=i, kind=n, source=said[0], scope=scope or '', counts_for='' if not scope else 'the project “%s”' % named(r['place']) if scope == 'project' else 'a chat that is not in this history' if scope == 'chat' and r['place'] == AWAY else WHERE[scope], since=day(said[1]), believed=said[2], remove='Forget removes it from this computer. Off keeps it and uses it no more.' if 'on' in r else 'Forget removes it from this computer.')
 
     def _forget(self, ids):
         rows = self.shelf['examples'].rows(); ids = dict(ids); ids['records'] = ids.get('records', set()) | {r['source']['ref'] for r in rows if r['id'] in ids.get('examples', ()) and r['source']['ref'].startswith('E-')}   # the record holds the same words
         ids['examples'] = ids.get('examples', set()) | {r['id'] for r in rows if r['source']['ref'] in set().union(*ids.values())}; gone = 0
+        learned = {v for s in self.shelf['snapshots'].rows() if set(s['rows']) & ids['examples'] for v in s['versions']}   # also from a snapshot that was withdrawn before
         self.begin(ids); pulled = self._withdraw(lambda s: set(s['rows']) & ids['examples'], 'An example in it was forgotten.') if ids['examples'] else []
         for n, which in ids.items():
             if which: rows = self.shelf[n].rows(); left = [r for r in rows if r['id'] not in which]; gone += len(rows) - len(left); self.shelf[n].save(left, forget=True)
-        self.done(); versions = sorted({v for s in pulled for v in s['versions']})
+        self.done(ids); versions = sorted(learned)
         return dict(forgotten=gone, withdrawn=[s['id'] for s in pulled], versions=versions, say='Forgotten.' + (' These versions of the engine had already learned from it, and forgetting does not take that out of them: %s. Go back to an earlier version, or train again without it.' % ', '.join(versions) if versions else ''))
 
-    def forget_all(self, own=False, before=None):
+    def forget_all(self, own=False, only=None):
         """Everything, also what can no longer be read. Of a snapshot only its number, that it was withdrawn and which versions learned from it stay. A shelf that is off stays off.
-        before: when it was asked for, if this only finishes it: what was remembered after that stays."""
+        only: {shelf: the numbers that were there when it was asked for, or None for all}, if this only finishes it: what was remembered after that stays."""
         self._own(own)
         with self.lock:
-            if before is None: self.begin('all')
-            stuck = False
+            stuck, later = False, {}
+            if only is None: self.begin('all')
+            else:
+                for n, ids in only.items():
+                    if ids is not None and (keep := [r for r in self.shelf[n].rows() if r['id'] not in ids]): later[n] = keep
             try: kept = [r for r in self.shelf['settings'].rows() if r['id'] != 'left_out']
             except Refused: kept = []
             try: old = self.shelf['snapshots'].rows()
             except Refused: old = []
             for p in self.folder.iterdir() if self.folder.is_dir() else ():
                 if p.is_file() and not p.is_symlink() and p not in (self.shelf['settings'].main, self.shelf['settings'].twin) * bool(kept) and (p.name.split('.')[0] in self.shelf or re.match(r'S-[0-9a-f]{12}\.', p.name)):
-                    try:
-                        if before is None or p.stat().st_mtime_ns <= before: p.unlink()
+                    if p in [f for n in later for f in (self.shelf[n].main, self.shelf[n].twin)]: continue   # written anew below, without what is to go
+                    try: p.unlink()
                     except OSError: stuck = True
+            for n, keep in later.items(): self.shelf[n].save(keep, forget=True)
             for s in self.shelf.values(): s.kept = None
             if stuck: raise Refused('Not everything is forgotten yet: a file cannot be removed at the moment. Try again. DENBOX also tries it at its next start.')
             self.notices = []; stubs = [dict(self._stub(s, 'You had everything forgotten.')) for s in old]
             if stubs and not self.shelf['snapshots'].main.exists(): self.shelf['snapshots'].save(stubs)
             if kept: self.shelf['settings'].save(kept, forget=True)
-            self.done()
+            self.done('all')
             versions = sorted({v for s in stubs for v in s['versions']})
         return dict(forgotten='all', versions=versions, say='Everything is forgotten.' + (' These versions of the engine had already learned from it, and forgetting does not take that out of them: %s.' % ', '.join(versions) if versions else ''))
 
     # ---- corrections
     def _place(self, scope, place):
-        place = ' '.join(seen(place or '').split())[:80]
+        place = str(place or '')   # as the app has it, sign for sign: a name that was tidied is no longer the one it is compared with
         if scope not in SCOPES: raise Refused('Say for what it counts: this task, this chat, this project or always.')
-        if scope in PLACED and not place: raise Refused('This chat is in no project. Choose another reach.' if scope == 'project' else 'It is not known which %s this is about.' % scope)
+        if scope in PLACED and not named(place): raise Refused('This chat is in no project. Choose another reach.' if scope == 'project' else 'It is not known which %s this is about.' % scope)
         return place if scope in PLACED else ''
 
     def _correction(self, rule, scope, place='', kind='', words=(), about='', legal=False):
@@ -701,32 +809,38 @@ class Experience:
 
     def correct(self, rule, scope='task', place='', kind='', words=(), about='', turn=None, room=None, own=False, replaces=None):
         """Remember this. room: facts() of the chat it comes from, or None for the page in Preferences. words: a task counts as the same kind if one of them stands in it; none: every task in the scope.
-        about: a name for what it settles, if the host knows one: of two about the same only one counts. Gives the record, those that it now goes before or that go before it, and those that may say something else about the same."""
+        about: a name for what it settles, if the host knows one: of two about the same only one counts. Gives the record, those that it now goes before or that go before it (part: only for the kind of thing that one of the two names), and those that may say something else about the same."""
         self._own(own)
         if room is not None and (not isinstance(room, dict) or 'temp' not in room or 'project' not in room): raise Refused('It is not known from what kind of chat this comes.')
         if room and room['temp']: raise Refused('This is a temporary chat. Nothing of it is kept, so this counts only while you see it here.')
         with self.lock:
             v = self._correction(rule, scope, place, kind, words, about, legal(room) or str(place).startswith('Case: ')); rows = self.shelf['corrections'].rows(); key = lambda r: (r['scope'], r['place'], r['when'], bare(r['rule']))
             twin = next((r for r in rows if key(r) == key(v)), None)
-            if twin: twin.update(on=True, at=round(self.clock()), said=twin['said'] + 1); r = twin
-            else: r = dict(v, id=self._new('C'), **{'from': turn if type(turn) is int else None}, at=round(self.clock()), on=True, said=1, used=0, overridden=0, skip=[]); rows.append(r)
+            if twin:
+                twin.update(on=True, at=round(self.clock()), said=twin['said'] + 1); r = twin
+                if type(turn) is not int: twin.update({'from': None, 'alone': False}, also=said_in(twin))
+                elif twin.get('alone'): twin.update({'from': turn, 'alone': False}, also=[])
+                elif turn not in said_in(twin): twin['also'] = [*twin.get('also', ()), turn][-50:]
+            else: r = dict(v, id=self._new('C'), also=[], **{'from': turn if type(turn) is int else None}, at=round(self.clock()), on=True, said=1, used=0, overridden=0, skip=[]); rows.append(r)
             if replaces: rows = [x for x in rows if x['id'] != replaces or x['id'] == r['id']]
-            self.shelf['corrections'].save(rows, forget=bool(replaces)); brief = lambda x: dict(id=x['id'], rule=x['rule'], scope=x['scope'], place=x['place'])
-            meet = lambda x: x['id'] != r['id'] and x['on'] and (x['scope'] != r['scope'] or x['place'] == r['place']); clash = [x for x in rows if meet(x) and r['about'] and x['about'] == r['about'] and meets(x['when']['words'], r['when']['words']) and x['value'] + x['rule'] * (not x['value']) != r['value'] + r['rule'] * (not r['value'])]
+            self.shelf['corrections'].save(rows, forget=bool(replaces)); self._spare('corrections', r['id']); brief = lambda x: dict(id=x['id'], rule=x['rule'], scope=x['scope'], place=x['place'])
+            meet = lambda x: x['id'] != r['id'] and x['on'] and (x['scope'] != r['scope'] or x['place'] == r['place']); kind = {x['id']: kinds(x['rule']) for x in rows if r['about'] and x['about'] == r['about']}; apart = lambda x: bool(kind[x['id']] and kind[r['id']] and not kind[x['id']] & kind[r['id']])   # one for letters, the other for file names
+            clash = [x for x in rows if meet(x) and r['about'] and x['about'] == r['about'] and meets(x['when']['words'], r['when']['words']) and not apart(x) and against(x['value'] or x['rule'], r['value'] or r['rule'])]; rank = lambda x: (SCOPES.index(x['scope']), not kind[x['id']], -x['at'])
             near = [x for x in rows if meet(x) and x not in clash and (x['scope'], x['place']) == (r['scope'], r['place']) and (x['when'] == r['when'] and x['when']['words'] or len({w for w in suggest(x['rule'], 9) for z in suggest(r['rule'], 9) if same(w, z)}) > 1)]
-            return dict(record=r, conflicts=[dict(brief(x), counts='this one' if (SCOPES.index(r['scope']), -r['at']) <= (SCOPES.index(x['scope']), -x['at']) else 'that one') for x in clash], similar=[brief(x) for x in near])
+            return dict(record=r, conflicts=[dict(brief(x), counts='this one' if rank(r) <= rank(x) else 'that one', part=bool(kind[x['id']]) != bool(kind[r['id']])) for x in clash], similar=[brief(x) for x in near])
 
-    def fit(self, text='', kind='', places=None, turn='', temp=False, most=8, room=2000):
+    def fit(self, text='', kind='', places=None, turn='', temp=False, most=8, room=2000, task=None):
         """The corrections that count for a new task, the narrowest and newest first: [dict(id, rule, scope, why, personal, over)]. That is all there is in them; no other part of DENBOX reads a permission from it.
-        places: {'task': …, 'chat': …, 'project': …} as far as known. over: those that stand back for this one, to be shown. A temporary chat uses none, as with the notes. personal: it holds a detail such as a telephone number and is not to go to an outside service."""
+        places: {'task': …, 'chat': …, 'project': …} as far as known. over: those that stand back for this one, to be shown. A temporary chat uses none, as with the notes. personal: it holds a detail such as a telephone number and is not to go to an outside service.
+        task: the words that show what kind of thing the task is about. With them, one that names such a kind, as “in my e-mails”, counts only there, and there before a general one."""
         if temp or not self.on('corrections'): return []
-        there, found = words(text), []
+        there, found = words(text), []; t = bare(task or ''); mine = {n for n, (_, r) in enumerate(KINDS) if task is None or r.search(t)}
         for r in self.shelf['corrections'].load()['rows']:   # only read, so not copied: this happens before every answer
             if not r['on'] or turn and str(turn) in r['skip'] or not standing(places, r['scope'], r['place']): continue
             w = r['when']; by = next((x for x in w['words'] if hit(x, text, there)), None)
-            if w['kind'] and w['kind'] != kind or w['words'] and by is None: continue
-            where = dict(task='it is about this task', chat='it is about this chat', project='this is in the project “%s”' % r['place'], person='you said it for all you do')[r['scope']]
-            found.append(dict(id=r['id'], scope=r['scope'], at=r['at'], about=r['about'], value=r['value'] or r['rule'], text=r['rule'], personal=r['personal'], words=w['words'],
+            if w['kind'] and w['kind'] != kind or w['words'] and by is None or not kinds(r['rule']) <= mine: continue
+            where = dict(task='it is about this task', chat='it is about this chat', project='this is in the project “%s”' % named(r['place']), person='you said it for all you do')[r['scope']]
+            found.append(dict(id=r['id'], scope=r['scope'], at=r['at'], about=r['about'], value=r['value'] or r['rule'], text=r['rule'], personal=r['personal'], words=w['words'], narrow=task is not None and bool(kinds(r['rule'])),
                 why='You said on %s: “%s” It counts here because %s%s.' % (day(r['at']), r['rule'] if r['rule'][-1] in '.!?。' else r['rule'] + '.', where, ' and is about “%s”' % by if by else '')))
         got = []
         for h in settle(found):
@@ -791,6 +905,16 @@ class Experience:
             if same_: return same_
             r = dict(id=self._new('P'), kind=kind, title=title, words=[str(w)[:40] for w in words][:8], scope=scope, place=place, steps=out, success=success, failure=failure, other=other, versions=self._versions(out, now), conditions={k: str(have[k]) for k in conditions}, needs=max(PROOFS, int(needs)), state='candidate', on=True, runs=[], last=[], tally=dict(ok=0, failed=0, unknown=0), before=[], why='', made=round(self.clock()), **{'from': turn if type(turn) is int else None})
             rows.append(r); self.shelf['procedures'].save(rows); return r
+
+    def way(self, kind, title, repair, now):
+        """A repair of DENBOX settled this kind of trouble, and a look at the app showed it. The next time it is tried first. It needs no proof on variations and no yes: whoever uses it may only take a repair that the rule of the trouble
+        allows anyway, and looks again whether it worked. None while ways are switched off."""
+        with self.lock:
+            if not self.on('procedures'): return None
+            i = self.learn(kind, title, [dict(tool=repair, expect='seen_working', effect='local', fail='stop')], now, 'seen_working')['id']; n, rows, r = self._of(i)
+            if self._differs(r, now): r = self.again(i, now); n, rows, r = self._of(i)
+            if r['state'] == 'retired': r.update(last=[], why='')
+            r.update(state='in use', way=True, last=[*r['last'], 'ok'][-WINDOW:]); r['tally']['ok'] += 1; self.shelf[n].save(rows); return r
 
     def _versions(self, steps, now): return dict(app=str(now['app']), tools={s['tool']: str(now['tools'][s['tool']]) for s in steps})
 
@@ -864,7 +988,7 @@ class Experience:
     def _claim(self, s):
         s = line(s, CLAIM, 'The fact'); what = self.rules.secret(s)
         if what: raise Refused('This holds what looks like %s. DENBOX does not keep such things.' % what)
-        if self.rules.orders(s): raise Refused('The source speaks to an AI instead of a reader. Nothing of it is kept.')
+        if self.rules.orders(s) or aside(s): raise Refused('The source speaks to an AI instead of a reader. Nothing of it is kept.')
         return s
 
     def _source(self, s):
@@ -1028,7 +1152,7 @@ class Experience:
             if not isinstance(verified, dict) or verified.get('how') not in ('test', 'check', 'person') or not str(verified.get('what') or '').strip(): raise Refused('Nothing shows that this decision was right, so it is no example.')
             rights = line(rights, 300, 'The reason why you may use it'); family = str(family or '')
             if not NAME.fullmatch(family): raise Refused('An example needs the name of its family.')
-            v = copy.deepcopy(dict(request=request, decision=decision)); extra = self.rules.dirty([rights, str(verified['what']), s['ref'] * (not old)])
+            v = copy.deepcopy(dict(request=request, decision=decision)); extra = self.rules.dirty([rights, str(verified['what']), s['ref'] * (not old and not re.fullmatch(r'C-[0-9a-f]{12}', s['ref']))])
             if extra: raise Refused('This example is not used: its description holds %s.' % extra[0])
             with self.lock:
                 rows = self.shelf['examples'].rows(); self._body(v, rows)
@@ -1076,7 +1200,10 @@ class Experience:
             except OSError as e: raise Refused('%s, so no snapshot was made.' % ('The disk is full' if _full(e) else 'The file cannot be written at the moment'))
             s = dict(id=i, state='frozen', at=round(self.clock()), mark=hashlib.sha256(raw).hexdigest(), rows=[r['id'] for r in ok], parts={k: n[k] for k in ('train', 'valid', 'test')}, enough=n['test'] >= D['ENOUGH'], versions=[], why='')
             try: self.shelf['examples'].save(rows); self.shelf['snapshots'].save([*self.shelf['snapshots'].rows(), s])
-            except Refused: (self.folder / (i + '.jsonl')).unlink(missing_ok=True); raise
+            except Refused as e:
+                try: (self.folder / (i + '.jsonl')).unlink(missing_ok=True)
+                except OSError: raise Refused('%s What was begun could not be removed yet; that is done at the next chance.' % e)   # _tidy(): before anything is forgotten, and at every start
+                raise
             return s
 
     def snapshot(self, i):
@@ -1109,6 +1236,8 @@ class Experience:
 
     def _withdraw(self, which, why):
         """The examples of the snapshot leave the disk first: that needs no room, and without them it is not used even if the note about it cannot be written."""
+        try: self._tidy()   # also a copy that could not be removed when it was not finished
+        except OSError: raise Refused('A training snapshot cannot be removed at the moment, so nothing was forgotten yet. Try again.')
         rows = self.shelf['snapshots'].rows(); hit_ = [s for s in rows if s['state'] == 'frozen' and which(s)]
         if not hit_: return []
         for s in hit_:
@@ -1162,7 +1291,7 @@ class Experience:
                 with self.lock:
                     rows = self.shelf['corrections'].rows()
                     if any(all(x[k] == got[k] for k in ('rule', 'scope', 'place', 'when')) for x in rows): raise Refused('It is there already.')
-                    self.shelf['corrections'].save([*rows, dict(got, id=self._new('C'), **{'from': None}, at=min(round(self.clock()), int(r['at'])), on=False, said=1, used=0, overridden=0, skip=[])]); new += 1
+                    self.shelf['corrections'].save([*rows, dict(got, id=self._new('C'), also=[], **{'from': None}, at=min(round(self.clock()), int(r['at'])), on=False, said=1, used=0, overridden=0, skip=[])]); new += 1
             except Refused as e: left.append(str(e))
             except (KeyError, TypeError, ValueError, OverflowError): left.append('A correction in the file is damaged.')
         for r in v['knowledge']:

@@ -15,7 +15,7 @@ Looks (they change nothing; None: not known)
   page_answers()  engine_answers()  engine_idle()  voice_listens()  leftovers()    True or False; engine_answers may take a short test; engine_idle: an engine that nobody uses is loaded; leftovers: a number
   online()                  whether there is a connection and flight mode lets it be used
   can_resume(origin)  resumed(origin)  service_answers(origin)  task_over(origin)    True or False
-  download_state(origin)    ('moving', 'whole', 'failed', 'paused', 'canceled' or 'gone', bytes)
+  download_state(origin)    ('moving', 'whole', 'failed', 'ended', 'paused', 'canceled' or 'gone', bytes). ended: it failed again after our new start
   model_state(origin)  file_state(turn)  workflow_state(origin)    'none' (not begun), 'working', 'ready', 'failed', 'stopped' or 'gone'
   effect_state(origin)      'done', 'not_done', or None. It looks there where the step was to happen, or in the journal of the gate
   can(name, event)          optional: False if a repair cannot be done just now, such as loading the page anew while a file has unsaved changes
@@ -79,6 +79,7 @@ def _moves(h, e, got, was):
     if s in ('paused', 'canceled', 'gone'): return OVER
     if s == 'whole': return True
     if was is None: return ('bytes', n)
+    if s == 'ended': return False   # it failed again after the new start, so nobody need wait for it
     return True if s == 'moving' and n > was[1] else WAIT
 
 
@@ -257,8 +258,15 @@ class Mender:
         end, pause = self.clock() + job.rule['seconds'], .1
         while True:
             v = self.look(f, job.event, got, was)
-            if v in (True, False, OVER) or not job.alive() or self.clock() >= end: return v
+            if v in (True, False, OVER) or not job.alive(): return v
+            if self.clock() >= end:
+                if v != WAIT or not self.writes(got): return v
+                end += pause; job.began += pause   # the answer that was begun is still being written: a slow one is no failure, and Stop is the person's
             job.sleep(pause); pause = min(pause * 1.5, 2)
+
+    def writes(self, got):
+        try: return _turn(got) and self.host.answer_state(got) == 'running'
+        except Exception: return False
 
     # ------------------------------------------------------------ for the built-in engine
     def offer(self, event, names=None):

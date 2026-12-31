@@ -16,7 +16,7 @@ def manifest(edition='standard', name='engine-1', **files):
     """A true manifest for these made-up files {level: bytes}. The rest is not read by the engine."""
     row = lambda level, data: dict(level=level, name='Made up ' + level, file=f'made-up-{level}.gguf', bytes=len(data), sha256=sha(data), get=['https://example.org/x.gguf'], source=dict(repository='https://example.org/x', revision='1' * 40, file='x.gguf', bytes=len(data), sha256=sha(data)),
                                    base=dict(repository='https://example.org/y', revision='2' * 40), changes=[], made=None, licence=dict(name='Apache-2.0', file='LICENSE', sha256='3' * 64, holder='Nobody'), architecture='qwen3', quantization='Q4_K_M', context=40960,
-                                   template=dict(sha256='4' * 64), tokenizer=dict(kind='gpt2', pre='qwen2', tokens=9, sha256='5' * 64), adapter=None)
+                                   template=dict(sha256='4' * 64), tokenizer=dict(kind='gpt2', pre='qwen2', tokens=9, sha256='5' * 64), adapter=None, passed=[])
     return dict(v=1, engine=name, least_engine=engine.VERSION, editions=dict(standard=['4b'], extended=[*files]), edition=edition, models=[row(*f) for f in files.items()], items=dict(instructions=None, abilities=None))
 
 
@@ -128,7 +128,7 @@ class Update(Case):
         for wrong in ({'4b': self.files['4b'][:-1]}, {'4b': self.files['4b'][:-1] + b'x'}):   # half a file is seen at once, a changed one by the check of the whole file
             self.put('standard', wrong, 'engine-2')
             with contextlib.redirect_stderr(io.StringIO()): e = self.engine(); e.start(); e.ask(self.ask); self.until(lambda: e.found()['kept']) ; e.start(); e.ask(self.ask)
-            self.assertEqual(self.used(e), before); self.assertIn('version before', e.found()['say']); self.assertNotEqual(e.folder(), self.app); e.close()
+            self.assertEqual(self.used(e), before); self.assertIn('kept when it last worked', e.found()['say']); self.assertNotEqual(e.folder(), self.app); e.close()
         self.put('standard', name='engine-2'); e = self.worked(); self.assertEqual((e.found()['kept'], self.used(e)), (False, self.files['4b'])); e.close()   # repaired
         self.assertEqual(e.kept.look()['manifest']['engine'], 'engine-2'); self.assertEqual(len([p for p in e.kept.folder.iterdir() if p.is_dir()]), 1, 'the old one is gone')
 
@@ -344,6 +344,7 @@ class Thinking(Case):
                 except AttributeError: this.brain, this.at = this.s.builtin.brain('.'), this.s.builtin.found()   # the parts that write a request are not in this test
         good, old = guard.Model, self.files['4b']
         def new(name, how, times=99):
+            for e in self.engines: e.close()   # as Setup closes the app before it writes
             self.files = {'4b': HEAD + name.encode() * 50}; self.put('standard', name=name); asked = []
             class Other(good):
                 def stream(this, *a, **k):

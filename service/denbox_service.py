@@ -7,7 +7,7 @@ request, and then only the model engine (guard.py) and, for a restore, a short t
 import json, os, pathlib, platform, queue, re, shutil, sqlite3, sys, threading, traceback
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # -I leaves this folder out
-import answers, attach, backends, backup, builtin, chatfiles, cloud, compcontrol, contract, danger, doctor, door, download, enginewin, flight, folder, guard, hardware, health, hub, knowledge, linkedwin, memory, orders, places, private, restdesk, restwin, routes, scenewin, servers, skydive, spare, turnwin, windows as system
+import answers, attach, backends, backup, builtin, chatfiles, cloud, compcontrol, contract, danger, doctor, door, download, effects, enginewin, flight, folder, guard, hardware, health, hub, knowledge, linkedwin, memory, orders, places, private, restdesk, restwin, routes, scenewin, servers, skydive, spare, turnwin, windows as system
 
 DATA = ('backupMake', 'backupStop', 'backupRestore', 'restoreConfirm', 'restoreCancel', 'removeInfo', 'removeConfirm')
 CATALOGUE = ('recommend', 'search', 'details', 'source')   # what the page asks about models on Hugging Face
@@ -60,6 +60,7 @@ class Service:
 
     def open(self):
         guard.take_back()   # first of all: a removal that goes on here must not take the record along
+        restored = os.path.lexists(backup.PLAN)
         self.told = backup.resume()
         for name in ('artifacts', 'drafts'): pathlib.Path(name).mkdir(exist_ok=True)
         left = enginewin.leftover()   # before the history is opened, which closes what was open
@@ -68,6 +69,7 @@ class Service:
         used = max((int(m[1]) for f in os.listdir('artifacts') if (m := re.fullmatch(r'Harbor-(\d{1,12})\..+', f))), default=0)
         was = str(self.store.prefs.get('lastturn'))
         if used > (int(was) if was.isascii() and was.isdigit() else 0): self.store.prefs['lastturn'] = str(used)   # store.next_turn() goes on from here
+        self.ledger = effects.opened([r for r, in self.store.db.execute('select id from rooms')], restored)   # what became of each step that has an effect
         self.words = private.Words()
         self.shelf = knowledge.Shelf(lambda do: self.later(do))
         self.shelf.own(self.store)   # also after a restore, which opens everything anew
@@ -78,7 +80,7 @@ class Service:
             told=lambda v: self.later and self.later(lambda: [dict(ownEngine=v)]))   # the built-in engine. Nothing is read or started before something asks it, and what the person asks for goes first
         self.linked = linkedwin.Linked(self.store, lambda do: self.later(do), self.desk, self.answers, self.path.with_name('linked.py'))
         self.scenes = scenewin.Scenes(self.store, lambda do: self.later(do), self.answers, self.linked, self.path.with_name('scene_store.py'))
-        self.comp = compcontrol.Control(self.store, lambda do: self.later(do), self.answers, self.linked)
+        self.comp = compcontrol.Control(self.store, lambda do: self.later(do), self.answers, self.linked, self.ledger)
         self.rest = restwin.Rest(self.store, lambda do: self.later(do), self.answers, self.linked, self.comp)
         self.chat = self.answers.chat = turnwin.Chat(self.store, lambda do: self.later(do), self.answers, self.desk)
         flight.meter = self.meter = flight.Meter(lambda v: self.later and self.later(lambda: [dict(net=v)]))
@@ -583,6 +585,7 @@ class Service:
             self.answers.close()
             self.chat.close()
             self.engine.close()   # after them, because it hears how they ended
+            effects.closed(self.ledger)
             self.builtin.close()   # its files are not held any more, and no check of them goes on
             self.shelf.close()   # after the answers, which may be looking something up
             self.keep()

@@ -25,28 +25,28 @@ VIEW = dict(
     engine=dict(state=('working', 'resting', 'checking', 'waiting', 'missing', 'broken', 'off', 'unknown'), why=maybe(str), model=maybe(str), bytes=maybe(int), memory=maybe(int), context=maybe(int), deep=maybe(dict(name=str, bytes=maybe(int), here=bool)), revision=maybe(str)),
     rules=maybe([dict(id=ID, group=('A', 'B', 'C', 'D', 'E', 'F'), title=str, notices=str, may=str, model=bool, state=('on', 'off', 'removed'))]),
     lately=maybe(dict(since=maybe(float), noticed=maybe(int), solved=maybe(int), asked=maybe(int), open=maybe(int), lines=[dict(at=float, text=str)])),
-    allowed=maybe(dict(research=bool, outside=bool, training=bool)),
+    allowed=maybe(dict(research=bool, outside=bool)),
+    asks=maybe(bool),   # whether anything here could ask an outside AI. If not, there is no switch for it, unless it is on
     service=maybe(dict(name=str, model=maybe(str), told=maybe(str), missing=str, free=bool)),   # name '': none is chosen. missing: why it could not be asked, or ''
     trouble=maybe(str),   # what could not be written down or read, in one sentence. It stands on top until it is put right
     waiting=maybe([dict(id=ID, question=str, at=float, until=float, state=('waiting', 'sending', 'unknown'))]),
     memory=maybe([dict(id=ID, scope=SCOPES, where=maybe(str), text=str, when=maybe(str), source=maybe(str), why=maybe(str), at=maybe(float), on=bool, used=maybe(int), edit=bool)]),
     procedures=maybe([dict(id=ID, name=str, when=maybe(str), state=('candidate', 'proven', 'used', 'retired'), tried=maybe(int), worked=maybe(int), version=maybe(str), on=bool)]),
-    workflows=maybe([dict(id=ID, name=str, does=str, at=maybe(float), used=maybe(int))]),
     knowledge=maybe([dict(id=ID, claim=str, source=maybe(str), fetched=maybe(float), until=maybe(float), old=bool)]),
-    examples=maybe([dict(id=ID, title=str, source=maybe(str), at=maybe(float))]),
     versions=maybe([dict(id=ID, name=str, at=maybe(float), state=('active', 'before', 'kept', 'rejected'), note=maybe(str))]))
 MADE = dict(did=maybe([dict(text=str, by=('code', 'small', 'deep', 'person'), state=('done', 'failed', 'unknown'), at=maybe(float))]), sources=maybe([dict(name=str, place=maybe(str), at=maybe(float))]),
-            outside=maybe([dict(provider=str, purpose=str, at=maybe(float), cost=maybe(str), chars=maybe(int))]), uncertain=maybe([str]), helped=maybe(bool), remember=maybe(bool), train=maybe(bool))
+            outside=maybe([dict(provider=str, purpose=str, at=maybe(float), cost=maybe(str), chars=maybe(int))]), uncertain=maybe([str]), remember=maybe(bool))
 OFFER = dict(id=ID, turn=int, room=int, text=str, project=maybe(str))
+LATER = dict(id=ID, turn=int, room=int, question=str, state=('ask', 'waiting', 'found', 'over'), allowed=bool, said=maybe(str))   # what could not be looked up without a connection
 OUTSIDE = dict(id=ID, mark=ID, what=('ai', 'web'), provider=str, model=maybe(str), place=str, told=maybe(str), purpose=str, cost=maybe(str), parts=[dict(title=str, text=str)], left=[str])
 # op → what the page sends with it, and what comes back
 OPS = dict(
     drawn=(dict(turn=int, revision=int, chars=int), dict(known=bool)),
-    open=({}, dict(offers=[OFFER], outside=maybe(OUTSIDE))),
+    open=({}, dict(offers=[OFFER], later=[LATER], outside=maybe(OUTSIDE))),
     view=({}, VIEW),
     made=(dict(turn=int, room=int), MADE),
     rule=(dict(id=ID, do=('on', 'off', 'remove', 'restore')), VIEW),
-    allow=(dict(what=('research', 'outside', 'training'), on=bool), VIEW),
+    allow=(dict(what=('research', 'outside'), on=bool), VIEW),
     services=({}, dict(rows=[dict(kind=SERVICES, name=str, place=str, here=bool, models=[dict(model=str, company=maybe(str))])])),
     service=(dict(kind=(*SERVICES, 'none'), model=maybe(upto(200)), company=maybe(upto(80))), VIEW),
     free=(dict(on=bool), VIEW),
@@ -57,15 +57,13 @@ OPS = dict(
     memorytext=(dict(id=ID, text=upto(300)), VIEW),
     export=({}, dict(saved=bool)),
     procedure=(dict(id=ID, do=('on', 'off', 'forget')), VIEW),
-    workflow=(dict(id=ID, do=('forget',)), VIEW),
     knowledge=(dict(id=ID, do=('forget',)), VIEW),
-    example=(dict(id=ID), dict(id=ID, mark=ID, title=str, parts=[dict(title=str, text=str)])),
-    examplesay=(dict(id=ID, mark=ID, ok=bool), VIEW),
     version=(dict(to=ID), VIEW),
     keep=(dict(id=ID, where=('here', 'project', 'always', 'no')), dict(said=str)),
-    mark=(dict(turn=int, room=int, what=('helped', 'remember', 'train'), on=bool), MADE),
+    lateron=(dict(id=ID, ok=bool), dict(said=str)),
+    mark=(dict(turn=int, room=int, what=('remember',), on=bool), MADE),
     outside=(dict(id=ID, mark=ID, ok=bool), dict(said=str)))
-TELLS = dict(offer=OFFER, outside=OUTSIDE, gone=ID, changed=bool)
+TELLS = dict(offer=OFFER, later=LATER, outside=OUTSIDE, gone=ID, changed=bool)
 
 
 def faults(v, shape, at=''):

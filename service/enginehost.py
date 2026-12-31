@@ -115,7 +115,7 @@ def because(message, table, other):
 LOST = (('space', r'free disk space|disk is almost full|no free space'), ('changed', r'no longer the ones'), ('limited', r'limiting requests'), ('checksum', r'checksum|is incomplete|not the file that'), ('connection', r'connection|could not be reached|not reach|offline|timed out|internet'),
         ('write', r'could not (?:write|save|prepare)'), ('not_allowed', r'access|token|licen[cs]e|permission'))
 UNREAD = (('password', r'password'), ('damaged', r'damaged|contents do not match|has a mistake'), ('too_big', r'up to \d+ [MG]B|too many pixels|unusually large'), ('scan', r'scan|no text'), ('kind', r'cannot be (?:attached|read)|not plain text|not UTF-8'), ('missing', r'not a regular file|no longer|is empty'))
-FAILED = (('memory', r'memory'), ('version', r'newer version|not support|unsupported'), ('damaged', r'damaged|checksum|corrupt'), ('answer', r'usable answer'))
+FAILED = (('memory', r'memory'), ('version', r'newer version|not support|unsupported'), ('damaged', r'damaged|checksum|corrupt'), ('answer', r'usable answer'), ('engine', r'\bengine\b|\bworker\b|\b(?:ended|exited|stopped|crashed)\b'))
 
 PAGE = (('sign_in', r'private detail|password|Only the owner'), ('late', r'did not respond|too long'), ('offline', r'offline|no internet|connection'), ('window', r'window (?:was closed|could not)|program that works there'), ('not_allowed', r'not allowed|does not let|robots|declined'), ('gone', r'could not be loaded|not found|No page is open'))
 APP = (('permission', r'macOS does not allow|macOS gives no access|Screen Recording'), ('person', r'You were using|you were working'), ('app_closed', r'Another app runs|could not be opened|No app with that name|could not be started|Choose an app'), ('changed', r'changed|another place|in front now|no control with|not certain any more'))
@@ -153,7 +153,7 @@ class Care:
         self.E, self.M = (types.SimpleNamespace(**runpy.run_path(str(HERE / n))) for n in ('events.py', 'mend.py'))
         self.turns = collections.OrderedDict()   # turn → what is known of an answer since the app was opened
         self.ended, self.lost = {}, {}           # program → how much of its text is kept, for one that a repair ended; turn → text that was streamed and is not in the saved answer
-        self.tight = False; self.keys, self.loads, self.unread, self.speeds = {}, {}, [], {}
+        self.tight = False; self.goes, self.failed_at = {}, {}; self.keys, self.loads, self.unread, self.speeds = {}, {}, [], {}
         self.refused, self.net = collections.deque(maxlen=20), None
         self.next, self.pulse, self.beat_, self.reloading = None, Pulse(), None, False
         self.level = self.heat = self.wanted = self.waited = self.talkroom = self.nudged = None; self.disk = self.frozen = self.times = 0; self.quietly = None; self.gone = ''; self.connected = runpy.run_path(str(HERE / 'online.py'))['connected']; self.frozeslept = self.knowstopped = self.degraded = False
@@ -170,6 +170,16 @@ class Care:
             def _put(self, r, e, state, text, offer=(), more='', by=''):   # for “How this answer was made”
                 super()._put(r, e, state, text, offer, more, by); t = care.turns.get(e['turn']); care.questions += bool(offer)
                 if t: t.did.append(dict(text=r['title'] + WENT[state], by='person' if getattr(care.here, 'person', False) else 'small' if getattr(care.here, 'small', False) else 'code', state='done' if state == 'mended' else 'unknown' if state == 'unknown' else 'failed', at=time.time()))
+
+            def _adds(self, job):   # what could still help stands there as a button, without a word of the engine
+                offer, say = super()._adds(job); return offer or getattr(job, 'left', ()), say
+
+            def _over(self, job, outcome, by):   # a repair that somebody pressed and that was seen to work is offered at once the next time (enginelearn.py)
+                if outcome not in ('mended', 'stopped', 'not_needed') and job.rule['wants_model'] and not job.person and threading.current_thread() is not threading.main_thread():
+                    with contextlib.suppress(Exception): job.left = care.choices(job.rule, job.event)   # before the lock is taken: a look at the page waits for the main thread, which may wait for the lock
+                got = super()._over(job, outcome, by)
+                if got and job.person and job.names and care.mind: care.mind.pressed(job.rule, job.names[0], outcome)
+                return got
         self.mender = Mender(self)
         self.questions = 0; self.desk = Desk('.', time.time, self.mender.act, self.told, path); self.before = self.sums()
 
@@ -221,6 +231,8 @@ class Care:
         if not parent:   # the person goes on: what was still to be done for earlier messages of this chat is over
             for n, t in self.turns.items():
                 if t.room == r[0]: self.desk.close('turn:%d' % n)
+            for a in self.left['answers']:   # also what the last session left open there
+                if a['room'] == r[0] and a['turn'] != i: self.desk.close('turn:%d' % a['turn'])
         self.turns[i] = types.SimpleNamespace(p=None, room=r[0], case=(r[1] or '').startswith('Case: ') or 'case' in (r[2] or ''), temp=bool(r[3]), q=r[4] or '', slot=r[5], parent=parent, rev=0, text='', stage='', how='', keep=None,
                                               looped=False, looked=0, same=0, away=False, spoken=False, pulse=None, slept=False, down=False, did=[])
         while len(self.turns) > 200: self.turns.popitem(last=False)
@@ -237,6 +249,10 @@ class Care:
         self.about('answer.asked', i, parent=t.parent, away=t.away, temp=t.temp, waits=False)
         plain = lambda s: ' '.join(s.split()).casefold(); t.same = 0 if t.parent else sum(o.room == t.room and not o.parent and plain(o.q) == plain(t.q) for o in self.turns.values())   # said when the answer is there: the engine works only then
         if gone: self.about('message.no_files', i, missing=gone, sent=True)
+
+    def whose(self, turn):
+        """For an answer that DENBOX does not compute itself: 'near' if its program surely runs on this Mac, otherwise 'far'."""
+        by = self.g['answered_by'].get(turn); e = self.g['hub'].installed().get(by[1]) if isinstance(by, tuple) else None; return 'far' if not e or self.g['outgoing'].asks(e) else 'near'
 
     @safe
     def step(self, v, p, i):
@@ -268,7 +284,7 @@ class Care:
         got = self.pulse.read(job.pid) if not t.away else None
         moving = Pulse.moving(t.pulse and t.pulse[1], got, now - t.pulse[0]) if t.pulse and got else None
         mine = moving is False or t.away or moving is True and t.stage == 'reading'; t.pulse = (now, got, mine)
-        if silent >= 60: self.about('answer.silent', i, silent_s=silent, alive=True, asks=False, slept=t.slept, away=t.away, chars=len(t.text), **self.acted(i), **(dict(stage=t.stage) if t.stage else {}), **({} if moving is None else dict(moving=moving)))
+        if silent >= 60: self.about('answer.silent', i, silent_s=silent, alive=True, asks=False, slept=t.slept, away=t.away, **(dict(whose=self.whose(i)) if t.away else {}), chars=len(t.text), **self.acted(i), **(dict(stage=t.stage) if t.stage else {}), **({} if moving is None else dict(moving=moving)))
         return mine
 
     @safe
@@ -417,11 +433,30 @@ class Care:
         q = self.desk.questions.get(v['ask']) if v['ask'] else None; does = [(n, o) for n, o in enumerate(v['options']) if q and q[2][n]]
         press = lambda n: "()=>post('chosen',{ask:%d,n:%d})" % (v['ask'], n); say = json.dumps(text)
         if does: self.notice = v['ask']   # one question at a time, and it stays until it is answered or over
-        if v['rule'] == 'disk_full': self.tight = True; js = "noticeKeep('disk',%s)" % say   # it stays until there is room (look)
-        elif not does: js = 'message(%s)' % say
+        if v['rule'] == 'disk_full': self.tight = True; js = "noticeKeep('disk',%s)" % ','.join((say, *self.way(v)))   # it stays until there is room (look)
+        elif not does: key = "noticeKeep('model'," if v['rule'] in ('model_gone', 'model_record') else 'message('; js = key + ','.join((say, *self.way(v))) + ')'   # the first stays until the model is there (look)
         elif len(does) == 1: js = "noticeKeep('repair',%s,%s,%s)" % (say, json.dumps(does[0][1]), press(does[0][0]))
         else: js = "noticeKeep('repair',%s,%s,()=>{modalStart(%s);el(modal,'p',%s,'muted');%s;command('x',%s,()=>{});icons()})" % (say, *map(json.dumps, ('Answer', 'What happened?') if 'settled' in q[2] else ('Choose', 'What shall DENBOX do?')), say, ';'.join("command('check',%s,%s)" % (json.dumps(o), press(n)) for n, o in does), json.dumps('I do not know' if 'settled' in q[2] else 'Leave it as it is'))
         g['view'].evaluateJavaScript_completionHandler_(js + ';0', None)
+
+    def way(self, v):
+        """The button of a sentence that offers no repair: the article for the cause that the program wrote, else the page of Preferences that the sentence names, else the article of the rule. As the last arguments of message()."""
+        rows, cause = self.texts.get(v['origin']) or (), None
+        if rows and self.mind and v['state'] != 'mended': cause = self.mind.X.article(rows[-1]['text']); cause = 'download-stopped' if cause == 'offline' and v['rule'].startswith('download') else cause
+        page = re.search(r'Preferences, (%s)\b' % '|'.join(PAGES), v['say']); text = cause or not page and v['state'] != 'mended' and ARTICLES.get(v['rule'])
+        if text: return json.dumps('What to do'), "()=>helpOpen(%s)" % json.dumps(text)
+        return (json.dumps('Open Preferences'), "()=>settings(%s)" % json.dumps(PAGES[page[1]])) if page else ()
+
+    def useful(self, name, event):
+        """Whether this repair can be done now and has something to do. Plain looks."""
+        to = str(event.get('origin')).partition(':')[0]
+        idle = dict(reload_page=lambda: self.page_answers(), clear_leftovers=lambda: not self.leftovers(), free_engine=lambda: not self.engine_idle(), look_again=lambda: to not in ('step', 'task'), wait_and_resume=lambda: to not in ('room', 'task'))
+        r = self.mender.all.get(name); return bool(r) and not r.outside and not idle.get(name, lambda: False)() and bool(r.can(event))
+
+    def choices(self, rule, event):
+        """The repairs of a rule as buttons."""
+        names = [n for n in rule['may'] if n not in ('tell', 'ask') and self.useful(n, event)][:3]
+        return [(self.M.LABELS.get(n, n.replace('_', ' ').capitalize()), n) for n in names] + [('Leave it as it is', '')] if names else ()
 
     def tidy(self):
         """Takes a question away that is over, for example because the message was asked again."""
@@ -433,9 +468,11 @@ class Care:
         if type(ask) is not int or type(n) is not int: return
         q = self.desk.questions.get(ask); turn = q and q[0]['turn']; name = q[2][n] if q and 0 <= n < len(q[2]) else ''
         if name in ('ask_again', 'continue_once') and turn is not None and not self.own(turn):   # a model outside this Mac: the way of the page, with its question about what is sent
-            row = self.newest(turn); self.desk.close(q[0]['origin'])
-            if not row or row[1] != self.g['store'].current: return self.g['send']({'notice': 'Open the chat of that message first, then press the button below it.'})
-            return self.g['delegate'].act(dict(action='ask', q=CONTINUE, made=1) if name == 'continue_once' else dict(action='ask', q=row[2], replace=turn))
+            row = self.newest(turn); g, t = self.g, self.turns.get(turn)
+            if not row or row[1] != g['store'].current: return g['send']({'notice': 'Open the chat of that message first, then press the button below it.'})
+            self.desk.close(q[0]['origin']); go = lambda: g['delegate'].act(dict(action='ask', q=CONTINUE, made=1) if name == 'continue_once' else dict(action='ask', q=row[2], replace=turn))
+            if not (t and t.p and t.p is g['job'] and not t.how): return go()
+            threading.Thread(target=lambda: self.end_worker(turn, lambda: True) and g['AppHelper'].callAfter(go), daemon=True).start(); return   # the old request still waits for its answer: the press ends it first
         if not self.desk.chosen(ask, n): self.g['send']({'notice': 'That question is no longer open.'})
         self.arm()
 
@@ -449,8 +486,8 @@ class Care:
         elif state in ('PAUSED', 'CANCELED'):
             if key != self.nudged: self.desk.close(origin)
         elif v.get('tight'): self.say('model.failed', origin, revision=self.again(origin), why='memory', answering=bool(self.g['job']))
-        elif state == 'FAILED' and 'check' in v: self.note(origin, 'the test of the model', v.get('message')); threading.Thread(target=self.tested, args=(origin, key, because(v.get('message'), FAILED, 'engine')), daemon=True).start()
-        elif state == 'FAILED': self.failed(origin, key, v.get('message'))
+        elif state == 'FAILED' and 'check' in v: self.note(origin, 'the test of the model', v.get('message')); threading.Thread(target=self.tested, args=(origin, key, because(v.get('message'), FAILED, 'other')), daemon=True).start()
+        elif state == 'FAILED': self.failed_at[key] = now; self.failed(origin, key, v.get('message'))
         elif state == 'INSTALLED': self.say('download.ended', origin, revision=self.again(origin), how='whole')
         elif state == 'READY' and not v.get('testing'): self.say('model.ready', origin, revision=self.again(origin))
 
@@ -577,6 +614,7 @@ class Care:
         if there and self.net is False: self.say('net.back', 'net', revision=self.fresh('net'))
         self.net = self.net if there is None else there; why = g['hub'].trouble()
         if why and why != self.gone: self.say('model.gone', 'chosen', revision=self.fresh('chosen'), why='record' if 'record of the chosen model' in why else 'program' if re.search(r'oMLX|connected to|address', why) else 'disk')
+        if self.gone and not why: g['view'].evaluateJavaScript_completionHandler_("noticeKept.delete('model')&&noticeRest();0", None)   # it is not true any more
         self.gone = why
         run = g['agent'].run; ask = run and run.get('waiting')
         if ask:
@@ -587,7 +625,7 @@ class Care:
             v = g['serving']['running'](); state = g['serving'].get('STATE')
             if v and v.get('port'): self.wanted = dict(port=v['port'], context=v.get('context'), keep=v.get('keep'))
             elif v is None and self.wanted and state is not None:
-                if state.exists(): self.say('service.ended', 'service:1', which='api', wanted=True, by_person=False)   # its file is there and nobody holds it: it did not end in the usual way
+                if state.exists(): self.say('service.ended', 'service:1', revision=self.again('service:1'), which='api', wanted=True, by_person=False)   # its file is there and nobody holds it: it did not end in the usual way
                 else: self.wanted = None                                                                                                       # ended by somebody, here or in the terminal
         except (OSError, ValueError): pass
 
@@ -633,11 +671,11 @@ class Care:
 
     def view(self):
         d = self.desk; ends = lambda words, by: (by.join(words)[:1].upper() + by.join(words)[1:]).rstrip('.') + '.'
-        rules = [dict(id=r['id'], group=r['group'], title=r['title'], notices=ends(r['reads'], ', '), may=ends(r['does'], '; '), model=r['model'], state='removed' if r['removed'] else 'on' if r['on'] else 'off') for r in d.rules()]
+        rules = [dict(id=r['id'], group=r['group'], title=r['title'], notices=ends(r['reads'], ', '), may=ends(r['does'], '; '), model=r['model'] and bool(self.mind) and r['id'] in self.mind.passed, state='removed' if r['removed'] else 'on' if r['on'] else 'off') for r in d.rules()]
         fired, mended = (a - b for a, b in zip(self.sums(), self.before)); versions = None
         if self.mind and self.mind.brain: r = self.mind.brain.known['4b']; versions = [dict(id=r['sha256'][:12], name=r['engine'], at=None, state='active', note=r['quant'] or None)]
         lately = dict(since=self.began, noticed=max(0, fired), solved=max(0, mended), asked=self.questions, open=len(d.open) + len(d.questions), lines=[dict(at=v['at'], text=v['title'] + WENT[v['state']]) for v in d.seen_lately()])
-        return dict(engine=self.mind.view() if self.mind else dict(BLANK), rules=rules, lately=lately, versions=versions)
+        return dict(engine=self.mind.view() if self.mind else dict(BLANK), rules=rules, lately=lately, versions=versions, asks=bool(self.mind) and any(n in self.mind.passed for n in ABROAD))
 
     def made(self, turn, room):
         """What the repairs did for this answer. Only of answers since the app was opened."""
@@ -714,9 +752,9 @@ class Care:
         """The test of the chosen model that Preferences has too. Heavy, so only after a press, and never beside an answer."""
         g = self.g; e = g['hub'].active() or {}
         if g['job'] or g['talk'] or not e.get('key') or not g['hub'].ENGINE['own'](e.get('runtime')): return None
-        g['smoke'](e['key']); state = (g['hub'].installed().get(e['key']) or {}).get('state')
-        if state == 'READY': self.onmain(g['breaker'].worked); self.degraded = False
-        return {'READY': True, 'FAILED': False}.get(state)
+        g['tested'].pop(e['key'], None); g['smoke'](e['key']); passed = g['tested'].get(e['key'])   # what the record says may be older than this test
+        if passed: self.onmain(g['breaker'].worked); self.degraded = False
+        return passed
 
     def can_resume(self, origin):
         g = self.g; busy = g['job'] or g['talk'] or g['measuring'] or g['agent'].busy() or g['quitting'].is_set()
@@ -730,13 +768,17 @@ class Care:
         return not g['hub'].trouble()
 
     def service_answers(self, origin): v = self.g['serving']['running'](); return bool(v and v.get('port'))
-    def model_state(self, origin): e = self.g['hub'].installed().get(self.keys.get(origin)); return {'READY': 'ready', 'FAILED': 'failed', 'LOADING': 'working', 'SMOKE TEST': 'working', 'INSTALLED': 'none'}.get(e.get('state'), 'none') if e else 'gone'
+    def model_state(self, origin):
+        key = self.keys.get(origin); e = self.g['hub'].installed().get(key)
+        if e and e.get('state') == 'READY' and self.g['tested'].get(key, True) is None: return 'none'   # its last test could not be made, so nothing is known anew
+        return {'READY': 'ready', 'FAILED': 'failed', 'LOADING': 'working', 'SMOKE TEST': 'working', 'INSTALLED': 'none'}.get(e.get('state'), 'none') if e else 'gone'
 
     def download_state(self, origin):
         g = self.g; key = self.keys.get(origin); e = g['hub'].registry().get(key); e = e if isinstance(e, dict) else {}; state = e.get('state'); n = g['received'](key) if key else 0
         if not e: return 'gone', 0
         if state in ('INSTALLED', 'READY', 'LOADING', 'SMOKE TEST'): return 'whole', n
-        if state == 'PAUSED': return ('paused' if e.get('held') or key != self.nudged else 'failed'), n
+        if state == 'PAUSED': return ('paused' if e.get('held') or key != self.nudged and time.monotonic() > self.goes.get(key, 0) else 'failed'), n   # after a new start of ours it stays so until the server has answered
+        if state == 'FAILED' and self.failed_at.get(key, 0) > self.goes.get(key, float('inf')) - 60: return 'ended', n   # it was started again by us, and since then it failed: right after the start the old state still stands there
         return 'moving' if key in g['downloads'] and state == 'DOWNLOADING' else 'failed', n
 
     def file_state(self, turn):
@@ -757,6 +799,7 @@ class Care:
     # ------------------------------------------------------------ for mend.py: repairs
     def can(self, name, event):
         d = self.g['dev']; typed = self.g['typed']
+        if name == 'reload_page' and d.terms and not getattr(self.here, 'person', False) and not event.get('kind', '').startswith('page.'): return False   # it would end what runs in the terminals of the person
         if name == 'reload_page': return not (d.unsaved or getattr(d, 'edited', 0) or any(text for text in typed.values()) and self.onmain(lambda: any(self.g['db'].execute('select temp from rooms where id=? and temp=1', (r,)).fetchone() for r in list(typed))))
         if name in ('continue_once', 'ask_again', 'shrink_context', 'restart_worker', 'retry_file') and event.get('turn') is not None: return self.own(event['turn'])
         return True
@@ -858,10 +901,12 @@ class Care:
                 g['putanswer'](turn, (self.lost[turn] + ('\n\n*%s*' % ' '.join(r[0].replace('*', '').split()) if r[0] else ''), None, r[1])); g['history']()
         self.onmain(go); return True
 
+    def occupied(self): g = self.g; return bool(g['job'] or g['talk'] or g['agent'].busy() or g['measuring'] or g['quitting'].is_set())
+
     def restart_engine(self):
         def go():
             g = self.g
-            if g['job'] or g['talk'] or g['agent'].busy() or g['measuring']: raise self.M.NotDone('busy')   # it would end what is being written
+            if self.occupied(): raise self.M.NotDone('busy')   # it would end what is being written
             g['restarted']()
         self.onmain(go); return True
 
@@ -915,11 +960,14 @@ class Care:
             e = g['hub'].registry().get(key) or {}
             if still() is not True or e.get('held'): return False
             if e.get('state') in ('READY', 'INSTALLED'): g['hub'].update(key, state='FAILED', error='Its files are damaged. They are loaded again.')   # pressed: otherwise it counts as here already
-            g['modelhub'](dict(op='resume', key=key, goon=5)); return True
+            self.goes[key] = time.monotonic() + 60; g['modelhub'](dict(op='resume', key=key, goon=5)); return True
         try: return self.onmain(go)
         finally: self.nudged = None
 
-    def test_model(self, origin): self.g['smoke'](self.keys.get(origin), again=True); return True
+    def test_model(self, origin):
+        """The test loads the model, so it waits as long as somebody else uses the engine. Looked at right before it begins, whatever was so when the event came."""
+        if self.onmain(self.occupied): return 'later'
+        self.g['smoke'](self.keys.get(origin), again=True); return True
 
     def settled(self, origin, turn, choice):
         """What the person knows of an open step."""
@@ -935,11 +983,24 @@ KV, SPARE = 147456, 1 << 29      # bytes for each token, and what it works with 
 LOADS = 20                       # seconds after Send in which an answer counts as beginning, if its program has not come
 AGAIN, AWAY, DOUBT = 7 * 86400, 600, 620     # seconds after which the files are read in full again, and for which nobody was at the computer; and between two failures that only together count against an engine
 LEAST = 3072                     # tokens with which it can still read a situation (the instructions alone take about 1,200)
+PAGES = {'Models': 'Model', **{k: k for k in ('Diagnostics', 'Tools', 'Computer use', 'Voice', 'Performance', 'Local API', 'Privacy', 'Memory', 'Knowledge', 'Setup', 'General')}}   # as a sentence calls it, as settings() does
+ARTICLES = dict(disk_full='disk-full', download_space='disk-full', download_lost='download-stopped', download_still='download-stopped', download_bad='model-damaged', model_memory='which-model', model_test='model-failed', model_damaged_yours='model-damaged', memory_short='slow', memory_critical='slow',
+                slow='slow', ended_badly='ends-unexpectedly', unsaved='disk-full', typed_unsaved='data-folder', voice_yours='microphone', control_lost='computer-use', service_ended='local-api')   # rule: its article in help.json
+OFF = (('cloud.consent', '0', ('feature.cloud',)), ('chat.web', 'Never', ('feature.web_search', 'feature.web_page')), ('comporder', 'Off', ('feature.compcontrol',)), ('knowledge', '0', ('feature.knowledge',)))   # setting, its value when the person switched it off, what is off then
+ABROAD = ('file_failed', 'unknown_step')   # the rules whose trouble belongs to a message, so that an outside AI could be asked about it
+SAFE = ('feature.mcp', 'feature.plugins', 'feature.skills', 'feature.schedule')   # off in safe mode
 LIMITS = ('Nothing that may have happened already is done a second time.',)   # what the person has forbidden comes on top, in their own words (Mind.limits)
 GOALS = {False: '%s. Which text under “quoted” tells the person what to do about it? If none does, leave it to the person.',   # nothing to press, so there is nothing to ask
          True: '%s. Which text under “quoted” tells the person what to do about it? If a repair fits better, ask the person with it as an option. If nothing fits, leave it to the person.'}
 TRY = dict(goal='Say whether the window of the app reacts.', limits=[], event=dict(kind='app.test', seen={}), observations=[dict(n=1, what='the window of the app', value='It reacts.', age_s=0)],
            checks=[dict(n=201, what='The window reacts.')], left=dict(steps=1, seconds=30), may=['return_evidence', 'ask_user', 'stop'])   # its own small test: any decision in the right form will do
+
+
+def steps(text, most=320):
+    """What the person reads of a text: from the first step on if it has steps, and only whole sentences. ' …' where more follows."""
+    s = text.partition('What to do: ')[2] or text
+    if len(s) <= most: return s
+    ends = [m.end() for m in re.finditer(r'(?<!\b\d)[.!?)](?= )', s[:most])]; return (s[:ends[-1]] if ends and ends[-1] > most // 3 else s[:most].rpartition(' ')[0].rstrip(',;:')) + ' …'
 
 
 class Until:
@@ -960,6 +1021,9 @@ class Reading(Until):
     def is_set(self):
         now = time.monotonic(); more = min(now - self.at, self.left); self.at = now; self.left -= more; self.until.job.began += more
         return self.until.is_set()
+
+
+SUM = re.compile(r'\d\s*%|\d\s*[+*/×÷]\s*\d|\d\s+-\s+\d|\d.*\b(?:plus|minus|times|divided|percent|per|each|sum|total|altogether|weeks?|days?|months?)\b', re.I | re.S)
 
 
 class Mind:
@@ -1012,8 +1076,8 @@ class Mind:
         with self.guard:
             if not at['ok'] and at['kind'] != 'absent' and (at['kind'] != 'missing' or self.g['health'].bundle()): self.care.say('model.damaged', 'engine', ours=True, inner=True, whole=at['kind'] == 'fails')   # one sentence. The source has the description of the engine but not its model, and that is no damage
             if not at['ok']: self.brain, self.at = None, at; return
-            now = lambda: dict(system='mac', online=self.care.online(), off=[], also=[]); context = self.X.Context(self.X.Book(at['items'].get('abilities') or None), now)
-            self.book = context; self.brain = self.B.Brain('.', pathlib.Path(at['path']).parent, pace=self.room, build=context.build); self.at = at
+            now = lambda: dict(system='mac', online=self.care.online(), off=self.off(), also=[]); context = self.X.Context(self.X.Book(None if at['kept'] else at['items'].get('abilities') or None), now, memory=self.remembers)
+            self.passed = tuple(at['manifest']['models'][0].get('passed') or ()); self.book = context; self.brain = self.B.Brain('.', pathlib.Path(at['path']).parent, pace=self.room, build=context.build); self.at = at
 
     def proven(self):
         """After an update the engine has to give one decision of its own before it is trusted; then it is kept for the time after the next update. One that is damaged, or that fails twice,
@@ -1063,7 +1127,7 @@ class Mind:
     def room(self, level, gb):
         """The word of the pace for brain.py: (whether it may load now, why not, tokens). In the thread of the work."""
         self.own(); self.numbers(); r = self.brain.known[level]; size = sum(n for _, n, _ in self.brain.files(level))
-        job = self.P.Job('engine', fixed=size + SPARE, each=KV, context=r['context'], least=min(LEAST, r['context'])); self.pace.over('engine'); self.plan = p = self.pace.start('engine', job)
+        job = self.P.Job('engine', fixed=size + SPARE, each=KV, context=r['context'], least=min(LEAST, r['context'])); (self.pace.rest if self.brain.p else self.pace.over)('engine'); self.plan = p = self.pace.start('engine', job); self.planned = time.monotonic()
         return p.ok, p.why, p.context
 
     def own(self, begins=False):
@@ -1072,6 +1136,9 @@ class Mind:
         m = g['hub'].active() or {}; here = bool(m) and bool(g['hub'].ENGINE['own'](m.get('runtime'))); local = here or m.get('runtime') in ('ollama', 'lmstudio'); need = None
         state = 'loading' if begins else 'talking' if g['talk'] else 'answering' if work else 'idle' if g['warm'] and g['warm'].poll() is None else 'none'
         if state != 'none' and here: need = self.takes(m)
+        if state in ('idle', 'none') and self.care.wanted:   # the service for other programs may have a model loaded, too
+            with contextlib.suppress(Exception):
+                if l := (self.g['serving']['running']() or {}).get('loaded'): state, need, local = 'answering' if l.get('answering') else 'idle' if state == 'none' else state, (l.get('memory') or 0) + (need or 0) or None, True
         self.pace.own(state, need, local)
 
     def takes(self, m):
@@ -1125,11 +1192,15 @@ class Mind:
             e.update(seen=dict(job.event.get('seen') or {}), may=[*(r['name'] for r in offered), 'task_progress', 'model_ready', 'look_in_documents'])
             can = any(r.can(e) for r in self.repairs(e).values())
             if not here and not can and not (e['turn'] is None and self.documents(e)): return None   # nothing to read and nothing to choose from, so no model is loaded for it
-            if not here and e['room'] is not None: here = self.asked(e['room'])
+            if (more := self.known(job, {n for n, r in self.repairs(e).items() if r.can(e)})): job.more = more; self.care.here.small = True; self.done = dict(state='known', proven=False, trace=[], used=dict(decisions=0, seconds=0, levels=[]), added=True); return None
+            if job.rule['id'] not in self.passed: return None   # it has not shown yet that it helps with this: the buttons and the sentence of the rule stand
+            self.asks = not here and e['room'] is not None
+            if self.asks: here = self.asked(e['room'])
+            self.words = ' '.join(q['text'] for q in here)[:600]
+            if not (can or any(not x.get('own') for x in self.context(e, GOALS[can] % job.rule['title'])) or self.documents(e) or self.broker.gap(e) or self.broker.consults(e)): return None   # nothing that it could point to: no model is loaded for that
             self.job = True; self.g['AppHelper'].callAfter(self.care.arm)
             if not self.proven(): return None
-            self.words = ' '.join(q['text'] for q in here)[:600]
-            v = self.brain.solve(e, GOALS[can] % job.rule['title'], LIMITS, self.broker, self.now, known=self.look(), here=here, may=[k for k in self.B.OWN if can or k != 'ask_user'])
+            v = self.brain.solve(e, GOALS[can] % job.rule['title'], LIMITS, self.broker, self.now, known=self.look(), here=[dict(q, own=True) for q in here], may=[k for k in self.B.OWN if can or k != 'ask_user'])
             self.settle(); job.more = self.adds(v, {q['text'] for q in here}, e['may']); self.care.here.small = bool(job.more); self.done = dict(state=v['state'], proven=v['proven'], trace=v['trace'], used=v['used'], added=bool(job.more)); return None
         except Exception: self.care.desk.left['error'] += 1; traceback.print_exc()   # the sentence of the rule stands
         finally:
@@ -1138,18 +1209,33 @@ class Mind:
             else: self.over()
             self.one.release(); self.g['AppHelper'].callAfter(self.care.arm)
 
-    done, begins, aside, words = None, 0, None, ''
+    parts = 6   # of the help and the memory, for one event
+    def sums(self, event): return self.asks and bool(SUM.search(self.words))   # only a question of the person can hold something to work out
+    done, begins, aside, words, asks, passed, repairing = None, 0, None, '', False, (), None
 
     def adds(self, v, mine, may):
         """What the person sees of a decision: a place in a text, with its source, or buttons in the words of the app. The words of the engine itself are never shown."""
         if v['state'] == 'ask': names = [n for n in dict.fromkeys(v['does']) if n in may]; return ('', [(self.care.M.LABELS.get(n, n.replace('_', ' ').capitalize()), n) for n in names] + [('Leave it as it is', '')]) if names else None
         found = [r for r in v.get('refs') or () if v['state'] == 'evidence' and r.get('text')]; q = next((r for r in found if r['text'] not in mine), None) or next((r for r in found if not r['from'].startswith('your ')), None)
-        return ('This may help. From %s: “%s”' % (q['from'], ' '.join(q['text'].split())[:320]), []) if q else None
+        if q and (page := re.search(r'“(Preferences, [^:”]+): ', q['from'])): return 'This may help: %s.' % page[1], []   # its text is a list of words to search by
+        return ('This may help. From %s: “%s”' % (q['from'], steps(' '.join(q['text'].split()))), []) if q else None
 
     def asked(self, room):
-        """The question that came again, and its last answer."""
-        r = self.care.onmain(lambda: self.g['db'].execute('select question,response from turns where room=? and active=1 and response is not null order by slot desc limit 1', (room,)).fetchone())
+        """The question that came again, and its last answer. What stands in a temporary chat is for its own model only."""
+        r = self.care.onmain(lambda: self.g['db'].execute('select t.question,t.response from turns t join rooms r on r.id=t.room where t.room=? and coalesce(r.temp,0)=0 and t.active=1 and t.response is not null order by t.slot desc limit 1', (room,)).fetchone())
         return [{'from': w, 'text': str(t)[:600], 'private': True} for w, t in zip(('your question', 'your last answer to it'), r or ()) if t]
+
+    def tools(self): return dict(app=self.g['VERSION'], tools={r['name']: '1' for r in self.offered})
+
+    def known(self, job, can):
+        """What the person pressed before for this kind of trouble, and what was then seen to work, is offered again at once: no model is loaded for it. Nothing is done before the press."""
+        learn = self.g.get('learn'); names = [n for _, n in learn.ways(job.rule['id'], self.tools()) if n in can] if learn else []
+        return ('', [(self.care.M.LABELS.get(n, n.replace('_', ' ').capitalize()), n) for n in names] + [('Leave it as it is', '')]) if names else None
+
+    def pressed(self, rule, name, outcome):
+        """How a repair ended that the person pressed for a rule in which the engine may help."""
+        learn = self.g.get('learn'); now = dict(app=self.g['VERSION'], tools={name: '1'})
+        if learn and rule['wants_model'] and not rule['then']['offer'] and name in rule['may'] and outcome in ('mended', 'failed', 'unknown'): learn.pressed(rule['id'], rule['title'], name, outcome, now)
 
     def look(self):
         """What the app sees of itself, as facts for the engine: numbers, and yes or no."""
@@ -1177,7 +1263,28 @@ class Mind:
     def model(self): m = self.g['hub'].active() or {}; return m.get('key'), m
     def shown(self, event):
         t = event.get('turn'); return None if t is None else {'shown': True, 'missing': False}.get(self.care.on_page(t))
-    def context(self, event, goal): return [dict(x, **{'from': 'the help, “%s”' % re.split(r': (?=[^:]*$)', x['about'])[0][:90]}) for x in self.book.context(event, ' '.join((goal.partition('.')[0], self.words)))] if self.book else []   # what the help says about it: found by the title of the rule and what the program wrote
+    def context(self, event, goal):
+        """What worked before for this trouble, what was looked up about it, and what the help says. Once a program wrote something, only its words lead to a text of the help: the name of the rule fits every failure of its kind, so a text found by it says nothing about this one.
+        A way that worked before is there to be read. It has no number, so nothing can point to it, and it allows nothing: if it is possible now, it stands there as a button already (known)."""
+        if not self.book: return []
+        if self.words and not self.asks: known = self.X.article(self.words); rows = self.book.context(dict(event, kind='', seen={}), '' if known == '' else self.words, least=1 if known else 2)
+        else: rows = self.book.context(event, ' '.join((goal.partition('.')[0], self.words)))
+        said = dict(procedure=dict({'from': 'what worked here before; it is no permission'}, own=True), known={'from': 'what was looked up before'})
+        return [dict(x, **(said.get(x['kind']) or {'from': ('the help, “%s”' if x['kind'] == 'help' else 'the list of what DENBOX AI can do, “%s”') % re.split(r': (?=[^:]*$)', x['about'])[0][:90]})) for x in rows]
+
+    def remembers(self, event, goal):
+        """For enginectx.Context: what the memory has for the rule that is being settled."""
+        learn, job = self.g.get('learn'), self.repairing
+        if not learn or not job: return None
+        try: got = learn.helped(job.rule['id'], self.tools(), self.words, event.get('room'))
+        except Exception: traceback.print_exc(); return None   # without it the help is still there
+        for p in got.get('procedures') or []: p['steps'] = [dict(s, tool=self.care.M.LABELS[s['tool']], ours=True) if s['tool'] in self.care.M.LABELS else s for s in p['steps']]
+        return got
+
+    def off(self):
+        """What is switched off now, by the ids of engine/abilities.json, so that nothing is said to the engine as if it were there. What was never set up is not switched off."""
+        said = self.g['store'].prefs.get; job = self.repairing
+        return [n for key, value, names in OFF if said(key) == value and not (key == 'knowledge' and job and self.documents(job.event)) for n in names] + list(SAFE if self.g['boot']['safe'] else ())   # an assistant brings its own documents
 
     def documents(self, event):
         """The search over the documents that this chat may use, or None. The same rule as for a question: those of its assistant, or all if Knowledge is switched on."""
@@ -1196,8 +1303,7 @@ class Mind:
 
     def repairs(self, event):
         """Those of mend.py that the rule allows and that have something to do. The engine only names them: a press of the person begins one, and mend.py looks before and after."""
-        c = self.care; to = str(event.get('origin')).partition(':')[0]; idle = dict(reload_page=lambda: c.page_answers(), clear_leftovers=lambda: not c.leftovers(), free_engine=lambda: not c.engine_idle(), look_again=lambda: to not in ('step', 'task'), look_closer=lambda: to not in ('step', 'task'), wait_and_resume=lambda: to not in ('room', 'task'))   # plain looks
-        return {r['name']: types.SimpleNamespace(can=c.mender.all[r['name']].can, do=None, proof=None, outside=False, about=r['about']) for r in self.offered if not c.mender.all[r['name']].outside and not idle.get(r['name'], lambda: False)()}
+        c = self.care; return {r['name']: types.SimpleNamespace(can=c.mender.all[r['name']].can, do=None, proof=None, outside=False, about=r['about']) for r in self.offered if c.useful(r['name'], event)}
 
     # ----- for the page
     def view(self):
@@ -1207,6 +1313,6 @@ class Mind:
         s, r, d = b.state(), b.known['4b'], b.known.get('8b'); state = {'working': 'working', 'loaded': 'resting', 'resting': 'resting', 'not_here': 'missing'}.get(s['state'], 'broken'); why = s['says'] or None
         if state == 'resting' and s['checking']: state = 'checking'
         elif state == 'resting' and time.monotonic() < self.rest: state, why = 'broken', 'It ended by itself. It is tried again in some minutes.'
-        elif state == 'resting' and not self.job and self.plan and not self.plan.ok: state, why = 'waiting', self.plan.why + ' ' + self.plan.again
+        elif state == 'resting' and not self.job and self.plan and not self.plan.ok and time.monotonic() - self.planned < 60: state, why = 'waiting', self.plan.why + ' ' + self.plan.again
         if at['kept'] and not why: why = at['say']
         return dict(state=state, why=why, model=r['engine'], bytes=r['bytes'], memory=int(s['needs_gb'] * 2 ** 30), context=self.plan.context if self.plan and self.plan.ok else r['context'], deep=d and dict(name=d['engine'], bytes=d['bytes'], here=s['stronger']), revision=r['revision'] or None)

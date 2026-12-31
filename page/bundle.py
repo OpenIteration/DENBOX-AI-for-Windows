@@ -40,7 +40,10 @@ def scene():
 def articles():
  # The Help texts are part of the page, so they are there without a model, without a network and also if the app's other half does not answer.
  code=P('help.js').read_text();assert code.count('/*HELP*/null')==1
- return code.replace('/*HELP*/null',json.dumps(json.loads(P('help.json').read_text()),ensure_ascii=False).replace('</','<\\/'))
+ # Words of other languages and the single settings come from the list of what the app can do, so both searches know the same ones.
+ far=json.loads(P('engine/abilities.json').read_text());rows=[(r['id'],r['name'],re.fullmatch(r'A setting in Preferences, ([^.]+)\.(?: Choices: (.*))?',r['about'])) for r in far['lines'] if r['kind']=='setting'];assert code.count('/*FAR*/null')==1
+ put=lambda v:json.dumps(v,ensure_ascii=False).replace('</','<\\/')
+ return code.replace('/*HELP*/null',put(json.loads(P('help.json').read_text()))).replace('/*FAR*/null',put(dict(also=far['also'],settings=[[i,n,*m.groups('')] for i,n,m in rows])))
 def build():
  markup=P('studio.html').read_text()
  vendor=P('vendor')

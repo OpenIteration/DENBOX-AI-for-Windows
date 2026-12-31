@@ -22,7 +22,7 @@ def ok(good, name, got=''):
 def make(folder, model):
     """A built-in engine out of this model, with a true manifest."""
     folder.mkdir(parents=True, exist_ok=True); file = folder / 'small.gguf'; shutil.copyfile(model, file); f = dict(file=file.name, bytes=file.stat().st_size, sha256=enginefile.digest(file)); url = 'https://huggingface.co/Qwen/Qwen3-0.6B-GGUF'
-    row = dict(f, level='4b', name='Qwen3 0.6B, for this check', get=[url + '/x'], source=dict(f, repository=url, revision='1' * 40), base=dict(repository=url, revision='1' * 40), changes=[], made=None, licence=dict(name='Apache-2.0', file='LICENSE', sha256='1' * 64, holder='Alibaba Cloud'), adapter=None, **enginefile.inside(file))
+    row = dict(f, level='4b', name='Qwen3 0.6B, for this check', get=[url + '/x'], source=dict(f, repository=url, revision='1' * 40), base=dict(repository=url, revision='1' * 40), changes=[], made=None, licence=dict(name='Apache-2.0', file='LICENSE', sha256='1' * 64, holder='Alibaba Cloud'), adapter=None, passed=[], **enginefile.inside(file))
     m = dict(v=1, engine='check-1', least_engine=engine.VERSION, editions=dict(standard=['4b'], extended=['4b']), edition='standard', models=[row], items=dict(instructions=None, abilities=None))
     shutil.copyfile(WORDS, folder / WORDS.name); enginefile.read(json.dumps(m)); (folder / enginefile.NAME).write_text(json.dumps(m), 'utf-8'); return file
 

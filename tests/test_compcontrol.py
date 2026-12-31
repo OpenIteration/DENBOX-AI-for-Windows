@@ -8,7 +8,7 @@ sys.path.insert(0, str(ROOT / 'service'))
 import nokeys
 import test_answers
 from test_answers import StandIn
-import backends, compcontrol, comptest, contract, denbox_service, engine, labels, skydive as K
+import backends, compcontrol, comptest, contract, denbox_service, effects, engine, labels, skydive as K
 
 COPIES = {   # byte for byte from the Mac app: {file: (sha256, the commit there that last changed it)}. A fault in one is mended there first and then copied
     'skydive.py': ('81ec1cad0f319e55b419c4a0dbd5af5df6afa2d6483f5dd2a89cb2dff04b30cd', '906322c6f186d8dc0168880a9c25ce718750386a'),
@@ -476,6 +476,43 @@ class Sessions(Service):
         self.assertTrue(last(asks('Close my Secure Folder'))[2].startswith('The Secure Folder')); self.ask(t, f'one {word}'); t.done(); none('an ordinary question after them')
         self.assertIn(word, test_answers.said(StandIn.asked[-1])[0], 'the model has them, too'); asks(q); t.end(); none('closed'); self.assertEqual(saved(), [])
         t = self.talk(); none('after a new start'); t.do(action='ask', q=f'Computer use, open {word}', room=self.room, files=[]); self.assertTrue(holding(word), 'an ordinary chat is saved'); t.end()
+
+    def book(self): return effects.L['Ledger'](self.home / effects.FILE).all()   # as another program reads it
+    def rows(self): return [(r['kind'], r['name'], r['state']) for r in self.book()]
+
+    def test_the_ledger_has_each_step(self):
+        """Begun on the disk before the host hears of it; confirmed only by what the window showed; a yes to a plan stands behind each of its steps; and no typed text."""
+        c = Cards(); t = self.begin(c, 'Type “Hello from DENBOX” into the Title of the card of Bo and press “Bold”'); before = []
+        c.before = lambda s: before.append((s['do'], self.rows()[-1][2] if s['do'] != 'read' else ''))
+        c.drive(t); self.assertEqual([b for b in before if b[1]], [('type', 'executing'), ('press', 'executing')])
+        self.assertEqual(self.rows(), [('app', 'Type 17 characters into “Title”, Cards.exe', 'confirmed'), ('app', 'Press “Bold”, Cards.exe', 'confirmed')])
+        self.assertTrue(all(r['receipt'].startswith('button:') and not r['under'] and r['proof']['kind'] == 'control' for r in self.book())); self.assertNotIn('Hello', (self.home / effects.FILE).read_text('utf-8'))
+        c = Cards(); c.session = 's2'; c.drive(self.begin(c, 'Press “Bold” and press “Zoom in”', t)); two = self.book()[2:]
+        self.assertEqual((len(c.asks), len({r['receipt'] for r in two}), {r['receipt'][:5] for r in two}, len({r['under'] for r in two}), two[0]['under'][:7]), (1, 2, {'gate:'}, 1, 'button:'))
+        room = self.book()[0]['room']; t.do(action='trash', ids=[room]); t.do(action='purge', ids=[room]); self.assertEqual({(n, s) for _, n, s in self.rows()}, {('', 'confirmed')}, 'the names go with the chat')
+
+    def test_the_ledger_says_how_a_step_ended(self):
+        for state, want in (('failed', 'failed'), ('missed', 'failed'), ('refused', 'failed'), ('held', 'failed'), ('unknown', 'unknown'), ('lost', 'unknown')):
+            with self.subTest(state):
+                c = Cards(); c.act = lambda s: (state, 'What the host says.'); t = self.begin(c, 'Press “Bold”'); c.drive(t, says=lambda a: 'yes' if len(c.asks) < 2 else 'no')
+                self.assertEqual(self.rows()[-1][2], want); t.end()
+        n = len(self.rows()); c = Cards(); t = self.begin(c, 'Press “Bold”'); c.drive(t, says=lambda a: 'no'); self.assertEqual(len(self.rows()), n, 'nothing began'); t.end()
+
+    def test_a_step_that_was_cut_off_is_unknown(self):
+        """Stopped while the host is at it, or the host never answers: it can have happened, and it is not done again by itself."""
+        c = Cards(); t = self.begin(c, 'Press “Bold”'); c.before = lambda s: t.do(action='compStop', session=c.session) if s['do'] == 'press' else None; c.drive(t); self.assertEqual([r[2] for r in self.rows()], ['unknown']); t.end()
+        t = self.talk(); self.assertEqual([r[2] for r in self.rows()], ['unknown']); self.assertEqual(c.did.count(('press', 7, 'Bold', None)), 1); t.end()
+
+    def test_what_cannot_be_written_down_is_not_done(self):
+        c = Cards(); t = self.begin(c, 'Press “Bold”'); full = unittest.mock.patch.object(effects.L['Ledger'], '_write', side_effect=effects.L['Unwritten']('This could not be written down on this computer, so it was not done.'))
+        with full: end = c.drive(t)
+        self.assertEqual((c.did, end['steps'][0]['state'], end['steps'][0]['result']), ([], 'refused', 'This could not be written down on this computer, so it was not done.')); t.end()
+        c = Cards(); c.session = 's2'; t = self.begin(c, 'Press “Bold”')   # the disk is full only after the step
+        with unittest.mock.patch.object(effects.L['Ledger'], 'confirm', side_effect=effects.L['Unwritten']('no')): end = c.drive(t, says=lambda a: 'yes' if len(c.asks) < 2 else 'no')
+        self.assertEqual((c.did, end['steps'][0]['state'], self.rows()[-1][2]), ([('press', 7, 'Bold', None)], 'unknown', 'unknown')); t.end()
+
+    def test_a_temporary_chat_has_no_names_in_the_ledger(self):
+        t = self.talk(); room = t.do(action='new', temp=True)[0]['current']; c = Cards(); c.drive(self.begin(c, 'Press “Bold”', t)); self.assertEqual([(r['name'], r['room'], r['state']) for r in self.book()], [('A step in a window', None, 'confirmed')]); t.end()
 
 
 class Ability(Service):

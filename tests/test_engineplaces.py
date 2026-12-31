@@ -60,7 +60,10 @@ class Places(base.Case):
         t = self.start(); real = enginewin.Side.begins
         def outside(side, job): side.away.append(job.turn); real(side, job)
         self.fast(enginewin.Side, begins=outside); gone = engine.EngineError(engine.BROKEN); self.plays('Half of it. ', gone); self.whole_ask('one'); self.comes('cut_by_hand'); self.new(); self.plays(gone); self.whole_ask('two'); self.comes('nothing_by_hand')
-        self.new(); self.plays(None); self.ask('three'); self.silent(300, 'stuck_away'); t.do(action='stop'); t.end()
+        self.new(); self.plays(None); self.ask('three'); self.silent(300, 'stuck_away'); self.assertTrue(t.says[-1]['text'].startswith('The model outside this computer has not answered'), t.says[-1])
+        near = dict(why='', model=dict(runtime='ollama')); self.assertEqual(t.care.whose(1), 'far')
+        with unittest.mock.patch.object(enginewin.routes, 'decide', lambda *a: near): self.assertEqual(t.care.whose(t.rows[-1][0]), 'near')   # Ollama and LM Studio, which servers.py asks only on this PC
+        t.do(action='stop'); t.end()
 
     def silent(self, seconds, rule, spent=None, stage=None):
         t = self.t; job = t.until(lambda: t.service.answers.job); t.until(lambda: job.turn in t.care.turns); n = [0.0]

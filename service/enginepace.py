@@ -216,8 +216,8 @@ class Pace:
 
     def _mark(self, cause, now, urgent):
         i = self.ill.get(cause)
-        if i and i['over'] is None: i.update(since=i['since'] if i['good'] is None else now, good=None, urgent=urgent, bad=True); return
-        self.ill[cause] = dict(since=now, good=None, over=None, urgent=urgent, bad=True, wait=min(MOST, i['wait'] * 2) if i and now - i['over'] < AGAIN else CALM[cause])
+        if i and i['over'] is None: i.update(since=i['since'] if i['good'] is None else now, good=None, urgent=urgent, bad=True, last=now); return
+        self.ill[cause] = dict(since=now, last=now, good=None, over=None, urgent=urgent, bad=True, wait=min(MOST, i['wait'] * 2) if i and now - i['over'] < AGAIN else CALM[cause])
 
     def _feel(self, cause, now):
         v = self._judge(cause, now); i = self.ill.get(cause)
@@ -227,7 +227,7 @@ class Pace:
             self._mark(cause, now, v[1])
         elif i and i['over'] is None:
             i['bad'] = i['urgent'] = False
-            if i['good'] is None: i['good'] = now
+            if i['good'] is None: i['good'] = now if now - i['last'] < max(AGAIN, i['wait']) else i['last']   # nobody looked for that long: what was bad then says nothing about now
             if now - i['good'] >= i['wait']: i['over'] = i['good'] + i['wait']
 
     def _ill(self, cause, now):

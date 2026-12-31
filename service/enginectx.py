@@ -35,7 +35,7 @@ _UNSEEN = re.compile('[\x00-\x08\x0b-\x1f\x7f-\x9f\u00ad\u034f\u061c\u115f\u1160
 _MARKS = re.compile(r'<(?=\s*[|\uff5c])|(?<=[|\uff5c])(?=\s*>)|<(?=/?(?:think|tool_call|tool_response|tools)\b)|(?<=/)(?=(?:no_)?think\b)', re.I)   # signs that steer the engine itself. In a text they are only letters
 _OWN = ((re.compile(r'\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){3,7}(?: ?[A-Z0-9]{1,3})?\b'), '[account removed]'), (re.compile(r'(?i)\b(https?://[^\s?#]+)[?#][^\s"\'<>]+'), r'\1?[removed]'), (re.compile(r'(?i)([a-z]:\\+Users\\+)[^\\\s"\']+'), r'\1[user]'),
         (re.compile(r'/home/[^/\s:"\']+'), '/home/[user]'), (re.compile(r'(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w.])'), '[address removed]'), (re.compile(r'(?<!\w)\d{3}-\d{2}-\d{4}(?!\w)'), '[number removed]'),
-        (re.compile(r'(?<![\w.,-])(?:\+\d{1,3}|\(?0\d)[\d ()/.-]{6,18}\d(?!\w)|(?<![\w.,-])\(?\d{3}\)?[ .-]\d{3}[ .-]\d{4}(?!\w)'), '[number removed]'))
+        (re.compile(r'(?<![\w.,-])(?!\d\d?([./-])\d\d?\1(?:19|20)\d\d(?![\d ./-]*\d))(?:\+\d{1,3}|\(?0\d)[\d ()/.-]{6,18}\d(?!\w)|(?<![\w.,-])\(?\d{3}\)?[ .-]\d{3}[ .-]\d{4}(?!\w)'), '[number removed]'))
 
 
 def plain(s, most, private=False):
@@ -72,7 +72,7 @@ def estimate(text, known=frozenset()):
 # ---------- words
 _BARE = str.maketrans({'ł': 'l', 'ø': 'o', 'đ': 'd', 'ı': 'i', 'æ': 'ae', 'œ': 'oe', 'ё': 'е', '’': "'", '‘': "'"})
 _CJK = re.compile('[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7a3]')
-SKIP = frozenset('''a about after again all also am an and any are as at be because been but by can could did do does doing done down for from get gets go goes got had has have he her here him his how i if in into is it its just let like
+SKIP = frozenset('''cannot cant couldnt didnt doesnt dont isnt wasnt wont a about after again all also am an and any are as at be because been but by can could did do does doing done down for from get gets go goes got had has have he her here him his how i if in into is it its just let like
  make makes many me mean more most much my need no not now of off on once one only or other our out over own please put run said say says see she should so some something such take takes than thank that the their them then there these they
  thing things this to too two up us use used uses very want was way we were what when where which while who why will with would yes yet you your denbox ai app mac computer false true'''.split())
 
@@ -85,24 +85,36 @@ def words(s): return re.findall(r'[^\W_]+', bare(re.sub(r'(?<=[a-z0-9])(?=[A-Z])
 # What a program writes when something fails, as one of a few plain causes in the words of the help. By the names and numbers of macOS, Linux and Windows and the sentences that belong to them; the first that fits counts.
 _N = lambda *n: r'(?:errno|os error|error code)\W{0,3}(?:%s)\b' % '|'.join(map(str, n))
 _W = lambda *n: r'(?:win(?:dows )?error|winerror)\W{0,3}(?:%s)\b' % '|'.join(map(str, n))
-CAUSES = [(re.compile(p, re.I), said) for p, said in (
-    (r'\bENOSPC\b|\bEDQUOT\b|no space left|not enough (?:free )?(?:disk )?space|disk (?:is )?full|disk quota|quota exceeded|SQLITE_FULL|' + _N(28, 69, 122) + '|' + _W(39, 112), 'the disk is full, no free space'),
-    (r'\bENOMEM\b|memory ?error|out ?of ?memory|cannot allocate memory|bad_alloc|(?:failed|unable|attempting) to allocate|insufficient memory|not enough (?:free )?memory|\bOOM\b|jetsam|' + _N(12) + '|' + _W(8, 14, 1455), 'out of memory, the model does not fit into the memory, too large, choose a smaller model'),
-    (r'database (?:disk image )?is malformed|not a database|SQLITE_(?:CORRUPT|NOTADB)|database (?:is |file is )?corrupt', 'the file with my chats is damaged, history database damaged'),
-    (r'\bE(?:ADDRINUSE)\b|address already in use|port \d* ?is (?:already )?(?:in use|used|taken)|only one usage of each socket|' + _N(48, 98) + '|' + _W(10048), 'local api server port, let other programs ask the models here'),
-    (r'\b(?:EROFS|EACCES|EPERM|SQLITE_(?:READONLY|CANTOPEN|PERM)\w*)\b|read-?only (?:file ?system|database)|permission ?(?:error|denied)|operation not permitted|access is denied|unable to open database|' + _N(1, 13, 30) + '|' + _W(5, 19), 'cannot write its data, data folder, write permission denied, read only'),
-    (r'safetensor|gguf.{0,40}(?:magic|header|corrupt|truncat)|invalid magic|header ?too ?(?:large|small)|(?:incomplete|corrupt|damaged) (?:model|weights?|metadata)|(?:checksum|hash|sha-?256|size) mismatch|tensor .{0,60}(?:not within|out of) (?:the )?(?:file )?bounds', 'files of the model are missing or damaged, wrong size, checksum'),
-    (r'(?:unknown|unsupported) (?:model )?architecture|model[ _]type .{0,40}(?:not supported|unknown)|unsupported model|(?:unknown|unsupported) quant', 'a model did not pass its test, incompatible, unsupported, load, not ready'),
-    (r'\bECONNREFUSED\b|connection ?refused|actively refused|cannot connect to (?:the )?host|' + _N(61, 111) + '|' + _W(10061), 'the other program does not answer, Ollama or LM Studio, silent, not started'),
-    (r'\b(?:ENETDOWN|ENETUNREACH|EHOSTUNREACH|EHOSTDOWN|ENOTCONN|ECONNRESET|ECONNABORTED|ENOTFOUND|EAI_\w+|gaierror|getaddrinfo)\b|nodename nor servname|name or service not known|name resolution|no such host|(?:could not|cannot|unable to) resolve|(?:network|host) is (?:down|unreachable)|no route to host|not connected to the internet|connection (?:reset|aborted|was lost)|remote end closed|certificate (?:verif|has expired|is not (?:valid|trusted)|un)\w*|\bSSL ?\w*(?:Error|_ERROR\w*)|\bTLS (?:handshake|alert)|NSURLError\w*|\bcode\W{0,3}-(?:100[13459]|120\d)\b|' + _N(50, 51, 54, 64, 65, 101, 104, 113) + '|' + _W(10050, 10051, 10053, 10054, 10064, 10065, 11001), 'no internet, offline, network connection, a download stopped'),
-    (r'(?:http|status|error)\D{0,14}40[13]\b|\bunauthori[sz]ed\b|\bforbidden:|invalid (?:api )?(?:token|key)|gated repo', 'hugging face token, account, key, cloud'),
-    (r'\bSIG(?:SEGV|ABRT|BUS|ILL|KILL|TRAP)\b|segmentation fault|bus error|abort trap|killed: ?9|exit(?:ed)? (?:with )?(?:code|status) -(?:4|5|6|9|10|11)\b', 'the AI engine keeps stopping, engine stopped, worker'))]
+CAUSES = [(re.compile(p, re.I), said, article) for p, said, article in (
+    (r'\bENOSPC\b|\bEDQUOT\b|no space left|not enough (?:free )?(?:disk )?space|disk (?:is )?full|disk quota|quota exceeded|SQLITE_FULL|' + _N(28, 69, 122) + '|' + _W(39, 112), 'the disk is full, no free space', 'disk-full'),
+    (r'\bENOMEM\b|memory ?error|out ?of ?memory|cannot allocate memory|bad_alloc|(?:failed|unable|attempting) to allocate|insufficient memory|not enough (?:free )?memory|\bOOM\b|jetsam|' + _N(12) + '|' + _W(8, 14, 1455), 'out of memory, the model does not fit into the memory, too large, choose a smaller model', 'which-model'),
+    (r'database (?:disk image )?is malformed|not a database|SQLITE_(?:CORRUPT|NOTADB)|database (?:is |file is )?corrupt', 'the file with my chats is damaged, history database damaged', 'history-damaged'),
+    (r'\bE(?:ADDRINUSE)\b|address already in use|port \d* ?is (?:already )?(?:in use|used|taken)|only one usage of each socket|' + _N(48, 98) + '|' + _W(10048), 'local api server port, let other programs ask the models here', 'local-api'),
+    (r'\b(?:EROFS|EACCES|EPERM|SQLITE_(?:READONLY|CANTOPEN|PERM)\w*)\b|read-?only (?:file ?system|database)|permission ?(?:error|denied)|operation not permitted|access is denied|unable to open database|' + _N(1, 13, 30) + '|' + _W(5, 19), 'cannot write its data, data folder, write permission denied, read only', 'data-folder'),
+    (r'safetensor|gguf.{0,40}(?:magic|header|corrupt|truncat)|invalid magic|header ?too ?(?:large|small)|(?:incomplete|corrupt|damaged) (?:model|weights?|metadata)|(?:checksum|hash|sha-?256|size) mismatch|tensor .{0,60}(?:not within|out of) (?:the )?(?:file )?bounds', 'files of the model are missing or damaged, wrong size, checksum', 'model-damaged'),
+    (r'(?:unknown|unsupported) (?:model )?architecture|model[ _]type .{0,40}(?:not supported|unknown)|unsupported model|(?:unknown|unsupported) quant', 'a model did not pass its test, incompatible, unsupported, load, not ready', 'model-failed'),
+    (r'\bECONNREFUSED\b|connection ?refused|actively refused|cannot connect to (?:the )?host|' + _N(61, 111) + '|' + _W(10061), 'the other program does not answer, Ollama or LM Studio, silent, not started', 'program-silent'),
+    (r'\b(?:ENETDOWN|ENETUNREACH|EHOSTUNREACH|EHOSTDOWN|ENOTCONN|ECONNRESET|ECONNABORTED|ENOTFOUND|EAI_\w+|gaierror|getaddrinfo)\b|nodename nor servname|name or service not known|name resolution|no such host|(?:could not|cannot|unable to) resolve|(?:network|host) is (?:down|unreachable)|no route to host|not connected to the internet|connection (?:reset|aborted|was lost)|remote end closed|certificate (?:verif|has expired|is not (?:valid|trusted)|un)\w*|\bSSL ?\w*(?:Error|_ERROR\w*)|\bTLS (?:handshake|alert)|NSURLError\w*|\bcode\W{0,3}-(?:100[13459]|120\d)\b|' + _N(50, 51, 54, 64, 65, 101, 104, 113) + '|' + _W(10050, 10051, 10053, 10054, 10064, 10065, 11001), 'no internet, offline, network connection, a download stopped', 'offline'),
+    (r'(?:read|request|operation|connection|connect)\w* timed? ?out|\btimeout ?(?:error|exceeded|expired)|\bETIMEDOUT\b|time-?out (?:occurred|was reached)|' + _N(60, 110) + '|' + _W(10060), 'no answer in time, internet connection slow or interrupted, download stopped', 'offline'),
+    (r'(?:http|status|error)\D{0,14}(?:404|410)\b|\bENOENT\b|no such file or directory|\b404\b.{0,20}not found|' + _N(2) + '|' + _W(2, 3), '', ''),   # something is not there any more: known, and no text of the help is about it
+    (r'(?:http|status|error)\D{0,14}40[13]\b|\bunauthori[sz]ed\b|\bforbidden:|invalid (?:api )?(?:token|key)|gated repo', 'hugging face token, account, key, cloud', 'cloud'),
+    (r'\bSIG(?:SEGV|ABRT|BUS|ILL|KILL|TRAP)\b|segmentation fault|bus error|abort trap|killed: ?9|exit(?:ed)? (?:with )?(?:code|status) -(?:4|5|6|9|10|11)\b', 'the AI engine keeps stopping, engine stopped, worker', 'engine-failing'))]
 _SIGNS = re.compile(r'traceback \(most recent call last\)|\b[\w.]*(?:error|exception)\b:?|\b(?:errno|os error|error code)\W{0,3}-?\d+\]?|0x[0-9a-f]+|\bcode\s*=?\s*-?\d+', re.I)
+
+
+def _known(text):
+    """(the plain cause, its article) of the first entry of CAUSES that fits, or None."""
+    s = re.sub(r'(?<=[a-z0-9])(?=[A-Z][a-z])', ' ', str(text)); return next(((c, a) for p, c, a in CAUSES if p.search(str(text)) or p.search(s)), None)
+
+
+def article(text):
+    """The article of the help for the cause of a technical message. '' if the cause is known and the help has nothing about it, None if it is not known."""
+    got = _known(text); return got and got[1]
 
 
 def cause(text):
     """(the plain cause of a technical message or '', the text without names of errors and numbers, which lead nowhere). A sentence in which nothing technical stands comes back as it is."""
-    s = re.sub(r'(?<=[a-z0-9])(?=[A-Z][a-z])', ' ', str(text)); said = next((c for p, c in CAUSES if p.search(str(text)) or p.search(s)), '')
+    said = (_known(text) or ('', ''))[0]
     return said, _SIGNS.sub(' ', str(text)) if said or re.search(r'\w(?:Error|Exception)\b|\[Errno|Traceback|0x[0-9a-fA-F]{4}', str(text)) else str(text)
 
 
@@ -119,7 +131,7 @@ class Book:
             also, events, gone = dict(v['also']), {k: words(t) for k, t in v['events'].items()}, {i: name for i, name in v['gone']}
             self._index(lines, frozenset(v['plain']))
         except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError): self.fault = 'The list of what DENBOX AI can do is missing or damaged. The built-in engine works without it.'; return
-        self.lines, self.also, self.events, self.gone, self.version = lines, also, events, gone, v['app']
+        self.lines, self.also, self.events, self.gone, self.version = lines, also, events, gone, v['app']; self.short = {h: stem(h) for h in also}
 
     def _index(self, lines, extra):
         """Each word of a line with its weight: the name and the words that lead to it count more than the text."""
@@ -162,7 +174,7 @@ class Book:
     def part(self, i, now, most=QUOTE):
         """One line in full, for request_context. Raises Refused for what does not count here, whoever asks."""
         if i not in self.lines or self._shut(i, now): raise Refused('This is not a part of DENBOX AI here.')
-        r = self.lines[i]; s = self._told(r, now, 'text') or self._told(r, now, 'about'); return s if len(s) <= most else s[:most - 8].rstrip() + ' … (cut)'
+        r = self.lines[i]; s = (self._told(r, now, 'text') or self._told(r, now, 'about')).partition(' Limits: ')[0]; return s if len(s) <= most else s[:most - 8].rstrip() + ' … (cut)'
 
     # ----- the search
     def _terms(self, text):
@@ -170,10 +182,9 @@ class Book:
         out, s = {}, bare(text)
         def put(w, k): out[w] = max(out.get(w, 0), k)
         for w in list(dict.fromkeys(words(text)))[:40]:
-            far = [e for head, e in self.also.items() if (w == head if len(head) < 4 else w.startswith(head)) and not _CJK.search(head)]
+            t = stem(w); far = [e for head, e in self.also.items() if (w == head or t == self.short[head] if len(head) < 4 or t in self.post else w.startswith(head)) and not _CJK.search(head)]
             for e in far: [put(stem(x), 1) for x in e.split()]
             if w in SKIP or far or len(w) < 2: continue
-            t = stem(w)
             if t in self.post: put(t, 1); continue
             near = [x for x in self.heads.get(t[:3], ()) if len(t) > 3 and x.startswith(t) or len(x) > 4 and t.startswith(x)]
             for x in near[:6]: put(x, .6)
@@ -251,7 +262,7 @@ def looks(t): return not t['args'] and t.get('effect', 'none') == 'none'
 def may(r, only=None):
     """The kinds of decision for which there is something to use them on. only: what the host allows; without its word there is no research and no deeper thought."""
     checks, tools = r.get('checks'), r.get('tools') or []; only = [k for k in KINDS if k not in ('request_research', 'request_deep')] if only is None else only
-    there = dict(observe=any(map(looks, tools)), request_context=r.get('context'), return_evidence=r.get('observations') or r.get('quoted'), propose_tool=checks and not all(map(looks, tools)), run_workflow=r.get('workflows'), verify=checks, recover=r.get('repairs'), wait=checks, complete=checks)
+    there = dict(observe=any(map(looks, tools)), request_context=r.get('context'), return_evidence=r.get('observations') or any(x.get('n') is not None for x in r.get('quoted') or ()), propose_tool=checks and not all(map(looks, tools)), run_workflow=r.get('workflows'), verify=checks, recover=r.get('repairs'), wait=checks, complete=checks)
     return [k for k in KINDS if k in only and there.get(k, True)]
 
 
@@ -261,6 +272,7 @@ _OPEN = re.compile(r'\bunknown\b|\bnot known\b|\bnobody knows\b', re.I)   # an o
 class Context:
     """now(): dict(system 'mac' | 'windows', online True | False | None, off: names or ids that are switched off, also: ids of features that are there though the book does not know it, version). count(text): tokens, by the engine
     itself; without it, or if it fails, estimate() counts. memory(event, goal): dict(corrections, procedures, known), as experience.py gives them (fit, ready, known); what comes from there was approved there.
+    A step of a procedure with ours=True is a repair of the app itself.
     needed(part, item): whether a private item is needed for this step; without it only an item with needed=True is."""
     def __init__(self, book, now, count=None, instructions=None, most=MOST, memory=None, meaning=None, needed=None):
         self.book, self.now, self.count, self.most, self.memory, self.meaning = book, now, count, most, memory, meaning; self.needed = needed or (lambda part, x: x.get('needed') is True); self.found = {}
@@ -269,15 +281,18 @@ class Context:
             with contextlib.suppress(OSError, UnicodeDecodeError): self.text = TEXT.read_text(encoding='utf-8').strip()
 
     # ----- the parts that fit
-    def context(self, event, goal, limit=8):
-        """For broker.py: [dict(id, kind, about, text, private)], ways that worked first, then what the app can do, then what the person prefers. `about` is all the engine sees before it asks for one, and holds nothing private."""
+    def context(self, event, goal, limit=8, least=1):
+        """For broker.py: [dict(id, kind, about, text, private)], ways that worked first, then what the app can do, then what the person prefers. `about` is all the engine sees before it asks for one, and holds nothing private.
+        least: how many words of the goal a text of the help must have in common with it."""
         now, out = self.now(), []; got = (self.memory(event, goal) if self.memory else None) or {}
         for p in (got.get('procedures') or [])[:2]:
-            if all(not self.book.shut(s.get('tool', ''), now) for s in p['steps']): out.append(dict(id=p['id'], kind='procedure', about=plain('A way that worked before: ' + p['title'], 120), text=plain('; then '.join(str(s['tool']) for s in p['steps']) + '. ' + str(p.get('why') or ''), 700), private=False))
+            if all(s.get('ours') is True or not self.book.shut(s.get('tool', ''), now) for s in p['steps']):   # ours: a repair of the app, which stands in no list of abilities; the host has looked whether it is there
+                out.append(dict(id=p['id'], kind='procedure', about=plain('A way that worked before: ' + p['title'], 120), text=plain('; then '.join(str(s['tool']) for s in p['steps']) + '. ' + str(p.get('why') or ''), 700), private=False))
         for k in (got.get('known') or [])[:2]: out.append(dict(id=k['id'], kind='known', about='A fact that was looked up before.' if k.get('fresh') else 'A fact that was looked up before and may be out of date.', text='%s (%s)' % (k['claim'], k.get('say') or ''), private=False))   # words of a page: only in the text, which goes under `quoted`
         mine = [dict(id=c['id'], kind='correction', about=plain('The user said: ' + c['rule'], 120), text=plain(c.get('why') or c['rule'], 700, bool(c.get('personal'))), private=bool(c.get('personal'))) for c in (got.get('corrections') or [])[:3]]
         near = self.meaning.near(' '.join(x for x in (str((event or {}).get('kind') or '').replace('.', ' ').replace('_', ' '), str(goal)) if x)) if self.meaning else None
-        for r in self.book.find(goal, event, now, max(1, min(FEW, limit - len(out) - len(mine))), near=near): out.append(dict(id=r['id'], kind=r['kind'], about=self._brief('%s: %s' % (r['name'], r['about'])), text=self.book.part(r['id'], now), private=False))
+        for r in self.book.find(goal, event, now, max(1, min(FEW, limit - len(out) - len(mine))), near=near):
+            if len(r['why']) >= least: out.append(dict(id=r['id'], kind=r['kind'], about=self._brief('%s: %s' % (r['name'], r['about'])), text=self.book.part(r['id'], now), private=False))
         return (out + mine)[:limit]
 
     def _brief(self, s, most=120): return s if len(s) <= most else s[:most - 2].rpartition(' ')[0].rstrip(',;:') + ' …'   # broker.py cuts at 120, also inside a word
@@ -323,7 +338,7 @@ class Context:
             state.append(dict(x, n=number(x), what=text('observations', x.get('what') or '', SHORT, mine), value=v))
         for x in rows('quoted'):
             if allowed('quoted', x): quoted.append(x)
-        r['observations'] = state; r['quoted'] = [dict(x, n=number(x), **{'from': plain(x.get('from') or 'another program', WORD, bool(x.get('private'))), 'text': text('quoted', x.get('text') or '', QUOTE, bool(x.get('private')))}) for x in quoted]
+        r['observations'] = state; r['quoted'] = [dict(x, n=None if x.get('own') else number(x), **{'from': plain(x.get('from') or 'another program', WORD, bool(x.get('private'))), 'text': text('quoted', x.get('text') or '', QUOTE, bool(x.get('private')))}) for x in quoted]
         for part in ('tools', 'repairs', 'workflows', 'context', 'checks'):
             r[part] = []
             for x in rows(part):

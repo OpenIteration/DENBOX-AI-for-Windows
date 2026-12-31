@@ -56,7 +56,7 @@ LONG = 'What is to be done and what must not be done are too long for the built-
 # ---- the form of a decision
 def _form(do, **more): return dict(type='object', properties=dict(v=dict(const=2), do=dict(const=do), **more), required=['v', 'do', *more], additionalProperties=False)
 def _text(most=240): return dict(type='string', minLength=1, maxLength=most)
-def _have(request, *lists): return [x['n'] for k in lists for x in request.get(k) or []]
+def _have(request, *lists): return [x['n'] for k in lists for x in request.get(k) or [] if x.get('n') is not None]   # the words that the event is about have no number: nobody is pointed to what they wrote themselves
 
 
 def forms(request):
@@ -365,7 +365,10 @@ class Brain:
         why = self.here(level)
         if why is not None: raise _No(why)
         with self.guard: p = self.p if self.level == level else None
-        if p: return p, 0.0
+        if p:   # the same question to the pace as before a start: the person's own model may be at work by now
+            ok, why, *_ = self.pace(level, 0)
+            if not ok: raise _No(Refusal('memory', why))
+            return p, 0.0
         if self.rests(): raise _No(Refusal('broken', RESTS, unread=True))
         self._drop()
         ok, why, *size = self.pace(level, self.need(level))
@@ -464,7 +467,7 @@ class Case:
         """What was seen gets the next number. Those of the broker begin at 101, so no number stands for two things. asked: the result of a tool that the engine itself asked for just now. Only then something private
         is `needed`, which lets it into the request (enginectx.py), and only for this event: the mark is made here, never taken from outside, and never handed on."""
         for x, kind in [(x, 'facts') for x in [got.get('observation')] if x] + [(x, 'others') for x in got.get('quoted') or []]:
-            self.n += 1; x = dict({k: v for k, v in x.items() if k != 'needed'}, n=self.n)
+            self.n += not x.get('own'); x = dict({k: v for k, v in x.items() if k != 'needed'}, n=None if x.get('own') else self.n)
             if x.get('private'):
                 v = x.get('value', x.get('text')); self.held.append(v if isinstance(v, str) else json.dumps(v, ensure_ascii=False))
                 if asked: x['needed'] = True
@@ -484,12 +487,12 @@ class Case:
         return r
 
     def looks(self):
-        """What the engine may not ask for is looked at before it is asked: the tools that only look and need no inputs, and the two parts of the help and the memory that fit best."""
+        """What the engine may not ask for is looked at before it is asked: the tools that only look and need no inputs, and the parts of the help and the memory that fit best: two, or as many as the host says."""
         if 'observe' not in self.may:
             for t in self.b.offer(self.event):
                 if not t['args'] and t.get('effect', 'none') == 'none' and not self.stop.is_set(): self.add(self.b.run(t['n'], {}, self.stop), True)
         if 'request_context' not in self.may:
-            for i in self.b.context(self.event, self.goal)[:2]: self.add(self.b.item(i['n']), True)
+            for i in self.b.context(self.event, self.goal)[:getattr(self.b.h, 'parts', 2)]: self.add(self.b.item(i['n']), True)
 
     def go(self, known, here=()):
         self.looks()

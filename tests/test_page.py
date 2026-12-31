@@ -232,9 +232,9 @@ class Page(unittest.TestCase):
                      'it says that WebView2 is missing': 'windows-part',
                      'does it want access to my microphone?': 'permissions'}
             script = pathlib.Path(folder) / 'ask.js'
-            script.write_text('\n'.join(['const HELP=' + articles, helps[helps.index('const HELP_SKIP'):helps.index('\nfunction helpOpen')],
+            script.write_text('\n'.join(['const HELP=' + articles + ',HELP_FAR=null', helps[helps.index('const HELP_SKIP'):helps.index('\nfunction helpOpen')],
                                          adapter[adapter.index('  const SETUP = ['):adapter.index('  // end of the Help of Windows')], 'windowsHelp()',
-                                         f'console.log(JSON.stringify({{found: {json.dumps(list(asked))}.map(q => helpSearch(q).map(a => a.id)), permissions: HELP.articles.find(a => a.id === "permissions")}}))']), 'utf-8')
+                                         f'console.log(JSON.stringify({{found: {json.dumps(list(asked))}.map(q => helpSearch(q).map(x => x.article ? x.article.id : x.id)), permissions: HELP.articles.find(a => a.id === "permissions")}}))']), 'utf-8')
             p = subprocess.run([shutil.which('node'), str(script)], capture_output=True, text=True, encoding='utf-8', timeout=60)
         self.assertEqual(p.returncode, 0, p.stderr)
         got = json.loads(p.stdout)

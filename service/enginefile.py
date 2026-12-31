@@ -40,7 +40,8 @@ MODEL = dict(FILE, level=PLAIN, name=TEXT, get=LIST(WEB, 1),   # get: where the 
              source=dict(FILE, repository=WEB, revision=HEX(40)), base=dict(repository=WEB, revision=HEX(40)), changes=LIST(TEXT),   # source: what the publisher gave out. changes: what was done to it since, [] for the file as published
              licence=dict(name=TEXT, file=PLAIN, sha256=HEX(64), holder=TEXT), architecture=PLAIN, quantization=PLAIN, context=COUNT,
              made=(None, dict(weights=[FILE], tool=dict(name=TEXT, get=WEB, sha256=HEX(64)), between=[FILE], commands=LIST(TEXT, 1))),   # null for a published file. Otherwise how it was made: the weights of the publisher, the tool, what came between, each command
-             template=dict(sha256=HEX(64)), tokenizer=dict(kind=PLAIN, pre=PLAIN, tokens=COUNT, sha256=HEX(64)), adapter=(None, dict(FILE, base_sha256=HEX(64), get=LIST(WEB, 1), made=TEXT)))
+             template=dict(sha256=HEX(64)), tokenizer=dict(kind=PLAIN, pre=PLAIN, tokens=COUNT, sha256=HEX(64)), adapter=(None, dict(FILE, base_sha256=HEX(64), get=LIST(WEB, 1), made=TEXT)),
+             passed=LIST(PLAIN))   # the rules in which this model has shown on unseen examples that it helps more than the rule alone. For any other it is not asked
 ITEMS = dict(instructions='instructions.txt', abilities='abilities.json')   # what the engine is told and what the app can do. In the source null; the build puts their size and SHA-256 into the manifest of the app
 FIELDS = dict(v=lambda v: type(v) is int and v == 1, engine=PLAIN, least_engine=lambda v: type(v) is str and bool(re.fullmatch(r'\d+\.\d+\.\d+', v)),
               editions=dict(standard=LIST(PLAIN, 1), extended=LIST(PLAIN, 1)), edition=(None, lambda v: v in ('standard', 'extended')),   # edition: null in the source, written by the build
@@ -196,7 +197,7 @@ class Kept:
         new = look(app); fits = lambda m: _version(m['least_engine']) <= _version(runtime); good = lambda at: at['ok'] and fits(at['manifest']) and not failed(at) and not barred(at)
         if good(new): return dict(new, kept=False)
         old = self.look()
-        if good(old): return dict(old, kept=True, say='The built-in engine of this version is damaged or does not work here, so DENBOX AI uses the one of the version before.' + AGAIN)
+        if good(old): return dict(old, kept=True, say='The built-in engine of this version is damaged or does not work here, so DENBOX AI uses the one that it kept when it last worked.' + AGAIN)
         return dict(new, kept=False) if not new['ok'] else dict(_said('changed', manifest=new['manifest']), kept=False) if barred(new) else dict(_said('fails', manifest=new['manifest']), kept=False)
 
     def keep(self, app, proven=None):

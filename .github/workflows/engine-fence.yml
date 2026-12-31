@@ -10,7 +10,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: engine-fence
+  group: ${{ (github.event_name == 'workflow_dispatch' || github.event.label.name == 'engine-fence') && 'engine-fence' || github.run_id }}   # a run for another label takes nobody's place
   cancel-in-progress: false
 jobs:
   fence:

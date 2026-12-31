@@ -126,18 +126,19 @@ class Temporary(Case):
 
 class Pointing(Case):
     """What the engine decided is made up here. It does nothing by itself: a button, or a text with its source, and a press begins the repair."""
+    passed = tuple(r['id'] for r in json.loads((ROOT / 'service/triggers.json').read_text('utf-8'))['rules'] if r['wants_model'] and r['id'] in enginewin.WATCHED); asks = 1   # as if it had shown for each that it helps
     def after(self, **decided):
         """Five times the same error, and this decision about it."""
         t = self.start(); t.until(lambda: t.care.mind); m = t.care.mind; self.whole(self.ask('one')); t.quiet(); self.assertIsNotNone(t.service.answers.loaded.held); now = lambda: dict(system='windows', online=False, off=[], also=[])
-        m.at = dict(ok=True, kept=False, items=dict(abilities=ROOT / 'engine/abilities.json')); m.book = m.X.Context(m.helps(m.at), now); m.proven, m.settle, self.told = lambda: True, lambda: None, []
+        m.at = dict(ok=True, kept=False, items=dict(abilities=ROOT / 'engine/abilities.json')); m.book = m.X.Context(m.helps(m.at), now, memory=m.remembers); m.passed = self.passed; m.proven, m.settle, self.told = lambda: True, lambda: None, []
         def solve(event, goal, limits, broker, stop, **more): self.told.append(dict(event=event, goal=goal, offered=sorted(m.repairs(event)), helps=m.context(event, goal), **more)); return dict(dict(state='left', proven=None, trace=[], used={}, refs=[], does=[]), **decided)
-        m.brain = types.SimpleNamespace(solve=solve, state=lambda: dict(state='resting', checking=False), bad={}, leave=lambda: None, tick=lambda: False, close=lambda: None); real = t.service.store.manage
+        m.brain = types.SimpleNamespace(solve=solve, state=lambda: dict(state='resting', checking=False), known={'4b': dict(sha256='1' * 64, engine='made up', quant='')}, bad={}, leave=lambda: None, tick=lambda: False, close=lambda: None); real = t.service.store.manage
         def broken(x):
             if x['action'] in ('feedback', 'select'): raise OSError('[WinError 1455] The paging file is too small for this operation to complete')
             return real(x)
         with unittest.mock.patch.object(t.service.store, 'manage', broken), contextlib.redirect_stderr(io.StringIO()):
             for n in range(5): t.do(**(dict(action='select', id=t.room) if n % 2 else dict(action='feedback', id=t.rows[-1][0], value='helpful')))
-        t.until(lambda: t.says); t.quiet(); self.assertEqual(len(self.told), 1); return t
+        t.until(lambda: t.says); t.quiet(); self.assertEqual(len(self.told), self.asks); return t
 
     def test_a_repair_is_a_button_and_begins_with_a_press(self):
         t = self.after(state='ask', does=['free_engine', 'reload_page', 'erase']); v = t.says[-1]; self.assertEqual((v['options'], v['offer']), ([[0, 'Let go of the unused model']], True)); self.assertEqual(self.told[0]['offered'], ['free_engine'])
@@ -145,14 +146,38 @@ class Pointing(Case):
 
     def test_a_text_is_shown_with_its_source_and_nothing_else_of_the_engine(self):
         t = self.after(state='evidence', refs=[dict(n=1, text='Without free space DENBOX cannot save chats.', **{'from': 'the help, “The disk is full”'})], say='My own words'); v = t.says[-1]
-        self.assertIn('This may help. From the help, “The disk is full”: “Without free space DENBOX cannot save chats.”', v['text']); self.assertNotIn('My own words', v['text']); self.assertEqual((v['options'], v['ask'], v['offer']), ([], None, False)); t.end()
+        self.assertIn('This may help. From the help, “The disk is full”: “Without free space DENBOX cannot save chats.”', v['text']); self.assertNotIn('My own words', v['text']); self.assertEqual(v['options'], [[0, 'Let go of the unused model']], 'what the rule itself offers stands below it'); t.end()
+
+    def test_an_engine_that_has_not_shown_that_it_helps_is_not_asked(self):
+        """What may help stands there as a button of the rule, and the press is the person's."""
+        self.passed, self.asks = (), 0; t = self.after(state='ask', does=['free_engine']); v = t.says[-1]; self.assertEqual((v['options'], v['offer']), ([[0, 'Let go of the unused model']], True)); self.assertIsNotNone(t.service.answers.loaded.held, 'nothing happened by itself'); t.end()
+
+    def test_what_a_press_repaired_is_offered_at_once_the_next_time(self):
+        self.asks = 1; t = self.after(state='ask', does=['free_engine']); t.press(0); t.until(lambda: t.fired('errors')[1]); ways = lambda: t.engine_does('view')['ok']['procedures']; t.until(ways); t.quiet()
+        self.assertEqual([(w['name'], w['worked'], w['on']) for w in ways()], [('The same error comes back', 1, True)]); job = types.SimpleNamespace(rule=t.care.desk.all['errors']); known = lambda can: t.care.mind.known(job, can)
+        self.assertEqual(known({'free_engine'})[1][0], ('Let go of the unused model', 'free_engine')); self.assertIsNone(known(set()), 'only what can be done now')
+        m = t.care.mind; m.repairing, m.offered = job, [dict(name='free_engine')]; e = dict(id='e-1', kind='app.error', origin='app', revision=0, room=None, turn=None, seen={}); own = [r for r in m.context(e, 'x') if r.get('own')]   # and the engine reads of it, when it is asked
+        self.assertEqual([(r['kind'], r['from'], 'Let go of the unused model' in r['text']) for r in own], [('procedure', 'what worked here before; it is no permission', True)]); m.repairing = None; self.assertEqual([r for r in m.context(e, 'x') if r.get('own')], [])
+        t.engine_does('procedure', id=ways()[0]['id'], do='off'); self.assertIsNone(known({'free_engine'})); t.engine_does('procedure', id=ways()[0]['id'], do='forget'); self.assertEqual(ways(), []); t.end()
+
+    def test_a_sentence_without_a_repair_has_one_button(self):
+        """The text of the help for the cause that the program wrote, or the page of Preferences that the sentence names. Each is there in this app."""
+        t = self.after(); t.care.onmain(lambda: t.care.told(dict(state='told', say='The same error came back several times.', rule='errors', origin=self.told[0]['event']['origin'], room=None, turn=None, more=0, ask=None, options=[]))); t.until(lambda: t.says[-1] and t.says[-1].get('help')); self.assertEqual((t.says[-1]['options'], t.says[-1]['help']), ([], 'which-model')); say = lambda rule, text, state='told': t.care.way(dict(rule=rule, origin='app', state=state, say=text)); pages = enginewin.H['PAGES'].values()
+        t.care.texts.clear(); self.assertEqual(say('errors', 'Preferences, Diagnostics can write a report.'), dict(page='Diagnostics')); self.assertEqual(say('errors', 'Nothing more.'), {}); have = {a['id'] for a in json.loads((ROOT / 'page/help.json').read_text('utf-8'))['articles']}
+        for r in t.care.desk.all.values():
+            v = say(r['id'], r['then']['say']); self.assertTrue(not v or v.get('help') in have or v.get('page') in pages, (r['id'], v))
+        t.end()
 
     def test_what_it_reads(self):
         """What the program wrote, and the help in the words of this app: never the lines that say what was tried on Windows."""
-        t = self.after(); got = self.told[0]; self.assertEqual([q['from'] for q in got['here']], ['the message of the error']); self.assertIn('paging file', got['here'][0]['text']); self.assertEqual(t.says[-1]['options'], [])
+        t = self.after(); got = self.told[0]; self.assertEqual([q['from'] for q in got['here']], ['the message of the error']); self.assertIn('paging file', got['here'][0]['text'])
         self.assertTrue(got['helps']); self.assertEqual({r['kind'] for r in got['helps']}, {'help'})
         for r in got['helps']: self.assertTrue(r['from'].startswith('the help, “'), r); self.assertNotRegex(r['text'], r'\b5\d{10}\b|commit')
         t.end()
+
+    def test_what_is_switched_off_is_not_told_as_if_it_were_there(self):
+        t = self.after(); m = t.care.mind; off = lambda: set(t.care.onmain(m.off)); self.assertEqual(off(), set(), 'what was never set up is not switched off'); t.care.onmain(lambda: t.service.store.prefs.update({'chat.web': 'Never', 'comporder': 'Off'}))
+        self.assertEqual(off(), {'feature.web_search', 'feature.web_page', 'feature.browse', 'feature.compcontrol'}); self.assertIs(t.engine_does('view')['ok']['asks'], False, 'no rule of this app asks an outside AI by itself'); t.end()
 
     def test_documents_only_when_the_person_uses_them(self):
         t = self.after(); m, event = t.care.mind, dict(room=t.room); self.assertIsNone(m.documents(dict(room=None))); self.assertIsNone(m.documents(event)); t.do(action='pref', key='knowledge', value='1'); found = [dict(name='Plan.pdf', page=3, text='words', added=1.0, doc=7)] * 5
@@ -163,11 +188,11 @@ class Pointing(Case):
 class Learning(Case):
     def switches(self): return self.t.engine_does('view')['ok']['allowed']
 
-    def test_the_three_switches_are_off_at_the_start_and_none_stands_for_another(self):
-        t = self.start(); self.assertEqual(self.switches(), dict(research=False, outside=False, training=False))
-        for what in ('research', 'outside', 'training'):
-            self.assertEqual(t.engine_does('allow', what=what, on=True)['ok']['allowed'], dict(research=False, outside=False, training=False) | {what: True}); t.engine_does('allow', what=what, on=False)
-        t.engine_does('allow', what='research', on=True); t.end(); t = self.start(); self.assertEqual(self.switches(), dict(research=True, outside=False, training=False)); t.end()
+    def test_the_two_switches_are_off_at_the_start_and_none_stands_for_another(self):
+        t = self.start(); self.assertEqual(self.switches(), dict(research=False, outside=False))
+        for what in ('research', 'outside'):
+            self.assertEqual(t.engine_does('allow', what=what, on=True)['ok']['allowed'], dict(research=False, outside=False) | {what: True}); t.engine_does('allow', what=what, on=False)
+        t.engine_does('allow', what='research', on=True); t.end(); t = self.start(); self.assertEqual(self.switches(), dict(research=True, outside=False)); t.end()
 
     def test_what_is_remembered_reaches_the_next_question_and_goes_with_its_chat(self):
         t = self.start(); turn = self.ask('Remember that my dog is called Zimtstern.', typed=True); self.whole(turn); t.until(lambda: any('learn' in p for p in t.steps)); view = t.engine_does('view')['ok']['memory']; self.assertEqual(len(view), 1); self.assertIn('Zimtstern', view[0]['text'])
@@ -205,9 +230,15 @@ class Learning(Case):
         self.assertEqual([r['state'] for r in got], ['found', 'dropped'], got);  self.assertEqual(asked, ['capital city of Australia']); v = t.engine_does('view')['ok']; self.assertEqual(v['waiting'], [])
         self.assertEqual([k['source'] for k in v['knowledge']], ['https://en.wikipedia.org/wiki/Canberra'], v['knowledge']); self.assertTrue(all(k['fetched'] < k['until'] for k in v['knowledge'])); self.assertEqual(learn.resume(), []); t.end()
 
+    def test_what_was_looked_up_goes_with_the_same_question_without_a_connection(self):
+        t = self.start(); side = t.service.engine; found = unittest.mock.patch.object(side.learn, 'found', lambda: True)
+        for line, again, want in ((False, None, True), (True, None, False), (True, 7, True)):
+            with found, unittest.mock.patch.dict(enginewin.turnwin.TURN['ONLINE'], connected=lambda line=line: line): self.assertEqual(side.known(dict(replace=again) if again else {}), want)
+        self.assertFalse(side.known(dict(replace=7)), 'nothing was looked up'); t.end()
+
     def test_words_that_were_put_in_are_not_the_person(self):
         """Only what was typed by hand counts as said by the person; what was pasted does not switch anything on or stay by itself."""
-        t = self.start(); self.whole(self.ask('Remember that my dog is called Zimtstern.', typed=False)); t.quiet(); self.assertEqual(t.engine_does('view')['ok']['memory'], []); self.assertEqual(self.switches(), dict(research=False, outside=False, training=False)); t.end()
+        t = self.start(); self.whole(self.ask('Remember that my dog is called Zimtstern.', typed=False)); t.quiet(); self.assertEqual(t.engine_does('view')['ok']['memory'], []); self.assertEqual(self.switches(), dict(research=False, outside=False)); t.end()
 
     def test_the_file_of_what_is_remembered(self):
         """Its place comes from the host, which asked for it in a window of Windows. The page can name none."""
@@ -217,7 +248,7 @@ class Learning(Case):
         t = self.start()
         for op, data in (('view', '[1]'), ('view', '{'), ('allow', '{"what":"all","on":true}'), ('allow', '{"what":"research","on":1}'), ('nothing', '{}'), ('__class__', '{}'), ('drawn', '{"turn":1}')):
             t.send(action='engine', op=op, id=9, data=data); t.until(lambda: 9 in t.dev); self.assertIn('error', t.dev.pop(9), (op, data))
-        self.assertEqual(self.switches(), dict(research=False, outside=False, training=False)); t.end()
+        self.assertEqual(self.switches(), dict(research=False, outside=False)); t.end()
 
 
 class Around(Case):

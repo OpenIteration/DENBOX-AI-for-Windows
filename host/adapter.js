@@ -316,11 +316,9 @@
       'Buttons for these things are not shown. A page of Preferences that is about one of them says so in its first line.'],
     steps: [], see: ['this-mac', 'no-model']
   }
-  // For the search of the page, as upstream/help.js does it for the articles that it came with.
-  const found = a => ({a, title: helpWords(a.title).map(helpStem), words: helpWords(a.words).map(helpStem), text: new Set(helpWords(helpPlain([...a.text, ...a.steps.map(s => s.text), a.after || ''].join(' '))).map(helpStem))})
-  const windowsHelp = () => {
-    HELP.articles.forEach((a, n) => { if (OURS[a.id]) helpIndex[n] = found(Object.assign(a, {after: ''}, OURS[a.id])) })
-    for (const a of [NOT_YET, ...SETUP].reverse()) { HELP.articles.unshift(a); helpIndex.unshift(found(a)) }
+  const windowsHelp = () => {   // before the first search, which reads the articles
+    HELP.articles.forEach(a => { if (OURS[a.id]) Object.assign(a, {after: ''}, OURS[a.id]) })
+    HELP.articles.unshift(NOT_YET, ...SETUP)
   }
   // end of the Help of Windows
   // An answer is shown as the model wrote it. The page alone reads $20 to $35 as a formula, gives every step the number 1, makes 108 out of 10<sup>8</sup>, and drops ticks and <words>.
@@ -387,7 +385,8 @@
     const engineSays = v => {
       if (!v) { if (noticeKept.delete('repair')) noticeRest(); return }
       const press = n => postMessage(JSON.stringify({action: 'chosen', ask: v.ask, n}))
-      if (!v.options.length) message(v.text)
+      const way = v.help ? ['What to do', () => helpOpen(v.help)] : v.page ? ['Open Preferences', () => settings(v.page)] : []
+      if (!v.options.length) message(v.text, ...way)
       else if (v.options.length === 1) noticeKeep('repair', v.text, v.options[0][1], () => press(v.options[0][0]))
       else noticeKeep('repair', v.text, v.offer ? 'Choose' : 'Answer', () => {
         modalStart(v.offer ? 'What shall DENBOX do?' : 'What happened?')

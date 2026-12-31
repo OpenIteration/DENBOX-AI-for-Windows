@@ -14,7 +14,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: engine-second
+  group: ${{ (github.event_name == 'workflow_dispatch' || github.event.label.name == 'engine-real' || github.event.label.name == 'engine-second') && 'engine-second' || github.run_id }}   # a run for another label takes nobody's place
   cancel-in-progress: false
 jobs:
   second:

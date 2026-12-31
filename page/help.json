@@ -56,7 +56,7 @@
    "text": ["With a model on this Mac you can chat, ask about your files and use Knowledge without the internet. Your chats, search, backups and this Help never need it.", "To be sure that DENBOX does not go online, turn on flight mode: the plane below the message box. It is a switch for DENBOX, not for the whole Mac.", "Before a trip or a storm, let DENBOX look whether this Mac has what it needs.", "These need the internet: downloading a model, cloud models, web search, reading a web page, the agent on the web, and connections to web services."],
    "steps": [{"text": "Turn flight mode on or off, and see what is still connected.", "page": "Privacy", "label": "Flight mode"}, {"text": "Choose [[Check now]] to see what is ready and what is missing.", "page": "Privacy", "label": "Ready without internet?"}, {"text": "See whether this Mac is connected, and what DENBOX found.", "page": "Setup", "label": "Permissions"}],
    "see": ["own-model", "privacy"]},
-  {"id": "privacy", "topic": "Your data", "title": "What stays on this Mac, and what does not?", "words": "private privacy encrypted encryption filevault secure security send sent upload cloud data stored where see read messages leave tracking confidential",
+  {"id": "privacy", "topic": "Your data", "title": "What stays on this Mac, and what does not?", "words": "private privacy encrypted encryption filevault secure security send sent upload cloud data stored where see read messages leave tracking confidential boss employer family anyone spy",
    "text": ["Chats, files and notes stay on this Mac unless you choose a cloud model or connect another AI program. DENBOX goes online for model information and downloads, and when you ask for a web search, a web page or a connection.", "What DENBOX stores is not encrypted separately. FileVault, a part of macOS, protects it while the Mac is off."],
    "steps": [
     {"text": "Read the full list, and see how much is stored.", "page": "Privacy", "label": "Stored on this Mac"},
@@ -74,7 +74,7 @@
     {"text": "Choose [[Connect PerfLimiter]].", "page": "Performance", "label": "Connect PerfLimiter"},
     {"text": "The estimates under your models now use the limit you see there.", "page": "Model", "label": "Memory"}],
    "see": ["perflimiter-missing", "which-model"]},
-  {"id": "performance", "topic": "This Mac", "title": "Performance modes, heat and battery", "words": "balanced maximum battery saver hot heat overheating overheat fan warm temperature power low power mode adapt energy",
+  {"id": "performance", "topic": "This Mac", "title": "Performance modes, heat and battery", "words": "balanced maximum battery saver hot heat overheating overheat fan warm temperature power low power mode adapt energy loud noise noisy",
    "text": ["[[Balanced]] is the normal mode. It saves power by itself while this Mac is hot, or runs on battery at 20% or less, and says so. [[Maximum performance]] gives more room for deep thinking and keeps the Mac awake while an answer is written. [[Battery saver]] uses less power.", "The model is the same in every mode. DENBOX changes only how it works itself, never a setting of macOS."],
    "steps": [
     {"text": "Choose a mode.", "page": "Performance", "label": "Performance mode"},
@@ -96,7 +96,7 @@
     {"text": "Switch on [[Knowledge]] below the message box and ask."}],
    "facts": [{"says": "Only the first part of a very long document is read when you attach it (18,000 characters), and the answer may not say so.", "file": "docs/KNOWN_ISSUES.md", "quote": "only the AI model is told. The same holds for text after the first 18,000 characters of a file"}],
    "see": ["privacy", "no-model"]},
-  {"id": "voice", "topic": "Working with DENBOX", "title": "Talk to DENBOX", "words": "voice speak speech talk microphone listen dictation read answers aloud loud whisper",
+  {"id": "voice", "topic": "Working with DENBOX", "title": "Talk to DENBOX", "words": "voice speak speech talk microphone listen dictation read answers aloud loud whisper hear me",
    "text": ["Voice chat needs a speech engine that is not part of the public version of DENBOX AI. If it is missing on this Mac, DENBOX says so when you start voice chat, and typing works as usual.", "Where it is there, your words are written down on this Mac and the sound is not kept."],
    "steps": [
     {"text": "Choose [[Voice chat]] below the message box. macOS asks for the microphone the first time."},
@@ -143,7 +143,7 @@
     {"text": "Send your message. The settings are fixed at that moment."}],
    "facts": [],
    "see": ["performance", "slow"]},
-  {"id": "model-lab", "topic": "Models", "title": "Train an addition to a model from my examples", "words": "model lab train training lora adapter examples learn personal style fine-tune finetune version",
+  {"id": "model-lab", "topic": "Models", "title": "Train an addition to a model from my examples", "words": "model lab train training lora adapter examples learn personal style fine-tune finetune version teach like me wording",
    "text": ["Model Lab trains a small addition, a LoRA adapter, for a text model that runs with the built-in MLX engine. Models that read pictures, GGUF models and other programs cannot be trained here, and so not the model that comes by itself.", "Only you put examples in, and nothing is trained or uploaded by itself. Temporary chats, legal cases and answers made from files are refused."],
    "steps": [
     {"text": "Open [[Commands]] and look for Model Lab."},
@@ -161,14 +161,14 @@
     {"text": "Look at plugins before you add them. They start switched off.", "page": "Plugins", "label": "Add from a folder"}],
    "facts": [{"says": "Services that need you to sign in through a browser are not supported.", "file": "docs/KNOWN_ISSUES.md", "quote": "Signing in through a browser is not supported, so many public services cannot be used."}],
    "see": ["privacy"]},
-  {"id": "backup", "topic": "Your data", "title": "Back up and restore", "words": "backup back up restore export save copy move new mac recover lost zip",
+  {"id": "backup", "topic": "Your data", "title": "Back up and restore", "words": "backup back up restore export save copy move new mac recover lost zip laptop computer machine conversations transfer",
    "text": ["A backup is one file with your chats, notes, settings, files, legal cases and Knowledge. It does not hold AI models, passwords or plugins. The files of a task that DENBOX did alone are not in it either: show them in the Finder from its result and copy them elsewhere first.", "Before a restore DENBOX checks every file in the backup and asks you. What you have now is moved aside, not deleted."],
    "steps": [
     {"text": "Choose [[Back up chats, files and cases…]] and keep the file on another disk.", "page": "General", "label": "Back up chats, files and cases…"},
     {"text": "To go back to a backup, choose [[Restore from a backup…]], read what it holds, and choose [[Restore and reopen]].", "page": "General", "label": "Restore from a backup…"}],
    "facts": [{"says": "It does not hold AI models, passwords or plugins.", "file": "docs/KNOWN_ISSUES.md", "quote": "A backup does not hold plugins, the private folders of connections (`tooldata`), agent undo copies, files made by “DENBOX does it alone”, downloaded models or passwords."}],
    "see": ["restore-waiting", "remove-data"]},
-  {"id": "remove-data", "topic": "Your data", "title": "Free space, or remove my data", "words": "delete remove rid old models chats uninstall clean space storage erase trash disk clear",
+  {"id": "remove-data", "topic": "Your data", "title": "Free space, or remove my data", "words": "delete remove rid old models chats uninstall clean space storage erase trash disk clear drive",
    "text": ["Models take the most space. Deleting one does not touch your chats. Dragging the app to the Trash leaves your data on this Mac."],
    "steps": [
     {"text": "Choose [[Delete]] beside a model you do not need.", "page": "Model", "label": "On this Mac"},
@@ -189,7 +189,7 @@
     {"text": "If your model needs oMLX, install oMLX again or choose another model.", "page": "Model", "label": "On this Mac"}],
    "see": ["app-changed", "engine-failing"]},
   {"id": "engine-failing", "topic": "Fix a problem", "title": "The AI engine keeps stopping", "words": "engine failed stops degraded restart worker error answer stopped interrupted",
-   "text": ["DENBOX counts how often the engine stops and tells you. It does not try again by itself. The usual reason is too little free memory, or a damaged model file."],
+   "text": ["DENBOX starts the engine again by itself. After several failures in a short time it stops doing that and tells you. The usual reason is too little free memory, or a damaged model file."],
    "steps": [
     {"text": "Close large apps, then choose [[Restart AI Engine]]. An answer being written is stopped; your chats are kept.", "page": "Diagnostics", "label": "Restart AI Engine"},
     {"text": "If it happens again, choose [[Verify Model Files]]. Reading a large model takes a while.", "page": "Diagnostics", "label": "Verify Model Files"},
@@ -209,7 +209,7 @@
     {"text": "For a model from a folder, [[Check a model folder…]] lists every problem and what to do.", "page": "Model", "label": "Check a model folder…"},
     {"text": "Until then, use another model."}],
    "see": ["model-damaged", "which-model"]},
-  {"id": "download-stopped", "topic": "Fix a problem", "title": "A download stopped", "words": "download stopped paused failed failing keeps resume interrupted slow hugging face network continue",
+  {"id": "download-stopped", "topic": "Fix a problem", "title": "A download stopped", "words": "download stopped paused failed failing keeps resume interrupted slow hugging face network continue stuck percent hangs lid sleep",
    "text": ["A download that stopped can go on where it ended. A file that is not complete or not right is never used."],
    "steps": [
     {"text": "Check that this Mac is connected to the internet and has enough free disk space."},
@@ -217,7 +217,7 @@
     {"text": "To give up and free the space, choose [[Discard]]."}],
    "facts": [{"says": "A file that is not complete or not right is never used.", "file": "docs/INSTALL.md", "quote": "A file whose checksum is wrong is never used"}],
    "see": ["disk-full", "own-model"]},
-  {"id": "disk-full", "topic": "Fix a problem", "title": "The disk is full, or nearly full", "words": "disk full space storage free no room save cannot low enough",
+  {"id": "disk-full", "topic": "Fix a problem", "title": "The disk is full, or nearly full", "words": "disk full space storage free no room save cannot low enough drive taking half",
    "text": ["Without free space DENBOX cannot save chats or download models. If saving fails, your message stays in the message box. DENBOX deletes nothing by itself."],
    "steps": [
     {"text": "See what DENBOX stores here.", "page": "Privacy", "label": "Stored on this Mac"},
@@ -316,16 +316,14 @@
    "facts": [{"says": "Choose Open 3D workspace on the page of a new chat, beside Project, or in the options of the chat.", "file": "docs/DATA_PATHS.md", "quote": "a request in the 3D workspace"}],
    "see": ["make-something", "which-model"]},
   {"id": "engine", "topic": "Working with DENBOX", "title": "The DENBOX engine, and what it remembers of your corrections",
-   "words": "denbox engine remember remembered correction corrections correct forget preference learn learning undo example examples train training euros date file names outside help",
+   "words": "denbox engine remember remembered correction corrections correct forget preference learn learning undo euros date file names outside help",
    "text": ["The DENBOX engine is a part of the app and not your model. Your model still writes every answer. Correct something in an ordinary message, for example: from now on put the date first in file names. DENBOX says that it was remembered and shows [[Undo]]. If it is not clear whether you mean it for later, or if you pasted the words, a line under your message asks once.",
     "It counts for this chat, for the project or for all chats. If you want it otherwise for one message, say so there: this time in dollars. Or, before you send, press [[Not this time]] beside the correction above the message box. A correction is never a permission. Nothing is kept from a temporary chat, a legal case or a chat in the Trash.",
-    "Three switches belong to the engine alone, and all of them are off until you switch them on. What you allow your own model in the chats changes nothing there."],
+    "What you allow the engine is off until you switch it on, and what you allow your own model in the chats changes nothing there. A switch for asking an outside AI appears only when the engine can use one."],
    "steps": [
     {"text": "See what is remembered, where it counts and where it comes from. Switch one off, change it or forget it.", "page": "DENBOX engine", "label": "What it remembers"},
-    {"text": "Decide whether the engine may look up public questions. You see the exact words before each one, and nothing goes out without your yes. Your files stay out of them.", "page": "DENBOX engine", "label": "Looking things up on the web"},
-    {"text": "Decide whether it may ask an outside AI. You see the exact text, the company and the cost before each one, and nothing goes out without your yes. Below the switch you choose one of the services that you have connected already.", "page": "DENBOX engine", "label": "Asking an outside AI"},
-    {"text": "Decide whether it may learn from examples. Only those that you have read and approved are used.", "page": "DENBOX engine", "label": "Learning from examples you approve"},
-    {"text": "To remove everything at once, choose [[Delete all notes]]. It takes the notes and the corrections.", "page": "Memory", "label": "Delete all notes"}],
+    {"text": "Decide whether the engine may look up public questions. You see the exact words before each one, and nothing goes out without your yes. Your files stay out of them. If a message could not be looked up because there was no connection, a line below it offers to do it later.", "page": "DENBOX engine", "label": "Looking things up on the web"},
+    {"text": "To remove everything at once, choose [[Delete all notes…]]. It takes the notes and the corrections.", "page": "Memory", "label": "Delete all notes…"}],
    "see": ["privacy", "look-up", "remove-data"]}
  ]
 }

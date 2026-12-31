@@ -25,7 +25,7 @@ for ($i = 0; $i -lt $bins.Count; $i++) { if (($bins[$i].Length + 8000000 -lt $mo
 # Files that are not made for publishing say so in their names. Nothing inside them differs, so their hashes can be compared with those of the published ones. Only an installer in pieces has that
 # name from the start, because it looks for its pieces by the name with which it was made.
 if (!$Publish) { (Get-ChildItem out\dist | Where-Object Name -notlike '*PRIVATE-TEST*') | Rename-Item -NewName { $_.Name.Replace('-x64', '-x64-PRIVATE-TEST') } }
-if (!$Publish) { $whole = $whole.Replace('-x64', '-x64-PRIVATE-TEST') }
+if (!$Publish) { $whole = @($whole | ForEach-Object { $_.Replace('-x64', '-x64-PRIVATE-TEST') }) }
 $sums = @(Get-ChildItem out\dist | ForEach-Object { "$((Get-FileHash $_ -Algorithm SHA256).Hash.ToLower())  $($_.Name)`n" }) + $whole
 [IO.File]::WriteAllText("$PSScriptRoot\out\dist\SHA256SUMS.txt", -join $sums)
 if (!$Publish) { Set-Content 'out\dist\PRIVATE TEST BUILD.txt' 'Private test build, not for passing on. Files for others come only from the release page.' }

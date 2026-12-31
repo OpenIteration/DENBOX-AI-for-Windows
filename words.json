@@ -140,7 +140,7 @@
   {"from": "An Apple silicon Mac (M1 or later) with macOS 14 or later", "to": "A PC with an x64 processor and Windows 11"},
   {"from": "Only an M4 Max with 48 GB on macOS 27 has been tested.", "to": "Tested only on rented Windows machines."},
   {"from": "your Mac", "times": 4, "to": "your PC"},
-  {"from": "on this Mac", "times": 99, "to": "on this PC"},
+  {"from": "on this Mac", "times": 98, "to": "on this PC"},
   {"from": "this Mac", "times": 46, "to": "this PC"},
   {"from": "This Mac", "times": 10, "to": "This PC"},
   {"from": "macOS ", "times": 25, "to": "Windows "},
@@ -148,6 +148,7 @@
   {"from": "a setting of macOS", "to": "a setting of Windows"},
   {"from": "Show in Finder", "times": 2, "to": "Show in File Explorer"},
   {"from": "Moved to the Trash", "times": 2, "to": "Moved to the Recycle Bin"},
-  {"from": "moved to the Trash", "times": 2, "to": "moved to the Recycle Bin"}
+  {"from": "moved to the Trash", "times": 2, "to": "moved to the Recycle Bin"},
+  {"from": "Enter, Command Enter", "to": "Enter, Ctrl Enter"}
  ]
 }

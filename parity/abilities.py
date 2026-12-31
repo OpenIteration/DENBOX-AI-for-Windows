@@ -91,7 +91,7 @@ def make(data, version, before=None):
     if bad: raise SystemExit('engine/abilities.json was not made:\n  ' + '\n  '.join(bad))
     old = before or {}; gone = dict(old.get('gone', [])) | {r['id']: r['name'] for r in old.get('lines', [])}; row = lambda v: json.dumps(v, ensure_ascii=False)
     return ('{"v": 1,\n"app": ' + row(version) + ',\n"about": "Made by parity/abilities.py from the runs in parity/parity.json and from the Help of this app. Do not edit it by hand.",\n"lines": [\n' + ',\n'.join(map(row, lines)) + '],\n"gone": '
-            + row([[i, n] for i, n in sorted(gone.items()) if i not in ids]) + ',\n"events": {},\n"plain": [],\n"also": {}}\n')
+            + row([[i, n] for i, n in sorted(gone.items()) if i not in ids]) + ',\n"events": {},\n"plain": [],\n"also": ' + row(json.loads((HERE.parent / 'page/engine/abilities.json').read_text('utf-8'))['also']) + '}\n')   # words of other languages, and those of the Help that they lead to
 
 
 def main(args):

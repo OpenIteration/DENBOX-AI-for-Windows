@@ -3,7 +3,7 @@
 "kinds": {
   "answer.asked": {"away": "bool", "temp": "bool", "waits": "bool"},
   "answer.step": {"stage": ["waiting", "loading", "reading", "thinking", "writing", "making", "tool"]},
-  "answer.silent": {"silent_s": "float", "stage": ["waiting", "loading", "reading", "thinking", "writing", "making", "tool"], "moving": "bool", "alive": "bool", "asks": "bool", "slept": "bool", "away": "bool", "acted": "bool", "chars": "int"},
+  "answer.silent": {"silent_s": "float", "stage": ["waiting", "loading", "reading", "thinking", "writing", "making", "tool"], "moving": "bool", "alive": "bool", "asks": "bool", "slept": "bool", "away": "bool", "whose": ["far", "near"], "acted": "bool", "chars": "int"},
   "answer.thinking": {"share": "float", "deep": "bool", "away": "bool", "acted": "bool"},
   "answer.repeats": {"chars": "int", "wanted": "bool", "away": "bool", "case": "bool", "acted": "bool"},
   "answer.ended": {"how": ["whole", "limit", "broke", "signal", "late", "empty", "refused", "stopped", "ours", "handed"], "chars": "int", "away": "bool", "case": "bool", "spoken": "bool", "acted": "bool", "short_memory": "bool"},
@@ -34,7 +34,7 @@
   "net.back": {},
   "download.step": {"checking": "bool"},
   "download.ended": {"how": ["whole", "failed", "paused", "canceled"], "why": ["none", "connection", "checksum", "space", "changed", "limited", "write", "not_allowed", "other"], "held": "bool", "costly": "bool", "flight": "bool"},
-  "model.failed": {"why": ["memory", "damaged", "engine", "answer", "version"], "answering": "bool"},
+  "model.failed": {"why": ["memory", "damaged", "engine", "answer", "version", "other"], "answering": "bool"},
   "model.ready": {},
   "model.gone": {"why": ["disk", "program", "record"]},
   "model.damaged": {"ours": "bool", "inner": "bool", "whole": "bool"},
@@ -66,7 +66,8 @@
     "net": "whether there is a connection and whether it is allowed",
     "journal": "the record of the steps, without what was typed",
     "settings": "what you switched on or off",
-    "lists": "the list of models, downloads or connections"
+    "lists": "the list of models, downloads or connections",
+    "words": "if your documents may be used, also the question that came again and its last answer"
   },
   "may": {
     "show_again": "Shows the saved answer again. Nothing is asked again.",
@@ -106,7 +107,9 @@
     "password": "it has a password",
     "too_big": "it is too large",
     "scan": "its pages are pictures without text",
-    "api": "the local API"
+    "api": "the local API",
+    "far": "The model outside this computer",
+    "near": "The program on this computer that runs your model"
     },
   "proof": {
     "on_page": "The window shows the answer in its place.",
@@ -194,7 +197,7 @@
    "reads": ["steps", "net"], "may": ["ask"], "proof": "heard",
    "most": 1, "wait": 0, "wants_model": false, "effect": "none",
    "shown": "",
-   "then": {"say": "The model outside this computer has not answered for {silent_s} seconds. I do not ask it again by myself, because that could cost money or send your text twice.", "offer": [["Go on waiting", ""], ["Ask again", "ask_again"]]}},
+   "then": {"say": "{whose} has not answered for {silent_s} seconds. I do not ask again by myself, because your text would be sent there twice.", "offer": [["Go on waiting", ""], ["Ask again", "ask_again"]]}},
   {"id": "endless_thinking", "group": "A", "title": "The AI model thinks without end",
    "on": "answer.thinking", "when": [["share", "at_least", 0.9]], "never_when": [["away", "is", true], ["acted", "is", true], ["deep", "is", true]],
    "reads": ["steps", "engine"], "may": ["restart_worker"], "proof": "whole",
@@ -242,7 +245,7 @@
    "reads": ["record", "journal"], "may": ["ask"], "proof": "heard",
    "most": 1, "wait": 0, "wants_model": false, "effect": "none",
    "shown": "",
-   "then": {"say": "An answer broke off. Because steps, a legal case or a model outside this computer are part of it, I do not repeat anything by myself.", "offer": [["Continue it", "continue_once"], ["Leave it as it is", ""]]}},
+   "then": {"say": "An answer broke off. Because steps, a legal case or a model that DENBOX AI does not run itself are part of it, I do not repeat anything by myself.", "offer": [["Continue it", "continue_once"], ["Leave it as it is", ""]]}},
   {"id": "at_the_limit", "group": "A", "title": "An answer reached its longest length",
    "on": "answer.ended", "when": [["how", "is", "limit"]], "never_when": [["spoken", "is", true]],
    "reads": ["record"], "may": ["ask"], "proof": "heard",
@@ -424,7 +427,7 @@
    "shown": "There is room again, and the AI model is ready.",
    "then": {"say": "This AI model needs more memory than is free. Close large apps, or choose a smaller one.", "offer": []}},
   {"id": "model_test", "group": "F", "title": "A model did not pass its test",
-   "on": "model.failed", "when": [["why", "in", ["engine", "answer"]]], "never_when": [["answering", "is", true]],
+   "on": "model.failed", "when": [["why", "in", ["engine", "answer", "other"]]], "never_when": [["answering", "is", true]],
    "reads": ["engine", "lists"], "may": ["test_again"], "proof": "model_ready",
    "most": 1, "wait": 10, "wants_model": true, "effect": "local", "settle": 10, "seconds": 300,
    "shown": "The AI model passed its test at the second try.",
@@ -554,7 +557,7 @@
    "reads": ["lists"], "may": ["restart_service"], "proof": "service_answers",
    "most": 1, "wait": 10, "wants_model": false, "effect": "local", "settle": 5, "anew": 3600, "seconds": 40,
    "shown": "A service had ended. It runs again: {which}.",
-   "then": {"say": "A service that you had switched on has ended and does not start: {which}.", "untried": "A service that you had switched on has ended: {which}.", "offer": []}},
+   "then": {"say": "A service that you had switched on has ended and does not start: {which}.", "untried": "A service that you had switched on has ended: {which}.", "back": "A service that was started again has ended once more: {which}. It stays off until you start it in Preferences.", "offer": []}},
   {"id": "voice_lost", "group": "F", "title": "The voice chat broke off",
    "on": "voice.ended", "when": [["why", "in", ["lost", "broken", "nohelper", "changed"]]], "never_when": [["by_person", "is", true]],
    "reads": ["engine", "settings"], "may": ["restart_voice"], "proof": "voice_listens",
@@ -572,7 +575,7 @@
    "reads": ["settings"], "may": ["restart_voice"], "proof": "voice_listens",
    "most": 1, "wait": 0, "wants_model": false, "effect": "local", "anew": 600, "seconds": 40,
    "shown": "",
-   "then": {"say": "This answer could not be read aloud. Choose another voice under Preferences.", "offer": []}},
+   "then": {"say": "This answer could not be read aloud. Choose another voice in Preferences, Voice.", "offer": []}},
   {"id": "file_failed", "group": "F", "title": "A file could not be made",
    "on": "file.failed", "when": [["why", "in", ["format", "other"]]], "never_when": [["stopped", "is", true], ["away", "is", true], ["acted", "is", true]],
    "reads": ["files", "engine"], "may": ["retry_file"], "proof": "file_whole",
@@ -611,7 +614,7 @@
    "then": {"say": "A planned task was not done, because the AI model for it cannot be used now. Shall I do it now?", "offer": [["Do it now", "wait_and_resume"], ["Leave it", ""]]}},
   {"id": "asked_often", "group": "F", "title": "The same request comes again and again",
    "on": "request.again", "when": [["times", "at_least", 4]], "never_when": [["wanted", "is", true]],
-   "reads": ["record"], "may": ["tell"], "proof": "heard",
+   "reads": ["record", "words"], "may": ["tell"], "proof": "heard",
    "most": 1, "wait": 0, "wants_model": true, "effect": "none", "anew": 3600,
    "shown": "",
    "then": {"say": "You asked for the same thing {times} times. Another AI model or more detail in the question may help.", "offer": []}}]

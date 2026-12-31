@@ -124,7 +124,7 @@ class Answers(unittest.TestCase):
 
     def ask(self, t, q, **more):
         p = t.do(action='ask', q=q, room=self.room, files=[], **more)
-        self.assertIsNone(p[0]['rows'][-1][2], 'the page shows it as being answered')
+        self.assertIn('rows', p[0], p); self.assertIsNone(p[0]['rows'][-1][2], 'the page shows it as being answered')
         return p[0]['rows'][-1]
 
     def until(self, ready):

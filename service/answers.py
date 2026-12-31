@@ -260,7 +260,7 @@ class Answers:
             if bool(went) and docs is None and not went[3] and went[0] == store.current and went[2] == messages[0]['content'] and turns[-1:] == went[1][-1:] and self.there_still(went[1]): job.how['goes_on'] = True
             turns.append(turn)
         if away: job.files, job.notes, job.stats['away'], job.given = [], yes['notes'], 1, yes['text']   # its files are read already. `away`: store.py knows by it that such a model was asked
-        if self.chat and docs is None and not x.get('made') and not x.get('skill') and x.get('style') != 'Spoken' and not away: job.offer = self.chat.lookup(q, turn, ALL if slot is None else slot, entry, context, records, store.past(slot), x.get('plain'))
+        if self.chat and docs is None and not x.get('made') and not x.get('skill') and x.get('style') != 'Spoken' and not away and not self.engine.known(x): job.offer = self.chat.lookup(q, turn, ALL if slot is None else slot, entry, context, records, store.past(slot), x.get('plain'))
         if docs is not None and q.startswith(knowledge.AGAIN) and len(messages) > 2: job.about = messages[-3]['content'][:12000]   # what the answer that goes on was looked up for
         self.engine.heard(turn, q, x, bool(waited)); self.engine.begins(job)
         think = store.prefs.get('depth') == 'Deep'

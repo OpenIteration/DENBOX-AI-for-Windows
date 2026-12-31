@@ -156,8 +156,7 @@ def limits(texts):
         if not s or len(s) > 600 or s.endswith('?') or re.search(_OTHERS, low): continue
         acts = {k for k, v in VERBS.items() if re.search(r'\b(?:%s)' % v, low)}; alone = re.search(_ALONE, low) or re.search(_ASIS, low); kept, here = re.search(_KEEPS, low), re.search(_HERE, low)
         if re.search(_FREES, low) and not re.search(r'\b(?:%s)\b' % _NEVER, low):
-            for l in out: l['acts'] -= acts if not l['places'] or set(l['places']) & set(places) else set()
-            if places: out = [l for l in out if l['acts']]; continue
+            for l in out: l['acts'] -= acts if set(l['places']) & set(places) or not l['places'] and not places else set()   # “you may delete old.txt” does not take back “never delete anything”
             out = [l for l in out if l['acts']]; continue
         if re.search(TOUCH, low): acts |= {'delete', 'change'}
         thing = re.search(_THINGS, low) or places; does = lambda text: {k for k, v in VERBS.items() if re.match(r'(?:[^\w.,;:]*(?!(?:when|while|if|before|after|during|in|by|and|or|but|then|wenn|während|bevor|nachdem|beim|und|oder|aber|dann)\b)\w+){0,3}?[^\w.,;:]*(?:%s)' % v, text)}; more = set()
@@ -168,6 +167,7 @@ def limits(texts):
         if m := re.search(_LEAD + _LOOKS, low): more |= {'delete', 'change'} | ({'send'} if m[0].rstrip().endswith(('read', 'lesen')) else set())
         if (re.search(_WISH, low) and re.search(_BARE, plain) or re.search(_CARE, plain)) and not re.search(_OWN, low): more |= acts
         no = re.search(r'\b(?:%s)\b' % _NEVER, plain)
+        if no and no[0] in ('without', 'ohne') and not re.search(r'\b(?:nothing|anything|only|nichts|nur)\b', plain[:no.start()]): acts = {k for k in acts if re.search(r'\b(?:%s)' % VERBS[k], plain[no.end():])}   # “reload the list without flicker” forbids no reloading
         if more: acts = more | (acts if no and not re.search(_TELLS, low) else set())
         elif alone or kept or here: acts = {*({'delete', 'change'} if alone else ()), *({'delete'} if kept else ()), *({'send', 'online'} if here else ()), *(acts if no and not re.search(_TELLS, low) else ())}
         elif re.search(r'\b(?:stay|remain|work) offline\b|\bbleib\w* offline\b', low): acts = {'online'}
@@ -330,7 +330,7 @@ def OPERATIONS():
         Operation('task_progress', 'Look at how far the task of this message is, in figures.', {}, 'none', '', *none, BOTH, progress, ('progress',), 'task turn work tool agent step stalled background answer', there('progress')),
         Operation('model_ready', 'Look at what is known from tests about the model that the user chose.', {}, 'none', '', *none, BOTH, ready, (), 'model answer load engine worker download', lambda b, e: hasattr(b.h, 'ready') or hasattr(b.h, 'model') and bool(_of('tested.py'))),
         Operation('find_tools', 'Search the list of what this app can do.', dict(words=T(80, 2)), 'none', '', *none, MAC, find_tools, ('index', 'now'), 'tool missing ability', lambda b, e: True),
-        Operation('calculate', 'Work out a sum, a date or a span of time exactly, for example 3 * 12.50 or 2026-03-01 + 6 weeks.', dict(formula=T(200)), 'none', '', *none, BOTH, calculate, (), 'sum total figure price result offer', lambda b, e: bool(_of('work.py'))),
+        Operation('calculate', 'Work out a sum, a date or a span of time exactly, for example 3 * 12.50 or 2026-03-01 + 6 weeks.', dict(formula=T(200)), 'none', '', *none, BOTH, calculate, (), 'sum total figure price result offer', lambda b, e: bool(_of('work.py')) and getattr(b.h, 'sums', lambda e: True)(e)),
         Operation('compare_offers', 'Compare the offers that were found with the limits of the user.', {}, 'none', '', *none, BOTH, compare, ('facts',), 'offer price web buy result', lambda b, e: any(f.get('about') == 'offer' for f in ((b.h.facts(e) or {}).get('facts') or {}).values())),
         Operation('look_at_facts', 'Look at the facts that were found on the web for this answer, and how old they are.', {}, 'none', '', *none, BOTH, evidence, ('facts',), 'web fact result old price offer answer', lambda b, e: bool((b.h.facts(e) or {}).get('facts'))),
         Operation('look_in_documents', 'Search the documents of the user that this chat may use.', dict(words=T(120, 2)), 'none', 'documents', *none, BOTH, documents, ('documents',), 'document knowledge file answer', there('documents')),
@@ -384,8 +384,8 @@ AREAS = {**{k: ('A', *v) for k, v in dict(answer=('the answer of an AI model in 
                                           approval=('a question to the person', 'The person answers it.'), request=('a request that comes again', 'It is settled for good.'), **{'import': ('adding an AI model', 'The model can be used.')}).items()}}
 SAY = dict(A='at which point this most likely got lost', B='what these facts support and which fact is missing', C='whether the last step most likely happened, failed or hangs', D='how far a correction of this kind should reach', E='whether what is there is enough or has to be looked up', F='what the most likely cause is')   # what the reason should name, for each group
 # States of the app that may stand in a question. A word that is not here is left out, so no name and no text can take its place
-WORDS = frozenset('''after_stop answer api app_closed better_way broke broken busy canceled changed chat checksum closed companion connection contradiction control damaged deeper deleted denied disk done download empty ended engine fact failed failed_try figure files form format full gone handed hot internet itself kind late letters limit
-limited loading local lock locked lost making memory missing model no_evidence no_step nodevice nohelper none not_allowed not_to_order off offline old on only_thinking open open_code other ours outside page passed password paused permission person place plan power procedure program quiet reading record refused rejected remember repeated
+WORDS = frozenset('''after_stop answer api app_closed better_way broke broken busy canceled changed chat checksum closed companion connection contradiction control damaged deeper deleted denied disk done download empty ended engine fact failed failed_try far figure files form format full gone handed hot internet itself kind late letters limit
+limited loading local lock locked lost making memory missing model near no_evidence no_step nodevice nohelper none not_allowed not_to_order off offline old on only_thinking open open_code other ours outside page passed password paused permission person place plan power procedure program quiet reading record refused rejected remember repeated
 restart restricted running scan short sign_in signal space stopped stale support surroundings swap there_already thinking too_big too_large too_long tool tools turn unknown unknown_tool unsupported untested usual version waiting warm whole window work working write writing'''.split())
 NOTE = 270   # letters of one note
 ENDS = dict(seen='gave something to look at', done='worked', failed='did not work', refused='was not done', unknown='has an unknown end', yes='holds', no='does not hold', open='could not be told', over='was stopped')
@@ -534,7 +534,7 @@ class Broker:
     def item(self, n):
         x = self.items.get(n)
         if not x: return result('refused', 'number', 'There is no item with this number.')
-        return result('seen', quoted=[quote(str(x.get('from') or x['about'])[:120], x['text'], LONG, bool(x.get('private')))])
+        return result('seen', quoted=[dict(quote(str(x.get('from') or x['about'])[:120], x['text'], LONG, bool(x.get('private'))), **({'own': True} if x.get('own') else {}))])   # own: to be read, and never pointed to
 
     def _looked(self, op, args, stop):
         got = op.call(self, self.event, args, stop); private = bool(got.get('private')); return result('seen', observation=dict(what=got.get('what') or op.name.replace('_', ' '), value=got['value'], age_s=0, private=private), quoted=got.get('quoted') or [])

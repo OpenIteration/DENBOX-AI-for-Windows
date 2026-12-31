@@ -27,7 +27,10 @@ class Page:
         self.thread, self.reader = threading.Thread(target=run), threading.Thread(target=read); self.thread.start(); self.reader.start(); ready.get(timeout=20)
 
     def send(self, **body):
-        with self.lock: self.number += 1; n = self.number; self.out.write(contract.line(type='request', id=n, body=body) + b'\n'); self.out.flush()
+        with self.lock:
+            self.number += 1; n = self.number
+            if self.out.closed: return n   # the app is closed, and the page heard its last words
+            self.out.write(contract.line(type='request', id=n, body=body) + b'\n'); self.out.flush()
         return n
     def do(self, **body):
         n = self.send(**body); self.until(lambda: n in self.replies); return self.replies.pop(n)

@@ -149,14 +149,14 @@ def check(rule, kinds, words):
         if isinstance(r[k], bool) or not isinstance(r[k], (int, float)) or not low <= r[k] <= high: raise ValueError('%s: %s' % (who, k))
     if r['anew'] <= r['wait'] + r['seconds']: raise ValueError('%s: its tries would be forgotten between two of them' % who)
     if r['many'] is not None and (set(r['many']) != {'count', 'seconds', 'by'} or r['many']['by'] not in ('origin', 'room', 'kind') or not 2 <= r['many']['count'] <= 50 or not 1 <= r['many']['seconds'] <= 90 * DAY): raise ValueError('%s: many' % who)
-    if set(r['then']) - {'say', 'offer', 'untried'} or not all(isinstance(r['then'].get(k, ''), str) for k in ('say', 'untried')) or 'say' not in r['then']: raise ValueError('%s: then' % who)
+    if set(r['then']) - {'say', 'offer', 'untried', 'back'} or not all(isinstance(r['then'].get(k, ''), str) for k in ('say', 'untried', 'back')) or 'say' not in r['then']: raise ValueError('%s: then' % who)
     offer = r['then'].setdefault('offer', [])
     if len(offer) == 1 or len(offer) > 4 or any(len(o) != 2 or not o[0] or o[1] and o[1] not in words['may'] for o in offer): raise ValueError('%s: 0 or 2 to 4 choices' % who)
     if 'ask' in r['may'] and not offer: raise ValueError('%s: it asks and offers nothing' % who)
     if r['may'][0] in ('tell', 'ask') and (not (r['shown'] or r['then']['say']) or r['effect'] != ('none' if set(r['may']) <= {'tell', 'ask'} or not r['wants_model'] else 'local')): raise ValueError('%s: it only speaks, so it needs a sentence and no effect' % who)   # what else stands there is for the engine to choose from
     if not isinstance(r['wants_model'], bool) or not isinstance(r['yields'], bool) or not isinstance(r['asks_model'], bool): raise ValueError('%s: yes or no' % who)
     if '{%s}' % REPAIR in r['shown'] and any(n not in words['did'] for n in r['may'] if n not in ('tell', 'ask')): raise ValueError('%s: no words for what a repair did' % who)
-    for t in (r['title'], r['shown'], r['then']['say'], r['then'].get('untried', '')):
+    for t in (r['title'], r['shown'], r['then']['say'], r['then'].get('untried', ''), r['then'].get('back', '')):
         if len(t) > 240: raise ValueError('%s: too long to read' % who)
         for f in re.findall(r'\{(.*?)\}', t):
             if f not in kinds[r['on']] and not (f == REPAIR and t is r['shown']): raise ValueError('%s: the sentence names “%s”' % (who, f))
@@ -210,6 +210,7 @@ class Desk:
         self.lock, self.disk, self.here = threading.RLock(), threading.Lock(), threading.local()
         self.waits, self.running, self.questions = collections.OrderedDict(), {}, collections.OrderedDict()   # (rule, origin) → [due, event, until, tried again]; number → Job; number → (event, rule, choices)
         self.last, self.ids, self.revs, self.lines = (collections.OrderedDict() for _ in range(4))   # (kind, origin) → event; id → event; origin → [revision, closed]; origin → the event it comes from
+        self.well = collections.OrderedDict()   # (rule, origin) that was said to be right again
         self.crowds, self.begun, self.spoke, self.held = collections.OrderedDict(), {}, {}, {}   # for many; starts of a rule; when a rule spoke; what it says after that
         self.hour, self.lately, self.out = collections.deque(maxlen=HOURLY), collections.deque(maxlen=50), []
         self.left, self.unsure = collections.Counter(), {}   # events that led to nothing, by reason; and which fact a rule missed
@@ -421,7 +422,10 @@ class Desk:
             crowd.clear()
         if any(j.rule['id'] == i and j.event['origin'] == e['origin'] for j in self.running.values()): return   # it is being looked after
         t = self._tried(i, e, now)
-        if t[0] >= r['most']: self.left['enough'] += 1; return
+        if t[0] >= r['most']:
+            self.left['enough'] += 1
+            if self.well.pop(at, None) and not t[2]: t[2] = True; self._put(r, e, 'failed', r['then'].get('back') or r['then']['say'])   # it was said that this is right again, and that does not hold any more
+            return
         due = max(now + r['settle'], t[1] + self._pause(r, t[0]) if t[1] else 0); old = self.waits.get(at)
         if old and r['on'] not in r['unless']: due = min(due, old[0])   # the first one counts; only a rule that waits for silence begins to count anew
         self.waits[at] = [due, e, now + r['settle'] + r['life'], old[3] if old else False]
@@ -553,7 +557,8 @@ class Desk:
             if r['effect'] == 'outside' or e['kind'] in LOOKS and outcome in ('mended', 'not_needed'): self._settled(origin)
             if not alive or outcome == 'stopped': return True
             if job.person and i in self.spoke: self.spoke[i] = now - GATHER   # who pressed a button hears it at once
-            if outcome == 'mended': c['mended'] += 1; self._put(r, e, 'mended', r['shown'], more=(job.more or ('',))[0], by=by)
+            self.well.pop(key, None)
+            if outcome == 'mended': c['mended'] += 1; self._keep(self.well, key, bool(r['shown'])); self._put(r, e, 'mended', r['shown'], more=(job.more or ('',))[0], by=by)
             elif outcome == 'told': offer, more = self._adds(job); self._put(r, e, 'asks' if offer else 'told', r['then']['say'] if r['wants_model'] else r['shown'] or r['then']['say'], offer, more, by)   # `shown` is then for what the engine put right
             elif outcome == 'not_needed' and job.person: self._put(r, e, 'told', 'That is done already, so nothing was changed.', by=by)   # who pressed a button hears how it went
             elif outcome == 'asked' and not t[2]: t[2] = True; self._put(r, e, 'asks', r['then']['say'] or r['shown'], r['then']['offer'], by=by)   # `shown` is then what is said when the pressed button helped

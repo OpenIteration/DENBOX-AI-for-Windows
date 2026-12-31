@@ -9,7 +9,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: window
+  group: ${{ (github.event_name == 'workflow_dispatch' || github.event.label.name == 'window') && 'window' || github.run_id }}   # a run for another label takes nobody's place
   cancel-in-progress: false
 jobs:
   window:
