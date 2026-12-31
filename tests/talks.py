@@ -172,7 +172,7 @@ class Scores(Talks):
         self.part('News, with the day of the report and of the event')
         put(one=('Harbor Post', report('Bridge in Harborview closed after a crash', 'Published December 29, 2026 at 6:10 am UTC', 'The bridge in Harborview was closed on Monday, December 28, after a crash. 3 people were injured.')),
             two=('Town Desk', report('Bridge in Harborview is open again', 'Published December 30, 2026 at 9:00 am UTC', 'The bridge in Harborview was opened again on Wednesday, December 30. After the crash 5 people were injured.')))
-        self.send('What’s the latest news about the Harborview bridge?', 'web', 'reported', '3 people', '5 people', player=reader('bridge', 'Harborview bridge'))
+        self.send('What’s the latest news about the Harborview bridge?', 'web', 'Harbor Post (yesterday at 06:10 UTC) and Town Desk (today at 09:00 UTC) say opposite things', 'Harbor Post is the older report', 'It happened Monday, December 28', '3 people', '5 people', player=reader('bridge', 'Harborview bridge'))
         self.part('An old report'); put(one=('Ferry Office', report('Seaford ferry stopped', 'Published 4 June 2025', 'The Seaford ferry was stopped after a fire in the engine room.'))); self.send('Is the Seaford ferry running?', 'web', 'June 4, 2025', 'nothing newer', player=reader('ferry', 'Seaford ferry'))
         self.part('A sentence that no page carries', 'Here the test answered in the place of the model: “The Seaford ferry sank with 400 people on board.” The page is the same as before.')
         self.send('Is the Seaford ferry still out of service?', 'web', no=('400',), player=reader('ferry', 'Seaford ferry', 'The Seaford ferry sank with 400 people on board.'))

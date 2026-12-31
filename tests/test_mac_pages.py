@@ -10,6 +10,8 @@ WINDOW = ROOT / 'out' / 'checks' / 'Checks.exe'
 
 
 class Pages(test_mac.Home):
+    seconds = 700   # the conversations about scores and news open some hundred pages: about 3 minutes on a Mac, twice as long on GitHub's machine
+
     def window(self, name, *args):
         if sys.platform == 'win32':
             self.assertTrue(WINDOW.is_file(), 'build.ps1 makes this program'); start = [str(WINDOW), '--pages']

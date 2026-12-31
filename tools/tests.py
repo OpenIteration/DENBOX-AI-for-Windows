@@ -6,7 +6,7 @@ import os, pathlib, re, shutil, signal, subprocess, sys, tempfile, threading, ti
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 LIMIT = 300   # seconds for one file
-LONGER = dict(test_backup=600, test_spare=600, test_spare_torn=600, test_mac_pages=900, test_mac_orders=900)   # and for those that need half of it or more: the same machine of GitHub is twice as slow on some days
+LONGER = dict(test_backup=600, test_spare=600, test_spare_torn=600, test_mac_pages=1500, test_mac_orders=900)   # and for those that need half of it or more: the same machine of GitHub is twice as slow on some days
 # How a file is run: nothing waits until the disk has really written, because the made-up histories are written thousands of times. So these tests do not show what is left after a power
 # cut. A program that a test starts, such as the service that is ended by force, writes as always.
 START = """import os, sqlite3, unittest
