@@ -140,7 +140,7 @@ static partial class Checks {
   static int GameHelper(string[] a) {
     if (a[0] == "--game-release-made") return GameRelease.Run(_ => new GameLedger(a[1]));
     if (a[0] != "--game-holder") return 5;
-    var page = new GamePage(1L << 41);
+    var page = new GamePage(1L << 29);
     var backup = new GameBackup(page, () => { }, () => Net48.Start(Me, "--game-release-made", a[1] + ".second"));
     if (!backup.Ready()) return 6;
     var hands = new GameHands(new GameLedger(a[1]), page, _ => { }) { Rouse = backup.Rouse };
@@ -266,7 +266,7 @@ static partial class Checks {
     if (kind == "host silent" && n % (3 * GameKinds.Length) >= GameKinds.Length) kind = "stop";   // half a second each: fewer of them
     var scene = kind == "host silent" ? "long press" : new[] { "chord", "drag", "steering", "steering", "long press", "chord" }[d.Next(6)];
     var (paper, bad, news) = (new GameLedger(), new List<string>(), new ConcurrentQueue<Said>());
-    using var page = new GamePage(1L << 41);
+    using var page = new GamePage(1L << 29);
     var hands = new GameHands(paper, page, news.Enqueue);
     HashSet<int> Places(params string[] of) => [.. of.Select(k => GameKeys.Codes[k])];
     int hold = Between(60, 250);

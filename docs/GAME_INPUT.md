@@ -1,7 +1,7 @@
 # How DENBOX sees a game and presses its keys (Windows)
 
 The host watches **one** window that the person approved and presses **only** the keys of a short permission, the lease. It reads no memory of the game, puts nothing into it and never asks for more
-rights. It sees what the window shows, and it sends ordinary input with a mark of its own. It never tries to look like a person, and where a game or Windows refuses, it stops.
+rights. It sees what the window shows, and it sends ordinary input with a mark of its own (31 bits: Windows hands on no more of an event of the mouse). It never tries to look like a person, and where a game or Windows refuses, it stops.
 The messages are the ones of DENBOX Game on the Mac: `service/gamewire.py` is the same file, and the page of the Mac app about it describes every field.
 
 **What was tried, and what was not.** So far only the Python side: the messages, the pictures in memory and the real service with a made-up host (`tests/test_gamewin.py`). The C# was written on a Mac.

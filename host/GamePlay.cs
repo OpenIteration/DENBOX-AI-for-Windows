@@ -79,9 +79,10 @@ sealed class GamePlay : IDisposable {
 
   Parts Made() {
     if (parts != null) return parts;
-    var bytes = new byte[8];
+    var bytes = new byte[4];
     using (var any = System.Security.Cryptography.RandomNumberGenerator.Create()) any.GetBytes(bytes);
-    var page = new GamePage((BitConverter.ToInt64(bytes, 0) & ((1L << 61) - 1)) | 1L << 40);   // the mark of our own events: another number in each run
+    // The mark of our own events: another number in each run. It has 31 bits, because Windows hands on no more than 32 of an event of the mouse, though the field is wider, and all of an event of the keyboard.
+    var page = new GamePage((BitConverter.ToInt32(bytes, 0) & 0x3FFFFFFFL) | 1L << 30);
     var world = make(page);
     GameHands hands = null!;
     var eyes = new GameEyes(Tell, (seq, ns) => hands.Saw(seq, ns));

@@ -12,7 +12,7 @@ sealed class WinThing(IntPtr at) : IDisposable {
     ["Windows.Graphics.Capture.IGraphicsCaptureItemInterop"] = ("3628e81b-3cac-4c60-b7f4-23ce0e0c3356", "CreateForWindow=3"),
     ["Windows.Graphics.Capture.IGraphicsCaptureItem"] = ("79c3f95b-31f7-4ec2-a464-632ef5d30760", "get_Size=7"),
     ["Windows.Graphics.Capture.IDirect3D11CaptureFramePoolStatics2"] = ("589b103f-6bbc-5df5-a991-02e28b3b66d5", "CreateFreeThreaded=6"),
-    ["Windows.Graphics.Capture.IDirect3D11CaptureFramePool"] = ("24eb6d22-1975-422e-82e7-780dbd8ddf24", "Recreate=6 TryGetNextFrame=7 CreateCaptureSession=10"),
+    ["Windows.Graphics.Capture.IDirect3D11CaptureFramePool"] = ("24eb6d22-1975-422e-82e7-780dbd8ddf24", "TryGetNextFrame=7 CreateCaptureSession=10"),
     ["Windows.Graphics.Capture.IDirect3D11CaptureFrame"] = ("fa50c623-38da-4b32-acf3-fa9734ad800e", "get_Surface=6 get_SystemRelativeTime=7 get_ContentSize=8"),
     ["Windows.Graphics.Capture.IGraphicsCaptureSession"] = ("814e42a9-f70f-4ad7-939b-fddcc6eb880d", "StartCapture=6"),
     ["Windows.Graphics.Capture.IGraphicsCaptureSession2"] = ("2c39ae40-7d2e-5044-804e-8b6799d4cf9e", "put_IsCursorCaptureEnabled=7"),
@@ -111,6 +111,8 @@ sealed class WinThing(IntPtr at) : IDisposable {
 interface IGameSource : IDisposable {
   string Name { get; }
   bool Next(Action<GamePicture, long, bool> take);
+  /// Whether the window still looks as in the last picture when Next has no new one.
+  bool Stands { get; }
   /// The last picture whole.
   Bitmap? Whole();
 }
@@ -121,14 +123,17 @@ sealed class GameGraphics : IGameSource {
   [StructLayout(LayoutKind.Sequential)] struct Size32 { public int W, H; }
   [StructLayout(LayoutKind.Sequential)] struct Form { public uint Width, Height, Levels, Count, Format, Samples, Quality, Usage, Bind, Cpu, More; }   // D3D11_TEXTURE2D_DESC
   [StructLayout(LayoutKind.Sequential)] struct Mapped { public IntPtr Data; public uint Row, Depth; }   // D3D11_MAPPED_SUBRESOURCE
-  const int Bgra = 87, Buffers = 2;   // DXGI_FORMAT_B8G8R8A8_UNORM, which DirectXPixelFormat has with the same number
+  const int Bgra = 87, Buffers = 3;   // DXGI_FORMAT_B8G8R8A8_UNORM, which DirectXPixelFormat has with the same number
 
   readonly List<WinThing> kept = [];
-  readonly WinThing device, context, drawer, pool, session;
-  WinThing? staging;
+  readonly WinThing device, context, drawer, item;
+  WinThing? pool, session, staging;
+  bool waiting, sure, grown;   // for the first picture of a session; that nothing was lost; that the window became larger and nobody was told yet
+  long came;
   Size32 size, held, shown;   // of the pool, of the staging texture, and of the picture in it
 
   public string Name => "Windows.Graphics.Capture";
+  public bool Stands => !waiting;
 
   WinThing Keep(WinThing it) { kept.Add(it); return it; }
 
@@ -148,7 +153,6 @@ sealed class GameGraphics : IGameSource {
         using var it = new WinThing(plain);
         drawer = Keep(it.As("Windows.Graphics.DirectX.Direct3D11.IDirect3DDevice"));
       }
-      WinThing item;
       using (var interop = WinThing.Factory("Windows.Graphics.Capture.GraphicsCaptureItem", "Windows.Graphics.Capture.IGraphicsCaptureItemInterop")) {
         var id = WinThing.Id("Windows.Graphics.Capture.IGraphicsCaptureItem");
         WinThing.Fine(interop.Slot<ForWindow>(3)(interop.At, window, ref id, out var it));
@@ -156,22 +160,42 @@ sealed class GameGraphics : IGameSource {
       }
       WinThing.Fine(item.Slot<GivesSize>(7)(item.At, out size));
       if (size.W < 1 || size.H < 1) throw new COMException("an empty window", unchecked((int)0x80004005));
-      using (var pools = WinThing.Factory("Windows.Graphics.Capture.Direct3D11CaptureFramePool", "Windows.Graphics.Capture.IDirect3D11CaptureFramePoolStatics2")) {
-        WinThing.Fine(pools.Slot<CreatePool>(6)(pools.At, drawer.At, Bgra, Buffers, size, out var it));
-        pool = Keep(new(it));
-      }
-      session = Keep(pool.With(10, item.At));
-      using (var more = session.Seen("Windows.Graphics.Capture.IGraphicsCaptureSession2")) if (more != null) _ = more.Slot<WinThing.TakesByte>(7)(more.At, 0);   // the pointer is not in the pictures
-      WinThing.Fine(session.Slot<WinThing.Does>(6)(session.At));
+      Begin(size);
     }
     catch { Dispose(); throw; }
+  }
+
+  /// A new session. Windows gives its first picture at once, also of a window that draws nothing.
+  void Begin(Size32 of) {
+    End();
+    (size, waiting, came) = (of, true, GameClock.Now);
+    using (var pools = WinThing.Factory("Windows.Graphics.Capture.Direct3D11CaptureFramePool", "Windows.Graphics.Capture.IDirect3D11CaptureFramePoolStatics2")) {
+      WinThing.Fine(pools.Slot<CreatePool>(6)(pools.At, drawer.At, Bgra, Buffers, size, out var it));
+      pool = new(it);
+    }
+    session = pool.With(10, item.At);
+    using (var more = session.Seen("Windows.Graphics.Capture.IGraphicsCaptureSession2")) if (more != null) _ = more.Slot<WinThing.TakesByte>(7)(more.At, 0);   // the pointer is not in the pictures
+    WinThing.Fine(session.Slot<WinThing.Does>(6)(session.At));
+  }
+  void End() {
+    try { session?.End(); pool?.End(); } catch (COMException) { }
+    session?.Dispose(); pool?.Dispose();
+    session = pool = null;
   }
 
   public bool Next(Action<GamePicture, long, bool> take) {
     // Only the newest counts. Each has to be given back, or no other comes.
     WinThing? frame = null;
-    while (pool.MayGet(7) is { } next) { frame?.End(); frame?.Dispose(); frame = next; }
-    if (frame == null) return false;
+    while (pool!.MayGet(7) is { } next) { frame?.End(); frame?.Dispose(); frame = next; }
+    if (frame == null) {
+      // A picture for which no buffer was free is lost, and when the window then draws nothing more, the last one here is older than what is on the screen. So after a quarter of a second without
+      // any, it is asked for once more.
+      if (!waiting && !sure && GameClock.Now - came > 250 * GameClock.Ms) { sure = true; Begin(size); }
+      return false;
+    }
+    if (!waiting) sure = false;
+    (waiting, came) = (false, GameClock.Now);
+    Size32? now = null;
     try {
       WinThing.Fine(frame.Slot<WinThing.GivesLong>(7)(frame.At, out var time));   // a TimeSpan: tenths of a microsecond on the clock of GameClock
       WinThing.Fine(frame.Slot<GivesSize>(8)(frame.At, out var content));
@@ -192,14 +216,15 @@ sealed class GameGraphics : IGameSource {
       shown = new() { W = Math.Min(content.W, held.W), H = Math.Min(content.H, held.H) };   // right after the window became smaller, the picture stands in a part of the texture
       var other = content.W != size.W || content.H != size.H;
       var whole = content.W <= held.W && content.H <= held.H;   // right after it became larger, a part of the window is missing. The next picture has it all
-      if (whole && shown.W > 0 && shown.H > 0) Read(p => take(p, time * 100, other));
-      if (other && content.W > 0 && content.H > 0) {
-        size = content;
-        WinThing.Fine(pool.Slot<Recreate>(6)(pool.At, drawer.At, Bgra, Buffers, size));
-      }
+      if (whole && shown.W > 0 && shown.H > 0) { var told = other || grown; grown = false; Read(p => take(p, time * 100, told)); }
+      if (!whole) grown = true;
+      if (other && content.W > 0 && content.H > 0) now = content;
       return whole;
     }
-    finally { frame.End(); frame.Dispose(); }
+    finally {
+      frame.End(); frame.Dispose();
+      if (now is { } of) Begin(of);
+    }
   }
 
   void Read(Action<GamePicture> with) {
@@ -216,7 +241,7 @@ sealed class GameGraphics : IGameSource {
   }
 
   public void Dispose() {
-    try { session?.End(); pool?.End(); } catch (COMException) { }
+    End();
     staging?.Dispose(); staging = null;
     for (var i = kept.Count - 1; i >= 0; i--) kept[i].Dispose();
     kept.Clear();
@@ -225,7 +250,6 @@ sealed class GameGraphics : IGameSource {
   [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int ForWindow(IntPtr me, IntPtr window, ref Guid face, out IntPtr it);
   [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int GivesSize(IntPtr me, out Size32 it);
   [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int CreatePool(IntPtr me, IntPtr device, int format, int buffers, Size32 size, out IntPtr it);
-  [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int Recreate(IntPtr me, IntPtr device, int format, int buffers, Size32 size);
   [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int GivesFace(IntPtr me, ref Guid face, out IntPtr it);
   [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate void Describe(IntPtr me, out Form form);
   [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int CreateTexture(IntPtr me, ref Form form, IntPtr first, out IntPtr it);
@@ -242,6 +266,7 @@ sealed class GamePrint(IntPtr window) : IGameSource {
   Size was;
 
   public string Name => "PrintWindow";
+  public bool Stands => false;   // each time the window is asked, so no picture means that nobody knows
 
   public bool Next(Action<GamePicture, long, bool> take) {
     if (IsHungAppWindow(window) || !GetWindowRect(window, out var whole)) return false;   // a window that does not answer would hold this up
@@ -316,8 +341,8 @@ sealed class GameCapture : IDisposable {
           lock (gate) if (!off) came = source.Next(Take);
           if (came) last = now;
           // Windows gives a picture only when the window has drawn. Without a new one it still looks as before, up to a moment ago; but not when it is minimised or does not answer any more.
-          else if (!IsIconic(window) && !IsHungAppWindow(window)) {
-            var at = now - Math.Max(each, 34 * GameClock.Ms);
+          else if (source.Stands && !IsIconic(window) && !IsHungAppWindow(window)) {
+            var at = now - Math.Max(each, 100 * GameClock.Ms);   // a picture comes some 40 ms after it stood on the screen, so what changed since then is not known yet
             lock (gate) if (!off && eyes.Still(at) is > 0 and var n) { (seq, ns) = (n, at); last = now; }
           }
         }
@@ -335,7 +360,11 @@ sealed class GameCapture : IDisposable {
     return new GamePrint(window);
   }
 
-  void Take(GamePicture p, long at, bool resized) { if (eyes.Take(p, Math.Min(at, GameClock.Now), resized) is > 0 and var n) (seq, ns) = (n, at); }
+  /// The newest picture shows how the window looks since then. One that came late, after it was said that nothing had changed, therefore counts from that moment on.
+  void Take(GamePicture p, long at, bool resized) {
+    at = Math.Max(Math.Min(at, GameClock.Now), ns + 1);
+    if (eyes.Take(p, at, resized) is > 0 and var n) (seq, ns) = (n, at);
+  }
 
   /// The last picture whole, with its number and time. The caller lets go of it.
   public (Bitmap Image, long Seq, long Ns)? Whole() {

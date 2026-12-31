@@ -162,7 +162,7 @@ static partial class Checks {
 
   /// Holds a key with the real sink and the real second process, until it is ended by force.
   static int GamePlayer(IntPtr window) {
-    var page = new GamePage(1L << 42);
+    var page = new GamePage(1L << 29);
     var backup = new GameBackup(page, () => { }, () => Net48.Start(Me, "--game-release"));
     if (!backup.Ready()) return 6;
     var hands = new GameHands(new GameSink(page.Mark) { Window = window }, page, _ => { }) { Rouse = backup.Rouse };
@@ -245,14 +245,15 @@ static partial class Checks {
       target.Tell("size 700 360"); Is(talk.Event("resized") is { } r && Math.Abs((double)r.GetProperty("w").GetInt32() / r.GetProperty("h").GetInt32() - 700 / 360.0) < .1, "another size is told", Resizes());
       Thread.Sleep(500); Is(Newest(GameClock.Now) is { } after && Math.Abs((double)after.W / after.H - 700 / 360.0) < .1, "and the pictures have it", Newest() is { } s ? $"{s.W} x {s.H}" : "none");
       target.Tell("size 480 400");
-      target.Tell("frame off"); target.Tell("mode black"); Is(talk.Event("black", 6) != null, "black is told as black");   // with its frame a window is never all black
+      target.Tell("frame off"); target.Tell("mode black"); Is(talk.Event("black", 6) != null, "black is told as black", Newest() is { } dark ? $"{dark.W} x {dark.H}, brightest {dark.Rgb.Max()}, window {GameWindow.Frame(target.Window)}" : "no picture");   // with its frame a window is never all black
       target.Tell("frame on"); target.Tell("size 480 400");
       target.Tell("mode still"); Thread.Sleep(800);
       Is(Newest(GameClock.Now) is { } still && (still.Flags & GameEyes.Same) != 0 && talk.Event("frozen", 0) == null, "a window that does not change is seen as the same, and not as frozen");
-      target.Tell("mode moving");
+      target.Tell("mode moving"); Thread.Sleep(400);
       var look = talk.Ask("look", new() { ["x"] = 0, ["y"] = 0, ["w"] = 1, ["h"] = 1, ["most"] = 800 });
       if (GameNo(look) == "") File.WriteAllBytes(Path.Combine(folder, by == "PrintWindow" ? "print.png" : "graphics.png"), Convert.FromBase64String(look.GetProperty("png").GetString()!));
-      Is(GameNo(look) == "" && look.GetProperty("w").GetInt32() > 300, "a closer look", GameNo(look));
+      var size = GameWindow.Frame(target.Window)!.Value.Size;
+      Is(GameNo(look) == "" && Math.Abs(look.GetProperty("w").GetInt32() - size.Width) < 4 && Math.Abs(look.GetProperty("h").GetInt32() - size.Height) < 4, "a closer look at the whole window as it is now", GameNo(look) == "" ? $"{look.GetProperty("w")} x {look.GetProperty("h")}, window {size}" : look);
       var read = talk.Ask("ocr", new() { ["regions"] = new[] { new[] { 0.0, 0, 1, .5 } } }, 60);
       Is(GameNo(read) == "" && read.GetProperty("lines").EnumerateArray().Any(l => l.GetProperty("text").GetString()!.Contains("gate 4")), "the text in it is read", read);
     }

@@ -102,6 +102,7 @@ sealed class GameEar : IDisposable {
 
   /// `heard` for every event without our mark; `front` when another window came to the front.
   public GameEar(long mark, Action<GameHeard> heard, Action front) {
+    if (mark is <= 0 or > int.MaxValue) throw new ArgumentOutOfRangeException(nameof(mark));   // a longer one comes back shortened from the mouse, and our own events would count as the person's
     this.mark = (nuint)mark; this.heard = heard;
     onKey = OnKey; onMouse = OnMouse; onFront = (_, _, _, _, _, _, _) => front();
     hooks = new Thread(Listen) { IsBackground = true, Name = "game ear", Priority = ThreadPriority.Highest };
