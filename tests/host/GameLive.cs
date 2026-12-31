@@ -360,7 +360,7 @@ static partial class Checks {
     // ---- interruptions
     Console.WriteLine($"{count} random interruptions, seed 7, and 400 times another window in front");
     var dice = new Random(7);
-    var asked = 0; var (times, wrong, loud) = (new Dictionary<string, List<double>>(), new List<string>(), 0);
+    var (asked, waited) = (0, 0); var (times, wrong, loud) = (new Dictionary<string, List<double>>(), new List<string>(), 0);
     // After the mixed ones, one kind alone: another window that comes to the front while keys are pressed is the one case in which a press could reach a window that nobody approved.
     const int Fronts = 400;
     for (var n = 0; n < count + Fronts && wrong.Count < 40; n++) {
@@ -373,7 +373,15 @@ static partial class Checks {
       if (Lease(["w", "a", "s", "d", "shift", "space"], ("long", new[] { "space" }), ("buttons", new[] { "mouse_left" }), ("axes", new[] { "mouse_x", "mouse_y" }), ("until_ns", GameClock.Now + (kind == "lease runs out" ? 400 : 20_000) * GameClock.Ms)) is { Length: > 0 } refused) { Wrong("no lease: " + refused); talk.Open(); talk.Ask("bind", Bound(0)); Again(); continue; }
       Newest(GameClock.Now);
       string[] mine = scene switch { "chord" => ["shift", "w"], "steering" => ["w", "a"], "drag" => ["mouse_left"], _ => ["space"] };
-      foreach (var k in mine) if ((scene == "long press" ? Act("pulse", ("key", k), ("ms", 1500)) : Act("down", ("key", k))) is var r && GameNo(r) != "" && kind != "lease runs out") Wrong(k + " not pressed: " + GameNo(r));
+      foreach (var k in mine) {
+        // A window of the machine itself can come up at any time. Then this key waits, as it has to, and the scene begins a little later.
+        for (var end = GameClock.Now + 2000 * GameClock.Ms; ; Thread.Sleep(20)) {
+          var r = scene == "long press" ? Act("pulse", ("key", k), ("ms", 1500)) : Act("down", ("key", k));
+          if (GameNo(r) == "covered" && r.GetProperty("last").ValueEquals("a window is just coming up") && GameClock.Now < end) { waited++; continue; }
+          if (GameNo(r) != "" && kind != "lease runs out") Wrong(k + " not pressed: " + GameNo(r));
+          break;
+        }
+      }
       using var quit = new ManualResetEvent(false);
       var quiet = kind is "service silent" or "hold runs out";
       var e = new Random(dice.Next());
@@ -450,7 +458,7 @@ static partial class Checks {
     Is(wrong.Count == 0 && loud == count + Fronts, $"{loud} interruptions, and no key stayed down", string.Join("\n        ", wrong.Take(20)));
     foreach (var (kind, t) in times.OrderBy(p => p.Key, StringComparer.Ordinal)) Console.WriteLine("        " + GameSpread(kind, t));
     if (times.Count > 0) Console.WriteLine("        " + GameSpread("every kind together", [.. times.SelectMany(p => p.Value)]));
-    Console.WriteLine($"        another window in front: asked {asked} times more than once; presses and movements of ours held back at the last moment: {GameEar.Late}");
+    Console.WriteLine($"        another window in front: asked {asked} times more than once; presses and movements of ours held back at the last moment: {GameEar.Late}; the first press waited for a window that came up {waited} times (20 ms each)");
     var stops = times.Where(p => p.Key is "their other key" or "their same key" or "their mouse" or "their click" or "their wheel" or "stop keys" or "revoke").SelectMany(p => p.Value).OrderBy(x => x).ToList();
     if (stops.Count > 0) { Console.WriteLine("        " + GameSpread("all stops by the person", stops)); Is(stops[Math.Max(0, (int)Math.Ceiling(stops.Count * .99) - 1)] <= 100, "99 of 100 stops take at most 100 ms until the last key is up"); }
     talk.Close();

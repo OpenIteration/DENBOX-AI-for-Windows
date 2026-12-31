@@ -14,7 +14,7 @@ STAND_INS = '''
 import contextlib, os
 def recycle(path):
     os.makedirs('../bin', exist_ok=True)
-    os.rename(path, os.path.join('../bin', os.path.basename(path)))
+    places.patient(os.rename, path, os.path.join('../bin', os.path.basename(path)))   # a folder that a virus scanner is just looking into
     return True
 backup.recycle = recycle
 ''' + ('' if WINDOWS else '''
