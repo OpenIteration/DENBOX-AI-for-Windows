@@ -244,7 +244,11 @@ static partial class Checks {
       Is(red.Item1 > 150 && red.Item2 < 80 && green.Item1 < 80 && green.Item2 > 100, "they show the window upright", $"{red} above, {green} below");
       target.Tell("size 700 360"); Is(talk.Event("resized") is { } r && Math.Abs((double)r.GetProperty("w").GetInt32() / r.GetProperty("h").GetInt32() - 700 / 360.0) < .1, "another size is told", Resizes());
       Thread.Sleep(500); Is(Newest(GameClock.Now) is { } after && Math.Abs((double)after.W / after.H - 700 / 360.0) < .1, "and the pictures have it", Newest() is { } s ? $"{s.W} x {s.H}" : "none");
-      target.Tell("size 480 400");
+      // Again and again, because a window has two sizes for a moment then, and a picture must never be cut by the wrong one.
+      target.Tell("size 480 400"); Thread.Sleep(500); talk.Clear();
+      for (var i = 0; i < 20; i++) { target.Tell(i % 2 == 0 ? "size 700 360" : "size 480 400"); Thread.Sleep(150 + 7 * i); }
+      var sizes = talk.News.Where(x => x.What.GetProperty("event").ValueEquals("resized")).Select(x => (double)x.What.GetProperty("w").GetInt32() / x.What.GetProperty("h").GetInt32()).ToArray();
+      Is(sizes.Length >= 15 && sizes.All(x => Math.Abs(x - 686 / 353.0) < .03 || Math.Abs(x - 466 / 393.0) < .03), "twenty new sizes, and no picture is cut", $"{sizes.Length}: {Resizes()}");
       target.Tell("frame off"); target.Tell("mode black"); Is(talk.Event("black", 6) != null, "black is told as black", Newest() is { } dark ? $"{dark.W} x {dark.H}, brightest {dark.Rgb.Max()}, window {GameWindow.Frame(target.Window)}" : "no picture");   // with its frame a window is never all black
       target.Tell("frame on"); target.Tell("size 480 400");
       target.Tell("mode still"); Thread.Sleep(800);

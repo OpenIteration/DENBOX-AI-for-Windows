@@ -264,14 +264,21 @@ sealed class GameGraphics : IGameSource {
 sealed class GamePrint(IntPtr window) : IGameSource {
   Bitmap? last;
   Size was;
+  (Size Whole, Rectangle Seen) odd;
+  long since;
 
   public string Name => "PrintWindow";
   public bool Stands => false;   // each time the window is asked, so no picture means that nobody knows
 
   public bool Next(Action<GamePicture, long, bool> take) {
-    if (IsHungAppWindow(window) || !GetWindowRect(window, out var whole)) return false;   // a window that does not answer would hold this up
-    int w = whole.Right - whole.Left, h = whole.Bottom - whole.Top;
-    if (w < 1 || h < 1 || w > 16384 || h > 16384) return false;
+    if (IsHungAppWindow(window) || Measure() is not { } now) return false;   // a window that does not answer would hold this up
+    var (whole, seen) = now;
+    int w = whole.Width, h = whole.Height;
+    if (w < 1 || h < 1 || w > 16384 || h > 16384 || seen.Width < 1 || seen.Height < 1) return false;
+    if (!Fits(whole, seen)) {
+      if (odd != now) (odd, since) = (now, GameClock.Now);
+      if (GameClock.Now - since < 500 * GameClock.Ms) return false;   // a window that really is so stays so
+    }
     var asked = GameClock.Now;   // it was drawn after this moment, so the picture is never told newer than it is
     using var all = new Bitmap(w, h, PixelFormat.Format32bppRgb);
     using (var g = Graphics.FromImage(all)) {
@@ -279,9 +286,9 @@ sealed class GamePrint(IntPtr window) : IGameSource {
       try { if (!PrintWindow(window, to, 2)) return false; }   // PW_RENDERFULLCONTENT
       finally { g.ReleaseHdc(to); }
     }
-    // Without the see-through edge that Windows keeps around a window, as in the other way.
-    var seen = GameWindow.Frame(window) is { } f ? Rectangle.Intersect(new(f.X - whole.Left, f.Y - whole.Top, f.Width, f.Height), new(0, 0, w, h)) : new(0, 0, w, h);
-    if (seen.Width < 1 || seen.Height < 1 || w - seen.Width > 64 || h - seen.Height > 64) return false;   // no edge is that wide: the window has just become larger, and one of the two numbers is still the old one
+    if (Measure() != now) return false;   // it got another size meanwhile; the next picture is right again
+    seen.Intersect(new(0, 0, w, h));
+    if (seen.Width < 1 || seen.Height < 1) return false;
     var cut = all.Clone(seen, PixelFormat.Format32bppRgb);
     last?.Dispose();
     last = cut;
@@ -291,6 +298,17 @@ sealed class GamePrint(IntPtr window) : IGameSource {
     was = seen.Size;
     return true;
   }
+
+  /// The size of the window with the see-through edge that Windows keeps around it, and what can be seen of it, which is the picture of the other way too.
+  (Size, Rectangle)? Measure() {
+    if (!GetWindowRect(window, out var r)) return null;
+    var whole = new Size(r.Right - r.Left, r.Bottom - r.Top);
+    return (whole, GameWindow.Frame(window) is { } f ? new Rectangle(f.X - r.Left, f.Y - r.Top, f.Width, f.Height) : new Rectangle(Point.Empty, whole));
+  }
+
+  /// Whether the two belong together. Windows changes them one after the other, so in a window that has just got another size one of them can be the old one: then what can be seen reaches over the edge,
+  /// or the edge is wider than any is.
+  internal static bool Fits(Size whole, Rectangle seen) => seen.X >= -2 && seen.Y >= -2 && seen.Right <= whole.Width + 2 && seen.Bottom <= whole.Height + 2 && whole.Width - seen.Width <= 64 && whole.Height - seen.Height <= 64;
 
   public Bitmap? Whole() => last == null ? null : new Bitmap(last);
   public void Dispose() { last?.Dispose(); last = null; }
