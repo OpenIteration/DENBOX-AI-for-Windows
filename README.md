@@ -32,7 +32,7 @@ A private AI workspace that runs language models on your own PC. This is the Win
 | 3D workspace: a scene with a time axis and movements, saved in its chat | Built. Tested on a Mac with stand-ins only, and never seen on Windows |
 | Knowledge: answers from your own documents, with file and page below them. It finds documents by their words, not yet by meaning | Tested there with a stand-in for the model. In the window only earlier. No real model has answered from a document there yet |
 | Answers from Ollama or LM Studio, if you run one on the same PC and connect it | Built. Tried with made-up servers only |
-| Computer use: a model works in one window of another program, after your yes to the steps ([how](docs/COMPCONTROL.md)) | New in v0.3.0. A real model worked in the calculator and in Notepad there. It needs the largest of the three models, and a PC for that; [what was tried](docs/COMPCONTROL.md#what-was-tried) |
+| Computer use: a model works in one window of another program, after your yes to the steps ([how](docs/COMPCONTROL.md)) | New in v0.3.0. A real model worked in the calculator and in Notepad there. Only the largest of the three models is good enough for it as a rule; [what was tried](docs/COMPCONTROL.md#what-was-tried) |
 | Answers from a cloud model through Hugging Face, with your own account, after your yes to the exact text each time | Written, but not yet part of the app as it is built, which says so. Tried on a Mac and in a check on Windows with a made-up provider only, never with a real account |
 
 ## What does not work on Windows yet

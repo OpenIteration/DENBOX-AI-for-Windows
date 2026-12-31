@@ -28,7 +28,7 @@ The installer shows them first; the ZIP has them as `TERMS.txt`.
 - **3D workspace**: a scene with a time axis that belongs to its chat, with movements for figures and things. You can save it as a file and open it again.
 - **Computer use** (new): choose a window, write a small task, and press Start. The model shows its plan, and one yes covers the plain steps in it, once each. Sending, deleting, saving and buying ask by themselves. **Stop** or Ctrl+Alt+F10 ends it.
   DENBOX AI knows such steps by the names of the buttons, so read the plan first. Only the app's own model is used, and only after it passed a test on your PC, which the panel offers.
-  **It needs Qwen3 4B, so a PC with about 12 GB of memory or more.** In our tests Qwen3 4B passed 7 of 8 times, Qwen3 1.7B none of 6, and Qwen3 0.6B was not tried. The test took 3 to 6 minutes, and a small sum in the calculator about a minute.
+  **Use it with Qwen3 4B, so on a PC with about 12 GB of memory or more.** The test has new tasks each time: Qwen3 4B passed it 9 of 11 times, Qwen3 1.7B once in 8, and Qwen3 0.6B was not tried. A pass is no promise. The test took 3 to 6 minutes, and a small sum in the calculator about a minute.
   It is a small model: of four sums in the real calculator of Windows Server 2025 it did three, and for one it made no plan and pressed nothing. It was not tried in the programs of Windows 11, or in large windows.
 - **Backup and restore**, removing your data, and a report about faults without chats or names in it.
 - **Ollama and LM Studio** on the same PC, if you use one and connect it.

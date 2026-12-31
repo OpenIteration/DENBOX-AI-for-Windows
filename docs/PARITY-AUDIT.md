@@ -17,6 +17,8 @@ Made from [parity.json](../parity/parity.json) by `parity/audit.py`, table of 20
 - Run 52343088196: check, windows-2025, commit d67bcfd, with the shared files of 0.19.0: every test file, the fence, and the real window without a model, with documents made from two files and a 3D scene saved and opened again; passed.
 - Run 52873493355: check, windows-2025, commit 0643e6f, with the shared files of 0.19.0: every test file, the fence, the real window without a model, and Computer use in Notepad and the calculator without a model; passed.
 - Run 52873418855: commands, windows-2025, commit 4c4c504: Qwen3 4B passed the test for Computer use three times and Qwen3 1.7B failed it twice; Qwen3 4B did two of three sums in the calculator, and pressed nothing for the third, and typed into Notepad, in the real window; the run counts as failed because of the third sum.
+- Run 52875383864: check, windows-2025, commit 6d10f54, with the shared files of 0.19.0: the same as run 52873493355; passed.
+- Run 52875386422: commands, windows-2025, commit 6d10f54: Qwen3 4B passed the test for Computer use twice and failed it once, in the window, so no task was started; Qwen3 1.7B passed once and failed once; the run counts as failed because of the test in the window.
 
 Run 52343088196 (the main checks) used the shared files of the Mac app 0.19.0, which are the ones here now. A row that names an older run was not tried again by hand with them.
 
@@ -75,7 +77,7 @@ A run on Windows saw part of the feature. What is under "Open" was not seen ther
 - **F22 Cloud answers after consent** (run 51555873133)
   Open: The page and the question before sending were not seen in the window, and it never ran with a real account or provider. The text of attached files goes along only if the person asks to see it in the question; pictures and temporary chats never. A cloud model that reasons without being asked gets no extra room for it, which the Mac gives since 0.17. The app that build.ps1 makes does not hold upstream/cloud.py, outgoing.py and redact.py, so there it only says that cloud answers are not a part of this copy.
 - **F26 Computer use** (run 52873418855, 52873493355)
-  Open: Not tried on Windows 11 or a PC that people use, in large windows, with a program that really hangs, or with locking and sleep during a task. The two smaller models are not good enough for it. Without voice, pictures of a window and a pause when the person uses the other program (docs/COMPCONTROL.md).
+  Open: Not tried on Windows 11 or a PC that people use, in large windows, with a program that really hangs, or with locking and sleep during a task. Qwen3 1.7B passed the test once in eight times, and the smallest model was not tried. Without voice, pictures of a window and a pause when the person uses the other program (docs/COMPCONTROL.md).
 - **F30 Help before a model is there** (run 51555873133)
   Open: The text and the search of Help come from the shared page, with articles of Windows (host/adapter.js) for what goes wrong before and after the start and for what Windows is asked for. Their search passes tests/test_page.py on a Mac; searching and reading articles were never tried in the window.
 - **F32 Diagnostics, safe mode, report** (run 51555873133)
