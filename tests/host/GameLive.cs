@@ -66,6 +66,7 @@ static partial class Checks {
       switch (w[0]) {
         case "mode": mode = w[1]; Invalidate(); break;
         case "size": Size = new(Number(1), Number(2)); break;
+        case "frame": FormBorderStyle = w[1] == "on" ? FormBorderStyle.Sizable : FormBorderStyle.None; break;
         case "place": TopMost = w[3] == "top"; Location = new(Number(1), Number(2)); break;
         case "field": field.Visible = w[1] == "on"; if (field.Visible) { field.Text = ""; field.Focus(); } else ActiveControl = null; if (!field.Visible) Focus(); break;
         case "text": said = field.Text.Length.ToString(CultureInfo.InvariantCulture); break;
@@ -125,6 +126,40 @@ static partial class Checks {
     public void Dispose() { try { process.Kill(); } catch (InvalidOperationException) { } process.Dispose(); }
   }
 
+  /// Every event of the mouse as Windows tells it to a hook, for what is said when something is wrong.
+  sealed class GameRaw : IDisposable {
+    [StructLayout(LayoutKind.Sequential)] struct Dot { public int X, Y; }
+    [StructLayout(LayoutKind.Sequential)] struct Event { public Dot At; public uint Data, Flags, Time; public IntPtr Extra; }
+    delegate IntPtr Hook(int code, IntPtr message, IntPtr about);
+    [DllImport("user32.dll")] static extern IntPtr SetWindowsHookExW(int kind, Hook hook, IntPtr module, uint thread);
+    [DllImport("user32.dll")] static extern bool UnhookWindowsHookEx(IntPtr hook);
+    [DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr hook, int code, IntPtr message, IntPtr about);
+    [DllImport("user32.dll")] static extern bool GetCursorPos(out Dot at);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetModuleHandleW(string? name);
+    readonly List<(long At, int Message, int X, int Y, int FromX, int FromY, uint Flags, long Extra)> all = [];
+    readonly Hook hook;
+    ApplicationContext? loop;
+    public GameRaw() {
+      hook = (code, message, about) => {
+        if (code == 0) {
+          var e = Marshal.PtrToStructure<Event>(about);
+          GetCursorPos(out var from);
+          lock (all) { all.Add((GameClock.Now, (int)message, e.At.X, e.At.Y, from.X, from.Y, e.Flags, e.Extra.ToInt64())); if (all.Count > 4000) all.RemoveRange(0, 2000); }
+        }
+        return CallNextHookEx(IntPtr.Zero, code, message, about);
+      };
+      var there = new ManualResetEventSlim(false);
+      new Thread(() => { var h = SetWindowsHookExW(14, hook, GetModuleHandleW(null), 0); loop = new(); there.Set(); Application.Run(loop); UnhookWindowsHookEx(h); }) { IsBackground = true, Priority = ThreadPriority.Highest }.Start();
+      there.Wait();
+    }
+    public void Clear() { lock (all) all.Clear(); }
+    static string Said(IEnumerable<(long At, int Message, int X, int Y, int FromX, int FromY, uint Flags, long Extra)> some, long mark) =>
+      string.Join("\n", some.Select(e => $"          {e.At / GameClock.Ms} ms {e.Message:x} to {e.X},{e.Y} from {e.FromX},{e.FromY} flags {e.Flags:x} {(e.Extra == mark ? "ours" : e.Extra.ToString("x", CultureInfo.InvariantCulture))}"));
+    public string Last(int n, long mark) { lock (all) return Said(all.Skip(Math.Max(0, all.Count - n)).ToArray(), mark); }
+    public string First(int n, long mark) { lock (all) return Said(all.Take(n).ToArray(), mark); }
+    public void Dispose() => loop?.ExitThread();
+  }
+
   /// Holds a key with the real sink and the real second process, until it is ended by force.
   static int GamePlayer(IntPtr window) {
     var page = new GamePage(1L << 42);
@@ -159,12 +194,15 @@ static partial class Checks {
     var person = new GameSink(0) { Window = target.Window };
     var place = GameKeys.Codes;
 
+    using var raw = new GameRaw();
+    var clicks = 0;
     bool Front(GameSeen which) {
       for (var i = 0; i < 20 && GetForegroundWindow() != which.Window; i++) { (which == target ? other : target).Tell("allow"); which.Tell("front"); Thread.Sleep(20); }
       if (GetForegroundWindow() == which.Window) return true;
       // The first time no program has the front, and Windows gives it only after a press of the person.
       var sink = new GameSink(0) { Window = which.Window };
-      sink.Point(.5, .02); sink.Press(256, true); sink.Press(256, false);
+      clicks++;
+      sink.Point(.5, .4); sink.Press(256, true); sink.Press(256, false);
       return Within(2, () => GetForegroundWindow() == which.Window);
     }
 
@@ -187,6 +225,7 @@ static partial class Checks {
       for (var end = GameClock.Now + ms * GameClock.Ms; GameClock.Now < end; Thread.Sleep(1)) if (GameNewest(at, slot) is { } p && p.At >= since) return p;
       return null;
     }
+    string Resizes() => string.Join(" ", talk.News.Where(e => e.What.GetProperty("event").ValueEquals("resized")).Select(e => e.What.GetProperty("w") + "x" + e.What.GetProperty("h")));
     void Watch(string by) {
       Console.WriteLine("pictures by " + by);
       talk.Clear();
@@ -203,9 +242,11 @@ static partial class Checks {
       var red = Newest() is { } one ? (one.Rgb[(one.H * 2 / 5 * one.W + one.W / 2) * 3], one.Rgb[(one.H * 2 / 5 * one.W + one.W / 2) * 3 + 1]) : default;
       var green = Newest() is { } two ? (two.Rgb[(two.H * 3 / 5 * two.W + two.W / 2) * 3], two.Rgb[(two.H * 3 / 5 * two.W + two.W / 2) * 3 + 1]) : default;
       Is(red.Item1 > 150 && red.Item2 < 80 && green.Item1 < 80 && green.Item2 > 100, "they show the window upright", $"{red} above, {green} below");
-      target.Tell("size 700 360"); Is(talk.Event("resized") is { } r && Math.Abs((double)r.GetProperty("w").GetInt32() / r.GetProperty("h").GetInt32() - 700 / 360.0) < .1, "another size is told", talk.Event("resized", 0));
+      target.Tell("size 700 360"); Is(talk.Event("resized") is { } r && Math.Abs((double)r.GetProperty("w").GetInt32() / r.GetProperty("h").GetInt32() - 700 / 360.0) < .1, "another size is told", Resizes());
       Thread.Sleep(500); Is(Newest(GameClock.Now) is { } after && Math.Abs((double)after.W / after.H - 700 / 360.0) < .1, "and the pictures have it", Newest() is { } s ? $"{s.W} x {s.H}" : "none");
-      target.Tell("size 480 400"); target.Tell("mode black"); Is(talk.Event("black", 6) != null || by == "PrintWindow", "black is told as black");   // with its frame a window is not all black for PrintWindow
+      target.Tell("size 480 400");
+      target.Tell("frame off"); target.Tell("mode black"); Is(talk.Event("black", 6) != null, "black is told as black");   // with its frame a window is never all black
+      target.Tell("frame on"); target.Tell("size 480 400");
       target.Tell("mode still"); Thread.Sleep(800);
       Is(Newest(GameClock.Now) is { } still && (still.Flags & GameEyes.Same) != 0 && talk.Event("frozen", 0) == null, "a window that does not change is seen as the same, and not as frozen");
       target.Tell("mode moving");
@@ -271,8 +312,8 @@ static partial class Checks {
     var box = GameWindow.Frame(target.Window)!.Value;
     Act("point", ("x", .25), ("y", .5)); Thread.Sleep(50);
     Is(GameSink.Now().At == GameSink.Spot(box, .25, .5), "the pointer goes to its place", $"{GameSink.Now().At}, {GameSink.Spot(box, .25, .5)}");
-    var here = GameSink.Now().At; Act("move", ("dx", 11), ("dy", -7)); Thread.Sleep(50);
-    Is(GameSink.Now().At == new Point(here.X + 11, here.Y - 7), "a movement is as long as asked", GameSink.Now().At);
+    var here = GameSink.Now().At; var moved = Act("move", ("dx", 11), ("dy", -7)); Thread.Sleep(50);
+    Is(GameSink.Now().At == new Point(here.X + 11, here.Y - 7), "a movement is as long as asked", $"{GameSink.Now().At} {moved} {string.Join(" ", talk.News.Select(e => e.What))}\n{raw.Last(12, mark)}");
     var clicked = GameClock.Now;
     Act("button", ("key", "mouse_left"), ("ms", 40)); Act("wheel", ("dy", -2)); Thread.Sleep(200);
     Is(target.All.Where(e => e.At >= clicked && e.Mark == mark && e.What != "move").Select(e => e.What + e.Place).OrderBy(x => x, StringComparer.Ordinal).SequenceEqual(["down256", "up256", "wheel-240"]), "a click and the wheel arrive", string.Join(" ", target.All.Where(e => e.At >= clicked).Select(e => e.What + e.Place)));
@@ -281,10 +322,10 @@ static partial class Checks {
     other.Tell("place 560 60 no");
     talk.Ask("revoke", new() { ["why"] = "done" });
     // Games that turn the view hide the pointer and put it back to the middle again and again. That must not count as the person.
-    Ready(); target.Tell("aim on");
+    Ready(); target.Tell("aim on"); raw.Clear();
     Is(Lease(["w"], ("axes", new[] { "mouse_x" }), ("their_mouse", 0)) == "", "a lease for a game that hides the pointer");
     for (var i = 0; i < 40; i++, Thread.Sleep(25)) Act("move", ("dx", 15), ("dy", 0));
-    Is(GameNo(Act("move", ("dx", 15), ("dy", 0))) == "", "a pointer that the game puts back is not the person", string.Join(" ", talk.News.Select(e => e.What)));
+    Is(GameNo(Act("move", ("dx", 15), ("dy", 0))) == "", "a pointer that the game puts back is not the person", string.Join(" ", talk.News.Select(e => e.What)) + "\n" + raw.First(12, mark));
     target.Tell("aim off"); talk.Ask("revoke", new() { ["why"] = "done" });
 
     Console.WriteLine("a text field");
@@ -361,7 +402,10 @@ static partial class Checks {
       if (!ends) talk.Ask("revoke", new() { ["why"] = "done" });
       if (kind == "caret") target.Tell("field off");
       var ours = new HashSet<int>(new[] { "w", "a", "s", "d", "shift", "space", "mouse_left" }.Select(k => place[k]));
-      if (!SpinWait.SpinUntil(() => world.Down().Count == 0, 500)) Wrong("still down: " + string.Join(" ", world.Down().Select(GameKeys.Name)));
+      if (!SpinWait.SpinUntil(() => world.Down().Count == 0, 500)) {
+        Wrong("still down: " + string.Join(" ", world.Down().Select(GameKeys.Name)) + (wrong.Count < 3 ? $", brought to the front with {clicks} clicks\n" + raw.Last(30, mark) : ""));
+        foreach (var p in world.Down()) person.Press(p, false);   // so that the next one begins with nothing down
+      }
       // The last of our keys that came up, seen where all keys of the PC pass.
       var ups = passed.Where(x => x.Kind == "up" && x.Place != left && ours.Contains(x.Place) && x.At >= start).Select(x => (x.At - start) / (double)GameClock.Ms).ToArray();
       if (kind is "hold runs out" or "lease runs out") ups = [.. talk.News.Where(x => x.What.GetProperty("event").ValueEquals("released") && x.What.GetProperty("why").GetString() is "hold" or "time").Select(x => (x.What.GetProperty("done_ns").GetInt64() - x.What.GetProperty("asked_ns").GetInt64()) / (double)GameClock.Ms)];

@@ -38,7 +38,7 @@ static partial class Checks {
     using var green = new SolidBrush(Color.FromArgb(25, 150, 50));
     g.FillRectangle(green, 0, s.Height / 2, s.Width, s.Height - s.Height / 2);
     g.FillRectangle(Brushes.White, n * 12 % Math.Max(1, s.Width - 60), s.Height * 7 / 10, 60, 60);
-    g.FillRectangle(Brushes.White, s.Width / 20, s.Height / 20, s.Width * 7 / 10, s.Height * 3 / 20);
+    g.FillRectangle(Brushes.White, s.Width / 20, s.Height / 20, s.Width * 9 / 10, s.Height * 3 / 20);
     using var font = new Font("Segoe UI", s.Height * .08f, GraphicsUnit.Pixel);
     g.DrawString(words, font, Brushes.Black, s.Width * .07f, s.Height * .06f);
   }

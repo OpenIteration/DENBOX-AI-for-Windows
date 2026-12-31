@@ -191,12 +191,13 @@ sealed class GameGraphics : IGameSource {
       context.Slot<CopyAll>(47)(context.At, staging.At, texture.At);
       shown = new() { W = Math.Min(content.W, held.W), H = Math.Min(content.H, held.H) };   // right after the window became smaller, the picture stands in a part of the texture
       var other = content.W != size.W || content.H != size.H;
-      if (shown.W > 0 && shown.H > 0) Read(p => take(p, time * 100, other));
+      var whole = content.W <= held.W && content.H <= held.H;   // right after it became larger, a part of the window is missing. The next picture has it all
+      if (whole && shown.W > 0 && shown.H > 0) Read(p => take(p, time * 100, other));
       if (other && content.W > 0 && content.H > 0) {
         size = content;
         WinThing.Fine(pool.Slot<Recreate>(6)(pool.At, drawer.At, Bgra, Buffers, size));
       }
-      return true;
+      return whole;
     }
     finally { frame.End(); frame.Dispose(); }
   }
@@ -255,7 +256,7 @@ sealed class GamePrint(IntPtr window) : IGameSource {
     }
     // Without the see-through edge that Windows keeps around a window, as in the other way.
     var seen = GameWindow.Frame(window) is { } f ? Rectangle.Intersect(new(f.X - whole.Left, f.Y - whole.Top, f.Width, f.Height), new(0, 0, w, h)) : new(0, 0, w, h);
-    if (seen.Width < 1 || seen.Height < 1) return false;
+    if (seen.Width < 1 || seen.Height < 1 || w - seen.Width > 64 || h - seen.Height > 64) return false;   // no edge is that wide: the window has just become larger, and one of the two numbers is still the old one
     var cut = all.Clone(seen, PixelFormat.Format32bppRgb);
     last?.Dispose();
     last = cut;
