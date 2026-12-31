@@ -1,6 +1,6 @@
 <Project>
   <PropertyGroup>
-    <Version>0.2.0</Version>
+    <Version>0.3.0</Version>
     <!-- The one that is part of Windows since Windows 10 1903, so nobody has to install a .NET. host/Net48.cs has the little that it lacks. -->
     <TargetFramework>net48</TargetFramework>
     <LangVersion>14.0</LangVersion>

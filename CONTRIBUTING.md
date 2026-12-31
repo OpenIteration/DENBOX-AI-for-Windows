@@ -42,6 +42,7 @@ The check `check` builds and tests every pull request and every push to `main`. 
 | `window` | Uses the whole app with the real model, 639 MB. It can also be started by hand |
 | `engine-fence` | Tries to get out of the container of the engine. It can also be started by hand |
 | `engine-answer` | Asks two larger models, 1.8 and 2.5 GB, and measures how fast they are. It can also be started by hand |
+| `commands` | Gives the two larger models the test for Computer use, for up to 80 minutes. It can also be started by hand |
 | `engines` | Compares model engines |
 
 `package` has no label: it is started by hand on `main`. It makes the installer, the portable ZIP and `SHA256SUMS.txt`, tries them as an ordinary user, and keeps them as files of its run for 7 days. Whoever is signed in to GitHub can download them; they are no release.

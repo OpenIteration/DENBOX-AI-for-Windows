@@ -2,6 +2,7 @@
 only on GitHub's machine, as an ordinary user with no network.
 
     python -I answer.py try  <engine folder> <work folder with the two candidates of engines.json>
+    python -I answer.py commands <the same two>            the test for Computer use
     python -I answer.py hold <engine folder> <model>      loads the model when it gets a line, names the server, and waits to be ended"""
 import ctypes, json, os, pathlib, re, shutil, subprocess, sys, threading, time
 
@@ -221,6 +222,28 @@ def held(folder, model):
     ok(ran and gone, 'the service is killed and its Job Object closed: the engine ends', f'after {time.perf_counter() - clock:.2f} s')
 
 
+def commands(folder, work):
+    """The test that a model has to pass before it may work in a real window (service/comptest.py), asked as service/compcontrol.py asks. Whether a model passes is only told: the app tests it again on each PC."""
+    import attach, comptest, contract
+    if measure.online() == 'online': sys.exit('The network is not blocked, so nothing is started')
+    for one in json.loads((HERE / 'engines.json').read_text('utf-8'))['candidates']:
+        context, _ = memory.plan(memory.look(str(work / one['file'])), 0)
+        print(f'{one["name"]}, {context} tokens of context, {os.cpu_count()} processor threads', flush=True)
+        with engine.Model(folder, work / one['file'], context) as m:
+            for turn in (1, 2):
+                took, at, begun = [], [0], time.perf_counter()
+                def tell(messages, limit, schema):
+                    clock, room = time.perf_counter(), context - sum(attach.tokens(x['content']) + 8 for x in messages)
+                    said = ''.join(s.text for s in heard(m, messages, min(limit, room), False, schema=schema) if not s.thought)
+                    took.append(time.perf_counter() - clock)
+                    return contract.mended(said).rpartition('</think>')[2].replace('<|im_end|>', '').strip()
+                try: failed = comptest.tried(tell, lambda n: at.__setitem__(0, n))
+                except engine.EngineError as e: failed = str(e)
+                whole = time.perf_counter() - begun
+                print(f'  info  test {turn}: {"PASSED all %d tasks" % comptest.TASKS if not failed else "failed at task %d: %s" % (at[0], failed)}  {len(took)} answers in {whole:.0f} s, {sorted(took)[len(took) // 2] if took else 0:.1f} s each in the middle, {max(took, default=0):.1f} at most', flush=True)
+                if whole > 900: break
+
+
 def main(folder, work):
     said = measure.online()
     if said == 'online' or '10013' not in said: sys.exit(f'The network is not blocked, so nothing is started: {said}')
@@ -282,6 +305,7 @@ if __name__ == '__main__':
     if what == 'hold':
         sys.stdin.readline()
         with engine.Model(folder, more) as m: print(m.server.pid, flush=True); time.sleep(120)
+    elif what == 'commands': commands(folder, more)
     else:
         main(folder, more)
         print('the engine: ' + (f'{bad} point(s) failed' if bad else 'all points passed'))

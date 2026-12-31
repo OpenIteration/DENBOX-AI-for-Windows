@@ -34,7 +34,6 @@ static partial class Checks {
     Shared(cases.RootElement);
     Addresses();
     Task.Run(Comp).GetAwaiter().GetResult();   // without a window, so away from the thread for windows
-    Task.Run(() => Notepad(Path.Combine(folder, "notepad"))).GetAwaiter().GetResult();
     Older();
     Runtime();
     CRuntime(paths, Path.Combine(folder, "c"), log);
@@ -51,6 +50,9 @@ static partial class Checks {
     Window("a folder that is open to others", new Paths(Path.GetFullPath(a[0]), Path.Combine(folder, "open")), async (window, _) =>
       Is(await Loaded(window) && await Until(async () => (await window.View.CoreWebView2.ExecuteScriptAsync("notice.textContent")).Contains("may be able to open your chats")), "the person is told"));
     OneCopy.Open = false;
+    // After the first window, as in the app: the first use of UI Automation settles how a program draws, if no window has done that before. So the scalings are looked at behind it.
+    Task.Run(() => Notepad(Path.Combine(folder, "notepad"))).GetAwaiter().GetResult();
+    Task.Run(Calculator).GetAwaiter().GetResult();
     Window("other scalings", new Paths(Path.GetFullPath(a[0]), Path.Combine(folder, "scales")), Scales);
     Window("the keys", new Paths(Path.GetFullPath(a[0]), Path.Combine(folder, "keys")), KeyPresses);
     Window("what the page shows on Windows", new Paths(Path.GetFullPath(a[0]), Path.Combine(folder, "shown")), AsShown);

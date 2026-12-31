@@ -11,8 +11,8 @@ WINDOWS WILL WARN YOU
 This version is not signed. Windows cannot tell who made it, so it warns you before running it: "Windows protected your PC", with "Unknown publisher".
 Smart App Control blocks it. With Smart App Control on, DENBOX AI cannot run on your PC; please leave it on.
 Only use a file from the page of DENBOX AI, and compare it with the list of SHA-256 numbers there. Open the app Terminal and enter the line for your file, if it is in your Downloads folder:
-    Get-FileHash "$HOME\Downloads\DENBOX-AI-0.2.0-Windows-x64-Setup.exe"
-    Get-FileHash "$HOME\Downloads\DENBOX-AI-0.2.0-Windows-x64.zip"
+    Get-FileHash "$HOME\Downloads\DENBOX-AI-0.3.0-Windows-x64-Setup.exe"
+    Get-FileHash "$HOME\Downloads\DENBOX-AI-0.3.0-Windows-x64.zip"
 Large and small letters make no difference.
 If the numbers differ, or if you are not sure, do not open it. Leave the protection of Windows switched on.
 

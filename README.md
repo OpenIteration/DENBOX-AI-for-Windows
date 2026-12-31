@@ -1,6 +1,6 @@
 # DENBOX AI for Windows
 
-> **The previews are on the [Releases page](https://github.com/OpenIteration/DENBOX-AI-for-Windows/releases).** The files here are those of v0.2.0.
+> **The previews are on the [Releases page](https://github.com/OpenIteration/DENBOX-AI-for-Windows/releases).** The files here are those of v0.3.0.
 > It is not signed, so Windows warns before running it. It was tested only on GitHub's Windows Server 2025, and on no real PC.
 
 A private AI workspace that runs language models on your own PC. This is the Windows version of

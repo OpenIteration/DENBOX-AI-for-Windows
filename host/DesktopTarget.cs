@@ -254,6 +254,19 @@ sealed class DesktopTarget : ITarget {
 
   static T? Pattern<T>(AutomationElement e, AutomationPattern p) where T : BasePattern => e.TryGetCurrentPattern(p, out var found) ? found as T : null;
 
+  /// The plain text box of Windows with several lines, as in the older Notepad. UI Automation gives its text and no way to change it, but the box itself takes a new text by message,
+  /// as from an input method: the program notices the change, and the person can undo it. Zero for any other control, and for a box that can only be read or hides its text.
+  static IntPtr Box(AutomationElement e) {
+    var window = (IntPtr)e.Current.NativeWindowHandle;
+    return window != IntPtr.Zero && Regex.IsMatch(e.Current.ClassName, @"\A(Edit|RichEdit20[AW]|RICHEDIT50W)\z") && ((long)GetWindowLongPtrW(window, Style) & (OnlyRead | Hidden)) == 0 ? window : IntPtr.Zero;
+  }
+
+  static void Fill(IntPtr box, string text) {
+    text = text.Replace("\r\n", "\n").Replace("\n", "\r\n");
+    if (SendMessageTimeoutW(box, SetSelection, IntPtr.Zero, (IntPtr)(-1), AbortIfHung, 2000, out _) == IntPtr.Zero || SendMessageTimeoutW(box, ReplaceSelection, (IntPtr)1, text, AbortIfHung, 2000, out _) == IntPtr.Zero)
+      throw new InvalidOperationException();
+  }
+
   /// (what stands in a control now, what is written behind its name). A field for a password is not asked for its text.
   static (string Held, string Shown) Value(AutomationElement e, string kind) {
     var off = Has(e, AutomationElement.IsEnabledProperty) ? "" : ", switched off";
@@ -262,7 +275,7 @@ sealed class DesktopTarget : ITarget {
       var value = Pattern<ValuePattern>(e, ValuePattern.Pattern);
       var held = value?.Current.Value ?? (Pattern<TextPattern>(e, TextPattern.Pattern) is { } text ? text.DocumentRange.GetText(Long + 1) : "");
       var more = held.Length > Long ? $", cut here: the field holds {held.Length - Long} more characters" : "";
-      var closed = value == null ? ", unavailable: Windows gives no way to type here" : value.Current.IsReadOnly ? ", unavailable: it can only be read" : "";
+      var closed = value == null ? Box(e) != IntPtr.Zero ? "" : ", unavailable: Windows gives no way to type here" : value.Current.IsReadOnly ? ", unavailable: it can only be read" : "";
       return (held, (held == "" ? "" : $" = \"{Content(held, Long)}\"") + more + closed + off);
     }
     if (kind is "slider" or "stepper") {
@@ -414,8 +427,10 @@ sealed class DesktopTarget : ITarget {
   static (Action? Does, string Wrong) Way(AutomationElement e, Act act) {
     const string no = "The program gives no way to do this through Windows, so nothing was done.";
     if (act.Do == "type") {
-      if (act.Kind != "text field" || act.Text is not { } text || Pattern<ValuePattern>(e, ValuePattern.Pattern) is not { } value || value.Current.IsReadOnly) return (null, no);
-      return (() => value.SetValue(text), "");
+      if (act.Kind != "text field" || act.Text is not { } text) return (null, no);
+      if (Pattern<ValuePattern>(e, ValuePattern.Pattern) is { } value) return value.Current.IsReadOnly ? (null, no) : (() => value.SetValue(text), "");
+      var box = Box(e);
+      return box == IntPtr.Zero ? (null, no) : (() => Fill(box, text), "");
     }
     if (act.Do == "scroll") {
       if (Pattern<ScrollPattern>(e, ScrollPattern.Pattern) is not { } scroll) return (null, no);
@@ -479,7 +494,9 @@ sealed class DesktopTarget : ITarget {
   internal static bool Same(string? a, string? b) => a != null && b != null && a.Replace("\r\n", "\n").Replace('\r', '\n').TrimEnd('\n') == b.Replace("\r\n", "\n").Replace('\r', '\n').TrimEnd('\n');
 
   const uint OwnerOf = 4, QueryLimited = 0x1000, TokenQuery = 8, ReadObjects = 1;
-  const int ExtendedStyle = -20, ToolWindow = 0x80, Cloaked = 14, IntegrityLevel = 25;
+  const uint SetSelection = 0xB1, ReplaceSelection = 0xC2, AbortIfHung = 2;   // EM_SETSEL, EM_REPLACESEL, SMTO_ABORTIFHUNG
+  const long OnlyRead = 0x800, Hidden = 0x20;   // ES_READONLY, ES_PASSWORD
+  const int Style = -16, ExtendedStyle = -20, ToolWindow = 0x80, Cloaked = 14, IntegrityLevel = 25;
   delegate bool EachWindow(IntPtr window, IntPtr more);
   [DllImport("user32.dll")] static extern bool EnumWindows(EachWindow each, IntPtr more);
   [DllImport("user32.dll")] static extern bool IsWindow(IntPtr window);
@@ -489,6 +506,8 @@ sealed class DesktopTarget : ITarget {
   [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
   [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr window, uint which);
   [DllImport("user32.dll")] static extern IntPtr GetWindowLongPtrW(IntPtr window, int which);
+  [DllImport("user32.dll", SetLastError = true)] static extern IntPtr SendMessageTimeoutW(IntPtr window, uint message, IntPtr first, IntPtr second, uint how, uint wait, out IntPtr result);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr SendMessageTimeoutW(IntPtr window, uint message, IntPtr first, string second, uint how, uint wait, out IntPtr result);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextW(IntPtr window, StringBuilder text, int size);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowExW(IntPtr parent, IntPtr after, string kind, string? title);
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);

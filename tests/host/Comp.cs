@@ -178,11 +178,41 @@ static partial class Checks {
       Is((target.Read(chosen, new Gate()).Text ?? "").Contains("\"first\""), "and nothing was");
       var done = target.Do(chosen, Typing(field.Groups[2].Value), new Gate());
       Is(done.State == "verified" && (done.Text ?? "").Contains("second line"), "the field takes the text", done.State + " " + done.Said);
+      var title = System.Text.RegularExpressions.Regex.Match(done.Text ?? "", "^## Window: (.*?)\\r?$", System.Text.RegularExpressions.RegexOptions.Multiline).Groups[1].Value;   // Notepad marks a changed file there
+      Is(target.Do(chosen, new() { Do = "type", Kind = "text field", Label = field.Groups[2].Value, Window = title, Text = "one\ntwo", Number = long.Parse(field.Groups[1].Value) }, new Gate()) is { State: "verified" }, "also two lines");
+      Is(File.ReadAllText(file) == "first", "and nothing is saved by that");
       notepad.Kill();
       notepad.WaitForExit(8000);
       Is(target.Read(chosen, new Gate()).State == "gone", "a window that is closed is gone");
     }
     finally { if (!notepad.HasExited) notepad.Kill(); }   // only the one of this test. What was typed is lost with it, which is wanted
+  }
+
+  /// 24 times 7 in the calculator of this Windows, pressed as a task does it.
+  static async Task Calculator() {
+    Console.WriteLine("DENBOX CompControl, with the calculator");
+    var program = Path.Combine(Environment.SystemDirectory, "calc.exe");
+    if (!File.Exists(program)) { Console.WriteLine("  info  NOT TRIED: this Windows has no calculator"); return; }
+    var target = new DesktopTarget();
+    var before = target.List().Select(c => c.Window).ToList();
+    using var began = Process.Start(new ProcessStartInfo(program) { UseShellExecute = false });
+    Choice? window = null;
+    await Until(() => Task.Run(() => { window = target.List().FirstOrDefault(c => !before.Contains(c.Window) && c.App.IndexOf("calc", StringComparison.OrdinalIgnoreCase) >= 0); return window != null; }));
+    if (window == null) { Is(false, "its window can be chosen", string.Join(", ", target.List().Select(c => c.App + ": " + c.Title))); return; }
+    Choice chosen = window;
+    try {
+      var text = target.Read(chosen, new Gate()).Text ?? "";
+      foreach (var names in new[] { "2|Two", "4|Four", "Multiply|Multiply by", "7|Seven", "Equals" }) {
+        var key = System.Text.RegularExpressions.Regex.Match(text, "^\\[(\\d+) button \"(" + names + ")\"", System.Text.RegularExpressions.RegexOptions.Multiline);
+        Is(key.Success, "it has the key " + names, key.Success ? "" : text);
+        if (!key.Success) return;
+        var did = target.Do(chosen, new() { Do = "press", Kind = "button", Label = key.Groups[2].Value, Window = chosen.Title, Number = long.Parse(key.Groups[1].Value) }, new Gate());
+        Is(did.State is "verified" or "unknown", "it is pressed", did.State + " " + did.Said);
+        text = did.Text ?? "";
+      }
+      Is(System.Text.RegularExpressions.Regex.IsMatch(text, @"\b168\b"), "and it shows 168", text.Length > 400 ? text.Substring(0, 400) : text);
+    }
+    finally { try { using var p = Process.GetProcessById(chosen.Process); p.Kill(); } catch (ArgumentException) { } }   // the one that this test has opened
   }
 
   /// The button and the panel in the real window, with the real service, which has no model here.
