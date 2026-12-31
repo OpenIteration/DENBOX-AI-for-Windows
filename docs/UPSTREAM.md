@@ -18,7 +18,7 @@ The app's icon, `host/app.ico`, shows Denbo too, and the same holds for it. The 
 | `turn.js`, `netuse.js`, `flight.js`, `safe.js`, `rest.js`, `rest.css`, `compcontrol.js` | The parts of the chat agent in the page: questions in a message, the sign of the internet, flight mode, the Secure Folder, “Do the rest” |
 | `rescue.py` | Reads the projects out of a damaged history for `service/spare.py`. Its reader of single pages is for the Mac only |
 | `docs/ARTWORK-LICENSE.md`, `licences/texts/katex/` | The licences of Denbo's artwork and of the fonts for formulas, which are both in the page |
-| `shared/fixtures/`, `tests/made_by_0.16.0.json` | Test data that both apps must pass |
+| `shared/fixtures/`, `tests/made_by_0.16.0.json`, `tests/test_beforelookup.py` | Test data that both apps must pass; of the last one, the wordings of “do not go online” |
 
 Some modules of the Mac's service run here unchanged, too. They are in `service/`, because that is what the app is made of, and `tests/copies.json` and `tests/test_rest.py` have their SHA-256. `service/macparts.py` puts in what is different on Windows when it loads them.
 `service/skydive.py` stays at the one of 0.22.0: the newer one has steps that the host here cannot do yet.
