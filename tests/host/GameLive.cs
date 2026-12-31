@@ -8,22 +8,25 @@ namespace Denbox.Tests;
 
 /// Games with everything real except the game and the person: two windows of our own, real pictures, real keys through the stream of Windows, real hooks. The person is played with SendInput without our
 /// mark, which is how the app sees another person or program. It takes the keyboard and the mouse of the whole PC, so it runs only on GitHub's own machine (tests/game.ps1):
-///     Checks.exe --game <folder for results> <how many interruptions>
-///     Checks.exe --game-front there|new <how many times another window comes to the front>   (GameFront.cs)
+///     Checks.exe --game <folder for results> <how many interruptions> session|app   (the stream of all programs, or messages to the game alone)
+///     Checks.exe --game-front there|new <how many times another window comes to the front> session|app   (GameFront.cs)
+///     Checks.exe --game-ways   which kinds of games hear which of the two   (GameWays.cs)
 /// It cannot show: a real keyboard or mouse, a real game, one that has the screen to itself, a program that runs as administrator beside an app that does not, and a screen that is locked.
 static partial class Checks {
   static bool GameAllowed => Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true" && Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") == "github-hosted";
 
   static int GameLive(string[] a) {
     if (!GameAllowed) { Console.WriteLine("This takes the keyboard and the mouse, so it runs only on GitHub's own machine."); return 2; }
-    if (a[0] == "--game-window") { Application.Run(new GameField(a[1], int.Parse(a[2], CultureInfo.InvariantCulture))); return 0; }
-    if (a[0] == "--game-front") return GameFronts(a[1], int.Parse(a[2], CultureInfo.InvariantCulture));
-    if (a[0] == "--game-player") return GamePlayer(new(long.Parse(a[1], CultureInfo.InvariantCulture)));
+    if (a[0] == "--game-window") { var x = int.Parse(a[2], CultureInfo.InvariantCulture); Application.Run(a.Length < 4 ? new GameField(a[1], x) : a[3] == "web" ? new GameWeb(a[1], x) : new GameDirect(a[1], x)); return 0; }
+    GamePlay.Shared = true;   // only here, to count it
+    if (a[0] == "--game-front") return GameFronts(a[1], int.Parse(a[2], CultureInfo.InvariantCulture), a[3] == "app");
+    if (a[0] == "--game-ways") return GameWays();
+    if (a[0] == "--game-player") return GamePlayer(new(long.Parse(a[1], CultureInfo.InvariantCulture)), a[2] == "app");
     // The banner needs a thread with windows, as in the app; the checks run beside it.
     using var stage = new Form();
     _ = stage.Handle;
     var worker = new Thread(() => {
-      try { GameRun(stage, a[1], int.Parse(a[2], CultureInfo.InvariantCulture)); }
+      try { GameRun(stage, a[1], int.Parse(a[2], CultureInfo.InvariantCulture), a[3] == "app"); }
       catch (Exception e) { Is(false, "the checks ran to their end", e); }
       finally { stage.BeginInvoke(new Action(Application.ExitThread)); }
     }) { IsBackground = true };
@@ -113,17 +116,23 @@ static partial class Checks {
     readonly ConcurrentQueue<string> did = new();
     readonly List<(long At, string What, int Place, long Mark, int X, int Y)> all = [];
     readonly ManualResetEventSlim there = new(false);
+    readonly HashSet<int> held = [];
     public IntPtr Window;
     public int Id;
-    public GameSeen(string name, int x) {
-      process = Process.Start(With(Net48.Start(Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(Me)!)!, "boats", "Boats.exe"), "--game-window", name, x.ToString(CultureInfo.InvariantCulture)), true))!;
+    /// What is down in the window itself, by the last thing that it heard of each key.
+    public int[] Held { get { lock (all) return [.. held]; } }
+    public GameSeen(string name, int x, string kind = "") {
+      process = Process.Start(With(Net48.Start(Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(Me)!)!, "boats", "Boats.exe"), "--game-window", [name, x.ToString(CultureInfo.InvariantCulture), .. (kind == "" ? Array.Empty<string>() : [kind])]), true))!;
       new Thread(() => {
         while (process.StandardOutput.ReadLine() is { } line) {
           var w = line.Split(' ');
           long N(int at) => long.Parse(w[at], CultureInfo.InvariantCulture);
           if (w[0] == "window") { Window = new(N(1)); Id = (int)N(2); there.Set(); }
           else if (w[0] == "did") did.Enqueue(line);
-          else lock (all) all.Add((N(0), w[1], (int)N(2), N(3), (int)N(4), (int)N(5)));
+          else lock (all) {
+            all.Add((N(0), w[1], (int)N(2), N(3), (int)N(4), (int)N(5)));
+            if (N(2) < GameKeys.Mouse) { if (w[1] is "down" or "repeat") held.Add((int)N(2)); else if (w[1] == "up") held.Remove((int)N(2)); }
+          }
         }
       }) { IsBackground = true }.Start();
       if (!there.Wait(20_000)) throw new InvalidOperationException("no window");
@@ -177,12 +186,12 @@ static partial class Checks {
   }
 
   /// Holds a key with the real sink and the real second process, until it is ended by force.
-  static int GamePlayer(IntPtr window) {
+  static int GamePlayer(IntPtr window, bool alone) {
     var page = new GamePage(1L << 29);
     var backup = new GameBackup(page, () => { }, () => Net48.Start(Me, "--game-release"));
     if (!backup.Ready()) return 6;
     var hands = new GameHands(new GameSink(page.Mark) { Window = window }, page, _ => { }) { Rouse = backup.Rouse };
-    hands.Begin(new() { Id = "a", Task = "t", Keys = [0x11, 0x2A], Until = GameClock.Now + 30_000 * GameClock.Ms, Hold = 250 * GameClock.Ms, Rate = 60 }, []);
+    hands.Begin(new() { Id = "a", Task = "t", Alone = alone, Keys = [0x11, 0x2A], Until = GameClock.Now + 30_000 * GameClock.Ms, Hold = 250 * GameClock.Ms, Rate = 60 }, []);
     for (var n = 1; ; n++) {
       var at = GameClock.Now;
       hands.Saw(n, at);
@@ -195,7 +204,8 @@ static partial class Checks {
   static string[] GameNames() => [.. GameKeys.Codes.Where(p => p.Value < GameKeys.Mouse).Select(p => p.Key)];
   static readonly string[] GameLiveKinds = ["their other key", "their same key", "their mouse", "their click", "their wheel", "stop keys", "another window in front", "locked", "revoke", "the link ends", "caret", "neutral", "hold runs out", "lease runs out", "service silent", "second process gone"];
 
-  static void GameRun(Form stage, string folder, int count) {
+  /// `alone`: the keys go as messages to the game alone. They carry no mark and do not pass the hooks, so what the game itself heard is looked at instead, and the mouse stays with the person.
+  static void GameRun(Form stage, string folder, int count, bool alone) {
     Directory.CreateDirectory(folder);
     using var target = new GameSeen("DENBOX target", 40);
     using var other = new GameSeen("DENBOX bystander", 560);
@@ -286,7 +296,7 @@ static partial class Checks {
     string Lease(string[] keys, params (string, object)[] more) {
       revision++; id = "l" + revision;
       var no = "";
-      for (var i = 0; i < 40; i++, Thread.Sleep(50)) if ((no = GameNo(talk.Ask("lease", GameLeaseOf(id, revision, keys, more)))) != "person") break;
+      for (var i = 0; i < 40; i++, Thread.Sleep(50)) if ((no = GameNo(talk.Ask("lease", GameLeaseOf(id, revision, keys, [("way", alone ? "app" : "session"), .. more])))) != "person") break;
       return no;
     }
     var turn = new object();
@@ -310,12 +320,12 @@ static partial class Checks {
       foreach (var k in some) {
         var began = GameClock.Now;
         var sent = Act("pulse", ("key", k), ("ms", 40));
-        bool Got(string what) => target.All.Any(e => e.At >= began && e.What == what && e.Place == place[k] && e.Mark == mark);
+        bool Got(string what) => target.All.Any(e => e.At >= began && e.What == what && e.Place == place[k] && e.Mark == (alone ? 0 : mark));
         if (GameNo(sent) != "" || !SpinWait.SpinUntil(() => Got("down") && Got("up"), 600)) missed.Add(k + " " + GameNo(sent) + " " + string.Join(",", target.All.Where(e => e.At >= began && e.What != "move").Select(e => e.What + e.Place)));
       }
       talk.Ask("revoke", new() { ["why"] = "done" });
     }
-    Is(missed.Count == 0, $"{names.Length} keys arrive as the keys they are, with our mark", string.Join("; ", missed));
+    Is(missed.Count == 0, $"{names.Length} keys arrive as the keys they are{(alone ? "" : ", with our mark")}", string.Join("; ", missed));
 
     Ready(); missed.Clear();
     foreach (var k in GameKeys.Codes.Keys) {
@@ -327,6 +337,11 @@ static partial class Checks {
     Is(missed.Count == 0, "what the person holds before a lease is known, for every key", string.Join("; ", missed));
 
     Console.WriteLine("the mouse");
+    if (alone) {
+      Ready();
+      Is(Lease(["w"], ("buttons", new[] { "mouse_left" }), ("axes", new[] { "mouse_x", "wheel", "pointer" })) == "shared", "a lease with the mouse is refused when the keys go to one window alone");
+    }
+    else {
     Ready();
     Is(Lease(["w"], ("buttons", new[] { "mouse_left" }), ("axes", new[] { "mouse_x", "mouse_y", "wheel", "pointer" })) == "", "a lease with the mouse");
     Newest(GameClock.Now);
@@ -348,6 +363,7 @@ static partial class Checks {
     for (var i = 0; i < 40; i++, Thread.Sleep(25)) Act("move", ("dx", 15), ("dy", 0));
     Is(GameNo(Act("move", ("dx", 15), ("dy", 0))) == "", "a pointer that the game puts back is not the person", string.Join(" ", talk.News.Select(e => e.What)) + "\n" + raw.First(12, mark));
     target.Tell("aim off"); talk.Ask("revoke", new() { ["why"] = "done" });
+    }
 
     Console.WriteLine("a text field");
     Ready(); target.Tell("field on");
@@ -360,27 +376,22 @@ static partial class Checks {
     // ---- interruptions
     Console.WriteLine($"{count} random interruptions, seed 7, and 400 times another window in front");
     var dice = new Random(7);
-    var (asked, waited) = (0, 0); var (times, wrong, loud) = (new Dictionary<string, List<double>>(), new List<string>(), 0);
+    var asked = 0; var (times, wrong, loud) = (new Dictionary<string, List<double>>(), new List<string>(), 0);
     // After the mixed ones, one kind alone: another window that comes to the front while keys are pressed is the one case in which a press could reach a window that nobody approved.
     const int Fronts = 400;
     for (var n = 0; n < count + Fronts && wrong.Count < 40; n++) {
       var kind = n < count ? GameLiveKinds[n % GameLiveKinds.Length] : "another window in front";
       if (kind == "service silent" && n / GameLiveKinds.Length % 3 != 0) kind = "their other key";
-      var scene = kind == "service silent" ? "long press" : new[] { "chord", "steering", "drag", "long press" }[dice.Next(4)];
+      var scene = kind == "service silent" ? "long press" : (alone ? new[] { "chord", "steering", "long press" } : new[] { "chord", "steering", "drag", "long press" })[dice.Next(alone ? 3 : 4)];
       void Wrong(string what) => wrong.Add($"{n} {kind}, {scene}: {what}");
       Ready();
       while (passed.TryDequeue(out _)) { }
-      if (Lease(["w", "a", "s", "d", "shift", "space"], ("long", new[] { "space" }), ("buttons", new[] { "mouse_left" }), ("axes", new[] { "mouse_x", "mouse_y" }), ("until_ns", GameClock.Now + (kind == "lease runs out" ? 400 : 20_000) * GameClock.Ms)) is { Length: > 0 } refused) { Wrong("no lease: " + refused); talk.Open(); talk.Ask("bind", Bound(0)); Again(); continue; }
+      if (Lease(["w", "a", "s", "d", "shift", "space"], ("long", new[] { "space" }), ("buttons", alone ? [] : new[] { "mouse_left" }), ("axes", alone ? [] : new[] { "mouse_x", "mouse_y" }), ("until_ns", GameClock.Now + (kind == "lease runs out" ? 400 : 20_000) * GameClock.Ms)) is { Length: > 0 } refused) { Wrong("no lease: " + refused); talk.Open(); talk.Ask("bind", Bound(0)); Again(); continue; }
       Newest(GameClock.Now);
       string[] mine = scene switch { "chord" => ["shift", "w"], "steering" => ["w", "a"], "drag" => ["mouse_left"], _ => ["space"] };
       foreach (var k in mine) {
-        // A window of the machine itself can come up at any time. Then this key waits, as it has to, and the scene begins a little later.
-        for (var end = GameClock.Now + 2000 * GameClock.Ms; ; Thread.Sleep(20)) {
-          var r = scene == "long press" ? Act("pulse", ("key", k), ("ms", 1500)) : Act("down", ("key", k));
-          if (GameNo(r) == "covered" && r.GetProperty("last").ValueEquals("a window is just coming up") && GameClock.Now < end) { waited++; continue; }
-          if (GameNo(r) != "" && kind != "lease runs out") Wrong(k + " not pressed: " + GameNo(r));
-          break;
-        }
+        var r = scene == "long press" ? Act("pulse", ("key", k), ("ms", 1500)) : Act("down", ("key", k));
+        if (GameNo(r) != "" && kind != "lease runs out") Wrong(k + " not pressed: " + GameNo(r));
       }
       using var quit = new ManualResetEvent(false);
       var quiet = kind is "service silent" or "hold runs out";
@@ -441,9 +452,10 @@ static partial class Checks {
         Wrong("still down: " + string.Join(" ", world.Down().Select(GameKeys.Name)) + (wrong.Count < 3 ? $", brought to the front with {clicks} clicks\n" + raw.Last(30, mark) : ""));
         foreach (var p in world.Down()) person.Press(p, false);   // so that the next one begins with nothing down
       }
+      if (alone && !SpinWait.SpinUntil(() => target.Held.Length == 0, 500)) Wrong("still down in the game: " + string.Join(" ", target.Held.Select(GameKeys.Name)));
       // The last of our keys that came up, seen where all keys of the PC pass. When the service is silent, the time counts from the end of what is allowed, and its last word was a moment earlier: so
       // that one can be less than nothing.
-      var ups = passed.Where(x => x.Kind == "up" && x.Place != left && ours.Contains(x.Place) && x.At >= start - (kind == "service silent" ? GameHands.Silent : 0)).Select(x => (x.At - start) / (double)GameClock.Ms).ToArray();
+      var ups = (alone ? target.All.Select(x => (x.At, Kind: x.What, x.Place)) : passed).Where(x => x.Kind == "up" && x.Place != left && ours.Contains(x.Place) && x.At >= start - (kind == "service silent" ? GameHands.Silent : 0)).Select(x => (x.At - start) / (double)GameClock.Ms).ToArray();
       if (kind is "hold runs out" or "lease runs out") ups = [.. talk.News.Where(x => x.What.GetProperty("event").ValueEquals("released") && x.What.GetProperty("why").GetString() is "hold" or "time").Select(x => (x.What.GetProperty("done_ns").GetInt64() - x.What.GetProperty("asked_ns").GetInt64()) / (double)GameClock.Ms)];
       if (ups.Length > 0 && kind != "caret") { if (!times.TryGetValue(kind, out var list)) times[kind] = list = []; list.Add(ups.Max()); }
       if (kind == "the link ends") { talk.Open(); talk.Ask("bind", Bound(0)); Again(); }
@@ -458,7 +470,7 @@ static partial class Checks {
     Is(wrong.Count == 0 && loud == count + Fronts, $"{loud} interruptions, and no key stayed down", string.Join("\n        ", wrong.Take(20)));
     foreach (var (kind, t) in times.OrderBy(p => p.Key, StringComparer.Ordinal)) Console.WriteLine("        " + GameSpread(kind, t));
     if (times.Count > 0) Console.WriteLine("        " + GameSpread("every kind together", [.. times.SelectMany(p => p.Value)]));
-    Console.WriteLine($"        another window in front: asked {asked} times more than once; presses and movements of ours held back at the last moment: {GameEar.Late}; the first press waited for a window that came up {waited} times (20 ms each)");
+    Console.WriteLine($"        another window in front: asked {asked} times more than once; presses and movements of ours held back at the last moment: {GameEar.Late}");
     var stops = times.Where(p => p.Key is "their other key" or "their same key" or "their mouse" or "their click" or "their wheel" or "stop keys" or "revoke").SelectMany(p => p.Value).OrderBy(x => x).ToList();
     if (stops.Count > 0) { Console.WriteLine("        " + GameSpread("all stops by the person", stops)); Is(stops[Math.Max(0, (int)Math.Ceiling(stops.Count * .99) - 1)] <= 100, "99 of 100 stops take at most 100 ms until the last key is up"); }
     talk.Close();
@@ -469,18 +481,19 @@ static partial class Checks {
       var (took2, wrong2) = (new List<double>(), new List<string>());
       for (var n = 0; n < times2; n++) {
         while (passed.TryDequeue(out _)) { }
-        using var p = Process.Start(With(Net48.Start(Me, "--game-player", target.Window.ToInt64().ToString(CultureInfo.InvariantCulture))))!;
+        using var p = Process.Start(With(Net48.Start(Me, "--game-player", target.Window.ToInt64().ToString(CultureInfo.InvariantCulture), alone ? "app" : "session")))!;
+        int[] Down() => alone ? target.Held : [.. world.Down()];
         if (p.StandardOutput.ReadLine() != "holding") { wrong2.Add("it did not begin"); continue; }
         Thread.Sleep(dice.Next(0, 200));
-        if (world.Down().Count != 2) wrong2.Add("it held " + string.Join(" ", world.Down().Select(GameKeys.Name)));
+        if (Down().Length != 2) wrong2.Add("it held " + string.Join(" ", Down().Select(GameKeys.Name)));
         var start = GameClock.Now;
         if (how == "ended") p.Kill(); else _ = NtSuspendProcess(p.Handle);
-        if (!SpinWait.SpinUntil(() => world.Down().Count == 0, 5000)) wrong2.Add("still down: " + string.Join(" ", world.Down().Select(GameKeys.Name)));
+        if (!SpinWait.SpinUntil(() => Down().Length == 0, 5000)) wrong2.Add("still down: " + string.Join(" ", Down().Select(GameKeys.Name)));
         Thread.Sleep(20);
-        if (passed.Where(x => x.Kind == "up" && x.At >= start).Select(x => (x.At - start) / (double)GameClock.Ms).ToArray() is { Length: > 0 } ups) took2.Add(ups.Max());
+        if ((alone ? target.All.Select(x => (x.At, Kind: x.What, x.Place)) : passed).Where(x => x.Kind == "up" && x.At >= start).Select(x => (x.At - start) / (double)GameClock.Ms).ToArray() is { Length: > 0 } ups) took2.Add(ups.Max());
         if (how != "ended") {   // it wakes up again and must not go on
           _ = NtResumeProcess(p.Handle); Thread.Sleep(300);
-          if (world.Down().Count != 0) wrong2.Add("it pressed again");
+          if (Down().Length != 0) wrong2.Add("it pressed again");
           p.Kill();
         }
       }
@@ -488,7 +501,8 @@ static partial class Checks {
       if (took2.Count > 0) { Console.WriteLine("        " + GameSpread("until the last key is up", took2)); Is(took2.Max() <= most, $"within {most} ms"); }
     }
 
-    var strange = other.All.Where(x => x.Mark == mark).ToArray();
+    // Without a mark: whatever key goes down there. The person of this check presses none while that window is in front.
+    var strange = other.All.Where(x => alone ? x.What is "down" or "repeat" && x.Place < GameKeys.Mouse : x.Mark == mark).ToArray();
     // Windows gives every key that comes up to the window that is in front then. So the other window can hear that a key was let go, and nothing else.
     Is(strange.All(x => x.What == "up"), "the window beside it got no key and no movement of ours", string.Join("; ", strange.Where(x => x.What != "up").Take(10).Select(x => $"{x.What} {x.Place}")) + $", {strange.Count(x => x.What != "up")} in all");
     Console.WriteLine($"        it heard {strange.Length} of our keys come up, after it had come to the front");

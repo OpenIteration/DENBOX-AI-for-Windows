@@ -16,7 +16,12 @@ sealed class GameSink(long mark) : IGameSink {
   [StructLayout(LayoutKind.Sequential)] internal struct Dot { public int X, Y; }
   [StructLayout(LayoutKind.Sequential)] struct Pointer { public uint Size, Flags; public IntPtr Shape; public Dot At; }
 
+  /// A place on the keyboard that no key has. Its release with our mark only shows that the ear hears, and the ear lets nobody else have it.
+  internal const uint Nobody = 0xE8;
   long keys, buttons;
+  /// Sends on another thread, the one of the ear, and waits for it. False: not in time, and then it is not sent any more.
+  public volatile Func<Func<bool>, bool>? Through;
+  public IntPtr Only { get; set; }
   /// The approved window. Without one nothing goes down and nothing moves; letting go always works.
   public IntPtr Window;
   /// How many keys and buttons were sent, each press and each release, for the check whether the ear still hears.
@@ -24,6 +29,7 @@ sealed class GameSink(long mark) : IGameSink {
   /// When something was sent last, in the milliseconds of GetLastInputInfo.
   public volatile uint Last;
 
+  bool Send(Input one, bool goes) => goes && Through is { } way ? way(() => Send(one)) : Send(one);   // letting go never waits for another thread
   bool Send(Input one) {
     Last = GetTickCount();
     // Windows asks the hooks in the middle of this call and only then gives the event to the window in front. The shorter that way, the smaller the chance that another window comes to the front on it:
@@ -34,21 +40,41 @@ sealed class GameSink(long mark) : IGameSink {
     try { return SendInput(1, [one], Marshal.SizeOf<Input>()) == 1; }
     finally { SetThreadPriority(me, was); }
   }
-  bool SendMouse(uint flags, int x = 0, int y = 0, int data = 0) => Send(new() { Type = 0, Of = new() { Mouse = new() { X = x, Y = y, Data = unchecked((uint)data), Flags = flags, Extra = (nuint)mark } } });
+  bool SendMouse(uint flags, int x = 0, int y = 0, int data = 0, bool goes = true) => Send(new() { Type = 0, Of = new() { Mouse = new() { X = x, Y = y, Data = unchecked((uint)data), Flags = flags, Extra = (nuint)mark } } }, goes);
+
+  // ---- to one window alone
+
+  public IntPtr Part() {
+    if (Window == IntPtr.Zero) return IntPtr.Zero;
+    var t = new Typing { Size = (uint)Marshal.SizeOf<Typing>() };
+    return GetGUIThreadInfo(GetWindowThreadProcessId(Window, out _), ref t) && t.Focus != IntPtr.Zero && GetAncestor(t.Focus, 2) == Window ? t.Focus : Window;   // GA_ROOT
+  }
+
+  /// A key as a message. No other window can get it. Many games do not look at messages, and what asks Windows which keys are down hears nothing of it either.
+  bool Post(int place, bool down) {
+    if (place >= GameKeys.Mouse) return !down;   // nothing of the mouse goes this way, so there is nothing to let go of
+    if (down ? GetAncestor(Only, 2) != Window : !IsWindow(Only)) return !down;   // a window that is gone holds no key
+    var layout = GetKeyboardLayout(GetWindowThreadProcessId(Only, out _));
+    var alt = GameKeys.Alts.Contains(place);
+    return PostMessageW(Only, (uint)((alt ? 0x104 : 0x100) + (down ? 0 : 1)), new IntPtr(GameKeys.Meaning(place, layout)), new IntPtr(GameKeys.About(place, down)));   // WM_KEYDOWN, WM_SYSKEYDOWN, and the ends of both
+  }
+
+  public void Probe() { if (Send(new() { Type = 1, Of = new() { Key = new() { Virtual = (ushort)Nobody, Flags = 2, Extra = (nuint)mark } } })) Interlocked.Increment(ref keys); }
 
   public bool Press(int place, bool down) {
     if (down && Window == IntPtr.Zero) return false;
+    if (Only != IntPtr.Zero) return Post(place, down);
     if (place >= GameKeys.Mouse) {
       var n = place - GameKeys.Mouse;
       if (n < 2 && GetSystemMetrics(23) != 0) n = 1 - n;   // SM_SWAPBUTTON: Windows exchanges the two after this
       uint[] flags = [2, 4, 8, 0x10, 0x20, 0x40];   // MOUSEEVENTF_LEFTDOWN, LEFTUP, RIGHTDOWN and so on
-      if (!SendMouse(flags[n * 2 + (down ? 0 : 1)])) return false;
+      if (!SendMouse(flags[n * 2 + (down ? 0 : 1)], goes: down)) return false;
       Interlocked.Increment(ref buttons);
       return true;
     }
     var far = (place & GameKeys.Far) != 0;
     var one = new Input { Type = 1, Of = new() { Key = new() { Scan = (ushort)(place & 0x7F), Flags = 8u | (far ? 1u : 0) | (down ? 0 : 2u), Extra = (nuint)mark } } };   // KEYEVENTF_SCANCODE, EXTENDEDKEY, KEYUP
-    if (!Send(one)) return false;
+    if (!Send(one, down)) return false;
     Interlocked.Increment(ref keys);
     return true;
   }
@@ -64,12 +90,12 @@ sealed class GameSink(long mark) : IGameSink {
 
   /// With a pointer that can be seen, the pointer goes that far and stays in the window. Without one only the movement is sent, as from the mouse itself.
   public bool Move(int dx, int dy) {
-    if (Window == IntPtr.Zero) return false;
+    if (Window == IntPtr.Zero || Only != IntPtr.Zero) return false;
     var (at, shown) = Now();
     if (!shown) return SendMouse(1, dx, dy);   // MOUSEEVENTF_MOVE
     return GameWindow.Frame(Window) is { Width: > 0, Height: > 0 } box && To(new(Math.Max(box.X, Math.Min(box.Right - 1, at.X + dx)), Math.Max(box.Y, Math.Min(box.Bottom - 1, at.Y + dy))));
   }
-  public bool Point(double x, double y) => Window != IntPtr.Zero && GameWindow.Frame(Window) is { Width: > 0, Height: > 0 } box && To(Spot(box, x, y));
+  public bool Point(double x, double y) => Window != IntPtr.Zero && Only == IntPtr.Zero && GameWindow.Frame(Window) is { Width: > 0, Height: > 0 } box && To(Spot(box, x, y));
 
   /// Windows counts all screens together from 0 to 65,535.
   bool To(Point p) {
@@ -78,8 +104,15 @@ sealed class GameSink(long mark) : IGameSink {
   }
   internal static int Share(int at, int of) => (int)(((long)at * 65536 + of - 1) / of);
 
-  public bool Wheel(int dx, int dy) => Window != IntPtr.Zero && (dy == 0 || SendMouse(0x800, data: dy * 120)) && (dx == 0 || SendMouse(0x1000, data: dx * 120));
+  public bool Wheel(int dx, int dy) => Window != IntPtr.Zero && Only == IntPtr.Zero && (dy == 0 || SendMouse(0x800, data: dy * 120)) && (dx == 0 || SendMouse(0x1000, data: dx * 120));
 
+  [StructLayout(LayoutKind.Sequential)] internal struct Typing { public uint Size, Flags; public IntPtr Active, Focus, Capture, Menu, Moving, Caret; public int Left, Top, Right, Bottom; }   // GUITHREADINFO
+  [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint thread, ref Typing it);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out int process);
+  [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr window, uint which);
+  [DllImport("user32.dll")] static extern bool IsWindow(IntPtr window);
+  [DllImport("user32.dll")] static extern IntPtr GetKeyboardLayout(uint thread);
+  [DllImport("user32.dll")] static extern bool PostMessageW(IntPtr window, uint message, IntPtr first, IntPtr second);
   [DllImport("user32.dll", SetLastError = true)] static extern uint SendInput(uint count, [In] Input[] all, int size);
   [DllImport("user32.dll")] internal static extern int GetSystemMetrics(int which);
   [DllImport("user32.dll")] static extern bool GetCursorInfo(ref Pointer it);
@@ -89,54 +122,28 @@ sealed class GameSink(long mark) : IGameSink {
   [DllImport("kernel32.dll")] internal static extern bool SetThreadPriority(IntPtr thread, int priority);
 }
 
-/// Whether nothing moves among the windows. Keys that do something in every program wait for that: the game has been in front without a break for a while, and no other window is just coming up. It
-/// knows no Windows, so the tests can turn its clock.
-sealed class GameCalm {
-  public const long Enough = 250 * GameClock.Ms;   // measured with programs of Windows itself: the last sign of a window came at most 186 ms before it was in front (docs/GAME_INPUT.md)
-  readonly object gate = new();
-  long since, sign;
-  bool front;
-  /// What is in front now, as somebody has just seen it.
-  public void Front(bool ours, long now) { lock (gate) { if (ours && !front) since = now; front = ours; } }
-  /// Windows says that the front changed. Also to the game itself: then it was away.
-  public void Changed(bool ours, long now) { lock (gate) { since = now; front = ours; } }
-  /// A window is made, is shown, comes back or takes the mouse.
-  public void Sign(long now) { lock (gate) sign = now; }
-  public void Clear() { lock (gate) { front = false; sign = 0; } }
-  public bool Calm(long now) { lock (gate) return front && now - since >= Enough && (sign == 0 || now - sign >= Enough); }
-}
-
-/// Hears from Windows, while a window is approved, that another window appears or comes to the front. A new one is made and shown before it can be in front, so that is told some milliseconds earlier.
-/// Windows tells it afterwards and to a thread of ours; no program is touched for it.
+/// Hears from Windows, while a window is approved, that another window came to the front. Windows tells it afterwards and to a thread of ours; no program is touched for it.
 sealed class GameNews : IDisposable {
   delegate void Seen(IntPtr hook, uint what, IntPtr window, int thing, int child, uint thread, uint time);
   [StructLayout(LayoutKind.Sequential)] struct Post { public IntPtr Window; public uint Message; public IntPtr First, Second; public uint Time; public GameSink.Dot At; }   // MSG
-  readonly Seen onFront, onSign;
+  readonly Seen onFront;
   readonly ManualResetEventSlim there = new(false);
   volatile bool over;
   uint number;
 
-  /// `front`: the window that is in front now. `sign`: something of another window begins.
-  public GameNews(IntPtr game, Action<IntPtr> front, Action sign) {
-    var desktop = GetDesktopWindow();
-    onFront = (_, _, window, _, _, _, _) => front(window);
-    onSign = (_, what, window, thing, child, _, _) => {
-      if (what is not (0x14 or 0x20) && (thing != 0 || child != 0 || window == IntPtr.Zero || window == game)) return;   // OBJID_WINDOW: the window itself and nothing in it
-      if (what >= 0x8000 ? GetAncestor(window, 1) == desktop : what is 0x14 or 0x20 || GetAncestor(window, 2) != game) sign();   // GA_PARENT, GA_ROOT
-    };
+  public GameNews(Action front) {
+    onFront = (_, _, _, _, _, _, _) => front();
     new Thread(Listen) { IsBackground = true, Name = "game news", Priority = ThreadPriority.Highest }.Start();
   }
 
   void Listen() {
     GameSink.SetThreadPriority(GameSink.GetCurrentThread(), 15);
-    // EVENT_SYSTEM_FOREGROUND from all. From others: CAPTURESTART, DIALOGSTART, SWITCHSTART, MINIMIZEEND, DESKTOPSWITCH; EVENT_OBJECT_CREATE, SHOW, UNCLOAKED. WINEVENT_SKIPOWNPROCESS: the line over the game is ours.
-    List<IntPtr> hooks = [SetWinEventHook(3, 3, IntPtr.Zero, onFront, 0, 0, 0)];
-    foreach (var what in new uint[] { 8, 0x10, 0x14, 0x17, 0x20, 0x8000, 0x8002, 0x8018 }) hooks.Add(SetWinEventHook(what, what, IntPtr.Zero, onSign, 0, 0, 2));
+    var hook = SetWinEventHook(3, 3, IntPtr.Zero, onFront, 0, 0, 0);   // EVENT_SYSTEM_FOREGROUND
     number = GetCurrentThreadId();
     _ = PeekMessageW(out _, IntPtr.Zero, 0, 0, 0);   // from here on this thread has a line for messages, so Dispose can end it
     there.Set();
     while (!over && GetMessageW(out var m, IntPtr.Zero, 0, 0) > 0) DispatchMessageW(ref m);
-    foreach (var h in hooks) if (h != IntPtr.Zero) UnhookWinEvent(h);
+    if (hook != IntPtr.Zero) UnhookWinEvent(hook);
   }
 
   public void Dispose() {
@@ -146,8 +153,6 @@ sealed class GameNews : IDisposable {
 
   [DllImport("user32.dll")] static extern IntPtr SetWinEventHook(uint first, uint last, IntPtr module, Seen seen, uint process, uint thread, uint how);
   [DllImport("user32.dll")] static extern bool UnhookWinEvent(IntPtr hook);
-  [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr window, uint which);
-  [DllImport("user32.dll")] static extern IntPtr GetDesktopWindow();
   [DllImport("user32.dll")] static extern int GetMessageW(out Post message, IntPtr window, uint first, uint last);
   [DllImport("user32.dll")] static extern bool PeekMessageW(out Post message, IntPtr window, uint first, uint last, uint how);
   [DllImport("user32.dll")] static extern IntPtr DispatchMessageW(ref Post message);
@@ -157,7 +162,8 @@ sealed class GameNews : IDisposable {
 
 /// Hears the keyboard and the mouse while a lease runs, and changes nothing of the person's in them. Windows asks its hook on one thread, and it waits for the answer before anybody gets the key: so that
 /// thread only puts what it heard into a line, and another one thinks about it. One of these is good for one listening. Our own presses and movements pass here last before a window gets them, so one
-/// that comes after another window took the front is held back here, and so is a key that does something in every program while a window is just coming up. Letting go always passes.
+/// that comes after another window took the front is held back here. Letting go always passes. They are also sent on the thread of the hooks: then Windows asks it in the middle of the same call, and no
+/// other thread has to wake between the look at the window in front and the press.
 sealed class GameEar : IDisposable {
   [StructLayout(LayoutKind.Sequential)] struct Key { public uint Virtual, Scan, Flags, Time; public nuint Extra; }   // KBDLLHOOKSTRUCT
   [StructLayout(LayoutKind.Sequential)] struct Mouse { public GameSink.Dot At; public uint Data, Flags, Time; public nuint Extra; }   // MSLLHOOKSTRUCT
@@ -172,6 +178,8 @@ sealed class GameEar : IDisposable {
   readonly Hook onKey, onMouse;   // kept here, or .NET would clear them away while Windows still calls them
   readonly Action front;
   readonly Func<int, bool> still;
+  sealed class Job(Func<bool> act) { public readonly Func<bool> Act = act; public int State; public bool Result; public readonly ManualResetEventSlim Done = new(false); }   // State: 0 waits, 1 begun, 2 given up
+  readonly ConcurrentQueue<Job> jobs = new();
   static long late;
   /// How many of our own presses and movements were held back here.
   internal static long Late => Interlocked.Read(ref late);
@@ -206,7 +214,10 @@ sealed class GameEar : IDisposable {
       open = a != IntPtr.Zero && b != IntPtr.Zero;
       there.Set();
       if (!open) return;
-      while (!over && GetMessageW(out var m, IntPtr.Zero, 0, 0) > 0) DispatchMessageW(ref m);
+      while (!over && GetMessageW(out var m, IntPtr.Zero, 0, 0) > 0) {
+        while (jobs.TryDequeue(out var j)) if (Interlocked.CompareExchange(ref j.State, 1, 0) == 0) { j.Result = j.Act(); j.Done.Set(); }
+        DispatchMessageW(ref m);
+      }
     }
     finally {
       open = false;
@@ -226,6 +237,16 @@ sealed class GameEar : IDisposable {
     return new(1);
   }
 
+  /// Does it on the thread of the hooks and waits for that. What could not begin within a tenth of a second is not done at all.
+  public bool Do(Func<bool> act) {
+    if (!open) return false;
+    var j = new Job(act);
+    jobs.Enqueue(j);
+    PostThreadMessageW(number, 0x8000, IntPtr.Zero, IntPtr.Zero);   // WM_APP: only to wake it
+    if (!j.Done.Wait(100) && Interlocked.CompareExchange(ref j.State, 2, 0) == 0) return false;
+    return !j.Done.Wait(3000) || j.Result;   // begun and never heard of again: it counts as sent, so that somebody lets go of it
+  }
+
   void Think() { foreach (var h in line.GetConsumingEnumerable()) heard(h); }
 
   void Put(GameHeard h) { try { line.Add(h); } catch (InvalidOperationException) { } }   // it is over
@@ -233,6 +254,7 @@ sealed class GameEar : IDisposable {
   IntPtr OnKey(int code, IntPtr message, IntPtr about) {
     if (code == 0) {
       var k = Marshal.PtrToStructure<Key>(about);
+      if (k.Extra == mark && k.Virtual == GameSink.Nobody) { Interlocked.Increment(ref keys); return new(1); }
       if (k.Extra == mark) { Interlocked.Increment(ref keys); return Pass(code, message, about, (k.Flags & 0x80) != 0, PlaceOf(k.Virtual, k.Scan, k.Flags)); }
       else if (PlaceOf(k.Virtual, k.Scan, k.Flags) is >= 0 and var place) Put(new((k.Flags & 0x80) != 0 ? "up" : "down", place));   // LLKHF_UP
     }
@@ -432,11 +454,10 @@ sealed class GameWindow : IGameWorld {
   GameBanner? banner;
   Thread? lookout;
   bool front, playing, shut;
-  readonly GameCalm calm = new();
   GameNews? news;
   volatile bool closed;
   (long Keys, long Buttons) before, want;
-  long wantAt;
+  long wantAt, probed;
 
   /// For the tests: pictures by PrintWindow, as on a PC without the other way.
   internal bool Print;
@@ -504,8 +525,7 @@ sealed class GameWindow : IGameWorld {
     if (GameWho.Of(process, false)?.Started != started || !There(b) || Frame(it) is not { } r) { GameWho.CloseHandle(handle); return No("gone"); }
     lock (gate) {
       bound = b; front = false; sink.Window = it;
-      calm.Clear();
-      news = new(it, w => { calm.Changed(w == it, GameClock.Now); bell.Set(); }, () => calm.Sign(GameClock.Now));
+      news = new(() => bell.Set());
     }
     if (lookout == null) { lookout = new(Look) { IsBackground = true, Name = "game lookout", Priority = ThreadPriority.AboveNormal }; lookout.Start(); }
     else bell.Set();
@@ -520,16 +540,14 @@ sealed class GameWindow : IGameWorld {
 
   static bool There(Bound b) => WaitForSingleObject(b.Handle, 0) == 0x102 && IsWindow(b.Window) && GetWindowThreadProcessId(b.Window, out var owner) != 0 && owner == b.Process;   // WAIT_TIMEOUT: the program still runs
 
-  /// Asked right before each act, and by the lookout without one: "" or gone, locked, front, outside, covered, or soon while a window comes up.
+  /// Asked right before each act, and by the lookout without one: "" or gone, locked, front, outside or covered.
   public string Ready(GameAct? act) {
     lock (gate) {
       if (bound is not { } b || !There(b)) return "gone";
       if (Locked()) return "locked";
       var there = GetForegroundWindow() == b.Window && !IsIconic(b.Window);
-      calm.Front(there, GameClock.Now);
       if (!there) return "front";
       if (act == null) return "";
-      if (act.Kind is "down" or "pulse" or "button" && GameKeys.Codes.TryGetValue(act.Key, out var place) && GameKeys.Does(place) && !calm.Calm(GameClock.Now)) return "soon";
       var points = act.Kind == "point";
       var (at, shown) = GameSink.Now();
       if (!points && act.Kind is not ("button" or "wheel") && !(act.Kind == "move" && shown) && !act.Key.StartsWith("mouse_", StringComparison.Ordinal)) return "";
@@ -549,7 +567,8 @@ sealed class GameWindow : IGameWorld {
       if (closed) return false;
       if (ear is not { Open: true }) {
         ear?.Dispose();
-        ear = new(mark, h => hands.Heard(h), () => bell.Set(), p => sink.Window is var w && w != IntPtr.Zero && (p < 0 || !GameKeys.Does(p) || calm.Calm(GameClock.Now)) && GetForegroundWindow() == w);
+        ear = new(mark, h => hands.Heard(h), () => bell.Set(), _ => sink.Window is var w && w != IntPtr.Zero && GetForegroundWindow() == w);
+        sink.Through = ear.Do;
         before = sink.Sent;
         want = (0, 0);
       }
@@ -557,7 +576,7 @@ sealed class GameWindow : IGameWorld {
     }
     return now.Ready();
   }
-  public void Quiet() { lock (gate) { ear?.Dispose(); ear = null; } }
+  public void Quiet() { lock (gate) { sink.Through = null; ear?.Dispose(); ear = null; } }
 
   /// What is down on the keyboard and the mouse now. Asked before a lease, when nothing of ours is.
   public HashSet<int> Down() {
@@ -587,6 +606,7 @@ sealed class GameWindow : IGameWorld {
   /// A key or button of ours that did not come by at the ear within half a second: it is deaf, or another program swallows the keys. Either way nobody could take over.
   bool Deaf() {
     if (ear is not { Open: true } e) return true;
+    if (sink.Only != IntPtr.Zero && GameClock.Now - probed > 200 * GameClock.Ms) { probed = GameClock.Now; sink.Probe(); }   // messages do not come by at the ear, so something else has to
     var (sent, echo) = (sink.Sent, e.Echo);
     var now = GameClock.Now;
     (long Keys, long Buttons) heard = (before.Keys + echo.Keys, before.Buttons + echo.Buttons);

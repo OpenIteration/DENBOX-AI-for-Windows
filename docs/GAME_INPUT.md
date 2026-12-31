@@ -42,9 +42,10 @@ The service asks with a step `gameStep`, which the page never gets, and hears `g
 
 ## What is different from the Mac
 
-- **One stream of input.** Windows gives keys to the window in front, and no program can send them to one window alone in a way that games take. So `app` and `session` both mean that shared stream.
-  Right before each act the host asks whether the approved window is in front and, for the mouse, whether it lies under the pointer. It looks once more in its keyboard and mouse hook, where the event
-  passes last, and holds a press or a movement of its own back there if another window has come to the front. A moment remains between that and the window, so this is **no promise** ([below](#a-press-and-another-window)). After the front is lost every key is let go, and the window that is in front then can hear a key come up.
+- **Two ways to send, and only one is switched on.** `app` gives a key to the approved window alone, as a message to it (`WM_KEYDOWN`, `WM_KEYUP`). No other window can get it, but games that do not look
+  at messages do not react, and nothing of the mouse goes this way: a lease with a button or a movement is refused as `shared`. `session` is the stream that all programs share (`SendInput`), and Windows
+  gives it to the window that is in front when it arrives. That one is **switched off** and refused as `barred`; only the checks switch it on, to count it ([why](#a-press-and-another-window)).
+  Both need the approved window in front. When another one comes there the lease is over and every key is let go.
 - **No permissions.** Windows asks nobody before a program sees a window or sends a key, so `access`, `listen` and `screen` are always true.
 - **Rights.** A program that runs as administrator takes no input from DENBOX AI. It is refused as `barred` with "runs as administrator", and DENBOX AI never asks to run as one.
 - **Pictures** come from Windows.Graphics.Capture, from Windows 10 1903 on. Where that fails the window is asked to draw itself (PrintWindow); many games give black there, and then `black` is told.
@@ -57,18 +58,19 @@ The service asks with a step `gameStep`, which the page never gets, and hears `g
 
 ## A press and another window
 
-Windows gives a press to the window that is in front when it arrives. If another window comes to the front in the same moment, the press can land there. What makes that rare:
+The rule is that no press ever reaches a window that nobody approved. With the shared stream that was tried in several ways, each 5,200 times on GitHub's machine while another of our own windows came to
+the front, with half of the presses aimed at that very moment. "Ear" is the hook in which the host sees its own press last and holds it back if another window is in front.
 
-1. **Keys that do something in ordinary programs wait.** These are Enter, Escape, Backspace, Tab, Space, F1 to F10, Alt and the buttons of the mouse. They go out only when the game has been in front for 250 ms without a break
-   and no window has given a sign for as long. A sign is that a window of its own is made, is shown or comes back, that a menu or a dialog of another program takes the mouse, or that somebody changes between windows.
-   A press that comes too early is refused as `covered` with "a window is just coming up", and the lease goes on. There is no key called Delete in this list, so it is never pressed.
-2. Letters, numbers and arrows do not wait. In another window they write a letter or move a mark.
-3. The host looks at the window in front right before each press, and once more in its hook, where the press passes last.
-4. As soon as another window is in front the lease is over, and everything comes up.
+| Keys through the stream of all programs | Presses that got through |
+|---|---|
+| A look right before the press, and one in the ear | 1 |
+| The same, and keys such as Enter wait until nothing has moved among the windows for 150 ms | 2 |
+| The same with 250 ms | 3 |
 
-Windows tells of a new window before that is in front, so point 1 mostly sees it coming. A window that was there already gives no such sign.
-Windows also has a lock against programs that push themselves to the front. While keys are pressed it holds most of them back, but not one that the person has just started, or one that Windows itself brings.
-A program can switch that lock on only while it is in front itself (`LockSetForegroundWindow`), and that is the game and not DENBOX AI.
+So a look in the ear, which is the last place where a program can look, is not enough: Windows hands the press on only after the ear has answered. Waiting did not help, and the numbers are too small to
+say which of the three is better, so the simple rule without the wait is the one that is left. An already open window gives no sign before it comes to the front.
+
+A message to a window goes to that window and to no other, whatever is in front.
 
 ## Limits, said plainly
 

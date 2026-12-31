@@ -16,6 +16,10 @@ jobs:
     if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'game'
     runs-on: windows-2025
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        way: [session, app]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -26,16 +30,17 @@ jobs:
           key: parts-${{ runner.os }}-${{ hashFiles('parts.json') }}
       - name: Build, play and interrupt
         shell: pwsh
-        run: ./tests/game.ps1
+        run: ./tests/game.ps1 -Way ${{ matrix.way }}
       - name: Keep what was said and two pictures of our own window
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: game
+          name: game-${{ matrix.way }}
           path: out/game
           retention-days: 7
           if-no-files-found: warn
-  # One case thousands of times: another window comes to the front while keys are pressed, one that was there already and one that is new.
+  # One case thousands of times: another window comes to the front while keys are pressed, one that was there already and one that is new. Once with keys through
+  # the stream that all programs share, once with keys as messages to the game alone.
   front:
     if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'game'
     runs-on: windows-2025
@@ -44,6 +49,7 @@ jobs:
       fail-fast: false
       matrix:
         window: [there, new]
+        way: [session, app]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -54,7 +60,23 @@ jobs:
           key: parts-${{ runner.os }}-${{ hashFiles('parts.json') }}
       - name: Build, and let another window come to the front
         shell: pwsh
-        run: ./tests/game.ps1 -Front ${{ matrix.window }}
+        run: ./tests/game.ps1 -Front ${{ matrix.window }} -Way ${{ matrix.way }}
+  # Three windows of our own that take their keys in different ways: which of them hears which of the two?
+  ways:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'game'
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: out/cache
+          key: parts-${{ runner.os }}-${{ hashFiles('parts.json') }}
+      - name: Build, and send the same keys both ways
+        shell: pwsh
+        run: ./tests/game.ps1 -Ways
   # Two tests of the ordinary check failed once each. Here they run 200 times and say what lay behind a failure (tests/again.py).
   again:
     if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'game'

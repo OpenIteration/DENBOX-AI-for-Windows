@@ -39,8 +39,13 @@ static class GameKeys {
   public static string Name(int place) => names.TryGetValue(place, out var n) ? n : "another key";
   public static bool Modifier(int place) => Shifts.Contains(place) || Ctrls.Contains(place) || Alts.Contains(place) || Wins.Contains(place);
 
-  /// A press of these does something in nearly every program, where a letter only writes: it agrees, closes, deletes, chooses or opens. They wait until nothing moves among the windows (GameCalm).
-  public static bool Does(int place) => place is Return or Escape or Tab or Space or 0x0E or (>= F1 and <= F10) or >= Mouse || Alts.Contains(place);
+  /// What Windows calls the key at this place in a message, for the keyboard that this thread uses. Left and right of Shift, Ctrl and Alt have one name there.
+  public static int Meaning(int place, IntPtr layout) =>
+    Shifts.Contains(place) ? 0x10 : Ctrls.Contains(place) ? 0x11 : Alts.Contains(place) ? 0x12 : Name(place) is { Length: 5 } n && n.StartsWith("pad_", StringComparison.Ordinal) ? 0x60 + (n[4] - '0')
+    : (int)MapVirtualKeyExW((uint)((place & Far) != 0 ? 0xE000 | place & 0x7F : place), 3, layout);   // MAPVK_VSC_TO_VK_EX
+  /// The rest of such a message: pressed once, the place, whether it is an extended key, and for a release that it was down.
+  public static long About(int place, bool down) => 1L | (long)(place & 0x7F) << 16 | ((place & Far) != 0 ? 1L << 24 : 0) | (Alts.Contains(place) ? 1L << 29 : 0) | (down ? 0 : 3L << 30);
+  [DllImport("user32.dll")] static extern uint MapVirtualKeyExW(uint code, uint how, IntPtr layout);
 
   /// Whether these keys held together are, or could be, an order to Windows or to a program instead of the game: Ctrl, Alt or the Windows key with anything else, a button of the mouse too. Alone,
   /// Ctrl and Alt are keys of the game. With both or with Shift they are also AltGr, part of the stop key, or the way to another language of the keyboard.
@@ -94,7 +99,7 @@ sealed class SharedMemory : IDisposable {
 
 /// The page that says which keys are down. The host writes it, and its second process reads it when the host is gone. Every field is written with one step of the processor.
 sealed class GamePage : IDisposable {
-  const int Magic = 0x44425850, Size = 1024, DeadAt = 4, BeatAt = 8, MarkAt = 16, DownAt = 64, TheirsAt = 384;
+  const int Magic = 0x44425850, Size = 1024, DeadAt = 4, BeatAt = 8, MarkAt = 16, OnlyAt = 24, DownAt = 64, TheirsAt = 384;
   readonly SharedMemory memory;
   readonly IntPtr at;
 
@@ -111,6 +116,8 @@ sealed class GamePage : IDisposable {
   public long Mark => Marshal.ReadInt64(at, MarkAt);
   public bool Dead { get => Marshal.ReadInt32(at, DeadAt) != 0; set { Marshal.WriteInt32(at, DeadAt, value ? 1 : 0); Thread.MemoryBarrier(); } }
   public long Beat { get => Marshal.ReadInt64(at, BeatAt); set { Marshal.WriteInt64(at, BeatAt, value); Thread.MemoryBarrier(); } }
+  /// The window that alone gets the keys as messages, or zero when they go into the stream that all programs share. It never changes while a key is down.
+  public IntPtr Only { get => new(Marshal.ReadInt64(at, OnlyAt)); set { Marshal.WriteInt64(at, OnlyAt, value.ToInt64()); Thread.MemoryBarrier(); } }
   public bool IsDown(int place) => Marshal.ReadByte(at, DownAt + place) != 0;
   public void SetDown(int place, bool on) { Marshal.WriteByte(at, DownAt + place, (byte)(on ? 1 : 0)); Thread.MemoryBarrier(); }
   public bool IsTheirs(int place) => Marshal.ReadByte(at, TheirsAt + place) != 0;

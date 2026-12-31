@@ -181,11 +181,17 @@ sealed class GamePlay : IDisposable {
     Ms = (int)Whole(q, "ms"), Dx = (int)Whole(q, "dx"), Dy = (int)Whole(q, "dy"), X = Real(q, "x"), Y = Real(q, "y")
   };
 
-  /// `way` is app or session on the Mac. Windows has only the stream that all programs share, so both mean that one, with every check that belongs to it.
+  /// Whether keys may go into the stream that all programs share. They do not: when another window comes to the front, a press now and then still gets there, and none may (docs/GAME_INPUT.md). Only the
+  /// checks switch it on, to count again.
+  internal static bool Shared;
+
+  /// `way`: app gives the keys to the approved window alone, as messages, and nothing of the mouse. session is the stream that all programs share.
   Said Lease(Parts p, JsonElement q) {
     static Said No(string why) => new() { ["refused"] = why };
     static HashSet<int> Places(JsonElement q, params string[] of) => [.. of.SelectMany(k => Words(q, k)).Select(n => GameKeys.Codes[n])];
     if (!bound) return No("unbound");
+    var alone = Text(q, "way") != "session";
+    if (!alone && !Shared) return new() { ["refused"] = "barred", ["last"] = "keys for all programs are switched off" };
     if (p.Hands.Live) return No("second");
     if (!p.Backup.Ready()) return No("backup");
     if (p.World.Ready(null) is { Length: > 0 } bar) return No(bar);
@@ -193,7 +199,7 @@ sealed class GamePlay : IDisposable {
     if (!p.World.Listens()) { p.Hands.End("deaf"); p.World.Quiet(); return No("deaf"); }
     var r = p.Hands.Begin(new() {
       Id = Text(q, "lease"), Task = Text(q, "task"), Revision = (int)Whole(q, "revision"), Keys = Places(q, "keys", "buttons"), Long = Places(q, "long"), Axes = [.. Words(q, "axes")], Theirs = Places(q, "theirs"),
-      TheirMouse = Whole(q, "their_mouse") == 1, Until = Whole(q, "until_ns"), Hold = Whole(q, "hold_ms") * GameClock.Ms, Rate = (int)Whole(q, "rate"), Step = (int)Whole(q, "step")
+      TheirMouse = Whole(q, "their_mouse") == 1, Alone = alone, Until = Whole(q, "until_ns"), Hold = Whole(q, "hold_ms") * GameClock.Ms, Rate = (int)Whole(q, "rate"), Step = (int)Whole(q, "step")
     }, p.World.Down());
     if (!p.Hands.Minds) p.World.Quiet();
     return r;

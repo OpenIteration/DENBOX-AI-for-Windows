@@ -42,11 +42,11 @@ static partial class Checks {
     public void Dispose() => loop?.ExitThread();
   }
 
-  static int GameFronts(string how, int count) {
+  static int GameFronts(string how, int count, bool alone) {
     using var stage = new Form();
     _ = stage.Handle;
     new Thread(() => {
-      try { GameFrontRun(stage, how == "new", count); }
+      try { GameFrontRun(stage, how == "new", count, alone); }
       catch (Exception e) { Is(false, "the checks ran to their end", e); }
       finally { stage.BeginInvoke(new Action(Application.ExitThread)); }
     }) { IsBackground = true }.Start();
@@ -55,7 +55,9 @@ static partial class Checks {
     return bad == 0 ? 0 : 1;
   }
 
-  static void GameFrontRun(Form stage, bool fresh, int count) {
+  /// `alone`: the keys go as messages to the game alone. A message carries no mark, so then every key that the other window hears counts, whoever sent it: the person of this check only clicks. The mouse
+  /// has no such way, so there are no clicks of ours.
+  static void GameFrontRun(Form stage, bool fresh, int count, bool alone) {
     using var target = new GameSeen("DENBOX target", 40);
     using var other = new GameSeen("DENBOX bystander", 560);
     other.Tell("place 260 160 no");   // the pointer stands where both are, so a click goes to the one in front
@@ -101,7 +103,7 @@ static partial class Checks {
     void Lease() {
       revision++;
       var no = "";
-      for (var i = 0; i < 40; i++, Thread.Sleep(25)) if ((no = GameNo(talk.Ask("lease", GameLeaseOf("l" + revision, revision, [.. GamePlain, .. GameDoing], ("buttons", new[] { "mouse_left" }))))) != "person") break;
+      for (var i = 0; i < 40; i++, Thread.Sleep(25)) if ((no = GameNo(talk.Ask("lease", GameLeaseOf("l" + revision, revision, [.. GamePlain, .. GameDoing], ("buttons", alone ? [] : new[] { "mouse_left" }), ("way", alone ? "app" : "session"))))) != "person") break;
       if (no != "") throw new InvalidOperationException("no lease: " + no);
       var now = GameClock.Now;
       SpinWait.SpinUntil(() => GameNewest(at, slot) is { } p && p.At >= now, 2000);
@@ -113,12 +115,13 @@ static partial class Checks {
     Console.WriteLine($"        a program without leave asked for the front 60 times while keys were pressed, and got it {jumped} times");
     talk.Ask("revoke", new() { ["why"] = "done" });
 
-    Console.WriteLine($"{count} times {(fresh ? "a new window" : "a window that was there already")} comes to the front, seed 11");
+    Console.WriteLine($"{count} times {(fresh ? "a new window" : "a window that was there already")} comes to the front, keys {(alone ? "as messages to the game alone" : "in the stream of all programs")}, seed 11");
     var dice = new Random(11);
     var (changes, withdrawn, wrong) = (0, 0, new List<string>());
     var pressed = new Dictionary<string, int>();
     List<double> told = [], created = [], shown = [], order = [];
-    int Got(GameSeen of, string kind) => of.All.Count(x => x.What == "down" && x.Mark == mark && Kind(x.Place) == kind);
+    int Got(GameSeen of, string kind) => of.All.Count(x => x.What == "down" && Ours(x) && Kind(x.Place) == kind);
+    bool Ours((long At, string What, int Place, long Mark, int X, int Y) x) => alone ? x.What is "down" or "up" or "repeat" && x.Place < GameKeys.Mouse : x.Mark == mark;
     string[] kinds = ["keys that write", "keys that do something", "clicks"];
     Thread.Sleep(300);
     var earlier = kinds.ToDictionary(k => k, k => Got(target, k));   // what came before the count begins
@@ -129,11 +132,11 @@ static partial class Checks {
       while (passed.TryDequeue(out _)) { }
       using var quit = new ManualResetEvent(false);
       var e = new Random(dice.Next());
-      string Any() => e.Next(3) switch { 0 => GamePlain[e.Next(GamePlain.Length)], 1 => GameDoing[e.Next(GameDoing.Length)], _ => "mouse_left" };
+      string Any() => e.Next(alone ? 2 : 3) switch { 0 => GamePlain[e.Next(GamePlain.Length)], 1 => GameDoing[e.Next(GameDoing.Length)], _ => "mouse_left" };
       var aimed = n % 2 == 1;
       var player = new Thread(() => { while (!quit.WaitOne(e.Next(5, 45))) Press(Any()); }) { IsBackground = true };
       if (!aimed) player.Start();
-      Thread.Sleep((int)(GameCalm.Enough / GameClock.Ms) + 10 + dice.Next(0, 120));   // from here on nothing waits any more
+      Thread.Sleep(10 + dice.Next(0, 120));
       bool Gone() => GetForegroundWindow() is var w && w != target.Window && w != IntPtr.Zero;
       var start = GameClock.Now;
       // The next input takes the leave to come to the front back, so it is asked until the window really is there.
@@ -173,15 +176,21 @@ static partial class Checks {
     foreach (var k in kinds) {
       var all = pressed.TryGetValue(k, out var p) ? p : 0;
       var here = Got(target, k) - earlier[k];
-      Console.WriteLine($"        {k}: {all} passed the ear, {here} reached the target, {all - here - Got(other, k)} reached neither, {Got(other, k)} REACHED THE OTHER WINDOW");
+      Console.WriteLine(alone ? $"        {k}: {here} reached the target, {Got(other, k)} REACHED THE OTHER WINDOW" : $"        {k}: {all} passed the ear, {here} reached the target, {all - here - Got(other, k)} reached neither, {Got(other, k)} REACHED THE OTHER WINDOW");
     }
     Console.WriteLine($"        presses and movements that our own ear held back: {GameEar.Late}");
     if (told.Count > 0) Console.WriteLine("        " + GameSpread("how late a change of the front is heard, by the clock of Windows", told));
     if (created.Count > 0) Console.WriteLine("        " + GameSpread("a new window is told before it is in front", created));
     if (shown.Count > 0) Console.WriteLine("        " + GameSpread("a window that appears is told before it is in front", shown));
     if (order.Count > 0) Console.WriteLine("        " + GameSpread("that windows change their order is told before", order));
-    var strange = other.All.Where(x => x.Mark == mark && x.What != "up").ToArray();
+    var strange = other.All.Where(x => Ours(x) && x.What != "up").ToArray();
     Is(strange.Length == 0, "the other window got no press of ours", string.Join("; ", strange.Take(20).Select(x => $"{x.What} {GameKeys.Name(x.Place)}")) + $", {strange.Length} in all");
+    if (alone) {
+      var ups = other.All.Count(x => Ours(x) && x.What == "up");
+      Is(ups == 0, "it does not hear a key come up either", ups);
+      var last = target.All.Where(Ours).GroupBy(x => x.Place).Where(g => g.Last().What != "up").Select(g => GameKeys.Name(g.Key)).ToArray();
+      Is(target.All.Any(Ours) && last.Length == 0, "every key came up again in the target", string.Join(" ", last));
+    }
     if (fresh) GameArrivals(signs, target); else GameBefore(target, other, () => { Front(target); Thread.Sleep(60); });
     foreach (var line in log.Distinct()) Console.WriteLine("        log: " + line);
   }

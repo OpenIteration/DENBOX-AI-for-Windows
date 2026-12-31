@@ -278,10 +278,15 @@ class Reading(unittest.TestCase):
             with self.subTest(name): self.assertEqual([m for m in re.findall(lacks, code) if m not in (".Split('",) ], [])
 
     def test_only_the_ways_that_are_promised(self):
-        """No memory of a game, nothing put into it, no message to it, no other rights, no driver, and no window that is brought to the front."""
+        """No memory of a game, nothing put into it, no other rights, no driver, and no window that is brought to the front. The only message to it is a key that goes down or comes up."""
         text = '\n'.join(re.sub(r'//.*', '', t) for t in CODE.values())
-        for name in ('ReadProcessMemory', 'WriteProcessMemory', 'VirtualAllocEx', 'CreateRemoteThread', 'QueueUserAPC', 'NtQuery', 'SendMessage', 'PostMessageW', 'SetForegroundWindow', 'AttachThreadInput', 'BlockInput', 'keybd_event', 'mouse_event', 'runas', 'uiAccess', 'DebugActiveProcess',
+        for name in ('ReadProcessMemory', 'WriteProcessMemory', 'VirtualAllocEx', 'CreateRemoteThread', 'QueueUserAPC', 'NtQuery', 'SendMessage', 'SetForegroundWindow', 'AttachThreadInput', 'BlockInput', 'keybd_event', 'mouse_event', 'runas', 'uiAccess', 'DebugActiveProcess',
                      'SetWindowPos', 'ClipCursor', 'SetCursorPos', 'LoadLibrary', 'System.Net', 'Socket', 'AutomationElement', 'DeviceIoControl', 'SetWindowDisplayAffinity'): self.assertNotIn(name, text)
+        self.assertEqual(re.findall(r'.*PostMessage.*', text), [   # its number is 0x100, 0x101, 0x104 or 0x105, and it goes to the approved window or a part of it
+            '    return PostMessageW(Only, (uint)((alt ? 0x104 : 0x100) + (down ? 0 : 1)), new IntPtr(GameKeys.Meaning(place, layout)), new IntPtr(GameKeys.About(place, down)));   ',
+            '  [DllImport("user32.dll")] static extern bool PostMessageW(IntPtr window, uint message, IntPtr first, IntPtr second);'])
+        self.assertEqual(re.findall(r'.*\bShared\b.*', CODE['GamePlay.cs']), ['  internal static bool Shared;', '    if (!alone && !Shared) return new() { ["refused"] = "barred", ["last"] = "keys for all programs are switched off" };'])   # off, and nothing in the app switches it on
+        self.assertNotRegex(''.join(t for n, t in CODE.items() if n != 'GamePlay.cs'), r'GamePlay\.Shared')
         self.assertEqual(re.findall(r'= SetWindowsHookExW\((\d+), \w+, me, 0\)', text), ['13', '14'])   # both run in this process, and in no other
         self.assertEqual(set(re.findall(r'OpenProcess\((0x\w+),', text)), {'0x1000', '0x101000'})   # what a process is called and when it began, and that it ended
 

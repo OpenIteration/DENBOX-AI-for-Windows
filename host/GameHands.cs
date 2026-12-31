@@ -5,6 +5,10 @@ namespace Denbox;
 
 /// Where keys and movements go. False: the event could not be made; nothing was sent. The real one is in GameWindow.cs, and the tests have a list in its place, so nothing here touches this PC.
 interface IGameSink {
+  /// The window that alone gets the keys, as messages to it. Zero: they go into the stream that all programs share.
+  IntPtr Only { get; set; }
+  /// The part of the approved window that has the keyboard, or zero when there is none.
+  IntPtr Part();
   bool Press(int place, bool down);
   bool Move(int dx, int dy);
   bool Point(double x, double y);
@@ -17,7 +21,7 @@ sealed class GameLease {
   public int Revision, Rate, Step;
   public HashSet<int> Keys = [], Long = [], Theirs = [];
   public HashSet<string> Axes = [];
-  public bool TheirMouse;
+  public bool TheirMouse, Alone;
   public long Until, Hold, Since, Seq;
 }
 
@@ -107,7 +111,11 @@ sealed class GameHands : IDisposable {
       if (used.Contains(l.Id) || again.TryGetValue(l.Task, out var after) && l.Revision <= after) return No("again");
       if (l.Until <= now || l.Until > now + Longest) return No("time");
       if (!l.Long.IsSubsetOf(l.Keys) || l.Keys.Overlaps(l.Theirs) || l.TheirMouse && (l.Axes.Count > 0 || l.Keys.Any(k => k >= GameKeys.Mouse))) return No("shared");
+      if (l.Alone && (l.Axes.Count > 0 || l.Keys.Any(k => k >= GameKeys.Mouse))) return new() { ["refused"] = "shared", ["last"] = "the mouse is switched off" };   // it cannot go to one window alone
       if (theirTime != 0 && now < theirTime + 250 * GameClock.Ms) return No("person");
+      var only = l.Alone ? sink.Part() : IntPtr.Zero;
+      if (l.Alone && only == IntPtr.Zero) return No("front");
+      page.Only = sink.Only = only;   // nothing is down now, so every key comes up where it went down
       l.Since = now;
       (lease, watched, last, caret, shiftRun) = (l, null, "", null, 0);
       used.Add(l.Id);
@@ -235,7 +243,7 @@ sealed class GameHands : IDisposable {
     if (page.Dead) { over = Finish("backup").Was; return No("over"); }
     if (bar != "") {
       if (bar is "front" or "gone" or "locked") over = Finish(bar).Was;
-      return bar == "soon" ? new() { ["refused"] = "covered", ["last"] = "a window is just coming up" } : No(bar);
+      return No(bar);
     }
     if (!frames.Contains((a.Basis, a.BasisNs)) || a.BasisNs > now || now - a.BasisNs > Stale || a.BasisNs < l.Since) return No("stale");
     if (caret != null) return No(caret);
@@ -484,6 +492,7 @@ static class GameRelease {
 
   /// Modifiers last, as fingers do. A key that the person holds stays theirs.
   internal static void Clean(GamePage page, IGameSink sink) {
+    sink.Only = page.Only;
     for (var n = 0; n < 50; n++) {
       var all = page.Down();
       if (all.Length == 0) return;
