@@ -3,6 +3,7 @@
     python tools/builtin.py put <standard | extended> <folder> <new folder>    puts the files with the finished manifest into the app. No second copy is made where the disk can do without
     python tools/builtin.py lines <folder in the app> <new .iss>               the lines about them for installer/DENBOX.iss
     python tools/builtin.py made-up <new folder> <number>                      a tiny engine that only looks like one, for the check of the installer
+    python tools/builtin.py stand-in <folder> <bytes> <manifest>              a file of exactly that size that only looks like a model and cannot be compressed, and the manifest that names it, to try the packaging at its true size
 standard: the smaller model. extended: the larger one as well."""
 import json, os, pathlib, re, runpy, shutil, sys, urllib.parse, urllib.request
 
@@ -117,6 +118,20 @@ def lines(folder):
     return '\n'.join(out + [f"  Ours := '|{'|'.join(names)}|';", 'end;', ''])
 
 
+def stand_in(folder, size, manifest_file):
+    """Says about itself what a real file does, and the rest is chance. An app with it can be installed, but its engine cannot think. The manifest is changed in place, so this is for a copy of the source that is thrown away."""
+    import hashlib, struct
+    text = lambda s: struct.pack('<Q', len(s)) + s.encode(); one = lambda k, v: text(k) + (struct.pack('<I', 8) + text(v) if type(v) is str else struct.pack('<II', 4, v))
+    said = [one('general.architecture', 'qwen3'), one('general.file_type', 15), one('qwen3.context_length', 40960), one('tokenizer.chat_template', 'made up'), one('tokenizer.ggml.model', 'gpt2'), one('tokenizer.ggml.pre', 'qwen2'), text('tokenizer.ggml.tokens') + struct.pack('<IIQ', 9, 8, 1) + text('made up')]
+    m = json.loads(manifest_file.read_text('utf-8')); x = m['models'][0]; name, sha = 'made-up-4b.gguf', hashlib.sha256(); folder.mkdir(parents=True, exist_ok=True)
+    with open(folder / name, 'wb') as f:
+        part = b'GGUF' + struct.pack('<IQQ', 3, 0, len(said)) + b''.join(said); left = size - len(part)
+        if left < 0: raise SystemExit('A file of this size has no room for what it says about itself')
+        while part: f.write(part); sha.update(part); part = os.urandom(min(E['PIECE'], left)); left -= len(part)
+    f = dict(bytes=size, sha256=sha.hexdigest()); x.update(f, file=name, name='A made-up model', get=['https://example.org/' + name], changes=[], adapter=None, source=x['source'] | f | dict(file=name), **E['inside'](folder / name))
+    m.update(engine='made-up-full-size', models=[x], editions=dict(standard=[x['level']], extended=[x['level']])); manifest_file.write_text(json.dumps(E['read'](json.dumps(m)), indent=1) + '\n', 'utf-8', newline='\n')
+
+
 def made_up(to, number):
     """The words that a real file begins with, and a few bytes that differ with the number."""
     import hashlib, struct
@@ -133,5 +148,6 @@ if __name__ == '__main__':
     elif len(a) == 4 and a[0] == 'put':
         bad = put(a[1], *map(pathlib.Path, a[2:])); print('\n'.join(bad) or f'The built-in engine, {a[1]}: ' + ', '.join(f'{x["name"]} {x["quantization"]}, {x["bytes"]} bytes' for x in models(manifest(a[1])))); sys.exit(bool(bad))
     elif len(a) == 3 and a[0] == 'lines': pathlib.Path(a[2]).write_text(lines(pathlib.Path(a[1])), 'utf-8', newline='\n')
+    elif len(a) == 4 and a[0] == 'stand-in': stand_in(pathlib.Path(a[1]), int(a[2]), pathlib.Path(a[3]))
     elif len(a) == 3 and a[0] == 'made-up': made_up(pathlib.Path(a[1]), a[2])
     else: sys.exit(__doc__)

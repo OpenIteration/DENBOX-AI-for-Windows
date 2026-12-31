@@ -1,8 +1,8 @@
 """tools/builtin.py: the files of the built-in engine on their way from the manifest into an app. The models are made up and nothing goes online."""
-import contextlib, hashlib, io, json, os, pathlib, runpy, shutil, tempfile, unittest, unittest.mock
+import contextlib, hashlib, io, json, os, pathlib, runpy, shutil, tempfile, unittest, unittest.mock, zlib
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-B = runpy.run_path(str(ROOT / 'tools/builtin.py')); E = B['E']
+B = runpy.run_path(str(ROOT / 'tools/builtin.py')); E = B['E']; INSIDE = E['inside']
 
 
 class Files(unittest.TestCase):
@@ -44,6 +44,15 @@ class Files(unittest.TestCase):
         self.get('standard'); self.m['models'][0]['quantization'] = 'Q8_0'; said = E['inside'](None)
         with unittest.mock.patch.dict(E, inside=lambda path: said | dict(quantization='Q4_K_M')): self.write(); self.assertIn('the file says Q4_K_M for quantization, the manifest Q8_0', self.put('standard')[0])
         self.m['least_engine'] = '99.0.0'; self.write(); self.assertIn('needs llama.cpp 99.0.0', self.put('standard')[0])
+
+    def test_a_file_of_the_true_size_that_is_made_up(self):
+        """As installer/trial.ps1 makes it, only smaller: it goes the whole way of a real one, says what the manifest says, and cannot be made smaller."""
+        at = self.root / 'engine/manifest.json'; at.write_text((ROOT / 'engine/manifest.json').read_text('utf-8'), 'utf-8'); size = (5 << 20) + 7
+        with unittest.mock.patch.dict(E, inside=INSIDE):
+            B['stand_in'](self.cache, size, at); m = json.loads(at.read_text('utf-8')); x, = m['models']; file = self.cache / x['file']; raw = file.read_bytes()
+            self.assertEqual((len(raw), x['bytes'], x['sha256'], x['quantization'], x['context']), (size, size, hashlib.sha256(raw).hexdigest(), 'Q4_K_M', 40960)); self.assertGreater(len(zlib.compress(raw, 9)), size)
+            self.assertEqual(self.put('standard'), []); self.assertEqual(E['check'](self.app)['kind'], 'ok')
+            with self.assertRaisesRegex(SystemExit, 'no room'): B['stand_in'](self.cache, 100, at)
 
     def test_no_room(self):
         with unittest.mock.patch.object(shutil, 'disk_usage', lambda p: unittest.mock.Mock(free=1 << 29)), self.assertRaisesRegex(SystemExit, 'in reserve'): self.get('standard')

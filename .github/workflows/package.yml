@@ -10,10 +10,6 @@ on:
         type: choice
         options: [standard, extended]
         default: standard
-      slices:
-        description: No file of 2 GiB or more, as a release page of GitHub wants it
-        type: boolean
-        default: false
 permissions:
   contents: read
 concurrency:
@@ -43,8 +39,7 @@ jobs:
         shell: pwsh
         env:
           EDITION: ${{ inputs.edition }}
-          SLICES: ${{ inputs.slices }}
-        run: ./package.ps1 -Publish -Edition $env:EDITION -Slices:($env:SLICES -eq 'true')
+        run: ./package.ps1 -Publish -Edition $env:EDITION
       - name: Try both as an ordinary user
         shell: pwsh
         run: ./installer/check.ps1

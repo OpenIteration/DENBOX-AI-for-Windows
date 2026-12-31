@@ -1,5 +1,7 @@
 # Card W57, only on GitHub's own Windows machine: the files of package.ps1 as a person would use them. The person is an ordinary Windows user whose name has a
 # space and an umlaut, and so have the folders. An administrator only makes that user, looks and presses buttons for them, and removes them again.
+# -Earlier: the published installer of the version before, to go from it to this one and back (installer\trial.ps1).
+param($Earlier)
 . "$PSScriptRoot\..\engines\ordinary.ps1"
 $user = 'Jörg Müller'   # instead of the one that ordinary.ps1 names
 $root = Split-Path $PSScriptRoot; $dist = "$root\out\dist"; $seen = "$root\out\package"; $place = 'C:\denbox package'
@@ -30,6 +32,15 @@ Add-Type 'using System; using System.Collections.Generic; using System.Runtime.I
   // Whether a button can be pressed: 1 or 0, and -1 when there is none.
   public static int Usable(IntPtr h, string button) { if (h != IntPtr.Zero) foreach (var c in All(h)) if (Text(c).Replace("&", "") == button) return IsWindowEnabled(c) ? 1 : 0; return -1; }
   public static string Titles() { var t = new List<string>(); foreach (var h in All(IntPtr.Zero)) if (Text(h) != "") t.Add(Text(h)); return string.Join(" | ", t); } }'
+# How little room was left on the disk while something ran.
+Add-Type 'using System.IO; using System.Threading; public static class Disk {
+  static long low; static Timer timer; static long Free() { return new DriveInfo("C").AvailableFreeSpace; }
+  public static long Begin() { low = Free(); timer = new Timer(x => { long f = Free(); if (f < low) low = f; }, null, 0, 50); return low; }
+  public static long End() { timer.Dispose(); long f = Free(); return f < low ? f : low; } }'
+function Measure-It($name, $what) {
+  $free = [Disk]::Begin(); $watch = [Diagnostics.Stopwatch]::StartNew(); try { . $what } finally { $seconds = [math]::Round($watch.Elapsed.TotalSeconds, 1); $low = [Disk]::End() }
+  Write-Host "  info  ${name}: $seconds s, $($free - $low) bytes more in use at most, $($free - [IO.DriveInfo]::new('C').AvailableFreeSpace) afterwards"
+}
 function Screen($name) {
   $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $image = New-Object Drawing.Bitmap $b.Width, $b.Height
   $g = [Drawing.Graphics]::FromImage($image); $g.CopyFromScreen(0, 0, 0, 0, $image.Size); $g.Dispose(); $image.Save("$seen\$name.png"); $image.Dispose()
@@ -54,7 +65,7 @@ function Start-AsThem($program, $arguments = '') {
   $i.UseShellExecute = $false; $i.WorkingDirectory = $env:SystemRoot
   return [Diagnostics.Process]::Start($i)
 }
-function Install($file, $name) { $null = Invoke-AsThem $file "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=`"$place\logs\$name.txt`"" 5; Is ($theirs.ExitCode -eq 0) $name $theirs.ExitCode }
+function Install($file, $name) { Measure-It $name { $null = Invoke-AsThem $file "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=`"$place\logs\$name.txt`"" 10 }; Is ($theirs.ExitCode -eq 0) $name $theirs.ExitCode }
 function Theirs { @(Get-CimInstance Win32_Process | Where-Object { "$($_.ExecutablePath)".StartsWith("$folder\", 'OrdinalIgnoreCase') -or "$($_.CommandLine)".Contains("$data\webview") }) }
 function Starts { if (Test-Path "$data\host.log") { @((Get-Content "$data\host.log") -match 'page has the chats').Count } else { 0 } }
 function Wait-Open($before, $name) {
@@ -67,7 +78,7 @@ function Close-It($name) {
   Is ((Get-Content "$data\host.log")[-1] -match '  end$') 'in order' (Get-Content "$data\host.log")[-1]
 }
 function Draft { "$(& $py -X utf8 -B -c "import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute('select draft from rooms').fetchall())" "$data\data\history.db")" }
-function Compare-List($where, $name) { $said = (& $py -X utf8 -B "$root\tools\package.py" verify $where) -join '; '; Is (!$LASTEXITCODE) "${name}: the files are those of SHA256SUMS.txt" $said }
+function Compare-List($where, $name) { $watch = [Diagnostics.Stopwatch]::StartNew(); $said = (& $py -X utf8 -B "$root\tools\package.py" verify $where) -join '; '; Is (!$LASTEXITCODE) "${name}: the files are those of SHA256SUMS.txt" "$said  $([math]::Round($watch.Elapsed.TotalSeconds, 1)) s" }
 
 # One part after the other, the cheap ones first. A part that fails does not stop the others: each one makes what it needs by itself, says how long it took, and what it leaves running is
 # stopped. When the time is nearly up, the rest is named as not tried, so that the list is whole before GitHub ends the run.
@@ -105,6 +116,7 @@ Step 'the texts and the rules' {
 Step 'the host, with stand-ins' { & "$root\out\checks\Checks.exe" --installer "$root\out\app"; Is (!$LASTEXITCODE) 'the uninstaller is no open app, and missing files are named' "exit code $LASTEXITCODE" }
 Step 'the files to give out' {
   Get-Content "$dist\SHA256SUMS.txt" | ForEach-Object { $hash, $file = $_ -split '  ', 2; Is ((Get-FileHash "$dist\$file" -Algorithm SHA256).Hash -eq $hash) "the hash of $file" $hash }
+  Get-ChildItem $dist | ForEach-Object { Is ($_.Length -lt 2147483648) "$($_.Name) is smaller than 2 GiB" "$($_.Length) bytes" }
   # The lines of READ ME, as a person copies them. Only the folder differs, and in a private test the names.
   $sliced = Test-Path "$dist\*.zip.001"   # then the ZIP is there in pieces, and READ ME speaks of it whole
   $lines = @([regex]::Matches((Get-Content "$PSScriptRoot\READ ME.txt" -Raw), 'Get-FileHash ".*?"').Value)
@@ -205,7 +217,7 @@ Step 'the new version over an older one that is open' {
   $keys = Listed
   Is ($keys.Count -eq 1 -and $keys.DisplayVersion -eq $version) 'Windows lists it once under the installed apps' $keys.DisplayVersion
   Is ("$($keys.UninstallString)".Trim('"') -eq $uninstall) 'with its uninstaller' $keys.UninstallString
-  Write-Host "  info  it takes $([math]::Round((Get-ChildItem $app -Recurse -File | Measure-Object Length -Sum).Sum / 1MB)) MB on the disk"
+  Write-Host "  info  it takes $((Get-ChildItem $app -Recurse -File | Measure-Object Length -Sum).Sum) bytes on the disk"
   Is (Test-Path $entry) 'and in the Start menu of this person'
   Is (!(Get-ItemProperty 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue | Where-Object DisplayName -like 'DENBOX*') -and !(Test-Path "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\DENBOX AI.lnk")) 'and nothing for others'
   Close-It 'the new version'
@@ -238,7 +250,7 @@ Step 'uninstalling by hand, with the usual answers' {
 }
 Step 'the ZIP, in a folder with spaces and umlauts' {
   Need-Chats; $had = Draft; $zip = "$folder\Für Zuhause ä ö ü 模型"
-  $null = Invoke-AsThem "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" "-NoProfile -Command `"Expand-Archive -LiteralPath '$packed' -DestinationPath '$zip'`"" 5
+  Measure-It 'unpacking the ZIP' { $null = Invoke-AsThem "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" "-NoProfile -Command `"Expand-Archive -LiteralPath '$packed' -DestinationPath '$zip'`"" 10 }
   Is (Test-Path "$zip\DENBOX AI\DENBOX AI.exe") 'Windows itself unpacks it'
   Compare-List "$zip\DENBOX AI" 'unpacked'
   Is ((Get-FileHash "$zip\DENBOX AI\TERMS.txt").Hash -eq (Get-FileHash "$PSScriptRoot\TERMS.txt").Hash) 'with the same terms as the installer' "$zip\DENBOX AI\TERMS.txt"
@@ -273,6 +285,32 @@ Step 'everything is to go, but the chats are in another place' {
   Is ([Win]::Says($window).Contains($far)) 'and it names the place' ''; $null = [Win]::Press($window, 'OK')
   Is (Wait-For { !(Test-Path $app) -and !(Test-Path $data) } 30) 'the app and the link are gone' ''
   Is (Test-Path "$far\history.db") 'the chats are where the message says' $far
+}
+Step 'from the published version before, and back' {
+  if (!$Earlier) { Write-Host '  NOT TRIED: no published installer was named'; return }
+  Copy-Item $Earlier $place; $published = "$place\$(Split-Path $Earlier -Leaf)"
+  if (Test-Path $uninstall) { $null = Invoke-AsThem $uninstall '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' 3 }
+  if (Test-Path $data) { Remove-Item $data -Recurse -Force }
+  Install $published 'the published version installs'
+  Is (!(Test-Path "$app\builtin")) 'it has no built-in engine' ''
+  $before = Starts; $null = Start-AsThem "$app\DENBOX AI.exe"; Wait-Open $before 'the published version'
+  Front 'DENBOX AI'; Start-Sleep 1; [Windows.Forms.SendKeys]::SendWait('Typed with the published version'); Start-Sleep 1; Close-It 'the published version'
+  $had = Draft; Is ($had.Contains('Typed with the published version')) 'the typed text is kept' $had
+  Install $setup 'this version over the published one'
+  Compare-List $app 'this version over the published one'
+  $before = Starts; $null = Start-AsThem "$app\DENBOX AI.exe"; Wait-Open $before 'this version after the published one'; Is ((Draft) -eq $had) 'with the same text' (Draft); Close-It 'this version after the published one'
+  $model = Get-Item "$app\builtin\*.gguf" | Select-Object -First 1; $which = { (fsutil file queryfileid $model.FullName) -replace '.*(0x\w+).*', '$1' }; $id = & $which
+  Install $published 'back to the published version'
+  $said = @(& $py -X utf8 -B "$root\tools\package.py" verify $app); Is (!($said -notlike 'not on the list: builtin/*')) 'its own files are whole' ($said -join '; ')
+  $before = Starts; $null = Start-AsThem "$app\DENBOX AI.exe"; Wait-Open $before 'the published version again'; Is ((Draft) -eq $had) 'with the same text as before' (Draft); Close-It 'the published version again'
+  Write-Host "  info  the published installer does not know the built-in engine: $((Get-ChildItem "$app\builtin" -File | Measure-Object Length -Sum).Sum) bytes of it stay beside it"
+  Install $setup 'forward again'
+  Is ((& $which) -eq $id) 'the model that stayed is not written again' $id
+  Compare-List $app 'forward again'
+  Install $published 'back once more, to uninstall from there'
+  Measure-It 'uninstalling' { $null = Invoke-AsThem $uninstall '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' 3 }
+  Is (Wait-For { !(Test-Path $app) } 60) 'the published uninstaller leaves nothing of either' "$(Get-ChildItem $app -Recurse -Name -ErrorAction SilentlyContinue)"
+  Is ((Draft) -eq $had) 'and the chats stay' (Draft)
 }
 Step 'the installer once more' {   # only for information: from another folder and with other times. What is published was made in a run of its own, so it matters whether that gives the same file
   robocopy "$root\out\app" "$place\same" /E /NFL /NDL /NJH /NJS /NP | Out-Null

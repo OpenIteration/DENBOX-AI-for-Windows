@@ -1,5 +1,7 @@
 # Builds everything, runs all checks, then uses the real app: start, type, picture, close, start again, kill.
 # A failure in one step does not stop the others, but the whole check fails at the end. Evidence goes to out\evidence. The app runs with a test folder, never with your own data.
+# -Part tests runs the Python tests only, and -Share 1/2 of them the first half; -Part app all the rest. GitHub does these at the same time on three machines (check.yml). Without them, all of it runs here.
+param([ValidateSet('all', 'tests', 'app')]$Part = 'all', [ValidatePattern('^\d+/\d+$')]$Share = '1/1')
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 Remove-Item out\evidence, out\data -Recurse -Force -ErrorAction SilentlyContinue
@@ -34,12 +36,21 @@ function Step($name, $what) {
 }
 
 $py = Resolve-Path out\app\runtime\python.exe
+if ($Part -ne 'tests') {
 Write-Host 'the parts and their licences'
 & $py -X utf8 -B tools\parts.py out\app out\files.txt; if ($LASTEXITCODE) { $bad++ }
 & $py -X utf8 -B parity\check.py; if ($LASTEXITCODE) { $bad++ }
+}
 $script:built = @(Files)
-& $py -X utf8 -B tools\tests.py; if ($LASTEXITCODE) { $bad++ }   # side by side, and those that make a container by themselves at the end
+if ($Part -ne 'app') {
+& $py -X utf8 -B tools\tests.py 4 $Share; if ($LASTEXITCODE) { $bad++ }   # side by side, and those that make a container by themselves at the end
 Test-Same 'the Python tests'
+}
+if ($Part -eq 'tests') {
+  Stop-Transcript | Out-Null
+  if ($bad) { Write-Host "$bad part(s) failed"; exit 1 }
+  Write-Host "All checks of share $Share passed"; exit 0
+}
 foreach ($file in Get-Item *.ps1, tools\*.ps1, engines\*.ps1, installer\*.ps1) {   # those in engines and installer run seldom and long, so they are at least read here
   $wrong = $null; $null = [Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$null, [ref]$wrong)
   Is (!$wrong) "$($file.Name) can be read by PowerShell" ($wrong -join '; ')

@@ -108,6 +108,14 @@ class Said(unittest.TestCase):
         self.assertIn('try { . $what } catch { Is $false', parts[0]); self.assertIn('if ($bad) { $script:all++;', parts[0]); self.assertIn('if ($all) {', script); self.assertIn('exit 1 }', script.split('if ($all) {')[1].split('\n')[0])
         self.assertEqual(re.findall(r'"[^"\n]*\$(?!script:|env:)\w+:[^"\n]*"', script), [], 'PowerShell reads the colon as a part of the name; write ${name}:')
 
+    def test_no_file_that_a_release_page_refuses(self):
+        """GitHub takes no file of 2 GiB. The rules only; installer/trial.ps1 makes both kinds at their true size, and leaves neither."""
+        script = self.text('package.ps1'); self.assertIn('$never = 2147483648 ', script); self.assertEqual(script.count('-ge $never'), 3); self.assertLess(script.index('SHA256SUMS'), script.index('Where-Object Length -ge $never) { throw'))
+        self.assertIn('$_.Length -lt 2147483648', self.text('installer/check.ps1')); self.assertLess(int(re.search(r'\$most = (\d+);', script)[1]), 2147483648)
+        trial = self.text('installer/trial.ps1'); last = trial.split('\nfinally {')[1]
+        for made in ('out\\dist', 'out\\models', 'out\\app', "'C:\\denbox package'"): self.assertIn(made, last)
+        self.assertIn('ordinary.ps1"', trial.split('$root')[0]); self.assertNotIn('-Publish', trial); self.assertIn('exit $code', last)
+
     def test_a_page_that_keeps_crashing(self):
         """The rule only; tests/host/Checks.cs ends the real page four times."""
         crashed = self.text('host/MainWindow.cs').split('void PageCrashed')[1].split('void NewChat')[0]
