@@ -12,7 +12,7 @@ New-Item $source, $place -ItemType Directory | Out-Null
 try {
   New-Them
   Grant-Them $place M
-  foreach ($folder in $source, $PSScriptRoot, "$root\out\app") { Grant-Them $folder RX }
+  foreach ($folder in $source, $PSScriptRoot, "$root\engine", "$root\out\app") { Grant-Them $folder RX }
   $model = & $py -I -X utf8 -c "import json, sys; sys.path.insert(0, sys.argv[1]); import backends; m = min(backends.MODELS, key=lambda m: m['size']); print(json.dumps(dict(name=m['name'], version=m['commit'], file='model.gguf', size=m['size'], sha256=m['sha256'], url='https://huggingface.co/%s/resolve/%s/%s.gguf' % (m['repo'], m['commit'], m['name']))))" "$root\service" | ConvertFrom-Json
   Get-Checked @($model) $source
   # They copy the app themselves, so its files are theirs, as after an installation for one user.
@@ -23,7 +23,7 @@ try {
   Test-Network $false 'and none with the rules'
   if ($bad) { throw 'The engine was not started' }
   if ($Real) {
-    $said = Invoke-AsThem "$place\app\runtime\python.exe" "-I -X utf8 -B `"$PSScriptRoot\second.py`" `"$place\app`" measure `"$place\measured`"" 20
+    $said = Invoke-AsThem "$place\app\runtime\python.exe" "-I -X utf8 -B `"$PSScriptRoot\second.py`" `"$place\app`" measure `"$place\measured`" `"$source\model.gguf`"" 40
     $said | Tee-Object "$root\out\engine-second.txt" | Write-Host
     if ($theirs.ExitCode) { Write-Host "  FAIL  the measurement ended with $($theirs.ExitCode)"; $bad = $true }
   }

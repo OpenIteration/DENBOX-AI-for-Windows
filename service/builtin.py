@@ -8,25 +8,27 @@ records of its own, never reads or writes which model was chosen (active-model.j
     e.leave(), e.close()                 ends it now, so that its memory is free; and for good
     e.make(job)                          the model for serve(make, …) of brainworker.py
     e.worker(gone)                       the same as an object with send, next and close, which speaks the lines of brainworker.py. For Brain(start=…) of brain.py
-    e.last                               seconds that the last start and the last answer took. The host leaves the engine out when a decision cannot come in its time
+    e.brain(folder)                      the Brain of brain.py with this engine. It is not asked when its decision could not come in time (timely())
+    e.last                               seconds that the last start, the first answer after it and the last answer took
 
 It yields. It is not started when memory is short or not known, or while the model of the person is loaded into memory; it goes when that model needs the room (loaded.py), when memory gets
 short, before the PC sleeps, and after a while without a question. It gets the processor only when nothing else wants it.
 
 Its files lie in `builtin` beside the program (enginefile.py). The last ones that worked get a second name in the data folder, so that an update with a damaged file leaves an engine that works."""
-import contextlib, hashlib, json, os, pathlib, queue, sys, threading, time, types
+import contextlib, hashlib, json, os, pathlib, queue, sys, threading, time
 from typing import NamedTuple
 
-import backends, brainworker, engine, enginefile, guard, loaded, memory, places
+import backends, brainworker, engine, enginefile, guard, loaded, macparts, memory, places
 
 (FOLDER, KEPT), NOTES = backends.OWN, 'notes.json'   # in the app; in the data folder; in KEPT: what a check of the files has found, see Engine.note()
 WINDOW, ANSWER = 4096, 700   # tokens of a request and its answer together; of an answer
 IDLE, LOOK = 75, 10          # seconds without a question until it goes. brain.py ends it after 60 by itself; how often this and the memory are looked at while it is loaded
+AGAIN = 600                  # seconds after which an engine that was too slow is tried again: the PC may have been busy
 LEAVES = 1 << 30             # bytes that stay free beside it at least, or a sixteenth of the memory if that is more
 # brainworker.py knows by the words "not enough memory" that an engine had no room and did not break
 SAYS = dict(not_here='The built-in engine is not in this copy of DENBOX AI.', larger='The larger model of the built-in engine is not in this copy of DENBOX AI, or it is damaged.', memory='There is not enough free memory for the built-in engine now.',
             unknown='Windows does not say how much memory is free. That counts as not enough memory for the built-in engine.', person='Your own model is being loaded and goes first, so there is not enough memory for the built-in engine now.', room='There was not enough memory for both, so the built-in engine made room.', broken='The built-in engine does not work now.',
-            stopped='Stopped.', long='There was too much to look at.')
+            slow='The built-in engine is too slow on this PC for this, so it was not asked.', stopped='Stopped.', long='There was too much to look at.')
 
 
 class Cannot(ValueError):
@@ -49,7 +51,7 @@ class Engine:
     def __init__(self, data='.', app=None, busy=lambda: False, leaving=lambda: None):
         self.app, self.kept, self.busy, self.leaving = pathlib.Path(app or guard.APP / FOLDER), enginefile.Kept(pathlib.Path(data) / KEPT, os.link), busy, leaving
         self.turn, self.lock, self.over = threading.Lock(), threading.RLock(), threading.Event()
-        self.model = self.held = self.level = self.checking = None; self.size = self.before = 0; self.used = 0.0; self.count = self.asking = 0; self.away = self.old = self.settled = False; self.last = dict(load=None, answer=None)   # `asking`: the number of the answer that is being written, 0 for none; `old`: the files are the ones from before; `settled`: there is nothing left to check
+        self.model = self.held = self.level = self.checking = None; self.size = self.before = 0; self.used = 0.0; self.count = self.asking = 0; self.fresh, self.noted = True, 0.0; self.away = self.old = self.settled = False; self.last = {}   # `asking`: the number of the answer that is being written, 0 for none; `old`: the files are the ones from before; `settled`: there is nothing left to check
 
     # ---- its files
 
@@ -144,10 +146,11 @@ class Engine:
             except (OSError, ValueError): raise Cannot('broken') from None
             can, why = self.enough(need)
             if not can: raise Cannot('memory', why)
-            self.drop(); began = time.monotonic(); self.load(level, files, context, size, at['kept']); self.last = dict(load=round(time.monotonic() - began, 3), answer=None)
+            self.drop(); began = time.perf_counter()
+            self.load(level, files, context, size, at['kept']); self.took(level, 'load', began); self.fresh = True
 
     def load(self, level, files, context, size, old):
-        self.before, self.size, self.old, self.away = memory.free()[0] or 0, size, old, False
+        self.before, self.size, self.old, self.away, began = memory.free()[0] or 0, size, old, False, time.perf_counter()
         self.model, self.level = guard.Model(files['path'], context, guard.BUILTIN, files['adapter'], True), level
         try:
             with contextlib.ExitStack() as held:
@@ -155,7 +158,7 @@ class Engine:
                     if f: held.enter_context(places.still(f))   # nobody can change them while this is open
                 if self.over.is_set() or self.busy(): self.away = True; raise engine.Stopped()
                 held.enter_context(self.model); self.held = held.pop_all()
-        except engine.Stopped: self.drop(); raise Cannot(*self.gone()) from None
+        except engine.Stopped: self.took(level, 'load', began, False); self.drop(); raise Cannot(*self.gone()) from None
         except (engine.EngineError, places.Refused, OSError) as e:
             self.drop(); short = 'not enough free memory' in str(e)
             if not short and not old and str(e) not in (guard.NOT_MADE, guard.NOT_OPENED, engine.NO_ENGINE, engine.MISSING): self.settle(False)   # those say nothing about the model
@@ -167,12 +170,13 @@ class Engine:
         """One answer without reasoning before it; the same request gets the same answer. `stopped`: whether it was given up before it began. After that there is stop()."""
         with self.turn:
             if not self.ready(): self.drop(); raise Cannot(*self.gone())
-            said, last, began = [], None, time.monotonic(); run = self.model.stream(messages, limit, schema=schema); self.count += 1; self.asking = self.count
+            said, last, began = [], None, time.perf_counter(); run = self.model.stream(messages, limit, schema=schema); self.count += 1; self.asking = self.count
             try:
                 if stopped(): raise Cannot('stopped')
                 for last in run:
                     if not last.thought: said.append(last.text)
-            except engine.Stopped: raise Cannot('stopped') if self.model.alive() else Cannot(*self.gone()) from None
+            except engine.Stopped:
+                self.took(self.level, 'first' if self.fresh else 'answer', began, False); raise Cannot('stopped') if self.model.alive() else Cannot(*self.gone()) from None
             except engine.TooLong: raise Cannot('long') from None
             except engine.EngineError:
                 self.drop(); raise Cannot('broken') from None
@@ -180,7 +184,7 @@ class Engine:
                 self.asking = 0; run.close(); self.used = time.monotonic()
                 if self.model and not self.model.alive(): self.drop()
             if last is None: raise Cannot('broken')
-            self.last['answer'] = round(time.monotonic() - began, 3)
+            self.took(self.level, 'first' if self.fresh else 'answer', began); self.fresh = False
         if not self.old: self.settle(True)
         return Answer(''.join(said), last.cut, last.tokens, round(last.speed, 1), last.prompt)
 
@@ -194,6 +198,20 @@ class Engine:
             if m.stop(): return True
             time.sleep(.01)
         return was
+
+    def took(self, level, what, began, whole=True):
+        """Notes how long it took. What was given up in the middle took at least so long."""
+        s, now = round(time.perf_counter() - began, 3), time.monotonic()   # the other clock of Windows goes in steps of 16 ms
+        if self.last.get('level') != level: self.last = dict(level=level)
+        self.last[what] = s if whole else max(s, self.last.get(what) or 0); self.noted = now
+
+    def timely(self, seconds, level='4b'):
+        """Whether a decision can come within so many seconds, as far as is known. The first one after a start takes longest: the model is loaded, and the words that every request begins with
+        are read; later the engine knows them. A PC that was too slow is tried again after a while."""
+        v = self.last
+        if v.get('level') != level or time.monotonic() - self.noted > AGAIN: return True
+        if self.ready() and self.level == level and not self.fresh: return (v.get('answer') or 0) * 1.1 <= seconds
+        return ((v.get('load') or 0) + (v.get('first') or 0)) * 1.1 <= seconds
 
     # ---- its end
 
@@ -240,6 +258,14 @@ class Engine:
 
     # ---- for brain.py
 
+    def brain(self, folder='.', **more):
+        """A Brain of brain.py with this engine: it yields and it is asked only if the answer can come in time. After an update that went wrong a new one is needed (found())."""
+        B, e = macparts.load('brain.py'), self
+        class Timely(B['Brain']):
+            def decide(self, request, deadline, stop=None, level='4b'):
+                return super().decide(request, deadline, stop, level) if e.timely(deadline - self.clock(), level) else B['Refusal']('late', SAYS['slow'], level=level, tokens=0, seconds=0.0, tries=0)
+        b = Timely(folder, self.folder(), start=lambda: self.worker(B['Gone']), pace=self.pace, **more); self.leaving = b.leave; return b
+
     def make(self, job, stopped=lambda: False, ended=lambda: False):
         """The model that brainworker.py asks for with {"model", "context", …}, loaded. Only the name of the file counts: where it lies is for the engine to say."""
         name = os.path.basename(str(job.get('model')))
@@ -275,7 +301,7 @@ class Held:
             if e.kind == 'long': raise Schema(e.kind) from None
             if e.kind != 'stopped' or not self.stopped(): raise
             a = Answer('', False, 0, 0.0, 0)   # brainworker.py knows itself that it was given up
-        yield types.SimpleNamespace(text=a.text, cut=a.cut, tokens=a.tokens, speed=a.speed, prompt=a.read)   # no engine.Step: that is a tuple, and brainworker.py would take its `count` for a number
+        yield engine.Step(a.text, False, a.tokens, a.speed, a.read, a.cut)
 
     def close(self): self.engine.end()
 

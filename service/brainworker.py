@@ -29,7 +29,7 @@ def used(m):
 
 def answer(m, job, stops):
     """The reply to one request. Takes the steps of both engines: they carry the same things under different names."""
-    i, messages, had = job['id'], job['messages'], lambda r, *names: next((getattr(r, n) for n in names if getattr(r, n, None) is not None), None)
+    i, messages, had = job['id'], job['messages'], lambda r, *names: next((v for n in names if isinstance(v := getattr(r, n, None), (int, float))), None)   # numbers only: the step of the engine on Windows is a tuple, whose `count` is a function
     size = m.count(messages) if hasattr(m, 'count') else sum(len(x['content']) for x in messages) // 3   # the engine on Windows does not count
     if size > job['most']: return dict(id=i, long=size)
     said, last, run = [], None, m.stream(messages, job['limit'], schema=job['form'])

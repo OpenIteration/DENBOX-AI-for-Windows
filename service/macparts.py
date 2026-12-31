@@ -102,6 +102,7 @@ CHANGED = {
     'weather.py': sky,
     'webpage.py': lambda names: dict(request=lambda url, host, ip: fetched(names, url, host, ip)),
     'research.py': lambda names: dict(get=webfetch.asked(load(HERE / 'webpage.py'))),
+    'brain.py': lambda names: dict(TEXT=next((p for p in (HERE.parent / 'builtin/instructions.txt', HERE.parent / 'engine/instructions.txt') if p.is_file()), names['TEXT'])),   # `engine` is llama.cpp in the Windows app; in the source it is as on the Mac
     'turn.py': lambda names: dict(ROOM=4200),   # characters of one page for the model: the conversation has 4,096 tokens here, half of what it has on the Mac
 }
 

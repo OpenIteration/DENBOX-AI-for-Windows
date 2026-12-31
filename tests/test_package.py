@@ -233,7 +233,7 @@ class Leave(unittest.TestCase):
 
     def test_the_kept_engine_goes_with_the_app(self):
         """It is a part of the app and has gigabytes, so it goes also when the chats and the models of the person stay."""
-        kept = self.root / 'data' / backends.OWN[1] / 'x'; kept.mkdir(parents=True); (kept / 'm.gguf').write_text('m'); (self.root / 'data/models/own.gguf').write_text('own')
+        kept = self.root / 'data' / backends.OWN[1] / 'x'; kept.mkdir(parents=True); (kept / 'm.gguf').write_text('m'); (self.root / 'data/system-engine.json').write_text('{}'); (self.root / 'data/models/own.gguf').write_text('own')
         self.assertEqual(leave.leave(self.root), 0); self.assertEqual(sorted(p.name for p in (self.root / 'data').iterdir()), ['history.db', 'models']); self.assertTrue((self.root / 'data/models/own.gguf').exists())
 
     def test_everything_goes_after_a_yes(self):

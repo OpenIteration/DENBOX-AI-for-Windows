@@ -35,6 +35,7 @@ def places(root):
 def engine(root):
     """The copy of the built-in engine that an update could go back to (Kept in enginefile.py). It is a part of the app and nothing of the person's, so it goes also when the chats stay."""
     drop(root / 'data' / builtin.KEPT)
+    (root / 'data' / 'system-engine.json').unlink(missing_ok=True)   # what brain.py wrote about its files
 
 
 def keys(root):

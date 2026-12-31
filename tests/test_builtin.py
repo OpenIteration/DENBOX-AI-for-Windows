@@ -89,7 +89,7 @@ class Engine(Case):
         """One after the other, never both; and only when it is in this edition and there is room."""
         self.put(); e = self.engine(); e.start(); e.start('8b'); self.assertEqual((StandIn.open, Small.made[0].closed, e.level), (1, True, '8b')); e.start(); self.assertEqual((StandIn.open, e.level), (1, '4b'))
         self.patch(e, enough=lambda need: (False, 'no')); self.cannot('memory', e.start, '8b'); self.assertEqual((e.level, e.ready()), ('4b', True), 'what is loaded stays when there is no room for the other one')
-        self.put('standard'); e = self.engine(); self.assertIn('larger', self.cannot('not_here', e.start, '8b')); e.start(); self.assertEqual(e.level, '4b')
+        e.close(); self.put('standard'); e = self.engine(); self.assertIn('larger', self.cannot('not_here', e.start, '8b')); e.start(); self.assertEqual(e.level, '4b')
 
     def test_memory(self):
         self.put(); e = self.engine(); need = e.cost(e.found()['models']['4b'])[0]
@@ -197,9 +197,16 @@ class Service(test_download.Site):
     def app(self, damaged=False):
         files = {'4b': HEAD + b'small'}; put(self.home / 'app' / builtin.FOLDER, manifest('standard', **files), {'4b': files['4b'][:-1]} if damaged else files); self.patch(guard, APP=self.home / 'app')
 
+    def test_no_download_by_itself_beside_it(self):
+        """As on the Mac: with the built-in engine DENBOX works, so a question waits and a model for the chat is chosen by a press. The press works as ever."""
+        self.app(); made, real = [], denbox_service.Service; self.patch(denbox_service, Service=lambda *a: made.append(real(*a)) or made[-1]); t = self.talk(); s = made[0]
+        v = t.waits('hello', self.room); self.assertEqual((v['auto']['why'], v['easy']['careful'], v['easy']['soon'], self.asked, s.look), ('room', download.PRESS, False, [], None))
+        self.assertEqual(s.fetch.against(s.fetch.offer()), 'engine'); self.assertFalse(s.fetch.alone()); self.assertFalse(s.fetch.may_change(), 'so nothing looks again and again')
+        self.press(t); self.comes(t, 'READY'); self.assertEqual(json.loads((self.home / backends.ACTIVE).read_text())['runtime'], 'llama-cpu')
+
     def test_the_download_of_the_person_is_as_without_it(self):
-        """The built-in engine neither begins nor holds up the automatic download of the first model, whatever is wrong with it."""
-        for n, how in enumerate((None, dict(), dict(damaged=True))):
+        """A copy without the built-in engine, or with a damaged one, gets the first model by itself as before."""
+        for n, how in enumerate((None, dict(damaged=True))):
             with self.subTest(how):
                 if how is not None: self.app(**how)
                 t = self.talk(); self.assertEqual((self.models(t, 'list')['auto']['why'], len(self.asked)), ('', n), 'nothing begins without a question')
@@ -256,6 +263,39 @@ class Lines(Case):
         self.put(); Small.gate = threading.Event(); w = self.worker(self.engine()); w.send(dict(model='made-up-4b.gguf')); self.until(lambda: Small.made); threading.Timer(.1, Small.gate.set).start(); w.close(); self.assertEqual(StandIn.open, 0)
 
 
+class Thinking(Case):
+    """The Brain of brain.py with this engine and a made-up model."""
+    asked = dict(goal='x', event=dict(kind='x', revision=1, seen=1), left=dict(steps=1, seconds=9))
+
+    def setUp(self):
+        super().setUp(); self.put('standard'); self.slow = slow = dict(load=0, answer=0)
+        class Says(Small):
+            def __enter__(self): time.sleep(slow['load']); return super().__enter__()
+            def stream(self, messages, limit, think=False, schema=None):
+                self.busy = True; self.halt.clear(); end = time.monotonic() + slow['answer']
+                try:
+                    while time.monotonic() < end:
+                        if self.halt.wait(.01): raise engine.Stopped()
+                    yield engine.Step('{"v":2,"do":"stop","reason":"not_needed","say":"Nothing to do."}', False, 9, 20.0, 9)
+                finally: self.busy = False
+        self.patch(guard, Model=Says); self.e = self.engine(); self.b = self.e.brain(self.home); self.addCleanup(self.b.close)
+
+    def decide(self, seconds): return self.b.decide(self.asked, self.b.clock() + seconds)
+
+    def test_a_decision(self):
+        d = self.decide(20); self.assertEqual((d['do'], d.took['tokens'], d.took['read']), ('stop', 9, 9)); self.assertIs(self.e.leaving.__self__, self.b); self.assertEqual(json.loads((self.home / 'system-engine.json').read_text())['file'], 'made-up-4b.gguf'); self.assertFalse((self.home / backends.ACTIVE).exists())
+        self.e.leave(); self.assertEqual(StandIn.open, 0); self.assertEqual(self.decide(20)['do'], 'stop', 'and it comes back')
+
+    def test_too_slow(self):
+        self.slow['answer'] = 9; d = self.decide(2); self.assertEqual(d.kind, 'late'); self.assertGreater(self.e.last['first'], .8); n = len(Small.made)
+        began = time.monotonic(); d = self.decide(.8); self.assertEqual((d.kind, d.says, d.took['tokens'], len(Small.made)), ('late', builtin.SAYS['slow'], 0, n)); self.assertLess(time.monotonic() - began, .5, 'it was not even asked')
+        self.slow['answer'] = 0; self.assertEqual(self.decide(20)['do'], 'stop', 'with more time it is'); self.e.leave(); self.assertTrue(self.e.timely(.8), 'and what it needs now counts')
+        self.e.last.update(answer=99); self.assertEqual(self.decide(9).kind, 'late'); self.e.noted -= builtin.AGAIN + 1; self.assertEqual(self.decide(9)['do'], 'stop', 'after a while it is tried again')
+
+    def test_what_a_start_takes(self):
+        self.slow['load'] = .3; self.decide(20); self.assertTrue(self.e.timely(.2), 'loaded, and the beginning is read'); self.e.leave(); self.assertFalse(self.e.timely(.2)); self.assertTrue(self.e.timely(5)); self.assertTrue(self.e.timely(.1, '8b'), 'nothing is known about that one')
+
+
 class Server(Case):
     """make() for brainworker.py with everything but the container: engine.py starts a made-up llama-server as a process, with a port and a key of its own, and speaks HTTP with it."""
     def setUp(self):
@@ -284,7 +324,7 @@ class Server(Case):
         ask(2, 'long'); self.assertEqual(hear(), dict(id=2, error='format')); ask(3, 'hello'); self.assertEqual(hear()['id'], 3); ask(4, 'crash'); self.assertEqual(hear(), dict(id=4, error='broken')); t.join(20); self.assertFalse(t.is_alive()); self.assertFalse(self.made[0].alive()); todo.put(None)
         start, *asked = self.notes(); self.assertEqual((self.made[0].box, len(self.made)), (guard.BUILTIN, 1)); a = start['arguments']; self.assertEqual((a[a.index('--model') + 1], a[a.index('--ctx-size') + 1], a[a.index('--host') + 1], a[a.index('--port') + 1]), (str((self.app / 'made-up-4b.gguf').resolve()), '4096', '127.0.0.1', '0'))
         self.assertGreater(len(start['key']), 30); self.assertNotIn(start['key'], ' '.join(a)); self.assertTrue(all(x['allowed'] for x in asked))
-        b = asked[0]['body']; self.assertEqual((b['response_format'], b['temperature'], b['chat_template_kwargs'], b['max_tokens']), (dict(type='json_schema', json_schema=dict(schema=form)), 0.0, dict(enable_thinking=False), 700)); self.assertGreater(e.last['load'], 0); self.assertGreater(e.last['answer'], 0)
+        b = asked[0]['body']; self.assertEqual((b['response_format'], b['temperature'], b['chat_template_kwargs'], b['max_tokens']), (dict(type='json_schema', json_schema=dict(schema=form)), 0.0, dict(enable_thinking=False), 700)); self.assertGreater(e.last['load'], 0); self.assertGreater(e.last['first'], 0); self.assertGreater(e.last['answer'], 0)
 
     def test_stop_and_the_model_of_the_person(self):
         self.put(); e = self.engine(); w = e.worker(EOFError); self.addCleanup(w.close); hear = lambda: next(v for _ in range(400) if (v := w.next(.05)))
