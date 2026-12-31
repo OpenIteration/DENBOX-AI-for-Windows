@@ -32,6 +32,7 @@
   "python/python-parts.rst": {"from": "https://raw.githubusercontent.com/python/cpython/v3.12.16/Doc/license.rst", "sha256": "341832873fd316a37927e79385093fbbfd40a467428480835fe435a80cadf4e5"},
   "python/sqlite.txt": {"from": "https://raw.githubusercontent.com/astral-sh/python-build-standalone/20261211/LICENSE.sqlite.txt", "sha256": "38bef3d28b24f145ea293bd3b6eb4b20396982abc8303128fb493986ea5bc719"},
   "python/unicode.txt": {"from": "https://static.crates.io/crates/unicode-ident/1.0.12/download", "file": "LICENSE-UNICODE", "sha256": "68f5b9f5ea36881a0942ba02f558e9e1faf76cc09cb165ad801744c61b738844", "note": "the terms of Unicode's data files of 2022, when version 15.0, which this Python has, came out"},
-  "python/zlib.txt": {"from": "https://raw.githubusercontent.com/astral-sh/python-build-standalone/20261211/LICENSE.zlib.txt", "sha256": "e32ff4e00d9d94930537635291da39e7e612703334bf6fde8c7f1686fe8a45a2"}
+  "python/zlib.txt": {"from": "https://raw.githubusercontent.com/astral-sh/python-build-standalone/20261211/LICENSE.zlib.txt", "sha256": "e32ff4e00d9d94930537635291da39e7e612703334bf6fde8c7f1686fe8a45a2"},
+  "skydive/miniskydive.license": {"from": "https://raw.githubusercontent.com/MiG-NJU/MiniSkydive/534249bbfd4bccb3e56d906384c21806aca17037/LICENSE", "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"}
  }
 }

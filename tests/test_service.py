@@ -32,10 +32,10 @@ class Contract(unittest.TestCase):
 
     def test_every_action_has_one_place_and_known_types(self):
         r = contract.RULES
-        names = [*r['service'], *r['picked'], *r['host'], *r['unavailable']]
+        names = [*r['service'], *r['picked'], *r['host'], *r['native'], *r['unavailable']]
         self.assertEqual(len(names), len(set(names)))
-        self.assertLessEqual(set(r['latest']), set(r['service']))
-        self.assertLessEqual({k.rstrip('?') for f in (*r['service'].values(), *r['picked'].values(), *r['host'].values()) for k in f.values()}, set(contract.TYPES))
+        self.assertLessEqual(set(r['latest']) | set(r['added']), set(r['service']))
+        self.assertLessEqual({k.rstrip('?') for f in (*r['service'].values(), *r['picked'].values(), *r['host'].values(), *r['native'].values(), *r['added'].values()) for k in f.values()}, set(contract.TYPES))
 
 
     def test_unsaved_changes_are_told_to_the_window(self):

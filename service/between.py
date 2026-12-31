@@ -46,7 +46,7 @@ def main():
                 model = Alone(x['engine'], x['model'], x['context'])
                 model.start()
             else:
-                for s in model.stream(x['messages'], x['limit'], answers[x['answer']], think=x['think'], vary=x['vary'], goes_on=x['goes_on']): say(step=s)
+                for s in model.stream(x['messages'], x['limit'], answers[x['answer']], think=x['think'], vary=x['vary'], goes_on=x['goes_on'], **({'schema': x['schema']} if 'schema' in x else {})): say(step=s)
             say(end='')
         except engine.Stopped: say(end='', stopped=True)
         except engine.EngineError as e: say(end=str(e), long=isinstance(e, engine.TooLong))

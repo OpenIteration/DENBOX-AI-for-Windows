@@ -1,6 +1,16 @@
 {
  "about": "Shared by the C# and the Python tests. page: what the page sends. request: host to service, with the last number seen. answer: service to host. trips: one page message on its whole way, sent in this order to a new, empty store. %PAD% stands for pad times the letter a.",
  "page": [
+  {"name": "the panel for a task in a window", "text": "{\"action\":\"compControl\",\"op\":\"open\"}", "expect": "ok"},
+  {"name": "a task in a window", "text": "{\"action\":\"compControl\",\"op\":\"start\",\"task\":\"Press Seven\",\"target\":\"w1\",\"model\":\"\"}", "expect": "ok"},
+  {"name": "the page names the program of a task", "text": "{\"action\":\"compControl\",\"op\":\"start\",\"task\":\"x\",\"target\":\"w1\",\"app\":\"Calculator\"}", "expect": "field"},
+  {"name": "the page names the window of a task", "text": "{\"action\":\"compControl\",\"op\":\"start\",\"task\":\"x\",\"target\":\"w1\",\"title\":\"Calculator\"}", "expect": "field"},
+  {"name": "a yes to a question of a task", "text": "{\"action\":\"compPlan\",\"session\":\"a\",\"ask\":1,\"answer\":\"yes\"}", "expect": "ok"},
+  {"name": "a yes to no question", "text": "{\"action\":\"compPlan\",\"session\":\"a\",\"answer\":\"yes\"}", "expect": "field"},
+  {"name": "a task is stopped", "text": "{\"action\":\"compStop\",\"session\":\"a\"}", "expect": "ok"},
+  {"name": "a task is stopped, whichever it is", "text": "{\"action\":\"compStop\"}", "expect": "ok"},
+  {"name": "the page says what came of a step", "text": "{\"action\":\"compResult\",\"session\":\"a\",\"step\":1,\"state\":\"verified\",\"said\":\"Pressed.\"}", "expect": "unknown_action"},
+  {"name": "the page asks for a step", "text": "{\"action\":\"compStep\",\"session\":\"a\",\"step\":1}", "expect": "unknown_action"},
   {"name": "export", "text": "{\"action\":\"exportChat\",\"id\":1,\"format\":\"html\"}", "expect": "ok"},
   {"name": "an answer as a file", "text": "{\"action\":\"saveText\",\"text\":\"An answer\"}", "expect": "ok"},
   {"name": "an answer without words", "text": "{\"action\":\"saveText\"}", "expect": "field"},
@@ -103,6 +113,11 @@
   {"name": "object as a value", "text": "{\"action\":\"pref\",\"key\":\"theme\",\"value\":{}}", "expect": "field"}
  ],
  "request": [
+  {"name": "what came of a step", "line": "{\"v\":2,\"type\":\"request\",\"id\":1,\"body\":{\"action\":\"compResult\",\"session\":\"a\",\"step\":1,\"state\":\"verified\",\"said\":\"Pressed.\",\"text\":\"## Window: A\"}}", "last": 0, "expect": "ok"},
+  {"name": "what came of a step, without its number", "line": "{\"v\":2,\"type\":\"request\",\"id\":1,\"body\":{\"action\":\"compResult\",\"session\":\"a\",\"state\":\"verified\",\"said\":\"Pressed.\"}}", "last": 0, "expect": "field"},
+  {"name": "what came of a step, with a number as text", "line": "{\"v\":2,\"type\":\"request\",\"id\":1,\"body\":{\"action\":\"compResult\",\"session\":\"a\",\"step\":\"1\",\"state\":\"verified\",\"said\":\"Pressed.\"}}", "last": 0, "expect": "field"},
+  {"name": "the host adds the window of a task", "line": "{\"v\":2,\"type\":\"request\",\"id\":1,\"body\":{\"action\":\"compControl\",\"op\":\"start\",\"task\":\"x\",\"session\":\"a\",\"app\":\"Calculator\",\"title\":\"Calculator\"}}", "last": 0, "expect": "ok"},
+  {"name": "the host adds something else to a task", "line": "{\"v\":2,\"type\":\"request\",\"id\":1,\"body\":{\"action\":\"compControl\",\"op\":\"start\",\"task\":\"x\",\"path\":\"C:\\\\a.exe\"}}", "last": 0, "expect": "field"},
   {"name": "load", "line": "{\"v\":2,\"type\":\"request\",\"id\":1,\"body\":{\"action\":\"load\"}}", "last": 0, "expect": "ok"},
   {"name": "later number", "line": "{\"v\":2,\"type\":\"request\",\"id\":9,\"body\":{\"action\":\"load\"}}", "last": 3, "expect": "ok"},
   {"name": "repeated", "line": "{\"v\":2,\"type\":\"request\",\"id\":3,\"body\":{\"action\":\"new\"}}", "last": 3, "expect": "replayed"},

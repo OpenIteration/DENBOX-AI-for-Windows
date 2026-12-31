@@ -33,6 +33,8 @@ static partial class Checks {
     var log = new Log(paths.LogFile);
     Shared(cases.RootElement);
     Addresses();
+    Task.Run(Comp).GetAwaiter().GetResult();   // without a window, so away from the thread for windows
+    Task.Run(() => Notepad(Path.Combine(folder, "notepad"))).GetAwaiter().GetResult();
     Older();
     Runtime();
     CRuntime(paths, Path.Combine(folder, "c"), log);
@@ -52,6 +54,9 @@ static partial class Checks {
     Window("other scalings", new Paths(Path.GetFullPath(a[0]), Path.Combine(folder, "scales")), Scales);
     Window("the keys", new Paths(Path.GetFullPath(a[0]), Path.Combine(folder, "keys")), KeyPresses);
     Window("what the page shows on Windows", new Paths(Path.GetFullPath(a[0]), Path.Combine(folder, "shown")), AsShown);
+    MainWindow.Windows = () => new Pretend();
+    Window("Computer use in the window", new Paths(Path.GetFullPath(a[0]), Path.Combine(folder, "comp")), Panel);
+    MainWindow.Windows = () => new DesktopTarget();
     Window("a foreign page in the window", new Paths(Path.GetFullPath(a[0]), Path.Combine(folder, "foreign")), Foreign);
     Window("a service that crashes", new Paths(Path.GetFullPath(a[0]), Path.Combine(folder, "crash")), Crash, fails: true);
     Window("a page that crashes", new Paths(Path.GetFullPath(a[0]), Path.Combine(folder, "page")), PageCrash);

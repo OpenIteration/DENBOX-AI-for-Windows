@@ -32,12 +32,13 @@ A private AI workspace that runs language models on your own PC. This is the Win
 | 3D workspace: a scene with a time axis and movements, saved in its chat | Built. Tested on a Mac with stand-ins only, and never seen on Windows |
 | Knowledge: answers from your own documents, with file and page below them. It finds documents by their words, not yet by meaning | Tested there with a stand-in for the model. In the window only earlier. No real model has answered from a document there yet |
 | Answers from Ollama or LM Studio, if you run one on the same PC and connect it | Built. Tried with made-up servers only |
+| Computer use: a model works in one window of another program, after your yes to the steps ([how](docs/COMPCONTROL.md)) | Written, in no published version. Tested on a Mac with made-up windows only; its part for Windows was never compiled or run |
 | Answers from a cloud model through Hugging Face, with your own account, after your yes to the exact text each time | Written, but not yet part of the app as it is built, which says so. Tried on a Mac and in a check on Windows with a made-up provider only, never with a real account |
 
 ## What does not work on Windows yet
 
 Saving a PDF, answers from legal cases, understanding or making pictures, film and music, voice, plugins and connections, the coding agent, the
-code workspace and the terminal, computer use, browsing, scheduled tasks, and the tasks that DENBOX does alone, which are being built for the Mac app. Buttons for these are not shown, and pages of
+code workspace and the terminal, browsing, scheduled tasks, and the tasks that DENBOX does alone, which are being built for the Mac app. Buttons for these are not shown, and pages of
 Preferences about them say so. In the app, Help lists them under **What Windows cannot do yet**.
 
 Every feature has a row in [parity/parity.json](parity/parity.json), with what was seen on Windows and what is missing;

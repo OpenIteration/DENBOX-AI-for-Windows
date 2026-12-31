@@ -28,8 +28,8 @@ download of a model over a home or a metered connection, a signed build.
 
 | Result for Windows | Rows |
 |---|---|
-| unbuilt | 18 |
-| untested | 4 |
+| unbuilt | 17 |
+| untested | 5 |
 | partial | 33 |
 | implemented | 0 |
 | verified | 0 |
@@ -107,16 +107,17 @@ A run on Windows saw part of the feature. What is under "Open" was not seen ther
 - **X16 3D workspace: a scene with a time axis, saved in its chat** (run 52343088196)
   Open: The page has it since the files of 0.19.0. Never seen in WebView2: a graphics card, a lost graphics process and the return of the scene after it, the two file windows, large scenes in parts, sleep, speed and memory. The suggested file name is always Scene, not the title of the scene.
 
-## There, and unproven on Windows (4)
+## There, and unproven on Windows (5)
 
 The code is in the app. No run on Windows has used it.
 
 - **F08 Companion with modes and moods**. The page, the store and the drawings are there, and saving the settings of the companion to a file was seen in the window; its modes and moods were never tried there. Answers need a model.
+- **F26 Computer use**. Written and unproven on Windows. tests/test_compcontrol.py passed on a Mac with made-up windows and a stand-in for the model; the part in C# was never compiled, and no real model has taken the test for it. Without voice, pictures of a window and a pause when the person uses the other program (docs/COMPCONTROL.md).
 - **X11 Denbo, the living robot on the start page (0.17)**. The page of Windows carries the module, his model and his sounds (imported from 0.17.1); he was never drawn, heard or clicked in WebView2, and what he costs on a PC was not measured.
 - **X12 A chat from a damaged history stays on the computer until it is allowed (0.17)**. tests/test_chats.py, tests/test_servers.py and tests/test_spare_torn.py pass on a Mac. The button was never pressed in a window. A damaged history is read with the spare copy, not with the page by page reader of the Mac (rescue.py uses calls that Windows does not have), and damage to an index alone is not looked for.
 - **X13 The licences of everything in the app, from the app (0.17)**. The button only says where the folder with the licences is; it does not open it.
 
-## Not built for Windows (18)
+## Not built for Windows (17)
 
 There is nothing to try.
 
@@ -128,7 +129,6 @@ There is nothing to try.
 - **F23 Code workspace**. Recycle Bin instead of the Trash.
 - **F24 Terminal**. ConPTY instead of a Unix terminal.
 - **F25 Coding agent with approvals**. macOS sandbox-exec has no direct equivalent.
-- **F26 Computer use**. UI Automation instead of macOS Accessibility.
 - **F27 Browsing with approval**. A separate WebView2 profile.
 - **F28 Connections, skills, plugins**. Needs the sandbox first.
 - **F29 Scheduled tasks**. Not built.

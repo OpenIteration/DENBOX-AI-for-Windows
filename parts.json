@@ -118,6 +118,7 @@
    "url": "https://github.com/jrsoftware/issrc/releases/download/is-6_7_1/innosetup-6.7.1.exe", "file": "innosetup-6.7.1.exe", "algorithm": "SHA256",
    "hash": "4d11e8050b6185e0d49bd9e8cc661a7a59f44959a621d31d11033124c4e8a7b0",
    "source": "https://github.com/jrsoftware/issrc/releases/tag/is-6_7_1", "note": "Makes the installer. Setup.exe and the uninstaller contain a part of it.", "texts": ["licences/inno-setup.txt"], "names": ["Jordan Russell"], "ships": ["licences/inno-setup.txt"]},
+  {"name": "MiniSkydive, adapted for Computer use", "version": "534249bbfd4b", "licence": "Apache-2.0", "source": "https://github.com/MiG-NJU/MiniSkydive/tree/534249bbfd4bccb3e56d906384c21806aca17037", "note": "Ideas and pieces of its code, changed, in one file of ours. No other file of it, no picture, sound, voice or model is in the app. That file calls the text by its place in the Mac app, vendor/miniskydive.license; here it is the one below. What was changed is in THIRD_PARTY_NOTICES.md.", "texts": ["licences/texts/skydive/miniskydive.license"], "names": ["Apache License"], "ships": ["service/skydive.py"]},
   {"name": "DENBOX AI for Windows", "licence": "MIT", "texts": ["LICENSE"], "names": ["MIT License"],
    "ships": ["DENBOX AI.exe", "DENBOX AI.exe.config", "service/*.py", "contracts/bridge.json", "LICENSE", "NOTICES.txt", "READ ME.txt", "TERMS.txt", "licences/*"]}
  ]

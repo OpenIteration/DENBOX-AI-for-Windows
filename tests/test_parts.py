@@ -226,7 +226,16 @@ class Parts(unittest.TestCase):
             seen += 1
             found += [f'{name}: {m[0]}' for m in says.finditer(p.read_text('utf-8-sig'))]
         self.assertGreater(seen, 90)
-        self.assertEqual(found, [])
+        # A file that has its own part there, with its licence and exactly the address that it names, is what this asks for.
+        taken = {n: p for p in P['PARTS'] for n in p['ships'] if n.startswith('service/') and '*' not in n}
+        for name, part in taken.items():
+            text = (ROOT / name).read_text('utf-8')
+            self.assertEqual(P['owner'](name), part['name'])
+            self.assertTrue(part['texts'] and part['licence'] in text.replace('Apache License 2.0', 'Apache-2.0'), name)
+            address, commit = part['source'].split('/tree/')
+            self.assertEqual((address in text, commit in text), (True, True), name)
+        self.assertEqual(set(taken), {'service/skydive.py'})
+        self.assertEqual([f for f in found if f.split(':')[0] not in taken], [])
         for line in ('# adapted from https://github.com/a/b', '// see https://stackoverflow.com/a/1', '# SPDX-License-Identifier: GPL-3.0'): self.assertRegex(line, says)
 
     def test_every_other_text_is_fetched_or_copied(self):

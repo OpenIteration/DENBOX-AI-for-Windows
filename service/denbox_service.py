@@ -7,7 +7,7 @@ request, and then only the model engine (guard.py) and, for a restore, a short t
 import os, pathlib, platform, queue, re, shutil, sqlite3, sys, threading, traceback
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # -I leaves this folder out
-import answers, attach, backends, backup, chatfiles, cloud, contract, danger, doctor, door, download, guard, hardware, health, hub, knowledge, linkedwin, memory, places, private, routes, scenewin, servers, spare, windows as system
+import answers, attach, backends, backup, chatfiles, cloud, compcontrol, contract, danger, doctor, door, download, guard, hardware, health, hub, knowledge, linkedwin, memory, places, private, routes, scenewin, servers, skydive, spare, windows as system
 
 DATA = ('backupMake', 'backupStop', 'backupRestore', 'restoreConfirm', 'restoreCancel', 'removeInfo', 'removeConfirm')
 CATALOGUE = ('recommend', 'search', 'details', 'source')   # what the page asks about models on Hugging Face
@@ -70,6 +70,7 @@ class Service:
         self.fetch = download.Download(lambda do: self.later(do), self.answers.loaded)
         self.linked = linkedwin.Linked(self.store, lambda do: self.later(do), self.desk, self.answers, self.path.with_name('linked.py'))
         self.scenes = scenewin.Scenes(self.store, lambda do: self.later(do), self.answers, self.linked, self.path.with_name('scene_store.py'))
+        self.comp = compcontrol.Control(self.store, lambda do: self.later(do), self.answers, self.linked)
         self.typed, self.fresh = {}, False   # text in the message box that has not been saved yet, per chat; whether it came after the last try
 
     def act(self, x):
@@ -87,6 +88,7 @@ class Service:
             self.asleep.daemon = True
             self.asleep.start()
             self.fetch.rest()
+            if self.comp.task: self.comp.task.stop('sleep')
             return self.answers.rest()
         if action in ('health', 'healthReport'): return health.act(store.db, x, busy=bool(self.answers.job)) or self.refuse(x)
         if action == 'opened': return [dict(opened=1)]   # the page asks this after `new`, `branch` and `select`; answers come in order, so those are done by now
@@ -99,6 +101,7 @@ class Service:
         if action in ('linked', 'scene') and x['op'] == 'delete': spare.drop()   # for good, as what spare.FOR_GOOD names
         if action in ('linked', 'linkedSource', 'linkedSave'): return [self.votes(p) for p in self.linked.act(x)]
         if action in ('scene', 'scenePart', 'sceneImport', 'sceneSave'): return self.scenes.act(x)
+        if action in ('compControl', 'compPlan', 'compStop', 'compResult'): return self.comp.act(x)
         if action == 'allowChat':
             chatfiles.allow(store, x['id'])
             return [dict(notice='Allowed. Send or export it once more.')]
@@ -108,6 +111,9 @@ class Service:
             x, yes = agreed
             try: return [self.votes(p) for p in self.question(x, yes)]
             except Exception as e: return self.failed(x | dict(action='cloudYes') if x.get('waited') else x, e)   # what was typed goes back into the message box, and what waits goes on waiting
+        if action == 'ask' and not x.get('replace') and not x.get('files') and not x.get('waited') and not x.get('made') and (task := skydive.opening(x.get('q') or '')) is not None:
+            if x.get('room') in (None, store.current): self.typed.pop(store.current, None)
+            return [self.votes(store.packet()), dict(comp=dict(opened=task))]   # words that open DENBOX CompControl. They only fill in the task; the person starts it
         if action == 'ask': return [self.votes(p) for p in self.question(x | dict(q=self.whole(x.get('q'), 1, x.get('replace'))))]
         if action in ('knowledge', 'knowledgeAdd'): return self.shelf.act(x, store)
         if action == 'stage': return self.desk.picked(x['paths'])
@@ -126,6 +132,7 @@ class Service:
         if action == 'load':
             said = self.beside(self.fetch.go_on)   # what was begun before the app was closed
             self.scenes.parts.clear()   # the page that was sending them is gone
+            if self.comp.task: self.comp.task.stop('page')
             said += self.beside(lambda: self.keep(True))   # the page is new, also after Reload or a crash of its own: what was typed last comes back with it
             damaged, since, done, self.set_aside, self.since, self.told, self.gone = self.set_aside, self.since, self.told, None, None, None, False
             told = {'stay': 'back', 'notice': system.came_back(since, damaged)} if since else {'setAside': damaged}   # `stay`: until the person has read it
@@ -433,6 +440,7 @@ class Service:
             self.fetch.close()
             self.linked.close()
             self.scenes.close()
+            self.comp.close()
             self.desk.close()
             self.answers.close()
             self.shelf.close()   # after the answers, which may be looking something up

@@ -107,6 +107,13 @@ sealed class Contract {
     return JsonSerializer.SerializeToElement(made);
   }
 
+  /// The message with what only the host knows, see "added" in contracts/bridge.json.
+  public JsonElement Added(JsonElement body, params (string Name, string Value)[] more) {
+    var made = System.Text.Json.Nodes.JsonObject.Create(body)!;
+    foreach (var (name, value) in more) made[name] = value;
+    return JsonSerializer.SerializeToElement(made);
+  }
+
   /// Whether a new request of this action makes the ones before it useless.
   public bool Latest(string action) => latest.Contains(action);
 
