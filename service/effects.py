@@ -17,13 +17,14 @@ def said(e): print('ledger:', type(e).__name__, file=sys.stderr, flush=True)   #
 def opened(rooms, restored=False):
     """The ledger of the open data folder. What the last run left in the middle is unknown now, and no part of it is repeated. rooms: the chats that are there; after a restore the numbers mean other chats, so no name stays."""
     book = L['Ledger'](pathlib.Path(FILE).resolve())
+    if not book.path.exists(): return book   # nothing was ever done here, and looking makes no file
     try: book.wake(); book.keep([] if restored else rooms); book.tidy()
     except Exception as e: said(e)   # it says so itself when something is to be done
     return book
 
 
 def forget(book, rooms):
-    for room in rooms:
+    for room in rooms if book.path.exists() else ():
         try: book.forget(room)
         except Exception as e: said(e)
 

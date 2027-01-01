@@ -49,6 +49,9 @@ class Files(unittest.TestCase):
             if now.damaged():
                 with self.assertRaises(L['Refused']): now.begin('order', 'x', A, 'button:9')
 
+    def test_nothing_done_leaves_no_file(self):
+        b = self.book([1]); effects.forget(b, [1]); effects.closed(b); self.assertEqual([*self.home.iterdir()], [])
+
     def test_start_restore_and_the_end(self):
         b = self.book([1, 2]); one, two, hid = (effects.begin(b, r, h, 's', 'Press “%s”' % r, 'x%s' % r, 'button:%s' % r) for r, h in ((1, False), (2, False), (3, True)))
         for i in (one, two, hid): self.assertTrue(effects.end(b, i, 'verified', 'on'))

@@ -93,7 +93,7 @@ class Said(unittest.TestCase):
 
     def test_the_line_that_checks_the_download(self):
         """It works as it is copied, and names the files as package.ps1 and the installer do. installer/check.ps1 runs it."""
-        version = re.search(r'<Version>([\d.]+)</Version>', self.text('Common.props'))[1]; name = f'DENBOX-AI-{version}-Windows-x64'
+        version = re.search(r'<Version>([\d.]+)</Version>', self.text('Common.props'))[1]; name = f'DENBOX-AI-{version}-Windows-x64'; self.assertEqual({*re.findall(r'DENBOX-AI-([\d.]+)-Windows', self.text('installer/READ ME.txt'))}, {version})
         self.assertIn('$name = "DENBOX-AI-$version-Windows-x64"', self.text('package.ps1')); self.assertIn('OutputBaseFilename=DENBOX-AI-{#Version}-Windows-x64-Setup\n', self.text('installer/DENBOX.iss'))
         for paper in ('installer/READ ME.txt', 'docs/RELEASE-0.4.1.md'):
             self.assertEqual(re.findall(r'Get-FileHash "(.*?)"', self.text(paper)), [rf'$HOME\Downloads\{name}{end}' for end in ('-Setup.exe', '.zip')], paper)

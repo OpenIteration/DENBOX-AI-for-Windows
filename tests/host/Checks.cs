@@ -79,7 +79,7 @@ static partial class Checks {
     Window("the same page after a new start", chat, async (window, _) => {
       if (!await Loaded(window)) return;
       await window.View.CoreWebView2.ExecuteScriptAsync("settings('DENBOX engine')");
-      Is(await Until(async () => await window.View.CoreWebView2.ExecuteScriptAsync(Allowed("true,false,false")) == "true"), "the one switch that was set is still on, and no other");
+      Is(await Until(async () => await window.View.CoreWebView2.ExecuteScriptAsync(Allowed("true")) == "true"), "the switch that was set is still on, and no other is there");
     });
     Is(!Directory.EnumerateDirectories(folder, "models", SearchOption.AllDirectories).Any(), "no check has begun to download a model");
     Is(Freed(folder), "every file is let go in the end");
@@ -648,7 +648,7 @@ static partial class Checks {
     Is(Policy.IsPage(core.Source), "the page is still the app's");
   }
 
-  /// The three switches in the page, in their order: looking up, an AI outside, learning.
+  /// The switches in the page. Of looking up, an AI outside and learning only the first one is there, because this app can use no other.
   static string Allowed(string want) => $"[...modal.querySelectorAll('#engineweb input,#engineout>label input,#enginetrain input')].map(i=>i.checked).join()==='{want}'&&!modal.querySelector('#engineweb input').disabled";
 
   /// The page of the built-in engine with the real service. No engine works here: what it decides is tried by engines/demos.py.
@@ -670,9 +670,9 @@ static partial class Checks {
     await Comes(Drawn, "and it is as soon as the window is back");
     await Run("settings('DENBOX engine')");
     await Comes("!!engineUI.view&&!engineUI.view.trouble&&engineUI.view.rules.length>20&&!!modal.querySelector('[data-part=rules]')", "its page in Preferences shows what the service says");
-    await Comes(Allowed("false,false,false"), "all three switches are off at the start");
+    await Comes(Allowed("false"), "one switch is there, and it is off at the start");
     await Run("modal.querySelector('#engineweb input').click()");
-    await Comes("engineUI.view.allowed.research===true&&" + Allowed("true,false,false"), "one of them can be switched on, and the others stay off");
+    await Comes("engineUI.view.allowed.research===true&&" + Allowed("true"), "it can be switched on, and no other appears");
     await Run("window.saved='';engineAsk('export').then(v=>saved=JSON.stringify(v),e=>saved='error '+e.message)");
     Is(await Choose("Save what DENBOX remembers", null) && await Until(async () => await Run("saved") != "\"\""), "the window for saving can be cancelled, and the page is told", await Run("saved"));
     Is(await Run("saved") == "\"{\\\"saved\\\":false}\"", "nothing was saved then", await Run("saved"));

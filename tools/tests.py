@@ -6,7 +6,7 @@ or that ran fewer tests than listed is a failure, so nothing can go missing unse
 import os, pathlib, re, shutil, signal, subprocess, sys, tempfile, threading, time, uuid
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-LIMIT = 300   # seconds for one file
+LIMIT = 420   # seconds for one file: the longest ones start the service some hundred times, and GitHub's machines differ by a third
 # How a file is run: nothing waits until the disk has really written, because the made-up histories are written thousands of times. So these tests do not show what is left after a power
 # cut. A program that a test starts, such as the service that is ended by force, writes as always.
 START = """import os, sqlite3, unittest
@@ -22,7 +22,7 @@ unittest.main(module=None)"""
 FILES = dict(test_rest=7, test_backup=24, test_removal=12, test_door_long=14, test_door=25, test_door_kept=12, test_spare_torn=10, test_spare=20, test_answers=31, test_prompt=8, test_danger=10, test_download=40, test_late=6, test_chats=26, test_servers=22, test_attach=28, test_places=31, test_engine=6, test_cloud=34, test_knowledge=40, test_page=20,
              test_shared=9, test_service=13, test_backends=9, test_guard=17, test_parts=23, test_vault=3, test_health=9, test_doctor=12, test_engines=3, test_upstream=10, test_linked=13, test_scene=14, test_package=39, test_memory=7, test_hub=9, test_online=8,
              test_engine_build=7, test_parity=11, test_perflimiter=4, test_pick=5, test_checks=8, test_builtin=41, test_builtin_files=6,
-             test_files=46, test_container=8, test_hardware=7, test_companion=19, test_compcontrol=36, test_turnwin=31, test_enginewin=34, test_engineplaces=14, test_ledger=6, test_beforelookup=6)
+             test_files=46, test_container=8, test_hardware=7, test_companion=19, test_compcontrol=36, test_turnwin=31, test_enginewin=34, test_engineplaces=14, test_ledger=7, test_beforelookup=6)
 # These run by themselves, when the others have ended.
 ALONE = dict(test_files='the container of the reader, its limit for memory, and readers that get only a few seconds', test_container='a container, and programs that are ended',
              test_hardware='compares the free memory with what Windows says a moment later', test_companion='there is one pipe for each person, and its answers are timed')
