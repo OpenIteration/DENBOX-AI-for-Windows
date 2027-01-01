@@ -4,7 +4,7 @@ import json, os, pathlib, re, sqlite3, subprocess, sys, tempfile, threading, uni
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'service'))
-import contract
+import closing, contract
 
 CASES = json.loads((ROOT / 'contracts' / 'cases.json').read_text('utf-8'))
 STORE = os.environ.get('DENBOX_STORE') or str(ROOT / 'upstream' / 'store.py')
@@ -159,6 +159,10 @@ def opened():
         os.mkdir(pathlib.Path(self.folder.name) / 'history.db')
         p = subprocess.run([sys.executable, '-I', '-B', str(ROOT / 'service' / 'denbox_service.py'), STORE], cwd=self.folder.name, input=b'', capture_output=True, timeout=30)
         self.assertEqual((p.returncode, contract.answer(p.stdout.strip())), (1, dict(v=2, type='fault', id=None, code='store')))
+
+    def test_a_line_for_the_log_that_is_being_written_at_the_end(self):
+        """A thread of the service may be writing a line for the log while the service ends. It ends in order all the same. tests/closing.py shows what happens otherwise."""
+        codes, _, lines = closing.many(12, 'busy', 'now'); self.assertEqual((codes, lines), ({0: 12}, []))
 
 
 if __name__ == '__main__': unittest.main()

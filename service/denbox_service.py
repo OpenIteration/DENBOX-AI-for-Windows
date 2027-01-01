@@ -4,7 +4,7 @@ The host starts it with the data folder as the current folder. It speaks only th
 (contract.py), opens no port, and ends when the host closes the input or is gone. It starts no other program before the first
 request, and then only the model engine (guard.py) and, for a restore, a short trial of the chats in the backup (backup.py), so everything it ever starts is inside the host's Job Object.
 """
-import json, os, pathlib, platform, queue, re, shutil, sqlite3, sys, threading, traceback
+import atexit, json, os, pathlib, platform, queue, re, shutil, sqlite3, sys, threading, traceback
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # -I leaves this folder out
 import answers, attach, backends, backup, chatfiles, cloud, compcontrol, contract, danger, doctor, door, download, flight, folder, gamewin, guard, hardware, health, hub, knowledge, linkedwin, memory, orders, places, private, restdesk, restwin, routes, scenewin, servers, skydive, spare, turnwin, windows as system
@@ -709,4 +709,11 @@ def main(store):
     return 0
 
 
-if __name__ == '__main__': sys.exit(main(sys.argv[1]))
+def over(code):
+    """Ends this program at once. Other threads may still be writing a line for the log: a model that was just stopped, a game whose link is gone. Python would end them wherever they are,
+    also in the middle of that line, and then finds that the log cannot be closed: it ends with a fault, although everything was saved. What is done at the end of a program is done before."""
+    atexit._run_exitfuncs()   # such as temporary folders that are still there
+    os._exit(code)
+
+
+if __name__ == '__main__': over(main(sys.argv[1]))
