@@ -21,7 +21,8 @@ static partial class Checks {
       Controls.Add(view);
       Activated += (_, _) => view.Focus();
       Shown += async (_, _) => {
-        await view.EnsureCoreWebView2Async(await CoreWebView2Environment.CreateAsync(null, place));
+        try { await view.EnsureCoreWebView2Async(await CoreWebView2Environment.CreateAsync(null, place)); }
+        catch (Exception e) { Say("wrong " + e.GetType().Name + " " + e.Message.Replace('\r', ' ').Replace('\n', ' ')); return; }
         view.CoreWebView2.WebMessageReceived += (_, e) => {
           var w = e.TryGetWebMessageAsString().Split(' ');
           if (w[0] == "ready") { Say($"window {Handle.ToInt64()} {Process.GetCurrentProcess().Id}"); GameOrders(this, _ => view.Focus()); }

@@ -116,6 +116,7 @@ static partial class Checks {
     readonly ConcurrentQueue<string> did = new();
     readonly List<(long At, string What, int Place, long Mark, int X, int Y)> all = [];
     readonly ManualResetEventSlim there = new(false);
+    string wrong = "";
     readonly HashSet<int> held = [];
     public IntPtr Window;
     public int Id;
@@ -129,13 +130,20 @@ static partial class Checks {
           long N(int at) => long.Parse(w[at], CultureInfo.InvariantCulture);
           if (w[0] == "window") { Window = new(N(1)); Id = (int)N(2); there.Set(); }
           else if (w[0] == "did") did.Enqueue(line);
+          else if (w[0] == "wrong") { wrong = line; there.Set(); }
           else lock (all) {
             all.Add((N(0), w[1], (int)N(2), N(3), (int)N(4), (int)N(5)));
             if (N(2) < GameKeys.Mouse) { if (w[1] is "down" or "repeat") held.Add((int)N(2)); else if (w[1] == "up") held.Remove((int)N(2)); }
           }
         }
       }) { IsBackground = true }.Start();
-      if (!there.Wait(20_000)) throw new InvalidOperationException("no window");
+      // WebView2 starts a browser of its own, which took about 10 seconds in one run and was not there after 20 in another. Nothing is measured before the window is there.
+      var since = Stopwatch.StartNew(); var came = there.Wait(kind == "web" ? 120_000 : 20_000);
+      if (kind == "web") Console.WriteLine($"        it waited {since.Elapsed.TotalSeconds:0.0} s for its window");
+      if (!came || wrong != "") {
+        var ended = process.HasExited; if (!ended) process.Kill();
+        throw new InvalidOperationException($"no window after {since.Elapsed.TotalSeconds:0.0} s, its program {(ended ? "had ended" : "was still running")} {wrong}");
+      }
     }
     public string Tell(string line) { Order(line); return Answer(); }
     /// The two halves of Tell, for something that is done meanwhile.
