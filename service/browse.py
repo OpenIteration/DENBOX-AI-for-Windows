@@ -35,7 +35,7 @@ def untouched(says, stale=False):
 
 
 ACTS = {'open', 'back', 'click', 'enter', 'fill', 'press', 'choose', 'key', 'scroll', 'adjust'}   # what changes something there; the rest only looks
-CRASHED = 'The program that works there for DENBOX ended and was started again, so nothing was done, and what you allowed before counts no more.'
+CRASHED = 'The program that works there for DENBOX ended and was started again, so this step was not done. What was sent before that may have happened. What you allowed before counts no more.'
 
 
 class Person:
@@ -258,7 +258,8 @@ class Browse:
         if v.get('unreadable'):
             raise Trouble('The page holds something that cannot be passed on, so it was not read.')
         if v.get('pending'):
-            raise untouched('A page that the owner opened or sent is still loading, so nothing was done. Read it again in a moment.')
+            raise untouched('A page that the owner opened or sent is still loading, so this was not done. Read it again in a moment.')
+        if op in ('read', 'describe', 'form'): self.gate.looked()
         return v
 
     def known(self, host):
@@ -295,10 +296,11 @@ class Browse:
             if target in (key, *also) and (said == content or not note):
                 raise Trouble('The owner already declined this and was not asked again. Go on without it, or finish and say what is missing. Do not try another way to do it.')
         free = (*key[:2], 'only', exact) if exact else key[:2]
-        if always and free in self.free:
-            self.gate.yes = ('', self.free[free])   # the yes that this one comes from
+        again = self.gate.doubtful(line, self.where())
+        if always and free in self.free and not (again and exact):   # whether that one button is pressed a second time without knowing what the first did is asked anew
+            self.gate.yes, self.gate.easy = ('', self.free[free]), key[0] == 'act' and not exact   # the yes that this one comes from
             return True
-        if self.gate.doubtful(line, self.where()):
+        if again:
             shown['note'] = 'An earlier try may already have worked. Look first. ' + shown.get('note', '')
         with self.gate.owner():
             ok, every, note = self.ask(always=always, line=line, facts=[[word, str(text)] for word, text in facts if text], **shown)
@@ -550,7 +552,7 @@ class Browse:
             line = 'Type into “%s” on %s' % (label, host)
             self.consent(('type', host, plain(d['label'])), line, content=text, always=None if lost else 'Allow typing on this site for the rest of this task', title='Type into this field?', facts=facts, sent=text, note=(lost + ' The site may see the new text as soon as it is typed.').strip() if lost else 'The site may see the text as soon as it is typed.', yes='Type it')
             self.gate.permit('fill', line, self.where(), 'type', ref=int(args['number'].strip(' []')), value=text)
-            r = self.do('fill', args['number'], d, 'Typed into “%s”. Nothing was sent yet.' % label, value=text)
+            r = self.do('fill', args['number'], d, 'Typed into “%s”. No form was sent with that, but the site can have seen the text.' % label, value=text)
             self.keep(name, kind=d['kind'], label=d['label'], text=text)
             return *r, {}
         raise Trouble('There is no such tool.')

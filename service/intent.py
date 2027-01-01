@@ -245,6 +245,7 @@ def stops(message, names=()):
     if len(words) > 60: return 'maybe' if _find(words[-12:], STOP) or _find(words[:12], STOP) else ''
     found = _find(words, STOP) or _find(words, _phrases(','.join('%s ~the|that|this|my|about|den|die|das|el|la|los|las|le|les|with ~the|that|this|my|den|die|das ~whole|entire %s' % (_VERBS, w) for w in dict.fromkeys(x for n in names for x in tokens(n) if len(x) > 2 and x not in SOFT))))
     if not found: return ''
+    if set(words[found[0]:found[1]]) & NOT and not whole(words, STOP + NO) and wanted(message) and refusal(message) != 'no': return ''   # “find flights, don’t book them”, “Kauf mir einen Toaster, meiner geht nicht mehr”
     i, j = found; before, after = words[:i], words[j:]; core = stripped(words); request = len(core) < len(words) and i >= len(words) - len(core) and soft(core[:i - len(words) + len(core)]); own = i == 0 or i in breaks or soft(before)
     if supposes or set(words) & MAYBE: return 'maybe'
     if whole(words, STOP + NO) and not any(set(words[n:n + 1]) & NOT and set(words[max(0, n - 1):n] + words[n + 1:n + 3]) & _ENDING for n in range(len(words))): return 'yes'
@@ -260,20 +261,169 @@ def stops(message, names=()):
 _NAY = _phrases('dont ~do|send|buy|order|pay|open|search|look ~it|that ~for ~it, do not ~do|send|buy|order|pay|open|search|look ~it|that ~for ~it, not now, nicht jetzt|senden|kaufen|bestellen|bezahlen|offnen|suchen|nachsehen|absenden, jetzt nicht, noch nicht, ahora no, todavia no, pas maintenant, pas encore, abhi nahi|nahin|mat, mat bhejo|kharido|kholo|dhundo, ahile haina|nagara|napathau, अभी नहीं, अहिले होइन, मत भेजो, मत खरीदो, नपठाउनुस्')   # enough of a no while a question waits
 
 
+_KEYS = re.compile(r'(?i)(?<!\S)(?:\W{0,3}(?:https?://|www\.)\S+|(?=[^\s@]{1,80}@)\S+|[\w-]{1,80}(?:\.[\w-]{1,80}){1,6}/\S*|(?=\D{0,200}\d)\S{20,})')   # addresses and keys: what looks like a word in them is none
+
+
+def sign(message):
+    """Whether any word of a no stands in a message, whatever it may mean there. What would begin without a question by itself asks then."""
+    flat = ' '.join(tokens(_KEYS.sub(' ', str(message)[:6000]))); return bool(_SIGN.search(flat) or re.search(_B + r'(?:no|nah|nope|nay|naw|nein|nee|noe|non|nem|ne|na|न)' + _D, flat))
+
+
+def halting(message):
+    """Whether words that are typed while something is being done may mean that it is not to go on: then it is held until the person has said so."""
+    return len(tokens(message)) <= 40 and (stops(message) != '' or refusal(message) == 'open')
+
+
 def refuses(message):
     """Whether words that are typed while something waits for a yes, or is being done, are a no to it."""
-    words, asks, _ = shape(message); return stops(message) == 'yes' or bool(words) and not asks and whole(words, NO + _NAY)
+    words, asks, _ = shape(message); return stops(message) == 'yes' or bool(words) and not asks and (whole(words, NO + _NAY) or len(words) < 10 and refusal(message) == 'no')
 
 
 
-_FORBID = re.compile(r"""\W*(?:(?:please|bitte|por favor|s'il te plait|no)\W+)?(?:(?:do ?n(?:o|['’])?t|do not|never)\s+(?!worry\b|forget\b|hesitate\b|mind\b|you\b|i\b|we\b|they\b|know\b|think\b|care\b|have\b|need\b|want\b)\w+
-  |no\s+(?:lo\s+|la\s+|me\s+)?(?:abras|compres|pidas|hagas|envies|mandes|reserves|cierres|borres|pagues|busques|toques|escribas|empieces)|n(?:e\s+(?!\w+ plus)|['’]?)\w+\s+(?:pas|rien)\b
-  |(?!(?:ich|es|das|wir|er|sie|warum|wieso|weshalb|was|wer|ist|geht|kann|kannst|hast|habe|weiss|gefallt|stimmt|brauche|will|wenn)\b)\w+(?:e|le|ne|re|che|f|b|g|t|h|k|ss|fe)?\s+(?:\w+\s+){0,4}nicht\W*$|(?:\w+\s+){0,5}mat\s+(?:kar|khol|kharid|khareed|bhej|mangwa|mangao|likh|dhund|hata|chala|band)\w*\W*$)""".replace("\n  ", ""), re.I)
-_FORBIDS = re.compile(r'मत\s+(?:कर|खोल|खरीद|भेज|मंगवा|मँगवा|लिख|ढूंढ|ढूँढ|हटा|चला)|(?<![\w\u0900-\u097f])न(?:खोल्|किन्|पठाउ|गर्|हटाउ|लेख्|मगाउ)')
-_HALVES = set(fold('but and instead rather just only until unless before sondern aber und statt stattdessen nur bevor bis pero sino y solo hasta mais et seulement avant lekin magar balki aur bas tara ani लेकिन मगर बल्कि और बस तर अनि').split())
-def forbids(message):
-    """Whether the whole message is one plain “don't”. A model that reads a wish or a yes in it is wrong, whatever it is about; with a second half (“don't open Notes, open Mail”) only the model can tell."""
-    text = _QUOTED.sub(' ', str(message)).strip(); words, asks, _ = shape(text); return bool(words) and len(words) <= 9 and not asks and not re.search(r'[,;:–—]\s*\S|[.!।]\s+\S', text) and not set(words) & _HALVES and bool(_FORBID.match(fold(text)) or _FORBIDS.search(text))
+# ---- a “don’t”, wherever it stands in its clause
+_IDIOM = re.compile(r"""(?<!\w)(?:^ ?no(?= (?:i|we|it|its|wait|sorry|actually|rather|lieber|doch|ich|prefiero|mejor la|je|plutot|the|that|this|in|open|das|die|der)(?!\w))|no (?:idea|rush|hurry|matter|doubt|thanks|thank you|offen[cs]e|clue|kidding)|(?:i |we )?(?:dont|do not) (?:want|need|like) to (?:spend|pay) (?:more|over|a fortune)(?: \w+)*|(?:je )?(?:ne )?veux pas (?:depenser|payer|mettre) plus de(?: \w+)*|(?:no quiero|nao quero|non voglio) (?:gastar|pagar|spendere|pagare) (?:mas|mais|piu) (?:de|di|que|do)(?: \w+)*|\d+ (?:\w+ )?se (?:zyada|upar|jyada) (?:\w+ )?(?:nahi|na|nahin)(?: \w+)?|n(?:e )?importe (?:quel\w*|quoi|qui|ou|lequel)|ce ne est pas grave|nothing (?:fancy|else|special|big|too \w+)|nichts (?:besonderes|weiter|teures)|nada (?:especial|mas|caro)|rien de special|(?:dont|do not|never) (?:you )?(?:worry|forget|hesitate|mind|fret|panic|give up|stop|cancel|miss|leave me)|why (?:not|dont (?:you|we))|not (?:only|just|bad|sure|yet sure|at all)|whether or not|or not|not to (?:forget|worry)|about not \w+ing|if not|do not disturb|nicht[ -]storen|no problem|no worries|not \w+er than|not more than|no more than|cant wait
+  |nicht (?:nur|bloss|allein|wahr|schlecht|unbedingt|mehr als|uber|\w+er als|so \w+|zu (?!\w*(?:offn|mach|kauf|bestell|send|schick|start|such|losch|tun|bezahl))\w+)|(?:vergiss|vergessen sie|zoger\w*|scheu\w*)(?: \w+){0,2} nicht|(?:warum|wieso) nicht|oder nicht|wenn nicht|falls nicht|kein(?:e|en)? (?:problem|sorge|angst|ding|stress|ahnung)|mach dir keine \w+|hor nicht auf|nichts zu danken
+  |no (?:solo|solamente|te olvides|se olvide|olvides|dudes|te preocupes|pares|mas de|importa|hay problema)|por que no|(?:o|si) no|como no|nao (?:so|apenas|somente|esquec\w+|te esquecas|se esqueca|te preocupes|se preocupe|pare|mais de)|non (?:solo|soltanto|dimenticare|dimenticarti|preoccuparti|smettere|piu di)
+  |(?:ne )?(?:est |sont |soit )?pas (?:seulement|cher|chers|chere|cheres|mal|plus de|trop|de souci|de probleme)|pourquoi pas|(?:ne )?(?:oublie|hesite|arrete|tinquiete|te inquiete)s?(?:z)? pas|ou pas|si non
+  |(?:mat|na|nahi) (?:bhool|bhul|bhulna|ruk|ghabra|chinta)\w*|(?:chinta|fikar|tension) (?:mat|na)(?: \w+)?|(?:sirf|keval|bas) (?:\w+ ){1,3}(?:hi )?(?:nahi|nahin)|ya nahi|hai na(?! \w)|nabirs\w+|(?:yoga|door|bath|floor|gym|exercise|mouse|table|car|sleeping|play) mat
+  |(?:मत|न) (?:भूल|रुक|घबरा)\w*|(?:चिंता|चिन्ता|फिक्र) (?:मत|न)(?: \S+)?|(?:सिर्फ|केवल) (?:\S+ ){1,3}(?:ही )?नहीं|या नहीं|है न(?! \S)|नबिर्स\S*)(?!\w)""".replace('\n  ', ''))
+_CARE = re.compile(r"""(?<!\w)(?:without (?:asking|telling|my|checking with|me)|(?:before|until|till|unless) (?:i|you|we|asking|telling|my|its|it)|not yet|yet|ohne (?:zu fragen|mich|meine?\w*|ruckfrage|nachzufragen|ruckfrage)|bevor|bis (?:ich|du)|noch (?:nicht|nichts|kein\w*)|sin (?:preguntar\w*|mi|avisar\w*|consultar\w*)|antes de|hasta que|todavia no|aun no|sem (?:perguntar|minha|me)|ainda nao|senza (?:chiedere|chiedermi|il mio)|prima di|non ancora
+  |sans (?:me |mon|ma |demander|que)|avant (?:de|que)|pas encore|(?:bina|bagair) (?:\w+ )?(?:puch|poochh?|bata)\w*|jab tak|se pehle|puch\w* bina|nasodh\w+|बिना (?:\S+ )?(?:पूछ|बता)\S*|जब तक|से पहले|पूछे बिना|नसोध\S*|सोध्नु अघि)(?!\w)""".replace('\n  ', ''))   # “don’t order without asking me”: a condition, beside something that is wanted
+_ES_AR, _ES_ER = 'compr|pag|pagu|envi|mand|reserv|busc|busqu|mir|borr|elimin|guard|instal|descarg|descargu|toc|toqu|us|empiec|empez|inici|comienc|confirm|firm|lanc|lanz|ejecut|arranc|arranqu|cambi|llam|conect|muestr|encarg|encargu|consult|cierr|cerr|orden|contrat|public|publiqu|continu|juegu|apag', 'abr|pid|ped|escrib|imprim|sub|pong|pon|hag|hac|sig|segu|compart|met|le|escoj|ve|vay|elij|reproduzc'
+_PT_AR, _PT_ER = 'compr|fech|envi|pag|pagu|mand|reserv|pesquis|procur|busqu|busc|apagu|salv|instal|baix|us|comec|inici|continu|confirm|assin|toqu|mud|ligu|cliqu|encomend|mostr|imprim|gast', 'abr|escrev|fac|faz|pec|ped|mex|va|compartilh|imprim|ponh|remov'
+_DO = dict(   # what DENBOX could do, in the forms that a wish or an order has
+    en=r'(?:re)?(?:open|clos|shut|start|launch|run|runn|buy|order|purchas|pay|send|submit|book|reserv|search|look|googl|brows|find|fetch|get|gett|writ|typ|click|press|sav|delet|remov|eras|print|fill|sign|shar|upload|download|install|play|watch|remind|chang|touch|do|mak|creat|add|put|putt|tak|us|continu|proceed|call|go|try|show|read|check|mov|copy|renam|turn|switch|edit|post|reply|email|quit|kill|lock|empty|schedul|pick|choos|plac|subscrib|register|accept|agre|confirm|approv|begin|tap|follow|visit|enter|log|connect|enabl|disabl|mut|paus|updat|bother|track|monitor|tick|untick|select|drag|set|sett|tell|giv|compar|fix|repair|refactor|improv|build|clean|tid|convert|translat|summari[sz]|replac|merg|extract|generat|rewrit|explain|investigat|analy[sz])(?:e|es|y|ing)?|opne|oepn|ordr|oder|serach|seach',
+    de=r'(?:auf|zu|an|aus|ab|ein|weg|los|weiter|hoch|runter|rein|raus|nach|vor|hin|durch|um|herunter|be|ver|ge|unter)?(?:zu)?(?:offn|mach|schliess|start|kauf|bestell|bezahl|zahl|send|schick|such|buch|reservier|schreib|tipp|klick|druck|speicher|losch|entfern|lad|installier|spiel|zeig|hol|nehm|geh|fuhr|fang|tu|ruf|googl|googel|schau|guck|seh|probier|beginn|full|fass|ruhr|ander|schalt|stell|trag|geb|leg|kopier|schieb|teil|beend|meld|recherchier|beobacht|erinner|nutz|benutz|frag|anfass|find|verschick|raum|reparier|beheb|verbesser|ersetz|ubersetz|fass|erklar|erstell|bau|lies|les|open|koop|bestel|stuur|sturen|betaal|zoek|maak|maken|kopen|zoeken|doe|sluit|sluiten)(?:e|en|n|st|est|t|et)?|nimm|gib|sieh|mails?',
+    es=r'(?:%s)(?:es|e|en|a|ar|as)(?:me|te|se)?(?:lo|la|los|las|le)?|(?:%s)(?:as|a|an|e|er|ir)(?:me|te|se)?(?:lo|la|los|las|le)?|haz\w{0,4}|pon|ten' % (_ES_AR, _ES_ER),
+    pt=r'(?:%s)(?:es|e|em|a|ar|as)|(?:%s)(?:as|a|am|e|er|ir)?' % (_PT_AR, _PT_ER),
+    it=r'(?:apr|chiud|compr|ordin|pag|invi|mand|prenot|cerc|scriv|cancell|elimin|salv|stamp|install|scaric|us|inizi|continu|conferm|firm|condivid|tocc|cambi|chiam|mostr|avvi|prend|mett|riproduc|acquist)(?:a|i|e|are|ere|ire|ate|ete|ite|iamo|ar|er|ir)(?:lo|la|li|le|mi|melo)?|f(?:ar\w*|ai|ate|accia)',
+    fr=r'(?:ouvr|ferm|achet|command|pay|pai|rempl|repond|appell|appel|lis|telephon|trouv|envoi|envoy|reserv|cherch|ecri|ecriv|supprim|effac|enregistr|imprim|install|telecharg|lanc|demarr|touch|utilis|chang|cliqu|appui|appuy|continu|confirm|sign|partag|prend|mett|regard|montr|cre|jou)(?:e|es|ez|er|ir|re|s)?|fai(?:s|t|tes|re)|prends|mets|va|vas|allez|aller|achete\w{0,2}',
+    hi=r'(?:khol|kharid|khareed|khared|bhej|mangwa|mangva|manga|likh|dhund|dhoond|dhundh|hata|chala|daba|chhu|chhed|bana|badal|rakh|bula|laga|dekh|padh|kar|kr|khoj|nikal|bhar|bata|bol)(?:o|a|na|ne|ni|ao|iye|iyega|ega|egi|enge|unga|ungi|u|un|en|wao|wana|ana|dena|do)?|kijiye|kijiyega|dijiye|dena|de|do|le|lena|lo|jao|jana|band|shuru|start|open|close|order|buy|search|send|book|pay|delete|save|print|download|install|play|google|call',
+    dv=r'(?:खोल|खरीद|ख़रीद|भेज|कर|मंगवा|मँगवा|मंगा|मँगा|लिख|ढूंढ|ढूँढ|ढूढ|खोज|हटा|चला|दबा|छू|छेड़|जा|दे|ले|देख|बना|बदल|डाल|लगा|रख|पढ़|भर|बता|बोल|किन|पठा|गर|मगा|थिच|हेर|राख|तिर)[\u0900-\u0963]*|कीजिए|दीजिए|बंद|बन्द|शुरू|ऑर्डर|अर्डर|बुक|सर्च|ओपन|डिलीट|सेव|प्रिंट')
+_C = {k: re.compile(r'(?<!\w)(?:%s)(?!\w)' % v) for k, v in _DO.items()}
+_D = r'(?![\w\u0900-\u097f])'; _B = r'(?<![\w\u0900-\u097f])'
+_LEAD = r'^(?:(?:%s) )*?' % '|'.join(sorted({re.escape(w) for w in SOFT if w not in ('na', 'no', 'न', 'do')} | {'you', 'dare', 'ever', 'on no account', 'under no circumstances', 'absolutely', 'definitely', 'instead', 'rather', 'better', 'surtout', 'no', 'nah', 'naw', 'hell no', 'no no', 'nee', 'nein', 'non', 'nahi', 'nope'}, key=len, reverse=True))
+_NEIN = r'(?:nicht|nichts|nie|niemals|nix|kein(?:e|en|em|er|es|s)?|keinesfalls|niet|niets|geen|nooit)'
+_CL = r'(?:(?:me|te|se|lo|la|los|las|le|les|nos|os|o|a|mi|ti|ci|vi|li|gli|ne|en|y|lui|leur) ){0,3}'
+def _is(*rows): return re.compile('|'.join(rows).replace('<LEAD2>', _LEAD[1:]).replace('<B>', _B).replace('<D>', _D).replace('<LEAD>', _LEAD).replace('<CL>', _CL).replace('<NEIN>', _NEIN).replace('<EN>', '(?:%s)' % _DO['en']).replace('<DE>', '(?:%s)' % _DO['de']).replace('<ES>', '(?:%s)' % _DO['es']).replace('<PT>', '(?:%s)' % _DO['pt']).replace('<IT>', '(?:%s)' % _DO['it']).replace('<FR>', '(?:%s)' % _DO['fr']).replace('<HI>', '(?:%s)' % _DO['hi']).replace('<DV>', '(?:%s)' % _DO['dv']))
+_ALONE = _is(r'^(?:(?:%s|no|nein|non|besser|lieber|bloss|better|rather|id|ich|surtout|mejor|wait|stop|halt|auf|on|under|yes|yeah|ja) )*(?:dont(?: do (?:it|that|this))?|do not(?: do (?:it|that|this))?|better not|rather not|please not|no way|in no case|under no circumstances|on no account|nicht|niemals|keinesfalls|keinen fall|pas maintenant|surtout pas|mejor no|melhor nao|meglio di no|mat|मत|mat karo?|mat karna|मत करो|मत करना|nagara|nagarnus|नगर|नगर्नुस्|नगर्नुहोस्)(?: (?:bitte|please|pls|danke|thanks|yet|now|jetzt|yaar|bhai|na|that|it|das|machen|tun))*$' % '|'.join(re.escape(w) for w in SOFT if w.isalpha() and w.isascii()))
+_FORBID = _is(   # the no governs something to do
+    r'<LEAD>(?:dont|do not|never|dnt|donot)(?: (?:you|ever|even|just|go|come|bother|dare|try to|start to|please|pls|actually))*(?: to)? (?!know<D>|think<D>|care<D>|have<D>|need<D>|want<D>|like<D>|be<D>|believe<D>|understand<D>|see<D>|remember<D>|feel<D>|i<D>|we<D>|they<D>|get it<D>|work<D>)[a-z]+',
+    r'<B>(?:dont|do not|never|didnt|did not|wouldnt|would not|dnt) (?:want|need|like|wish|have)(?: \w+){0,5}? (?:<EN>|\w+ed|opened)<D>', r'<B>(?:should|must|may|shall|need|ought)(?: ?nt| not| never)(?: to)?(?: \w+)? (?:<EN>|be \w+)<D>', r'<B>not (?:allowed|supposed|permitted|meant) to <EN><D>', r'<B>(?:id )?(?:rather|prefer)(?: \w+){0,3} (?:not|didnt)<D>', r'<LEAD><EN>(?: (?:me|us|her|him|them|anyone))? (?:nothing|none|nobody|no one|neither|no)<D>', r'<B>(?:better|best) not<D>', r'<B>(?:bitte|lieber|besser|bloss) (?:\w+ )?<NEIN>$', r'<B>(?:mejor|melhor|meglio|mieux vaut|vaut mieux|plutot|behtar|behetar|baru)(?: \w+){0,2} (?:no|nao|non|pas|nahi|na|nahin)<D>',
+    r'^(?!.*<B>(?:je|j|tu|il|elle|on|ca|cela|nous|vous|ils|elles|qui|que) ne<D>)(?!.*<B>ne se<D>)<LEAD2>ne <CL>(?!est<D>|sont<D>|a<D>|ai<D>|va<D>|peut<D>|marche<D>|fonctionne<D>)\w+(?: \w+)? (?:pas|plus|jamais|rien|aucun|aucune|personne)<D>', r'<LEAD>(?:no|nao|non|nunca|mai|jamais|nem|ni|tampoco) <CL>\w{2,}(?:ar|er|ir|are|ere|ire)(?:me|te|se|lo|la|los|las|le)?<D>', r'<LEAD>(?:compra\w*|busca\w*|pide|abre|manda|envia|haz|ordina|cerca|apri|faz|pede) (?:nada|niente|nulla|ningun\w*|nenhum\w*|nessun\w*)<D>',
+    r'<B>(?:mat|matt|mut) \w+(?:o|na|iye|iyega|ao|ne|ana)<D>', r'<B>\w+(?:o|na) (?:mat|matt|mut)<D>', r'<LEAD>(?:not|no) <EN><D>', r'<B>no need (?:to|for)<D>', r'<B>nicht notig<D>', r'<B>no hace falta<D>', r'<B>(?:im|i am|we are|were|am) not (?:going to <EN>|(?:buy|order|purchas|pay|send|book|tak|open)ing)<D>', r'<B>(?:please|to|would you|could you|can you) not <EN><D>',
+    r'<LEAD>(?:avoid|refrain from|hands off|keep your hands off|stay (?:away|out)|keep out|evita|evite|evitez|evitar|finger weg|hande weg|unterlass\w*)<D>', r'<LEAD>(?:keep|leave) (?:\w+ ){1,3}(?:closed|shut|unopened|untouched|unsent|as is|alone)<D>', r'<LEAD>(?:lass|lasst|lassen sie|halt) (?:\w+ ){1,3}(?:zu|geschlossen|unberuhrt|in ruhe|die finger weg)$', r'<LEAD>no (?:order|purchase|search|payment|booking|download|purchases|orders|searches|payments)<D>',
+    r'<LEAD>(?!ich<D>|er<D>|es<D>|wir<D>|man<D>|das<D>|die<D>|der<D>|ist<D>|hat<D>|geht<D>|kann<D>|open geoffnet<D>)<DE>(?! (?:ich|er|wir|man)<D>)(?!.* \w{3,} (?:die|der|das|wo) nicht \w+(?:t|en)$)(?: (?!mit<D>)\w+){0,6} <NEIN>(?: (?:auf|zu|an|aus|ab|ein|weg|los|weiter|hoch|runter|rein|raus|nach|vor|hin|durch|um|op|dicht|open|af|mehr|jetzt|heute|einfach|wieder|noch|bitte|mal|nochmal|so|erst|gleich|danke|in|im|am|dort|da|hier|ohne|mir|fur mich|per|bei|mit))*(?: \w+)?$',
+    r'<LEAD><DE>(?: (?:mir|uns|bitte|jetzt|da|dort|hier|mal|noch|doch|bloss|ja|heute|dafur|sie|dazu|auch|einfach|auf|im|in|dem|der|den|mac|netz|web|internet)){0,4} (?:kein(?:e|en|em|er|es|s)?|geen)<D>',
+    r'<LEAD>(?!ich<D>|er<D>|es<D>|wir<D>|man<D>|das<D>|die<D>|der<D>)<DE>(?: (?:sie|das|es|ihn|ihm|ihnen|dies\w*|die|den|mir|uns|dort|da|hier|damit|davon))? <NEIN><D>',
+    r'^(?!.*<B>(?:kann|kannst|konnte|lasst|lassen sich|er|man|es ist)<D>)(?!<DE> .*\w{3,} (?:die|der|das|wo) nicht \w+$).*<B><NEIN>(?: (?!zu<D>)\w+){0,4} (?:auf|zu|an|aus|ab|ein|weg|los|weiter|hoch|runter|rein|raus|nach|vor|hin|durch|um|herunter|be|ver|unter)?(?:zu)?(?:offnen|machen|schliessen|starten|kaufen|bestellen|bezahlen|zahlen|senden|schicken|suchen|buchen|reservieren|schreiben|tippen|klicken|drucken|speichern|loschen|entfernen|laden|installieren|spielen|zeigen|holen|nehmen|gehen|fuhren|fangen|tun|rufen|googeln|schauen|gucken|sehen|probieren|beginnen|fullen|fassen|anfassen|ruhren|andern|schalten|stellen|tragen|geben|legen|kopieren|schieben|teilen|beenden|melden|recherchieren|openen|kopen|sturen|betalen|zoeken|maken|doen|sluiten)$',
+    r'<B>(?:will|mochte|wollte|wunsche|mag|wil)<D>.*<NEIN>.* <DE><D>', r'<B>(?:sollst|sollt|solltest|sollten|soll|darfst|durft|darf|durfen|musst|brauchst|braucht|moet|mag)<D>.*<NEIN>.* (?:<DE>|\w+ werden)<D>', r'<NEIN><D>.*<B>(?:sollst|solltest|darfst|soll|darf)<D>',
+    r'<B>(?:no|nunca|jamas|ni|tampoco) <CL>(?:(?:%s)(?:es|e|en|eis|ar)|(?:%s)(?:as|a|an|ais|er|ir)|vayas|pongas|hagas)(?:me|te|se)?(?:lo|la|los|las|le)?<D>' % (_ES_AR, _ES_ER), r'<B>no <CL>(?:quiero|queremos|deseo|quisiera|necesito|hace falta|debes|debe|deberias|tienes|tiene|hay|vayas|puedes)(?: \w+){0,4} <ES><D>',
+    r'<B>(?:nao|nunca|nem|jamais) <CL>(?:(?:%s)(?:es|e|em|ar)|(?:%s)(?:as|a|am|er|ir)|faca|va)(?:lo|la)?<D>' % (_PT_AR, _PT_ER), r'<B>nao <CL>(?:quero|queremos|preciso|deve|deves|deveria|precisa)(?: \w+){0,4} <PT><D>',
+    r'<B>(?:non|mai) <CL>(?:%s)(?:lo|la|li|le|mi|melo)?<D>' % r'\w{2,}(?:rire|are|ere|udere)|\w{2,}(?:ar|er|ir)(?=lo|la|li|le|mi)|(?:apri|chiude|compra|ordina|paga|invia|manda|cerca|scrive|tocca|usa|fa)te|apra|chiuda|faccia|compri|ordini|paghi|invii|mandi|cerchi|scriva|tocchi|usi', r'<B>non <CL>(?:voglio|vorrei|vogliamo|devi|deve|dovresti|serve|bisogna)(?: \w+){0,4} <IT><D>',
+    r'^(?!.*<B>(?:je|j|tu|il|elle|on|ca|cela|nous|vous|ils|elles|qui) ne<D>)(?!.*<B>ne se<D>).*<B>ne <CL><FR>(?: \w+){0,1} (?:pas|plus|jamais|rien|aucun|aucune|personne)<D>', r'^(?!.*<B>(?:peux|peut|pouvons|arrive|sais|reussis|veut)<D>).*<B>(?:ne )?(?:pas|plus|jamais|rien) <CL>(?:\w{3,}er|ouvrir|faire|prendre|mettre|ecrire)<D>', r'<LEAD><FR>(?: (?:ca|le|la|les|moi|y|en|toi))? (?:pas|rien|jamais|plus)<D>(?! de<D>| grand<D>| petit<D>)', r'<B>(?:veux|voulons|voudrais|faut|dois|devez|devrais|doit|as|avez|besoin)<D>(?: \w+)? (?:pas|plus|jamais)<D>.* <FR><D>', r'<B>pas la peine<D>',
+    r'<B>(?:mat|matt|naa?|mut)(?: \w+)? <HI><D>', r'<B><HI> (?:mat|matt|mut)<D>', r'<B>(?:nahi|nahin|nhi|nahee) (?:\w+ )?(?:<HI>) ?(?:hai|he|h|chahiye|chahta|chahti)?$(?<!raha)(?<!rahi)', r'<B>मत<D>(?! (?:है|था|दान))', r'<B><DV> मत<D>', r'<B>न <DV>', r'<B>(?:nahi|nahin|nhi) chah(?:ta|ti|te)<D>.* <HI><D>', r'<B>(?:नहीं|नही) चाहत[ािे].* <DV>', r'<B>na\w{2,}(?:nus|nuhos|nuhosh?|nuhola)<D>', r'<B>न\S{2,}(?:नुस्|नुहोस्|नुहोला)', r'<B>ni se (?:te|le|os|les) ocurra<D>', r'<B>nem pense<D>', r'<B>(?:नहीं|नही|नहि)(?: \S+)? <DV>(?: (?:है|चाहिए|चाहता|चाहती))?$',
+    r'<B>na(?:khol|kinn?|garnu|gara|gari|gardi|gardeu|patha|hata|lekh|khoj|chalau?|thich|deu|dinu|jau|janu|chhu|chhun|mangau?|manga|hera|hernu|banau?|badal|rakh|tir|hal|bhan|sodh|jod|lagau|bech|thap|chun|roj)\w*', r'<B>न(?:खोल|किन|गर्नु|गरि|गर्दि|गरे|गर$|पठा|हटा|लेख|मगा|मँगा|खोज|चला|थिच|देऊ|दिनु|जाऊ|जानु|छो|हेर|बना|बदल|राख|तिर|हाल|भन|सोध|जोड|लगाउ|लगाऊ|बेच|थप|छान)[\u0900-\u0963]*', r'<B>\w+nu (?:hudaina|hunna|pardaina|hundaina)', r'<B>[\u0900-\u0963]+नु (?:हुँदैन|हुन्न|पर्दैन|हुदैन)')
+_BY = _is(r'<B>(?:without|instead of|rather than)(?: \w+){0,2} (?:<EN>|\w{3,}ing)<D>', r'<B>(?:ohne|statt|anstatt)<D>(?: \w+){0,4} (?:zu \w{3,}n|\w+zu(?:machen|offnen|schicken|senden|rufen))', r'<B>(?:sin|sem|senza|sans|en vez de|en lugar de|au lieu de|invece di) <CL>(?:<ES>|<PT>|<IT>|<FR>|\w{3,}(?:ar|er|ir|are|ere|ire|re)(?:lo|la|le)?)<D>', r'<B>(?:bina|bagair) (?:\w+ )?<HI><D>', r'<B><HI> (?:bina|bagair)<D>', r'<B>बिना (?:\S+ )?<DV>')   # “… without opening it”
+_FACT = _is(   # something is so, or does not work: nobody is told anything
+    r'<B>(?:that|which|who|whose)<D>(?: \w+){0,2} (?:does|do|is|are|will|can|has|have|did|was|were)(?:nt| not| no)<D>', r'<B>(?!you<D>)\w+ (?:cant|cannot|can not|couldnt|could not|wont|will not|doesnt|does not|didnt|did not|isnt|is not|arent|are not|wasnt|was not|werent|hasnt|has not|havent|have not|hadnt|aint|am not)<D>', r'^(?:cant|cannot|doesnt|does not|didnt|wont|isnt|havent)<D>', r'<B>(?:i|we|they|people|he|she|it|my \w+|the \w+) (?:\w+ )?(?:dont|do not|never)<D>(?! want<D>| need<D>| wish<D>| agree<D>)', r'<B>never \w+(?:ed|ught)<D>', r'^(?!you<D>)\w+(?: \w+)? never<D>', r'<B>(?:is|its|thats|that is|was|are) (?:\w+ )?(?:not|nothing|no|never)<D>', r'^(?:dont|didnt|wont|cant|isnt|arent|doesnt|wouldnt|shouldnt|couldnt) (?:you|i|we|it|they|he|she|that|this) (?!dare<D>|ever<D>)', r'<B>(?:im|i am) not<D>',
+    r'^(?:ich|wir|er|mein\w*|unser\w*|die|der|das|ein\w*)<D>(?! bitte)(?!.*<B>(?:will|mochte|wollte|soll\w*|darf\w*|bitte|lieber|eher|besser|bloss)<D>)(?!.* \w+en$).*<NEIN>', r'^(?:mi|mis|mon|ma|mes|mera|meri|mere|mero|meu|minha|mio|mia|my|our|the|el|le|les|il|o) \w+ (?:\w+ )?(?:no|nao|non|ne|nahi|nahin|not) ', r'<B>(?:na|nahi) ho<D>', r'<B>\w+(?:chhaina|chaina|hoina)<D>', r'<B>(?:chhaina|chaina|hoina|छैन|होइन)<D>',
+    r'<B>(?:kann|konnte|finde|habe|hab|ist|sind|war|waren|hat|haben|geht|lasst|weiss|funktioniert|klappt|verstehe|bin|sehe|wurde|werden|wird|offnet|konnen|scheint|gefallt|gefallen)<D>.*<NEIN>', r'\w (?:startet|schliesst|ladt|druckt|spielt|sucht|sendet|zeigt|speichert)<D>(?: \w+){0,3} <NEIN>', r'\w{3,} (?:der|die|das|wo|mit) (?:\w+ )?<NEIN> \w+(?:t|en|er|e|em)$', r'<B>(?:mit|with|having|con|com|avec) (?:no|kein\w*|ningun\w*)<D>', r'(?<!na )<B>(?:nahi|nahin|nhi) (?:hai|hain|tha|thi|the)$', r'<B>(?:नहीं|नही) (?:है|हैं|था|थी|थे)$', r'<B>(?:न|ना|नहीं) (?:हो|हों)<D>', r'<B>(?:na|nahi) hon<D>',
+    r'<B>(?:no|nao|non) <CL>(?:tenho|temos|tenemos|tiene|tienen|hanno|abbiamo|puedo|pude|puede|podia|consigo|logro|encuentro|tengo|hay|funciona|sirve|deja|es|esta|estan|estaba|he|ha|han|entiendo|recuerdo|posso|tem|ha|sei|achei|riesco|trovo|funziona|va|so|ho|e|ce|si)<D>', r'\w <B>(?:que|que se) (?:no|nao)<D>', r'<B>(?:no se|nao sei|non so|sais pas|weiss nicht) (?:que|cual|si|como|donde|cuando|quien|qual|quale|se|come|dove|quoi|quel\w*|ob|wie|was|welch\w*)<D>', r'\w{3,} (?:no|nao|non) <CL>(?:abre|cierra|carga|compra|apre|si|se) ?',
+    r'<B>(?:peux|trouve|arrive|sais|comprends|vois|ai|suis|marche|fonctionne|est|sont|a)<D>(?: \w+)? (?:pas|plus|jamais)<D>', r'\w ne se \w+ (?:pas|plus)<D>', r'<B>(?:il|elle|ca|cela|qui) (?:ne )?(?:\w+ )?\w+ (?:pas|plus|jamais)<D>',
+    r'<B>(?:nahi|nahin|nhi|nahee)(?: \w+){0,2} (?:raha|rahi|rahe|hua|hui|gaya|gayi|paya|pa|saka|sakta|sakti|sakte|liya|diya|aaya|aya|\w+t[aie]|kiya|khola|kharida|bheja|mila)<D>', r'<B>(?:नहीं|नही)(?: \S+){0,2} (?:रहा|रही|रहे|हुआ|हुई|गया|गई|पाया|पा|सका|सकता|सकती|लिया|दिया|आया|किया|खोला|मिला|\S+त[ािे])')
+_NOWORD = re.compile(_B + r'(?:dont|do not|dnt|donot|not|never|cant|cannot|wont|doesnt|didnt|shouldnt|mustnt|neednt|isnt|arent|wouldnt|avoid|refrain|hands off|stay|keep|leave|better|rather|without|instead of|no|%s|ohne|statt|anstatt|lass\w*|halt|finger weg|hande weg|unterlass\w*|nunca|jamas|ni|tampoco|sin|nao|nem|jamais|sem|non|mai|senza|en vez|en lugar|evit\w+|ne|pas|plus|rien|sans|au lieu|invece|mat|matt|mut|naa?|nahi|nahin|nhi|nahee|bina|bagair|मत|न|नहीं|नही|नहि|बिना|na[a-z]{3,}|न[\u0900-\u0963]+|hudaina|hunna|pardaina|hundaina|हुँदैन|हुन्न|पर्दैन|हुदैन)' % _NEIN[3:-1] + _D)
+_NEGS = {k: re.compile(_B + '(?:%s)' % v + _D) for k, v in dict(en=r'dont|do not|dnt|donot|not|never|cant|cannot|wont|doesnt|didnt|shouldnt|mustnt|neednt|isnt|arent|wouldnt|couldnt|nothing|none|nobody|no one|neither|nor|no', de=_NEIN[3:-1], es=r'no|nunca|jamas|ni|tampoco|nada|ningun\w*', pt=r'nao|nunca|nem|jamais|nada|nenhum\w*', it=r'non|mai|niente|nulla|nessun\w*', fr=r'pas|jamais|rien|aucune?|personne|ne', hi=r'mat|matt|mut|nahi|nahin|nhi|nahee|na', dv=r'मत|न(?! *$)|नहीं|नही|नहि').items()}   # the no of each language: it goes with the verbs of the same one
+_SIGN = re.compile(_B + r'(?:dont|do not|dnt|donot|not|never|cant|cannot|wont|doesnt|didnt|shouldnt|mustnt|neednt|isnt|arent|wouldnt|couldnt|wasnt|hasnt|havent|nothing|none|nobody|no one|neither|nor|no(?= \S)|%s|nunca|jamas|tampoco|nada|ningun\w*|nao|nem(?= \S)|nenhum\w*|non(?= \S)|niente|nulla|nessun\w*|pas|jamais|rien|aucune?|personne|mat|matt|mut|nahi|nahin|nhi|nahee|na(?= \S)|\w+daina|hunna|मत|न(?! *$)|नहीं|नही|नहि|[\u0900-\u0963]+(?:दैन|दैनन्|दिनँ)|हुन्न)' % _NEIN[3:-1] + _D)   # any sign of a no
+_HARD = re.compile(_B + r'(?:dont|do not|dnt|donot|never|shouldnt|mustnt|neednt|nunca|jamas|tampoco|mat|matt|mut|मत|nie|niemals|nooit)' + _D + r'|^(?:no|nao|non|ne|na|न) (?:\S+) ?|\b(?:nicht|nichts|kein\w*|niet)(?: \S+)* \w+en$|\w+daina' + _D)   # signs that go with something to do
+_THING = re.compile(r'^(?:(?:%s|and|but|und|y|et|aur|e|maybe|vielleicht) )*(?:not|no|nicht|nichts|kein\w*|no|nao|non|pas|nahi|nahin|नहीं) (?:(?:so|too|very|that|this|the|a|an|in|from|at|with|made|as|for|like|one|zu|sehr|allzu|ganz|der|die|das|den|dem|dies\w*|ein\w*|von|vom|bei|mit|aus|fur|wie|tan|muy|demasiado|el|un|una|de|del|en|con|tao|muito|um|uma|do|da|troppo|molto|il|gli|di|trop|tres|si|le|les|une|des|du|chez|avec|en|zyada|bahut|itna|wo|woh|ye|yeh|wala|वो|वह|ये|यह|इतना|ज्यादा|ज़्यादा)%s|(?:red|blue|green|black|white|rot|blau|grun|schwarz|weiss|rojo|azul|verde|negro|rouge|bleu|vert|noir|lal|neela|kala)\w*$)' % ('|'.join(re.escape(w) for w in SOFT if w.isascii() and w.isalpha() and w not in ('na', 'no', 'non')), _D))   # “not too heavy”, “nicht die rote”: a quality, or another one
+_WHYS = re.compile(r'^(?:(?:and|but|so|und|aber|y|et|ok|hey|bhai|yaar|also|hm+) )*(?:why|how|what|when|where|who|which|whether|warum|wieso|weshalb|wie|was|wann|wo|wer|por que|como|cuando|pourquoi|comment|quand|perche|come)' + _D + '|' + _B + r'(?:kyu|kyun|kyon|kyo|kaise|kab|kina|kasari|क्यों|कैसे|कब|किन|कसरी)' + _D)
+_TELLS = re.compile(r'^(?:(?:\w+) ){0,2}?(?:(?:i|we) (?:need|want|am looking|m looking)|im looking|ich (?:brauche|suche|will|mochte|hatte)|wir (?:brauchen|suchen)|necesito|quiero|busco|preciso|quero|ho bisogno|voglio|cerco|je (?:cherche|veux|voudrais)|jai besoin|il me faut|mujhe|mereko|malai|मुझे|मलाई)' + _D)
+_SAYS = re.compile(r'^(?:i|we|he|she|they|it|you|ich|wir|er|es|man|yo|el|ella|je|il|elle|on|ca|io|eu|main|maine|मैं|मैंने|म|मैले)' + _D)
+_JOIN = re.compile(r'(?<=\s)(?:(but|instead|then|ma(?= non )|par(?= (?:\w+ ){0,3}(?:mat|nahi|nahin|na) )|aber|sondern|stattdessen|dann|pero|sino|entonces|mais|plutot|lekin|magar|balki|tara|baru|mas|porem|invece|लेकिन|मगर|बल्कि|तर|बरु)|(and|und|y|et|aur|ani|e|और|अनि))(?=\s)')
+
+
+def _WANTS(c):
+    """Whether a clause begins with something that is wanted: what is denied after it is a quality of the thing (“find shoes not made of leather”)."""
+    w = [x for x in stripped(c.split()) if x not in SOFT]; return bool(_TELLS.match(c) or w and not _SIGN.match(w[0]) and any(p.match(' '.join(w)) for p in _C.values()))
+
+
+def hits_after(c):
+    """Whether something to do stands right after a no, or a German no at the end, which goes with the verb before it."""
+    return any(any(p.match(c[m.end():].strip()) for p in _C.values()) for m in _SIGN.finditer(c)) or bool(re.search(r'(?:%s)(?: \w{2,3})?$' % _NEIN[3:-1], c))
+
+
+def _told(message):
+    """The clauses that want something or forbid it: ([(what it is, how it is joined to the one before, what is to be done, whether it points back, its words, whether it has a condition)], whether such a one was a question, the words)."""
+    text = _QUOTED.sub(' ', _KEYS.sub(' _ ', str(message)[:6000]))[:1500]; text = re.sub(r"(?i)(?<!\w)(n|l|d|j|m|t|s|c|qu)['’](?=\w{2})", r'\1e ', text); text = re.sub(r"(?i)(?<!\w)(?:i|we|ich|wir) (?:(?:have|already|just|hab\w*|clearly) )?(?:said|told you|asked you|repeat|sagte|sage|gesagt)(?: no)?,?:? (?:to )?(?=(?:do not|dont|don['’]t|never|not|nicht|nichts|kein\w*)\b)", ' ', text); text = re.sub(r"(?i)\be-mail", 'email', re.sub(r'(?i)\b(go|come|try) and (?=\w)', r'\1 ', text)); text = re.sub(r'(?i)(\w)\s+(?:aber|jedoch)(?=\s+(?:bitte\s+)?(?:nicht|nichts|kein\w*)\b)', r'\1', text)   # “schick ihn aber nicht ab”: the word joins nothing here
+    flat = ' '.join(tokens(text))
+    if not (_NOWORD.search(flat) or _SIGN.search(flat)): return [], False, flat
+    text = re.sub(r'(?i)[,:]\s*(?=(?:dass|that|que|ki)\b)', ' ', text); rows, asked = [], False; english = len(set(flat.split()) & {'the', 'a', 'an', 'find', 'i', 'me', 'get', 'buy', 'order', 'my', 'with', 'please', 'it', 'you', 'and', 'for', 'is', 'of', 'to', 'one', 'needed'}) > 0   # rows: (what it is, how it is joined to the one before, what is to be done)
+    for sentence, end in re.findall(r'([^.!?\n।？]+)([.!?\n।？]*)', text):
+        words = tokens(sentence)
+        if not words: continue
+        ask = '?' in end or '？' in end; request = len(stripped(words)) < len(words)
+        if ask and (tag := re.search(r'(?i)[,\s–-]+(?:ok|okay|k|right|yes|please|got it|understood|will you|ja|ne|gell|verstanden|klar|alles klar|in ordnung|bitte|vale|si|de acuerdo|entendido|esta bien|ta|certo|va bene|capito|daccord|compris|theek hai|thik hai|samjhe|samjha|haan|accha|hunchha|hai|ठीक है|समझे|हुन्छ)\W*$', fold(sentence))) and tag.start(): ask = False
+        if ask and not request and not _WHYS.search(' '.join(words)) and not re.match(r'(?:is|are|was|were|does|did|has|have|am|ist|sind|hat|hast|haben|gibt|es|est|hay|kya|क्या|के) ', ' '.join(words)) and _FORBID.search(_IDIOM.sub(' _ ', ' '.join(words))) and not _FACT.search(' '.join(words)): rows.append(('open', '', set(), False, len(words), False)); continue
+        if ask and not request or _WHYS.search(' '.join(words)) and not re.search(r'[,;]', sentence): continue
+        for piece in re.split(r'[,;:–—()]|\s-\s', sentence):
+            at, how = 0, ''; low = ' ' + _IDIOM.sub(' _ ', ' '.join(tokens(piece))) + ' '; parts = []
+            for m in _JOIN.finditer(low): parts.append((low[at:m.start()], how)); at, how = m.end(), 'but' if m[1] else 'and'
+            for c, how in [*parts, (low[at:], how)]:
+                c = re.sub(r'(?<=\w)(?: (?:bitte|danke|please|pls|plz|thanks|thank you|por favor|gracias|merci|grazie|yaar|bhai|ji|ok|okay|mate|bro))+$', '', ' '.join(c.split()))
+                if not c or _WHYS.search(c): continue
+                hits = [k for k in _C if _C[k].search(c)]; verb = {m[0][:4] for k in hits for m in _C[k].finditer(c)}; bare = not [w for w in c.split() if w not in SOFT and not _NOWORD.fullmatch(w) and not any(_C[k].fullmatch(w) for k in hits)]
+                if _ALONE.search(c): kind = 'alone'
+                elif _FORBID.search(c): kind = 'care' if _CARE.search(c) else 'no'
+                elif m := _BY.search(c): kind = 'care' if _CARE.search(c) else 'beside' if m.start() > 3 else 'by'
+                elif _FACT.search(c): kind = ''
+                elif _SIGN.search(c) and not (_WANTS(c) and not hits_after(c)):   # a no that nothing above explains
+                    kind = 'no' if set(c.split()) & {'nicht', 'kein', 'keine', 'keinen'} and hits and _C['de'].match(' '.join(w for w in c.split() if w not in SOFT)) else 'open' if any(_NEGS[k].search(c) for k in hits) else '' if _THING.search(c) else 'soft' if re.match(r'no ', c) and english else 'open' if _HARD.search(c) else 'soft'
+                else:
+                    first = ' '.join(w for w in stripped(c.split()) if w not in SOFT) or c; begin = any(_C[k].match(first) for k in hits); last = any(re.search(r'(?:%s)$' % _DO[k], first) for k in hits if k in ('de', 'hi', 'dv'))
+                    kind = 'yes' if hits and (begin or last) and not _SAYS.match(c) or _TELLS.match(c) or how == 'but' and rows and rows[-1][0] == 'no' and len(c.split()) < 6 and not _SAYS.match(c) else ''
+                if kind: rows.append((kind, how, verb, bool(re.search(_B + r'(?:it|that|this|them|es|das|ihn|sie|dies|lo|la|le|les|ca|isko|ise|ye|yeh|usko|yo|tyo|yaslai|इसे|इसको|यह|यो|यसलाई)' + _D, c)) or bare, len(c.split()), bool(set(c.split()) & MAYBE))); asked = asked or ask and kind != 'yes'
+    if any(r[0] == 'yes' for r in rows): rows = [r for r in rows if r[0] != 'soft']   # beside something that is wanted it is a quality of that
+    else: rows = [(('open',) + r[1:]) if r[0] == 'soft' else r for r in rows]
+    return rows, asked, flat
+
+
+def unplaced(message):
+    """Whether a no stands in a message that is neither known to be about a fact, a thing or a reason (“does not work”, “not made of leather”, “why not”) nor in quotes: what the person allowed for all messages is asked about then."""
+    for c in re.split(r'[.,;:!?…।–—()\n]|\s-\s', fold(_KEYS.sub(' ', _QUOTED.sub(' ', str(message)[:6000])))):
+        c = ' '.join(tokens(c))
+        if sign(c) and not (_FACT.search(c) or _THING.search(c) or _WHYS.search(c)): return True
+    return takesback(message)
+
+
+_BARENO = re.compile(r'[.,;:!?…।–—\n()-]+\s*((?:[^\W\d]+[\s,.…]+){0,5})(?:no|nah|naw|nope|nay|nein|nee|noe|non|nem|nao|nahi|nahin|nai|na|haina|hoina|नहीं|नही|होइन|हैन)[\s.!…।]*$'); _BEFORENO = set('actually on second thought thoughts hm hmm hmmm wait ach euh doch but then rather well oh uh um eh or maybe aber pero mais ma mas halt hold moment obwohl wobei moment mal i changed my mind je crois finalement enfin thinking about it ehrlich gesagt mejor espera attends aspetta ruko arre yaar par lekin tara'.split())
+
+
+def takesback(message):
+    """Whether a no stands by itself at the end, behind something to do: “Find me a lamp. No.”, “Send it? Nope”, but not “yes or no” and not the tag in “you sell lamps, no?”."""
+    t = fold(_QUOTED.sub(' ', str(message))[-1500:]).rstrip(); m = _BARENO.search(t)
+    if not m: return False
+    w = tokens(m[1]); return all(x in _BEFORENO or x in SOFT for x in w) and w[-1:] != ['or'] and any(p.search(' '.join(tokens(t[:m.start()]))) for p in _C.values())
+
+
+def wanted(message):
+    """Whether some clause of a message with a no in it wants something."""
+    return any(r[0] in ('yes', 'beside') for r in _told(message)[0])
+
+
+def refusal(message):
+    """Whether something is not to be done, by the words alone: 'no', the message as a whole says so. 'part': something else is wanted beside it. 'open': there is a no, and it is not clear what it covers. '': none, also in “why won’t it open?” and “not only A, but also B”.
+    With 'no' nothing of effect may follow, with 'open' the person is asked first. A language that is not known here gives ''."""
+    if takesback(message): return 'open'
+    rows, asked, flat = _told(message); kinds = [r[0] for r in rows]; noes = [n for n, k in enumerate(kinds) if k in ('no', 'alone')]; wants = [n for n, k in enumerate(kinds) if k == 'yes']
+    if 'open' in kinds or asked and (noes or 'care' in kinds): return 'open'
+    if not noes and not wants: return 'part' if 'beside' in kinds else '' if not set(kinds) & {'care', 'by'} else 'open' if any(r[5] for r in rows) else 'no'
+    if not noes: return 'part' if set(kinds) & {'by', 'beside'} else ''
+    last = noes[-1]
+    if wants and wants[-1] < last and (kinds[last] == 'alone' or rows[wants[-1]][2] & rows[last][2] and rows[last][3]): return 'no'   # what came first is taken back
+    if any(kinds[n] == 'yes' and rows[n][1] == 'and' and n and kinds[n - 1] == 'no' for n in wants): return 'open'   # “don’t open it and write it down”
+    if wants or set(kinds) & {'by', 'beside'}: return 'part'
+    return 'open' if set(flat.split()) & MAYBE else 'no'
 
 
 # ---- what the state and the words settle together
@@ -325,7 +475,7 @@ def certain(message, s):
         named = owners(words, open_); r = named[0] if len(named) == 1 else _first(named or open_)
         if set(words) & EVERY or len(open_) == 1 and not named: return Reading('cancel', open_[0]['way'], ALL if len(open_) > 1 else open_[0]['id'])
         return Reading('cancel', r['way'], r['id']) if r else Reading('unclear', 'answer', None, which(message, named or open_, stop=True))
-    if s['sure'] and not sure: return Reading('prepare', s['sure'])
+    if s['sure'] and not sure and refusal(message) in ('', 'part'): return Reading('prepare', s['sure'])
     if sure or supposes or asks and not stripped(words) != words: return None
     rests = [r for r in s['open'] if r['state'] == 'left' and r['age'] == 0]
     if rests and whole(words, _ONWARD): return Reading('go', rests[0]['way'], rests[0]['id'])   # what was stopped by mistake goes on again
@@ -432,8 +582,12 @@ def codes(s):
     out.update({'question-' + w: ('question', w) for w in can if w not in ('act', 'form', 'watch', 'rest')}); out.update({'prepare-' + w: ('prepare', w) for w in can if w != 'answer'}); return out
 
 
-def form(s, signs):
-    return dict(type='object', properties=dict([('is', dict(enum=list(codes(s)))), ('of', dict(enum=[*signs, 'none', 'which']))]), required=['is', 'of'], additionalProperties=False)
+def leads(force): return force not in ('talk', 'hypothetical', 'question', 'cancel', 'unclear')   # everything else may go on to something, also a force that comes later
+
+
+def form(s, signs, no=''):
+    """no: refusal() of the message. After a plain “don’t” nothing that leads on is on offer."""
+    return dict(type='object', properties=dict([('is', dict(enum=[c for c, (force, _) in codes(s).items() if no != 'no' or not leads(force)])), ('of', dict(enum=[*signs, 'none', 'which']))]), required=['is', 'of'], additionalProperties=False)
 
 
 class Bad(Exception):
@@ -468,16 +622,39 @@ def which(message, rows, stop=False):
     return (('Was soll ich lassen: %s?' if de else 'Which one shall I leave: %s?') if stop else ('Was meinen Sie: %s?' if de else 'Which one do you mean: %s?')) % join
 
 
+def unsure(message):
+    """The short question if a message has a “don’t” in it that may cover the whole or a part."""
+    return 'Etwas soll nicht geschehen, aber ich bin nicht sicher, was. Was soll ich tun?' if german(message) else 'Something should not be done, but I am not sure what. What shall I do?'
+
+
+_MAY_I = re.compile(r'(?<!\w)(?:(?:can|could|may|do|would) i|is it possible|am i able|kann (?:ich|man)|konnte (?:ich|man)|darf (?:ich|man)|ist es moglich|puedo|podria yo|se puede|es posible|posso|si puo|puis je|on peut|peut on|je peux|est il possible|(?:sakt|skt|sak)\w*(?: \w+){0,2} kya|kya(?: \w+){0,5} (?:sakt|skt)\w*|क्या(?: \S+){0,6} सकत\S*|सकत\S*(?: \S+)? क्या|sakinchha|sakincha|सकिन्छ)(?!\w)')   # somebody asks what would be possible
+
+
+def meant(force, way, thing, message, s):
+    """What a model said, put into the terms of the state where two words of it cannot both be right: (force, way, thing). “Prepare” for an offer that is shown picks it, for a wish that is open it changes that; what is changed is the wish and not one of its offers."""
+    kind = thing and thing['kind']; open_ = next((r for r in s['open'] if r['way'] == 'buy'), None)
+    if kind == 'document': return ('prepare', 'document', thing) if force == 'go' else ('talk', 'answer', thing) if force == 'change' else (force, way, thing)
+    if force == 'prepare' and way in ('buy', 'order') and kind == 'product': force, way = 'go', 'buy'
+    if force == 'prepare' and way == 'buy' and thing and thing in s['open'] and thing['way'] == 'buy': force = 'change'
+    if force == 'change' and kind == 'product' and open_: thing = open_
+    if force == 'go' and kind == 'product' and (review := next((r for r in s['open'] if r['kind'] == 'review' and fold(thing['name']) in fold(r['name'])), None)): thing = review   # what waits for the yes is the review of that offer
+    if force == 'cancel' and _MAY_I.search(' '.join(tokens(message))): force, way = 'question', 'answer'   # “can I still cancel later?”
+    return force, way, thing
+
+
 def settled(v, message, s, signs):
     """The answer of the model after the host has looked at it. It only gets smaller: no answer opens a way that the state does not have, and none turns a question into a yes."""
-    force, thing, way = v['force'], signs.get(v['of']), v['way']; words, asks, supposes = shape(message); open_ = s['open']; sure = stops(message, [r['name'] for r in open_]); doubt = lambda rows=(): Reading('unclear', 'answer', None, which(message, rows or open_ or s['shown']), 'model')
+    force, way, thing = meant(v['force'], v['way'], signs.get(v['of']), message, s); words, asks, supposes = shape(message); open_ = s['open']; sure = stops(message, [r['name'] for r in open_]); doubt = lambda rows=(): Reading('unclear', 'answer', None, which(message, rows or open_ or s['shown']), 'model')
     if sure and force in ('go', 'again', 'prepare'): return doubt([thing] if thing else ())   # words of stopping are in it: never on
-    if force in ('go', 'again', 'prepare') and forbids(message): return Reading('talk', 'answer', None, '', 'model')
+    if leads(force) and (no := refusal(message)):   # a “don’t” counts, whatever the model says and wherever it would lead
+        if no == 'no': return Reading('talk', 'answer', None, '', 'model')
+        if no != 'part' or force in ('go', 'again'): return Reading('unclear', 'answer', None, unsure(message), 'model')
     if force == 'go' and supposes: force = 'hypothetical'
     if force in ('go', 'change', 'cancel') and not (open_ or s['shown']): force, way, thing = ('talk', 'answer', None) if force != 'cancel' else ('cancel', 'answer', None)   # nothing is there that it could belong to
     if force == 'again' and not s['last']: force, way, thing = 'talk', 'answer', None
     if force in ('talk', 'hypothetical'): return Reading(force, 'answer', thing and thing['id'], '', 'model')
     if force == 'unclear': return doubt([thing] if thing else ())
+    if force == 'question' and way not in HOME and refusal(message) == 'no': way = 'answer'   # “don’t look it up”
     if force == 'question': return Reading(force, way if way not in ('act', 'form', 'watch') else 'web' if 'web' in s['can'] and way != 'act' else 'answer', thing and thing['id'], '', 'model')   # a question starts nothing
     if force == 'prepare': return Reading('talk', 'answer', None, '', 'model') if way == 'answer' and not thing else Reading(force, thing['way'] if thing and way == 'answer' else way, thing and thing['id'], '', 'model')
     if force == 'again': return Reading(force, s['last']['way'], s['last']['id'], '', 'model')
@@ -499,7 +676,7 @@ def read(message, s, choose=None):
     maybe = stops(message, [r['name'] for r in s['open']])
     if not calls(message, s): return Reading()
     if choose is None: return Reading('unclear', 'answer', None, which(message, s['open'])) if maybe and s['open'] and len(tokens(message)) < 12 else Reading()
-    text, signs = board(s); f = form(s, signs); talk = [dict(role='system', content=RULES + '\n' + EXAMPLES), dict(role='user', content=text + '\nMESSAGE\n' + json.dumps(str(message)[:1500], ensure_ascii=False))]
+    text, signs = board(s); f = form(s, signs, refusal(message)); talk = [dict(role='system', content=RULES + '\n' + EXAMPLES), dict(role='user', content=text + '\nMESSAGE\n' + json.dumps(str(message)[:1500], ensure_ascii=False))]
     for last in (False, True):
         said = choose(talk, 40, f)
         try: v = strict(said, f); force, way = codes(s)[v['is']]; return settled(dict(force=force, of=v['of'], way=way), message, s, signs)

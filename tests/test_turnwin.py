@@ -1,6 +1,6 @@
 """Messages that need something current (service/turnwin.py, docs/CHAT_AGENT.md), through the real loop of the service, a real database and the modules of the Mac app. The model, the weather service and
 the other sites are made up here; nothing goes online. What a real model does with it, and the window for pages (host/PagesWindow.cs), are tried where they run."""
-import contextlib, datetime, functools, hashlib, json, os, pathlib, re, sqlite3, sys, time, types, unittest, unittest.mock
+import contextlib, datetime, functools, hashlib, json, os, pathlib, re, sqlite3, sys, threading, time, types, unittest, unittest.mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / 'service'), str(ROOT / 'tests')]
@@ -263,7 +263,7 @@ class Chat(test_answers.Answers):
         t = self.talk(); row = t.do(action='ask', q='do the rest', room=self.room, files=[])[0]['rows'][-1]
         self.assertEqual((json.loads(row[8])['rest'], StandIn.first), (dict(over=0), []))
         page = t.do(action='agent', op='restover', id=9, turn=row[0]); self.assertEqual(page[0]['dev'], dict(id=9, ok=True))
-        self.assertIn('your files are as they were', page[1]['rows'][-1][2]); self.assertEqual(json.loads(page[1]['rows'][-1][8])['rest'], dict(over=1))
+        self.assertIn('Closed. There are no copies.', page[1]['rows'][-1][2]); self.assertEqual(json.loads(page[1]['rows'][-1][8])['rest'], dict(over=1))
 
     def test_a_message_that_names_a_program(self):
         """Work that can only be done there opens the panel at once. What an answer in the chat could be as well is asked of the model, and everything else stays a message."""
@@ -273,6 +273,19 @@ class Chat(test_answers.Answers):
                 StandIn.needs, StandIn.first = says, []; t = self.talk(); self.room = t.do(action='new')[0]['current']; pages = t.do(action='ask', q=q, room=self.room, files=[])   # a chat of its own: an open panel in the same one ties every message to it
                 row = next((p['rows'][-1] for p in pages if p.get('rows') and p['rows'][-1][2]), None) or t.done()
                 self.assertEqual((int('win' in json.loads(row[8] or '{}')), len(StandIn.first)), (opens, asked)); t.end()
+
+    def test_the_smallest_model_is_not_asked_without_a_reason(self):
+        """It answers at once, as before, what has no word for anything else. A word that speaks for it, or something open, still has it asked."""
+        for size, q, asked in ((1000, 'Which number is my favourite? Answer with the number only.', 0), (1000, 'Is the pharmacy still open?', 1), (0, 'Which number is my favourite? Answer with the number only.', 1)):
+            with self.subTest(q, size=size), unittest.mock.patch.object(turnwin, 'SLIGHT', size):
+                StandIn.needs, StandIn.first, StandIn.asked = 'answer', [], []; t = self.talk(); self.room = t.do(action='new')[0]['current']; self.ask(t, q); t.done(); self.assertEqual((len(StandIn.first), len(StandIn.asked)), (asked, 1)); t.end()
+        self.assertFalse(turnwin.slight(dict(name='of another program')))
+
+    def test_the_model_hears_that_files_came_with_the_message(self):
+        got = []; me = types.SimpleNamespace(handed=turnwin.Chat.func.handed); s = turnwin.INTENT['situation'](can=['answer', 'web', 'watch'])
+        for files in (True, False):
+            self.assertEqual(turnwin.Chat.func.reads(me, dict(text='What is the rent in euros a month?', said=[], situation=s, files=files), lambda ms, n, form: got.append(ms[1]['content']) or '{"is": "talk", "of": "none"}'), 'answer')
+        self.assertEqual([turnwin.WITH in g for g in got], [True, False]); self.assertTrue(got[0].endswith(got[1]))
 
     def test_names_of_programs_are_looked_at_only_for_an_order(self):
         with unittest.mock.patch('orders.names', side_effect=AssertionError('nothing here is an order')): self.assertIsNone(orders.meant('What is the capital of France?'))
@@ -330,10 +343,29 @@ class Chat(test_answers.Answers):
         pages = t.do(action='unsent', text='no thanks'); self.assertEqual(pages[0], dict(heardno='no thanks', says='Taken as a no to the question in the chat.'))
         row = t.done(); self.assertEqual(self.got, []); self.assertNotIn('°', row[2]); self.assertEqual(t.do(action='unsent', text='no'), [], 'nothing is open any more')
 
+    def test_words_that_may_mean_stop_hold_a_task_in_a_window(self):
+        chats, real, did = [], turnwin.Chat, []
+        with unittest.mock.patch.object(turnwin, 'Chat', lambda *a, **k: chats.append(real(*a, **k)) or chats[-1]):
+            t = self.talk(); t.do(action='ask', q='Multiply 24 by 7 in Calculator', room=self.room, files=[]); row = t.do(action='load')[0]['rows'][-1]; chat = chats[0]
+            live = types.SimpleNamespace(message=row[0], paused=threading.Event(), testing=False, stop=lambda: did.append('stop')); chat.running, chat.hold = lambda: live, lambda: did.append('hold') or live.paused.set() or []
+            self.assertEqual(t.do(action='unsent', text='and the weather?'), []); self.assertEqual(did, [])
+            self.assertEqual(t.do(action='unsent', text='Send it? Hmm, no'), [dict(notice=turnwin.HELD)]); self.assertEqual(did, ['hold'])
+            self.assertEqual(t.do(action='unsent', text='Send it? Hmm, no'), [], 'it is held already'); chat.running = lambda: None
+
+    def test_a_no_beside_the_name_of_a_program_opens_no_panel(self):
+        for q in ("Don't open Notepad and type hello", 'In Notepad, type hello. No, rather not'): self.assertIsNone(orders.meant(q), q)
+        self.assertEqual(orders.meant("In Notepad, type hello but don't save it"), 'Notepad'); self.assertFalse(orders.certain("In Notepad, type hello but don't save it"), 'somebody asks first')
+
+    def test_a_record_with_a_gap_denies_nothing(self):
+        """With a part of the record missing nobody may say that nothing was ordered."""
+        t = self.talk(); pathlib.Path('shared-tab').mkdir(exist_ok=True); pathlib.Path('shared-tab/orders.json').write_text('{"broken', 'utf-8')
+        with self.says('Nothing was ordered. Ships are nice.'): self.ask(t, 'Did you order anything?'); row = t.done()
+        self.assertNotIn('Nothing has been ordered', row[2] + row[8]); self.assertNotIn('Nothing was ordered', row[2])
+
     def test_leave_it_closes_the_panel(self):
         t = self.talk(); t.do(action='ask', q='Multiply 24 by 7 in Calculator', room=self.room, files=[]); self.assertEqual(self.box(t)['over'], 0)
         row = self.says_(t.do(action='ask', q='go on', room=self.room, files=[])); self.assertEqual((row[2], self.box(t)['over']), (turnwin.THERE, 0), 'a message presses nothing')
-        row = self.says_(t.do(action='ask', q='leave it', room=self.room, files=[])); self.assertIn('I leave it. Nothing was done', row[2]); self.assertEqual((self.box(t)['over'], StandIn.first, StandIn.asked), (1, [], []))
+        row = self.says_(t.do(action='ask', q='leave it', room=self.room, files=[])); self.assertIn('I leave it. It was not started.', row[2]); self.assertEqual((self.box(t)['over'], StandIn.first, StandIn.asked), (1, [], []))
 
     def test_stop_watching(self):
         chats, real = [], turnwin.Chat

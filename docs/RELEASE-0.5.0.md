@@ -52,6 +52,9 @@ Not seen working on Windows yet: buying with a real model, a real shop or a real
 - **Buying from an ordinary message**, **one shared tab** of Chrome or Edge, and **scores and news**. They are marked above.
 - **Search without a key.** DENBOX AI looks for pages by itself, through DuckDuckGo, Wikipedia and Crossref. DuckDuckGo has not agreed to be asked by a program. It may refuse, and then DENBOX AI says so.
 - **It keeps to the rules of sites for programs** (robots.txt), and reads fewer sites because of that.
+- **Only the record says what was done.** Orders, forms and steps in other windows are written down before they happen. If a model claims that something was ordered, sent or saved and the record does not have it, the sentence is left out. It goes by words, so an unusual wording can be missed.
+- **“Don’t” starts nothing,** in nine languages and wherever it stands in the sentence. If it is not clear what it covers, DENBOX AI asks.
+- **It does not order the same thing twice by itself.** If nobody can tell whether an order went through, it says so, and you look at the shop first.
 - **Fewer questions.** The pages that a search found are asked about in one question.
 - **Sums, conversions, the day and the time** are worked out by the program, not guessed by a model. English and German.
 - **An answer cannot say that it looked something up when nobody did.** DENBOX AI takes such a sentence out and says so. It goes by words, in English and German.

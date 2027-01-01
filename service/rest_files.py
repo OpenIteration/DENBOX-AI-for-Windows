@@ -87,7 +87,7 @@ class Record:
         self.path = self.folder / (self.id + '.json')
         if i is None: self.v = dict(v=1, id=self.id, dest=None, made=False, sources={}, batch=None, versions=[], now={}, index=None, moving=None); return
         try: self.v = json.loads(self.path.read_text(encoding='utf-8')); assert self.v['v'] == 1 and self.v['id'] == i
-        except (OSError, ValueError, KeyError, TypeError, AssertionError): raise Refused('This record cannot be read. The files are as they were.')
+        except (OSError, ValueError, KeyError, TypeError, AssertionError): raise Refused('This record cannot be read, so I can’t tell which copies belong to it. Look in the folder of the copies.')
 
     def save(self):
         self.folder.mkdir(mode=0o700, parents=True, exist_ok=True); new = self.path.with_suffix('.new')
@@ -270,6 +270,18 @@ def checked(rec):
     """What is really there: {id: 'same' | 'edited' | 'missing'}, and the same for the index."""
     dest = pathlib.Path(rec.v['dest'] or '.'); one = lambda x: 'missing' if not os.path.lexists(dest / x['name']) else 'same' if digest(dest / x['name']) == x['sha'] else 'edited'
     return {i: one(x) for i, x in list(rec.v['now'].items())}, rec.v['index'] and one(rec.v['index'])
+
+
+def originals(rec):
+    """What can be said about the originals, from reading each of them again now."""
+    changed, lost = [], []
+    for s in rec.v['sources'].values():
+        now = digest(s['path'])
+        if now != s['sha']: (changed if now else lost).append('“%s”' % s['name'])
+    if not changed and not lost: return 'Your originals are as they were.'
+    some = lambda names: ', '.join(names[:3]) + (' and %d more' % (len(names) - 3) if len(names) > 3 else '')
+    return ' '.join(filter(None, (changed and 'Not as when you chose %s: %s. DENBOX only reads originals, so look what else changed %s.' % (('it', some(changed), 'it') if len(changed) == 1 else ('them', some(changed), 'them')),
+                                  lost and 'I can’t tell whether %s as before: %s could not be read now.' % ('this original is' if len(lost) == 1 else 'these originals are', some(lost)))))
 
 
 def rescue(rec, i):

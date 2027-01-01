@@ -45,7 +45,7 @@ class Mac(Home):
     def test_words_of_a_wish(self): self.assertIn('PASS', self.run_('test_wishwords'))
     def test_a_watched_page_is_looked_at_again(self): self.assertIn('PASS', self.run_('test_lookagain'))
     def test_what_a_model_says_that_it_did(self): self.assertIn('PASS', self.run_('test_said'))
-    def test_what_became_of_a_step(self): self.assertIn('PASS', self.run_('test_ledger'))
+    def test_what_became_of_a_step(self): self.assertIn('PASS', self.run_('test_ledger')); self.assertIn('PASS', self.run_('test_records'))
     def test_what_may_be_said_to_be_done(self): self.assertIn('PASS', self.run_('test_truth')); self.assertIn('PASS', self.run_('test_turntruth'))
     def test_what_a_message_wants(self): self.assertIn('PASS', self.run_('test_intent'))
     def test_a_wish_in_other_words(self): self.assertIn('PASS', self.run_('test_wishes'))

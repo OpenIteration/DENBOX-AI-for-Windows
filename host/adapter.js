@@ -480,6 +480,7 @@
     const send = (op, more = {}) => say({action: 'compControl', op, ...more})
     const look = () => send('open', {model: once})
     const start = button('Start', () => { if (going()) return; waits = true; clear(); draw(); send('start', {task: task.value, model: once, target: where.value}) }, {className: 'primary'})
+    const sure = button('Start it as written', () => { if (going()) return; waits = true; clear(); draw(); send('start', {task: task.value, model: once, target: where.value, sure: true}) })   // the task has a “not” in it that DENBOX AI could not place
     const test = button('Test this model', () => { if (going()) return; waits = true; clear(); draw(); send('test', {model: once}) }, {title: 'Twelve made-up tasks. Nothing on this PC is read or pressed. It can take some minutes.'})
     const pause = button('Pause', () => send(state === 'paused' ? 'resume' : 'pause', {session}))
     const over = button('Take over', () => send('takeover', {session}), {title: 'Pauses and brings the window to the front for you'})
@@ -491,11 +492,11 @@
     const form = made('div', {id: 'compform'}, made('label', {htmlFor: 'comptask', textContent: 'What is to be done'}), task,
       made('label', {htmlFor: 'compwindow', textContent: 'Window'}), made('div', {className: 'row'}, where, again), made('label', {htmlFor: 'compmodel', textContent: 'Model'}), made('div', {className: 'row'}, model, about),
       made('small', {className: 'muted', textContent: 'Input: typing. A task cannot be spoken on Windows yet. Browsers, terminals, and programs for passwords, money or the system are not listed.'}))
-    const panel = made('section', {id: 'comppanel', hidden: true}, head, form, now, why, ask, steps, result, made('div', {className: 'row', id: 'compacts'}, start, test, plain, pause, over, stop), keys)
+    const panel = made('section', {id: 'comppanel', hidden: true}, head, form, now, why, ask, steps, result, made('div', {className: 'row', id: 'compacts'}, start, sure, test, plain, pause, over, stop), keys)
     panel.setAttribute('role', 'region')
     panel.setAttribute('aria-labelledby', 'comptitle')
     panel.addEventListener('keydown', e => { if (e.key === 'Escape' && !going()) { e.stopPropagation(); hub.over(turn) } })
-    task.oninput = () => draw()
+    task.oninput = () => { view.sure = false; draw() }
     where.onchange = () => draw()
     model.onchange = () => { once = model.value; look() }
     const clear = () => { why.hidden = steps.hidden = result.hidden = ask.hidden = now.hidden = true; asked = 0 }
@@ -526,6 +527,7 @@
       close.hidden = on
       start.hidden = on
       start.disabled = !task.value.trim() || !where.value || !!view.why
+      sure.hidden = on || !view.sure
       test.hidden = on || !view.test
       plain.hidden = on
       pause.hidden = over.hidden = !session || testing
@@ -571,7 +573,7 @@
         if (v.trouble) tell(v.trouble)
         return draw()
       }
-      if (v.refused !== undefined) { waits = false; tell(v.refused); if (v.test) view.test = true; return draw() }
+      if (v.refused !== undefined) { waits = false; tell(v.refused); if (v.test) view.test = true; view.sure = !!v.sure; return draw() }
       if (v.stopKeys !== undefined) { keys.textContent = v.stopKeys && 'Stop from anywhere: ' + v.stopKeys; keys.hidden = !v.stopKeys; session = v.session; waits = false; return draw() }
       if (v.open) {
         view = v

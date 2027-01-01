@@ -12,7 +12,10 @@ For 0.5.0. This is a preview, not signed, and tried on no real PC. What was trie
 - Your orders and your member price are looked at only if the message with the wish says so, or once you say “order it”. A small model can miss such a sentence.
 - A shop that takes the order at once when **Checkout** is pressed, and says nothing about it in its cart, cannot be told from others.
 - It works best in English. A wish in German gets a German answer, but some questions are in English.
-- The record of orders knows only orders that went through DENBOX AI, and what the shop said on that day. It is in no backup: on another PC the question before a second order of the same thing does not come.
+- The record of orders knows only orders that went through DENBOX AI, and what the shop said on that day. It is in no backup, and a restore leaves the one on this PC as it is.
+- After a move to another PC with a backup, the history knows that there were orders, and the record of them is not there. Then DENBOX AI asks for each new order whether you have looked at the shop. The same happens if a part of the record is damaged or missing.
+- If somebody puts back an older copy of all files of DENBOX AI at once, nothing on that disk shows that a newer order is missing. Look at your orders in the shop first.
+- At a shop that cannot be asked, an order whose answer was lost stays “unknown”. If you order again after you have looked, you can be paying twice, and the question says so.
 
 ## The shared tab
 
@@ -33,8 +36,9 @@ For 0.5.0. This is a preview, not signed, and tried on no real PC. What was trie
 - “Don't go online” is recognized by its wording, best in English and German, and an unusual one can be missed. **Never** in Preferences, Privacy is the sure way. Where a message may only speak of the internet, DENBOX AI asks, and rather too often.
 - Known kinds of keys, long random words and what you clearly call a password or a PIN are not searched for. A password that nothing calls one, a short random one, and a word that the model translated or spelled in another way can still be missed. Some ordinary long numbers, such as an ISBN, are refused too.
 - A small model can misunderstand a message or a page. A page can take minutes on a slow processor. If your message has the address of a page, that page is opened first.
-- Before many messages the model is first asked one short question: what the message wants. Without a graphics card that can take some seconds more. If DENBOX AI cannot tell what you mean, it asks.
+- Before many messages the model is first asked one short question: what the message wants. Without a graphics card that can take some seconds more. A model file below 1 GB, such as Qwen3 0.6B, is asked only if a word of the message or something open gives a reason; so an unusual wording can stay a plain question there. If DENBOX AI cannot tell what you mean, it asks.
 - Sentences of a model that say that something was ordered, sent, saved or opened are left out unless the record of what was done has it. That goes by words in several languages, so an unusual wording can be missed, and now and then a harmless sentence goes, too. The line beside the answer comes from the record.
+- A “don’t” is found by rules for English, German, Spanish, Portuguese, Italian, French, Dutch, Hindi and Nepali. Some wordings are missed, and in other languages it depends on the model. Nothing is paid, sent or pressed without your press of a button either way.
 
 ## The rest
 

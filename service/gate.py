@@ -271,6 +271,7 @@ class Gate:
         self.journal, self.run, self.engine, self.clock = journal, run, engine, clock
         self.actions, self.seconds, self.began, self.waited = actions, seconds, clock(), 0
         self.used, self.n, self.grant, self.receipt, self.tried, self.doubts, self.held = 0, 0, None, None, {}, {}, 0
+        self.looks, self.past, self.easy = 0, set(), False   # looks: how often a window or page was read. past: (title, where) of steps of an earlier run of this task whose outcome nobody knows. easy: the next step only shows, hides or sorts, as the owner allowed for the whole task
         self.ledger, self.room, self.yes, self.plan = ledger, room, None, ''; self.led = ''   # led: the entry of a form of webforms.py that is open right now, and that this step belongs to. yes: what the person pressed last in this step, (the line they saw, its id). plan: the id of their yes to a whole plan
 
     # ---- before a step
@@ -306,17 +307,33 @@ class Gate:
         """The person pressed the button for this line just now. Returns the id of that press."""
         self.yes = (line, 'button:%d-%s' % (self.run, secrets.token_hex(8))); return self.yes[1]
 
-    def permit(self, op, title, where, risk='ordinary', same='', often=2, kind='', **bound):
+    def permit(self, op, title, where, risk='ordinary', same='', often=1, kind='', **bound):
         """One use, for exactly this step, for a short time. Given only by the rules in browse.py and control.py.
-        often: how often in a row it may be sent without a visible effect: twice, or as often as the plan says that the owner agreed to.
+        often: how often in a row the plan that the owner agreed to has it. Otherwise it may be sent a second time without a visible effect only after a new look, and if the owner says so.
         same: what else tells this step from another one of the same name, such as where a link leads. kind: what it is in the ledger, if the words on the control do not say it, such as Return in an app that sends."""
-        self.grant = dict(op=op, bound=bound, until=self.clock() + FRESH, title=title, where=where, risk=risk, same=same, kind=kind, often=max(2, min(int(often), 40)))
+        self.grant = dict(op=op, bound=bound, until=self.clock() + FRESH, title=title, where=where, risk=risk, same=same, kind=kind, often=max(2, min(int(often), 40)), meant=int(often) > 1, easy=self.easy); self.easy = False
         line, press = self.yes or ('', ''); self.yes = None   # a press is the receipt of the one step it was shown for. Behind any other step it stands as the yes that this permission comes from
         self.grant.update(receipt=press if press and line == title else 'gate:%d-%s' % (self.run, secrets.token_hex(8)), under='' if press and line == title else press)
 
     def doubtful(self, title, where):
         """True if the same step was sent before in this task and nobody knows whether it worked."""
-        return any(v['state'] == 'unknown' for k, v in self.tried.items() if k[:2] == (plain(title), plain(where)))
+        return (plain(title), plain(where)) in self.past or any(v['state'] == 'unknown' for k, v in self.tried.items() if k[:2] == (plain(title), plain(where)))
+
+    def looked(self):
+        """The window or page was read just now."""
+        self.looks += 1
+
+    def remember(self, steps):
+        """The steps of an earlier run that this one goes on with: what nobody knows the outcome of there is in doubt here too."""
+        self.past |= {(plain(s['title']), plain(s['where'])) for s in steps if s['state'] == 'unknown'}
+
+    def again(self, g, op, spot):
+        """A step that may have happened already is not simply repeated. First somebody looks again; then the owner decides, unless a second time does no harm or their plan has it several times."""
+        last = self.tried.get(spot)
+        if not self.doubtful(g['title'], g['where']): return
+        if last and last['state'] == 'unknown' and last['looks'] == self.looks and self.looks: raise nothing('I can’t tell whether this worked the last time: %s. Look at the window first, then decide whether it is still needed.' % g['title'])
+        if not (op in ('open', 'back', 'fill') or g['risk'] == 'open' or g['easy'] or g['meant'] or g['receipt'].startswith('button:')):
+            raise Refused('I can’t tell whether this worked the last time: %s. Only the owner can decide whether it is done again. Finish and say that it is not confirmed.' % g['title'])
 
     # ---- the step
     def effect(self, op, values, send, before='', judge=None):
@@ -337,6 +354,7 @@ class Gate:
         harmless = op in ('scroll', 'adjust', 'search', 'read') or op == 'key' and values.get('key') != 'return' and not g['kind']
         if not harmless and self.doubts.get(spot, 0) >= g['often']:
             raise Refused('This was already sent twice and nothing shows whether it worked. Doing it again could repeat it, so it was not done. Do not try another way. Finish and say that it is not confirmed.')
+        if not harmless: self.again(g, op, spot)
         self.n += 1
         key = '%d-%d' % (self.run, self.n)
         kind = g['kind'] or BESIDE.get(op) or ('message' if g['risk'] == 'grave' and op not in ('fill', 'open', 'back') and sends(' '.join(re.findall('“([^”]*)”', g['title'])) or g['title']) else 'app')
@@ -345,28 +363,32 @@ class Gate:
         try: self.note(what='intent', key=key, op=op, title=g['title'], where=g['where'], risk=g['risk'], engine=self.engine, seen=mark(before) if before else '', **(dict(entry=entry) if entry else {}))
         except BaseException: self.settle(entry, kind, 'canceled', 'The record could not be written.', before); raise
         times = last['times'] + 1 if last and last['before'] == mark(before) else 1
-        self.tried[spot] = dict(before=mark(before), times=times, state='unknown')
-        began, state, evidence, moved, beyond = self.clock(), 'unknown', 'No answer came, so it is not known whether this happened.', False, False
+        self.tried[spot] = dict(before=mark(before), times=times, state='unknown', looks=self.looks)
+        began, state, evidence, moved, beyond = self.clock(), 'unknown', 'No answer came, so it is not known whether this happened.', False, False; sent = False
         try:
             if self.stop.is_set():
                 state, evidence = 'canceled', 'Stopped before it was sent.'
                 raise Refused('Stopped.')
             self.used += 1
-            answer = send()
+            answer = send(); sent = True; self.tried[spot]['looks'] = self.looks
             state, evidence = 'unknown', 'It was sent. Nothing visible shows whether it worked.'
             if judge:
-                state, evidence, *more = judge(answer)
+                try: state, evidence, *more = judge(answer)
+                except Exception as e: evidence = 'It was sent, but then nobody could look at the result: ' + str(e)[:200]; raise
                 moved = state == 'verified' or bool(more)
                 if state == 'verified' and kind not in ('app', 'file') and (entry or kind == 'message'): state, evidence, beyond = 'unknown', evidence + ' That does not show whether it arrived.', True
             return answer
         except Exception as e:
-            if getattr(e, 'nothing', False):   # the window was checked and nothing was pressed
+            if getattr(e, 'nothing', False) and not sent:   # the window was checked and nothing was pressed. After the step was sent, no such word counts
                 state, evidence = 'canceled', str(e)
                 self.used -= 1
             raise
         finally:
             if not self.settle(entry, kind, state, evidence, before) and state in ('verified', 'failed'): state, evidence = 'unknown', evidence + ' This could not be written down.'
             self.tried[spot]['state'] = state
+            if not sent: self.tried[spot]['looks'] = self.looks
+            if last and last['state'] == 'unknown' and state in ('canceled', 'failed'): self.tried[spot].update(state='unknown', looks=last['looks'])   # that the second try came to nothing says nothing about the first
+            if state == 'verified': self.past.discard(spot[:2])
             self.doubts[spot] = self.doubts.get(spot, 0) + (state == 'unknown' and not moved)
             self.receipt = dict(key=key, title=g['title'], state=state, evidence=evidence, moved=moved, took=round(self.clock() - began, 3), **(dict(beyond=True) if beyond else {}))
             with contextlib.suppress(OSError):
@@ -377,7 +399,7 @@ class Gate:
         # The numbers of a reading are new each time, so they do not count; the look of the window does: the next message is another one. A task that the person starts again is one too.
         what = dict(run=self.run, op=op, title=g['title'], where=g['where'], same=g['same'], seen=mark(before) if before else '', **{k: v for k, v in g['bound'].items() if k in ('value', 'choice', 'key', 'path', 'url', 'what', 'mods')})
         try: return self.ledger.begin(kind, known_as(g['title'], g['where'], op), books()['digest'](what), g['receipt'], room=self.room, task=self.run, under=g['under'])
-        except Exception as e: raise nothing(str(e) if type(e).__name__ in ('Refused', 'Unwritten', 'Twice') else 'This could not be written down on this computer, so it was not done.') from e
+        except Exception as e: raise nothing(str(e) if type(e).__name__ in ('Refused', 'Unwritten', 'Twice', 'Doubt') else 'This could not be written down on this computer, so it was not done.') from e
 
     def settle(self, entry, kind, state, evidence, before):
         """How it ended, with what was read back as the proof. False: that could not be written, and then it is not known."""
@@ -399,7 +421,7 @@ class Gate:
                 d = books()['digest'](dict(run=self.run, n=self.n, title=title, where=where)); i = self.ledger.propose('app', known_as(title, where, ''), d, room=self.room, task=self.run); self.ledger.show(i, d); self.ledger.cancel(i, 'declined')
         with contextlib.suppress(OSError):
             self.note(what='intent', key=key, op='ask', title=title, where=where, risk='', engine=self.engine)
-            self.note(what='result', key=key, state='declined', evidence='You said no, so nothing was done.', took=0)
+            self.note(what='result', key=key, state='declined', evidence='You said no, so this step was not done.', took=0)
 
     def note(self, **line):
         if self.journal:

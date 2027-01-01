@@ -9,7 +9,7 @@ import json, pathlib, re, subprocess, sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import upstream
 
-COMMIT = '63393cbdd8f12a738357da5d4b47dde015d4cbf5'   # package.ps1 stops until this is a commit that GitHub has (docs/UPSTREAM.md)
+COMMIT = 'cfbef6d4a260960baa7ccad2d3e43cd36a8d0c72'   # package.ps1 stops until this is a commit that GitHub has (docs/UPSTREAM.md)
 NEW = ['work.js', 'resolve.py', 'linked.js', *('linked%s.py' % n for n in ('', '_core', '_export', '_extract', '_formula', '_store')),
        *(f'tests/linked/{a}/{n}' for a in 'ab' for n in ('brief.txt', 'costs.csv')),
        'flow.js', 'flow.css', 'scene.js', 'scene_store.py',
@@ -17,7 +17,7 @@ NEW = ['work.js', 'resolve.py', 'linked.js', *('linked%s.py' % n for n in ('', '
        'tests/intent_dev.jsonl',
        'extension/manifest.json', 'extension/page.js', 'extension/popup.css', 'extension/popup.html', 'extension/popup.js', 'extension/tab.js', 'extension/worker.js', *(f'extension/icons/{n}.png' for n in (16, 32, 128)),
        *(f'tests/{n}.py' for n in ('chattown', 'shoptown', 'till', 'madeupweb', 'cartpages', 'offerpages', 'scorepages', 'test_deal', 'test_shoppages', 'test_ordering', 'test_order', 'test_checkout', 'test_tabshare', 'test_robots', 'test_searchpage', 'test_live', 'test_current',
-                                   'test_leaving', 'test_carried', 'test_offers', 'test_dealwords', 'test_onceonly', 'test_orders', 'test_beforelookup', 'test_tabdesk', 'test_wishwords', 'test_sendson', 'test_lookagain', 'test_tabagain', 'test_said', 'test_ledger', 'test_truth', 'test_turntruth', 'test_intent', 'test_wishes', 'intentsits', 'truthtexts', 'test_calc')), 'tests/shopfronts.json']   # parts the page and the app need since then, and tests of the shared modules, which tests/test_mac.py runs
+                                   'test_leaving', 'test_carried', 'test_offers', 'test_dealwords', 'test_onceonly', 'test_orders', 'test_beforelookup', 'test_tabdesk', 'test_wishwords', 'test_sendson', 'test_lookagain', 'test_tabagain', 'test_said', 'test_ledger', 'test_truth', 'test_turntruth', 'test_intent', 'test_wishes', 'test_records', 'intentsits', 'truthtexts', 'test_calc')), 'tests/shopfronts.json']   # parts the page and the app need since then, and tests of the shared modules, which tests/test_mac.py runs
 
 OTHER = {'offline.py': 'online.py', 'ownorders.py': 'orders.py'}   # {name here: name there}, where the name was taken (service/macparts.py)
 

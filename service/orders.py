@@ -2,6 +2,8 @@
 and nothing in a window is read. The words are those of the Mac app (skydive.py there); the names come from Windows."""
 import ctypes, pathlib, re
 
+import intent
+
 USUAL = ('Calculator', 'Notepad', 'Paint', 'WordPad', 'Word', 'Excel', 'PowerPoint', 'Outlook', 'OneNote', 'Clock', 'Photos', 'Sticky Notes')   # these are meant also while they are closed: the panel says then that no window of it is open
 
 
@@ -19,6 +21,7 @@ def orders(text):
 
 def certain(text):
     """Whether an order (see below) begins with the app, or with work that is done in one: then nobody has to ask whether it was meant so."""
+    if intent.sign(text): return False   # a “not” anywhere in it: then somebody asks
     text = re.sub(r'[“"][^“”"]*[”"]', '_', text)
     return bool(re.match(POLITE + r'(?:%s|open\b|use\b|go to\b|in\b|on\b|using\b|what\b|how much\b)' % HANDS, text, re.I))
 
@@ -65,6 +68,11 @@ def names():
     return {n for n in found if len(n) > 2}
 
 
+def refused(text):
+    """Whether the words say that something is not to be done, or leave open what a “not” in them covers."""
+    return intent.refusal(text) in ('no', 'open')
+
+
 def meant(text):
     """The program that the message wants something done in, or None."""
-    return order(text, names()) if orders(' '.join(text.split())) else None
+    return order(text, names()) if orders(' '.join(text.split())) and not refused(text) else None

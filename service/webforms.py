@@ -677,6 +677,9 @@ class Fill:
         was = self.ledger.before('form', stamp)
         if was and self.t.ask('question', title='I sent exactly this to %s before, and I do not know whether it arrived. Look at the page or your email from them. Did it arrive?' % self.host, choices=[ARRIVED, MISSED]) != MISSED: return False
         if was: self.ledger.word(was['id'], 'no')
+        if self.ledger.unsure('form', stamp):   # a part of the record is gone, and nobody knows which
+            if self.t.ask('question', title='A part of my record is damaged or missing, so I can’t tell whether I sent this to %s before. Look at the page or your email from them. Did it arrive?' % self.host, choices=[ARRIVED, MISSED]) != MISSED: return False
+            self.ledger.settle(stamp, 'button:' + secrets.token_hex(12))
         return True
 
     def ends(self, led, r):
@@ -756,7 +759,7 @@ class Fill:
         try: return self.all(address)
         except Exception as e:
             self.t.leave.gate.check(); self.hand.gate.check()
-            if type(e).__name__ not in ('Trouble', 'Declined', 'Refused', 'Unkept', 'Unwritten', 'Twice') or not getattr(self, 'form', None): raise
+            if type(e).__name__ not in ('Trouble', 'Declined', 'Refused', 'Unkept', 'Unwritten', 'Twice', 'Doubt') or not getattr(self, 'form', None): raise
             if (self.t.st.get('form') or {}).get('state') == 'sending': return [UNSURE, 'Look at the page or your email from %s before you try again.' % self.host], True
             return self.left(self.bare(str(e).split('. Finish')[0].rstrip('.') + '.'))
 

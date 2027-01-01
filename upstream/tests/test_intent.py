@@ -76,6 +76,16 @@ check('stopping an offer stops the wish', read('hab mich doch für andere entsch
 check('no model: only what is certain', [read('Go ahead', v).force, read('the blue ones look nice', o).force, read('cancel or not, hmm', o).force] == ['go', 'talk', 'unclear'], [read('Go ahead', v), read('the blue ones look nice', o), read('cancel or not, hmm', o)])
 check('asked back in German', 'oder' in read('hm, das eine da, nimm das', o, says(('go', 'which', 'buy'))).asks)
 
+# ---- two words of an answer that cannot both be right are put into the terms of the state (fresh sentences, the answers are played)
+rev = SITS['review']; doc = SITS['doc']
+check('“prepare” for an offer that is shown picks it', read('the grey ones then, get me those', o, says(('prepare', 's3', 'order')))[:3] == ('go', 'buy', 'offer:3'), read('the grey ones then, get me those', o, says(('prepare', 's3', 'order'))))
+check('“prepare” for the open wish changes it, and so does a change of one of its offers', [read(q, o, says(a))[:3] for q, a in (('brauche davon drei', ('prepare', 'o1', 'buy')), ('the same with a cable', ('change', 's1', 'buy')))] == [('change', 'buy', 'wish:1')] * 2)
+check('a yes while the review of that offer waits goes to the review', read('alright, that one it is', rev, says(('go', 's1', 'buy')))[:3] == ('go', 'buy', 'order:1'), read('alright, that one it is', rev, says(('go', 's1', 'buy'))))
+check('a file of the chat is shown, and another text for it is written in the answer', [read(q, doc, says(a))[:2] for q, a in (('let me see that letter', ('go', 's1', 'document')), ('a bit warmer in tone', ('change', 's1', 'document')))] == [('prepare', 'document'), ('talk', 'answer')])
+check('who asks whether it can be stopped later stops nothing', all(read(q, o, says(('cancel', 'o1', 'buy'))).force == 'question' for q in ('could I still back out next week?', 'Darf ich das nachher noch stornieren?', '¿puedo cancelar mañana?', 'kya main baad mein mana kar sakta hoon?')))
+check('who asks DENBOX to stop it is not taken for that', all(read(q, o, says(('cancel', 'o1', 'buy'))).force == 'cancel' for q in ('can you drop the headphones thing?', 'Kannst du das mit den Kopfhörern abblasen?', 'I can live with my old ones')))
+check('a “don’t” still counts before all of that', not [q for q, a in (('please don’t get the grey ones', ('prepare', 's3', 'order')), ('kauf die grauen nicht', ('change', 's3', 'buy'))) if I['leads'](read(q, o, says(a, a)).force)])
+
 # ---- what came back from another process
 A = I['allowed']; r = R('go', 'buy', 'offer:2', '', 'model').dict(); check('a Reading is looked at again', A(r, o) == ('go', 'buy', 'offer:2', '', 'model') and all(A(x, o) is None for x in (dict(r, of='offer:9'), dict(r, way='pay'), dict(r, force='authorized'), dict(r, of='*'), dict(r, by='button'), None, 'go')))
 check('a way that is gone meanwhile opens nothing, but stopping still works', A(r, sit([WISH], THREE, None, ['web'])) is None and A(R('cancel', 'buy', 'wish:1', '', 'rule').dict(), sit([WISH], (), None, ['web'])).force == 'cancel')

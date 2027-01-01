@@ -26,6 +26,10 @@ This needs the app's own model. With Ollama or LM Studio nothing is looked up, f
 
 **What was done is said by the record, not by a model.** Orders, payments, forms, files and steps in other windows are written into a record before they happen, and confirmed only when their effect was seen. If a model writes that something was ordered, sent or saved and the record does not have it, the sentence is left out, also while the answer is being written. A line beside the answer then says what the record knows. A text that you asked for, such as a letter, stays as it is. This goes by words in several languages, so an unusual wording can be missed.
 
+**A “don’t” counts wherever it stands**, whatever a model makes of it: “Mach das nicht auf”, “buy nothing”. Then nothing starts. If it is not clear what it covers, you are asked. A task in the panel for a window that says no starts only with **Start it as written**. If you type something like that while such a task is going on, it is paused.
+
+**If a part of the record is damaged or missing**, DENBOX AI says that it cannot tell whether something was already paid. No order begins until you have looked at the shop or your bank and said so for that very order. The damaged file is kept beside the new one.
+
 **DENBOX AI on Windows cannot show a file beside the chat yet**, and it reads a window of another program only after you chose it in the panel for a task. It says so when you ask for that.
 
 “Don't go online” in a message is kept before anything goes out, also the look-up of a name. If a message may as well only speak of the internet (“find me a radio without internet”), DENBOX AI asks first, also with **Always**. English and German are understood best, and an unusual wording can be missed: **Never** is the sure way. Temporary chats and legal cases are never looked up. Preferences, Privacy has **Ask first**, **Always** and **Never**.
@@ -120,7 +124,7 @@ In `%LOCALAPPDATA%\DENBOX AI\data`:
 |---|---|---|
 | Facts, their words and addresses; that a form was sent, to whom | `checkpoints` | erase the message or chat |
 | Names of steps, such as “Fill in “Email” on …”, not what was typed | `agent-journal` | Preferences, Privacy, **Remove data from this PC…**, with the chats |
-| What became of each step in a window of another program: which program, when, how it ended. Not what was pressed or typed | `ledger` | the name of the program goes with the chat; all of it by Preferences, Privacy, **Remove data from this PC…**, with the chats |
+| What became of each step in a window of another program: which program, when, how it ended. Not what was pressed or typed. Of an order also the thing, the shop and the sum | `ledger` | the name of the program goes with the chat, and what was ordered stays, so that it is not paid twice; all of it by Preferences, Privacy, **Remove data from this PC…**, with the chats |
 | Details for forms, receipts | `secure`, encrypted | Preferences, Privacy, **Remove…** in the Secure Folder |
 | Offers that were compared, the last order that was shown | `checkpoints` | erase the message or chat |
 | Orders begun with you: site, number, total, state. No card, name or address | `shared-tab\orders.json` | Preferences, Privacy, **Remove data from this PC…**, with the chats |

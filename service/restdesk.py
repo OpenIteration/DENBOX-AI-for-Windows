@@ -49,7 +49,7 @@ class Desk:
             try: got = work(mine)
             except (Bad, Refused, ValueError) as e: why = str(e)
             except OSError as e: why = F._said(e)
-            except Exception: traceback.print_exc(); why = 'That did not work. No original was changed.'
+            except Exception: traceback.print_exc(); why = 'That did not work.'
             def back():
                 if not self.end(mine): return
                 if why: self.x.note = ''; return self.tell(error=why)
@@ -179,7 +179,7 @@ class Desk:
             try: self.x.run(want, mine.is_set, tell)
             except Refused as e: why = str(e)
             except OSError as e: why = F._said(e) + ' Press the button again to finish, or Undo.'
-            except Exception: traceback.print_exc(); why = 'That did not work. No original was changed. Press the button again to finish, or Undo.'
+            except Exception: traceback.print_exc(); why = 'That did not work. I can’t tell which copies are there; the list shows it. %s Press the button again to finish, or Undo.' % F.originals(self.x.rec)
             def back():
                 if self.stopped is not mine: return
                 self.busy = None; self.tell(**(dict(error=why) if why else {}))
@@ -189,14 +189,14 @@ class Desk:
 
     def told(self):
         d = self.x.done; here = len(self.x.here())
-        if d['undo']: return 'The copies are gone. The originals are as they were.' if not here else '%d %s stayed, because you changed %s since.' % (here, 'copy' if here == 1 else 'copies', 'it' if here == 1 else 'them')
+        if d['undo']: return 'The copies are gone. ' + d.get('originals', '') if not here else '%d %s stayed, because you changed %s since.' % (here, 'copy' if here == 1 else 'copies', 'it' if here == 1 else 'them')
         return '%d copies are ready, and the index lists every file.' % here if d['state'] == 'done' else '%d copies are ready, but not everything worked. Its message says what is open.' % here
 
     def outcome(self):
         """What there is to say when it is closed, from what lies on the disk now."""
         rec = self.x.rec; n = len(self.x.here()) if rec else 0
-        if not n: return 'Closed. There are no copies, and your files are as they were.'
-        return '%d %s in the folder “%s”. Your originals are as they were.' % (n, 'copy is' if n == 1 else 'copies are', pathlib.Path(rec.v['dest']).name)
+        if not n: return 'Closed. There are no copies.' + (' ' + F.originals(rec) if rec else '')
+        return '%d %s in the folder “%s”. %s' % (n, 'copy is' if n == 1 else 'copies are', pathlib.Path(rec.v['dest']).name, F.originals(rec))
 
     def verify(self, i, bundle):
         """Opens the index in an app that the owner chose, reads its window anew, and compares the line of one file. What the window does not show is not called right."""

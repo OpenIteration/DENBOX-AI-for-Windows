@@ -12,6 +12,7 @@ MOST = 14       # pages of shops for one wish
 cap = lambda t: t[:1].upper() + t[1:]
 ONEMORE = 'Yes, one more'
 NAME_IT = 'Tell me what you want to buy, and for how much at most.'
+NO_MONEY = 'I looked without a limit, because I do not know in which money it is'
 OWN = _of('orders.py'); HAD, money = OWN['HAD'], OWN['money']
 UNSAID = ', but the page does not say that it is new'
 LEFT = dict(model='another thing or a part', condition='not new', seller='seller not authorized', stock='not in stock', colour='another colour', day='too late', cost='over your limit', shop='a shop you ruled out')   # why an offer was left out, in the order in which it counts
@@ -517,7 +518,7 @@ class Buy:
                 if kind != 'colour': d.pop('pick', None)
                 if kind == 'colour': return self.closed([*(dict(c, changed=True) for c in changes), *self.beside(new)])
                 if kind != 'recolour' and self.order and d.get('cart'): self.order.void(d)   # what was reviewed was for the old wish
-                d['want'] = new; new.pop('halt', None)
+                new['filled'] = D['refilled'](new, d['want'], text); d['want'] = new; new.pop('halt', None)
                 if kind == 'on': return self.starts()
                 lost = None
                 if kind == 'recolour': 'pickup' in new['ways'] and 'pickup' not in was_ and self.near(); lost = self.seek()
@@ -534,6 +535,13 @@ class Buy:
         t = self.t; past = [str(x)[7:] for x in getattr(t, 'past', None) or () if str(x).startswith('Owner: ')]
         return D['checked'](getattr(t, 'fields', None), text, list(dict.fromkeys([*past, *t.st['said'][:-1]])), self.now)
 
+    def money(self, w, n, rule, hint=''):
+        """Asks in which money a limit is meant that names none, and puts it into the wish. True if there is an answer that can be used."""
+        first = [c for c in (hint, dict(de='EUR', es='EUR', fr='EUR', it='EUR', hi='INR', ne='NPR').get((D['W']['tongues'](self.t.st['said'][-1]) or [''])[0])) if c]; ways = {D['short']((c, round(n * 10 ** E['PLACES'].get(c, 2)))): c for c in list(dict.fromkeys([*first, 'USD', 'EUR', 'GBP']))[:4]}
+        a = self.asks('In which money is your limit of %s?' % ('%d' % n if n == int(n) else '%.2f' % n), list(ways)); cur = ways.get(a) or next((p['cur'] for p in D['W']['purse']('%s %s' % (n, a or ''), 'EUR') if p['cur'] not in ('', '?')), '') if a else ''
+        if cur: w.update(most=[cur, round(n * 10 ** E['PLACES'].get(cur, 2))], rule=rule)
+        return bool(cur)
+
     def begun(self, got):
         """A wish of its own, after the one short question about what is missing in it. Without a thing nothing is looked for; without an answer about the money or the day it is said that they were left out."""
         w, left = got['want'], []; typed = lambda a: (self.t.st['said'].append(a), self.t.leave.says(a))
@@ -544,12 +552,8 @@ class Buy:
                 if kind == 'sure' and a == 'Yes, look for it': typed(v); continue   # they saw the word and agreed to it
                 new = D['lined'](a, self.now) if a and a != 'No' and not D['leaves'](a) else None
                 if not new: return self.closed([dict(text=NAME_IT, facts=[])])
-                typed(a); w = dict(w, **{k: x for k, x in new.items() if x or k in ('thing', 'models', 'doubt')}) if w else new; w.pop('put', None)
-            elif kind == 'currency' and not w['most']:
-                n, rule, hint = v; first = [c for c in (hint, dict(de='EUR', es='EUR', fr='EUR', it='EUR', hi='INR', ne='NPR').get((D['W']['tongues'](self.t.st['said'][-1]) or [''])[0])) if c]; ways = {D['short']((c, round(n * 10 ** E['PLACES'].get(c, 2)))): c for c in list(dict.fromkeys([*first, 'USD', 'EUR', 'GBP']))[:4]}
-                a = self.asks('In which money is your limit of %s?' % ('%d' % n if n == int(n) else '%.2f' % n), list(ways)); cur = ways.get(a) or next((p['cur'] for p in D['W']['purse']('%s %s' % (n, a or ''), 'EUR') if p['cur'] not in ('', '?')), '') if a else ''
-                if cur: w.update(most=[cur, round(n * 10 ** E['PLACES'].get(cur, 2))], rule=rule)
-                else: left.append('I looked without a limit, because I do not know in which money it is')
+                typed(a); w = dict(w, **{k: x for k, x in new.items() if x or k in ('thing', 'models', 'doubt')}) if w else new; w.pop('put', None); w['filled'] = [x for x in w.get('filled') or () if x[0] != 'thing' and x[0] not in {f for f, ks in D['_FIELDS'].items() if any(new.get(k) for k in ks)}] + [x for x in D['filled'](new, a) if new.get(x[0]) or x[0] == 'day']
+            elif kind == 'currency' and not w['most']: self.money(w, *v) or left.append(NO_MONEY)
             elif kind == 'limit' and not w['most']:
                 if self.asks('Is %s the most you want to pay?' % D['short'](v), ['Yes, at most that', 'No, that is no limit']) == 'Yes, at most that': w.update(most=list(v), rule='at most')
             elif kind == 'day' and not w['by']:
@@ -561,6 +565,7 @@ class Buy:
 
     def begins(self, new):
         """A wish of its own: what was found for an earlier one is put away."""
+        if 'filled' not in new: new['filled'] = D['filled'](new, self.t.st['said'][-1])
         t, d = self.t, self.deal; paid = bool(self.order and self.order.standing()); still = [] if d.get('left') else [*d.get('still', ()), *(x for x in d.get('did', ()) if ' went into your cart at ' in x and not paid)]; was, shops = [*d.get('earlier', ()), *d.get('orders', ())], d.get('shops', {}); d.clear(); t.leave.agreed.clear(); d.update(want=new, offers=[], de=t.st['de'], **(dict(earlier=was, shops=shops) if was else {}), **(dict(still=still) if still else {})); self.offers = d['offers']
         for r in t.st['refs'].values(): r['read'] = False   # what was read for an earlier wish is read again: its offers are not kept, and prices move
         if not new['most'] and (named := [m for m in re.finditer(D['_SUM'], D['plainly'](E['flat'](t.st['said'][-1])), re.I) if E['money'](m[0])]): self.limits.append('You named %s, but I did not understand it as a limit' % said(E['money'](named[0][0])))
@@ -579,7 +584,7 @@ class Buy:
             if stop: self.want['halt'] = True; return self.closed(stop)   # “go on” takes it up again
         elif self.want['orders'] or self.want['member']: self.limits.append('Without a tab in which you are signed in, I cannot see your earlier orders or member prices')
         if lost := self.seek(): return lost
-        if unasked and not self.plain: self.head = [dict(text=D['seen'](self.want, bool(t.st.get('de'))), facts=[])]   # nobody was asked, so it stands above the result. What the words settled by themselves stands in the answer: “It fits: …”
+        if unasked and (not self.plain or self.want.get('filled')): self.head = [dict(text=D['seen'](self.want, bool(t.st.get('de'))), facts=[])]   # nobody was asked, so it stands above the result. What the words settled by themselves, and nothing filled in, stands in the answer: “It fits: …”
         return self.ready()
 
     def seek(self):
@@ -587,13 +592,13 @@ class Buy:
         t, d = self.t, self.deal
         try:
             for again in range(9):
-                t.wish = dict(line=self.says('Looking for'), text=D['worded'](self.want, bool(t.st.get('de'))))
-                if own := (self.want.get('put') or {}).get('thing'): t.wish['line'] = self.says('Looking for (your word: “%s”)' % own.replace('“', '').replace('”', ''))
+                de = bool(t.st.get('de')); note = D['noted'](self.want, de); t.wish = dict(line=('Gesucht' if de else 'Looking for') + (' (%s)' % note if note else ''), text=D['worded'](self.want, de))   # what the program filled in itself is marked
                 try: self.look(self.want); break
                 except D['Changed'] as e:
                     if not (new := D['lined'](str(e), self.now, self.want)): return self.closed([dict(text=NAME_IT, facts=[])])
                     t.st['said'].append(str(e)); t.leave.says(str(e)); d['want'] = new
                     if not self.clear(): d['over'] = True; return self.closed([dict(text=NAME_IT, facts=[])])
+                    if not new['most'] and (p := next((p for p in D['W']['purse'](str(e)) if p['cur'] in ('', '?') and p['rule'] in ('under', 'at most')), None)): self.money(new, p['n'], p['rule']) or self.limits.append(NO_MONEY)   # “up to 2500”, and no money was spoken of before
         finally: t.wish = None
 
     def dearer(self):

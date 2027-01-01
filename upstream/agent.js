@@ -148,9 +148,11 @@ function pickAgent(mode){
  icon(a,AGENT_FOR[mode][0]);let t=el(a,'span');el(t,'b',AGENT_FOR[mode][1]+'. ');t.append(AGENT_FOR[mode][3]);let r=route?.coding,note=r?.why||r?.outside?r.name+' cannot do this now: '+(r.why||r.outside):farNote(r);if(note)el(t,'span',' '+note,'farnote');if(r?.unproven&&!r.why)controlTest(a,r.key,()=>agentLoad().then(()=>agentFor&&pickAgent(agentFor)));btn(a,'x','Remove',()=>{pickAgent('');$('q').focus()});icons();$('q').focus()
 }
 function agentMenu(e){menu(e,[['message-square','Normal message',()=>{pickAgent('');$('q').focus()}],['app-window','Task in Mac apps',()=>pickAgent('Computer')],['globe','Task on the web',()=>pickAgent('Browse')],...(agentUI.repeats.length?['-',...agentUI.repeats.map(r=>['play','Repeat “'+r.name+'”, no AI model needed',()=>agentStart('repeat',{kept:r.id})])]:[])])}
+// A task with a “not” in it that the app could not place: it begins only with this button. Closing the question is a no; the text stays where it was written.
+const askedStart=(why,task)=>new Promise(ok=>{let yes=false;modalStart('Start this task?');el(modal,'p',why);el(modal,'blockquote',task);command('play','Start it as written',()=>{yes=true;ok(true)});command('x','Do not start',()=>{}).focus();icons();modal.addEventListener('close',()=>setTimeout(()=>yes||ok(false)),{once:true})})
 async function agentStart(op,args){
  if(busy||submitting)return message('Finish or stop the current task first');submitting=true;composer();let room=current
- try{agentTake(await askAgent(op,{...args,...(op==='start'&&route?.coding.key?{shown:route.coding.key}:{}),room}));return true}catch(e){failure(e);hubRefresh().catch(()=>{});return false}finally{submitting=false;composer()}
+ try{let all={...args,...(op==='start'&&route?.coding.key?{shown:route.coding.key}:{}),room},v=await askAgent(op,all);if(v?.asks){if(!await askedStart(v.asks,args.task))return false;v=await askAgent(op,{...all,sure:true})}agentTake(v);return true}catch(e){failure(e);hubRefresh().catch(()=>{});return false}finally{submitting=false;composer()}
 }
 async function agentSend(){
  if(staged.length)return message('The agent cannot use attached files. Remove them, or send this as a normal message.')

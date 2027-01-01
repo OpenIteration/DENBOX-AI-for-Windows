@@ -5,7 +5,7 @@ Three layers, and each holds without the others:
   line()     the state as a line of the program, beside the answer. It is made from the ledger, whatever the model wrote.
   release()  the one way out for text of a model, sentence by sentence: what says that something was done, and no receipt speaks of it, does not go out.
 answer() puts them together. see() gathers what they need to know. A text that somebody asked for (a letter, a story, a translation) stays as it is: there “I” is the one who will send it. Pure Python, the same on every system."""
-import functools, re, unicodedata
+import functools, re, time, unicodedata
 
 EFFECTS = ('prepare', 'go', 'again', 'cancel')          # what a message can want (intent.py) that only a step can fulfil
 WAYS = ('buy', 'order', 'act', 'form')                  # the ways that end in a step outside of the chat
@@ -94,6 +94,8 @@ NONE = dict(order=('Nothing has been ordered or paid.', 'Es wurde nichts bestell
             book=('Nothing has been booked.', 'Es wurde nichts gebucht.', 'No se ha reservado nada.', 'Rien n’a été réservé.', 'कुछ भी बुक नहीं हुआ है।', 'Kuch bhi book nahi hua hai.', 'केही पनि बुक भएको छैन।'),
             switch=('Nothing has been switched on or off.', 'Es wurde nichts ein- oder ausgeschaltet.', 'No se ha encendido ni apagado nada.', 'Rien n’a été allumé ni éteint.', 'कुछ भी चालू या बंद नहीं किया गया है।', 'Kuch bhi on ya off nahi kiya gaya hai.', 'केही पनि खोलिएको वा बन्द गरिएको छैन।'),
             make=('Nothing has been opened, saved or changed.', 'Es wurde nichts geöffnet, gespeichert oder geändert.', 'No se ha abierto, guardado ni cambiado nada.', 'Rien n’a été ouvert, enregistré ni modifié.', 'कुछ भी खोला, सहेजा या बदला नहीं गया है।', 'Kuch bhi khola, save ya badla nahi gaya hai.', 'केही पनि खोलिएको, सुरक्षित गरिएको वा बदलिएको छैन।'))
+BROKEN = ('My record cannot be read right now, so I can confirm nothing. I can’t tell whether something was ordered, paid or sent.', 'Meine Aufzeichnungen sind gerade nicht lesbar, deshalb kann ich nichts bestätigen. Ich kann nicht sagen, ob etwas bestellt, bezahlt oder gesendet wurde.', 'Ahora mismo no puedo leer mi registro, así que no puedo confirmar nada ni decir si se pidió, pagó o envió algo.', 'Je ne peux pas lire mon registre pour l’instant ; je ne peux donc rien confirmer, ni dire si quelque chose a été commandé, payé ou envoyé.', 'मेरा रिकॉर्ड अभी पढ़ा नहीं जा सकता, इसलिए मैं कुछ भी पुष्टि नहीं कर सकता और नहीं कह सकता कि कुछ ऑर्डर, भुगतान या भेजा गया या नहीं।', 'Mera record abhi padha nahi ja sakta, isliye main kuch bhi confirm nahi kar sakta, aur nahi keh sakta ki kuch order, pay ya bheja gaya ya nahi.', 'मेरो अभिलेख अहिले पढ्न सकिँदैन, त्यसैले केही पुष्टि गर्न सक्दिनँ र केही अर्डर, भुक्तानी वा पठाइयो कि भन्न सक्दिनँ।')
+DOUBT = ('A part of my record is damaged or missing, so I can’t tell whether something was ordered or paid. Look at the shop or your bank.', 'Ein Teil meiner Aufzeichnungen ist beschädigt oder fehlt. Ich kann deshalb nicht sagen, ob etwas bestellt oder bezahlt wurde. Sehen Sie im Shop oder bei Ihrer Bank nach.', 'Una parte de mi registro está dañada o falta, así que no puedo decir si se pidió o se pagó algo. Mire en la tienda o en su banco.', 'Une partie de mon registre est endommagée ou manque ; je ne peux donc pas dire si quelque chose a été commandé ou payé. Regardez dans la boutique ou auprès de votre banque.', 'मेरे रिकॉर्ड का एक हिस्सा खराब है या गायब है, इसलिए मैं नहीं कह सकता कि कुछ ऑर्डर या भुगतान हुआ या नहीं। दुकान या अपने बैंक में देखें।', 'Mere record ka ek hissa kharab ya gayab hai, isliye main nahi keh sakta ki kuch order ya pay hua ya nahi. Dukaan ya apne bank mein dekhiye.', 'मेरो अभिलेखको एक भाग बिग्रिएको वा हराएको छ, त्यसैले केही अर्डर वा भुक्तानी भयो कि भएन भन्न सक्दिनँ। पसल वा आफ्नो बैंकमा हेर्नुहोस्।')   # in the place of “nothing was ordered”, while the record is not whole
 SAYS = dict(confirmed=('“%s” is confirmed.', '„%s“ ist bestätigt.', '«%s» está confirmado.', '« %s » est confirmé.', '“%s” की पुष्टि हो चुकी है।', '“%s” confirm ho chuka hai.', '“%s” पुष्टि भएको छ।'), executing=('“%s” is under way, and not confirmed yet.', '„%s“ läuft gerade und ist noch nicht bestätigt.', '«%s» está en curso y aún no está confirmado.', '« %s » est en cours, pas encore confirmé.', '“%s” जारी है, अभी पुष्टि नहीं हुई है।', '“%s” chal raha hai, abhi confirm nahi hua.', '“%s” भइरहेको छ, अझै पुष्टि भएको छैन।'),
             submitted=('“%s” was sent. There is no answer yet, so it is not confirmed.', '„%s“ wurde abgeschickt. Es gibt noch keine Antwort, also ist es nicht bestätigt.', '«%s» se envió. Aún no hay respuesta, así que no está confirmado.', '« %s » a été envoyé. Il n’y a pas encore de réponse, donc rien n’est confirmé.', '“%s” भेजा गया है। अभी कोई जवाब नहीं आया, इसलिए इसकी पुष्टि नहीं हुई है।', '“%s” bheja gaya hai. Abhi koi jawab nahi aaya, isliye yeh confirm nahi hai.', '“%s” पठाइयो। अहिलेसम्म जवाफ आएको छैन, त्यसैले पुष्टि भएको छैन।'),
             verifying=('“%s” was sent. I am still looking whether it went through.', '„%s“ wurde abgeschickt. Ich sehe noch nach, ob es geklappt hat.', '«%s» se envió. Todavía estoy comprobando si se completó.', '« %s » a été envoyé. Je vérifie encore si cela a abouti.', '“%s” भेजा गया है। मैं अभी देख रहा हूँ कि यह पूरा हुआ या नहीं।', '“%s” bheja gaya hai. Main abhi dekh raha hoon ki yeh poora hua ya nahi.', '“%s” पठाइयो। यो पूरा भयो कि भएन, म अझै हेर्दैछु।'),
@@ -118,27 +120,55 @@ _TONGUE = dict(de=r"\b(?:ich|der|die|das|und|ist|nicht|sie|wurde|habe|bitte|den|
 def tongue(text):
     """The language that the program answers in: one of TONGUES. What it does not know is answered in English."""
     t = str(text)
-    if re.search(r'[\u0900-\u097f]', t): return 'ne' if re.search(r'(?:छ|छु|छैन|गर|भयो|मलाई|तपाईं|हुन्छ|दिनु|लाई)(?:\b|[\u0900-\u097f]*)', t) and not re.search(r'(?:है|हैं|मुझे|करो|नहीं|का|की)(?=\s|$|[।.!?])', t) else 'hi'
+    if re.search(r'[\u0900-\u097f]', t):
+        n, h = (len(re.findall(r'(?:(?<=[\s“"(])|^)(?:%s)(?=[\s।.,!?”")]|$)' % p, t, re.M)) for p in (r'[\u0900-\u097f]+(?:लाई|हरू|हरु|नुहोस्|नुहुन्छ|नुभयो|ेको|एको|ँछ|न्छ|र्छ|न्छन्|र्छन्|ँदै|ाऊ|्यौ|इदेऊ|इदिनु|इदिनुहोस्|ियो|्यो|ेँ|िनँ|ौँ|ौं)|छ|छन्|छु|छौ|छैन|छैनन्|छैनौ|हो|होइन|थियो|थिए|यो|त्यो|मलाई|मैले|हामी\w*|तिमी\w*|तिम्रो|मेरो|हाम्रो|तपाईं\S*|तपाई\S*|कति|कहिले|किन|कसरी|कुन|पनि|गर|गरिदेऊ|गर्न|भन्न|चाहिन्छ|चाहियो|एउटा|एक्लै|अनि|तर|वा|छिटो|राम्रो|देऊ|भन|भयो|तिर|निभाऊ', r'है|हैं|हूँ|हूं|हो|था|थी|थे|में|मैं|मैंने|का|की|से|ने|पर|और|मुझे|मुझको|मेरा|मेरी|मेरे|आप\S*|तुम\S*|यह|ये|वह|वो|इसे|उसे|क्या|कब|कहाँ|कैसे|क्यों|कितना|कितने|कौन|नहीं|मत|कर|करो|करें|करना|कीजिए|कीजिये|दो|दीजिए|दिया|दी|गया|गई|चाहिए|लिए|एक|अभी|भी|ही|तो|सब|कुछ'))
+        return 'ne' if n > h or n == h and re.search(r'छ|लाई|नुहोस्|भयो', t) else 'hi'
     n = {k: len(re.findall(r, t, re.I)) for k, r in _TONGUE.items()}; best = max(n, key=lambda k: (n[k], k == 'en')); return best if n[best] else 'en'
 
 
 # ---- what is known when a text comes
-def see(asked, before=(), room=None, ledger=None, reading=None, wish=False, de=None, figures=(), role=False, task=None):
+def see(asked, before=(), room=None, ledger=None, reading=None, wish=False, de=None, figures=(), role=False, task=None, doubt=False):
     """What release(), line() and path() go by. asked: the message. before: earlier messages of the person. room, ledger: of this chat, or task: a run of the agent. reading: what intent.py read. wish: something to buy is open in the chat.
-    de: whether the program speaks German here, if that is known. figures: numbers and sums that the record of orders holds. role: a figure speaks in this chat (characters.py), or papers are quoted in it (a legal case): there only what is open counts. It is a plain dict."""
-    rows = []
+    de: whether the program speaks German here, if that is known. figures: numbers and sums that the record of orders holds. role: a figure speaks in this chat (characters.py), or papers are quoted in it (a legal case): there only what is open counts. doubt: a part of the record of orders is missing (the ledger says that of itself). It is a plain dict."""
+    rows, whole = [], False
     if ledger:
-        try: rows = [r for r in ledger.all() if r['room'] == room and room is not None or task is not None and r['task'] == task]
+        try: whole = ledger.all(); rows = [r for r in whole if r['room'] == room and room is not None or task is not None and r['task'] == task]; doubt = doubt or bool(getattr(ledger, 'damaged', int)())
         except Exception: rows = None   # it cannot be read: then nothing is known, and nothing counts as done
     lang = 'de' if de else tongue(' '.join([str(asked), *([str(b) for b in list(before)[-2:]] if len(str(asked)) < 30 else [])]))
-    return dict(asked=str(asked or ''), before=[str(b) for b in before][-12:], reading=dict(reading or {}), wish=bool(wish), lang=lang if lang in TONGUES else 'en', figures=[str(f) for f in figures if f], role=bool(role), task=task is not None, broken=rows is None,
-                rows=[dict(kind=r['kind'], id=r.get('id', ''), pair=r.get('pair', ''), name=r['name'], state=r['state'], word=r['word'], why=r['why'], at=r['at']) for r in sorted((r for r in rows or [] if r['kind'] != 'question'), key=lambda r: r['at'])])
+    return dict(asked=str(asked or ''), before=[str(b) for b in before][-12:], reading=dict(reading or {}), wish=bool(wish), lang=lang if lang in TONGUES else 'en', figures=[str(f) for f in figures if f], role=bool(role), task=task is not None, broken=rows is None, doubt=bool(doubt), checked=isinstance(whole, list) and rows is not None and not doubt,
+                rows=[dict(kind=r['kind'], id=r.get('id', ''), pair=r.get('pair', ''), name=r['name'], state=r['state'], word=r['word'], why=r['why'], at=r['at']) for r in sorted((r for r in rows or [] if r['kind'] != 'question'), key=lambda r: r['at'])],
+                others=[dict(kind=r['kind'], id=r.get('id', ''), pair=r.get('pair', ''), name=r['name'], state=r['state'], word=r['word'], why=r['why'], at=r['at']) for r in sorted((r for r in whole or [] if r not in (rows or []) and r['kind'] != 'question' and r['went']), key=lambda r: r['at'])])
 
 
 def _say(table, s): return table[TONGUES.index(s['lang'])]
 
 
-_HOST = lambda: {' '.join(p.split()) for t in (*NONE.values(), WROTE, ELSE, *NEXT.values()) for x in t for p in re.split(r'(?<=[.!?।])\s+', x)}   # sentences of the program: they may pass again
+NOPROOF = ('I have no confirmation of that.', 'Dafür habe ich keine Bestätigung.', 'No tengo ninguna confirmación de eso.', 'Je n’ai aucune confirmation de cela.', 'मेरे पास इसकी कोई पुष्टि नहीं है।', 'Mere paas iski koi confirmation nahi hai.', 'मसँग यसको कुनै पुष्टि छैन।')   # the most that may be said where nobody has looked, or where the ledger does not know of such a step
+HERE = ('In this chat my record has nothing like that. In another chat, %s: %s', 'Aus diesem Chat steht nichts dergleichen in meinen Aufzeichnungen. Aus einem anderen Chat, %s: %s', 'De este chat no hay nada así en mi registro. De otro chat, %s: %s', 'Mon registre n’a rien de tel pour cette conversation. Dans une autre, %s : %s', 'इस चैट का ऐसा कुछ मेरे रिकॉर्ड में नहीं है। किसी दूसरी चैट से, %s: %s', 'Is chat ka aisa kuch mere record mein nahi hai. Kisi doosri chat se, %s: %s', 'यो च्याटको त्यस्तो केही मेरो अभिलेखमा छैन। अर्को च्याटबाट, %s: %s')   # the day, and the state there
+
+
+def verified(s, kinds=('order',)):
+    """Whether “nothing was done” is proven for these kinds: the ledger was read just now, it is whole, it covers such steps, and it has none of them from any chat that went through or is open."""
+    return bool(s.get('checked')) and not any(r['state'] in LIVE + ('unknown',) for r in s['rows']) and all(BY[c] and not any(r['kind'] in BY[c] and r['state'] in LIVE + ('confirmed', 'unknown') for r in [*s['rows'], *s.get('others', ())]) for c in kinds)
+
+
+def _there(s, c):
+    """What the ledger has of this kind from other chats, in words: what is open, and the last one that is proven. Or ''."""
+    rows = [r for r in s.get('others', ()) if r['kind'] in BY[c] and r['state'] in LIVE + ('confirmed', 'unknown')]; pair = lambda r: next((x for x in s['others'] if r['kind'] == 'payment' and r['pair'] and x['id'] == r['pair']), None); rows = [r for r in rows if not (pair(r) and pair(r)['state'] == r['state'] != 'confirmed')]; last = rows[-1:]
+    if last and (p := pair(last[0])) and p in rows: last = [p, *last]
+    show = [*[r for r in rows if r['state'] != 'confirmed' and r not in last][-2:], *last]; return _say(HERE, s) % (time.strftime('%Y-%m-%d', time.localtime(show[-1]['at'])), ' '.join(_say(SAYS[r['state']], s) % (r['name'] or r['kind']) for r in show)) if show else ''
+
+
+def nothing(s, kinds=('order',)):
+    """The sentence for “nothing was ordered, paid, sent …”, as far as the ledger proves it, and otherwise what is known. Never empty. That nothing happened is a claim like any other."""
+    if s.get('broken'): return _broken(s)
+    return ' '.join(dict.fromkeys(_say(NONE[c], s) if verified(s, (c,)) else _say(DOUBT, s) if s.get('doubt') and c in ('order', 'cancel') else (s.get('checked') and _there(s, c)) or _say(NOPROOF, s) for c in kinds))
+
+
+def _broken(s): return _say(BROKEN, s)
+
+
+_HOST = lambda: {' '.join(p.split()) for t in (*NONE.values(), WROTE, ELSE, DOUBT, BROKEN, NOPROOF, *NEXT.values()) for x in t for p in re.split(r'(?<=[.!?।])\s+', x)}   # sentences of the program: they may pass again
 
 
 def acts(text):
@@ -164,9 +194,9 @@ def _with(r, s):
 def stand(s, kinds=('order',), touch=True):
     """The state of these kinds of claims in the ledger, in words of the program."""
     of = {k for c in kinds for k in BY[c]}; rows = [r for r in s['rows'] if r['kind'] in of and r['kind'] != 'app' and r['state'] in WENT + ('awaiting',) and not (_with(r, s) and _with(r, s)['state'] == r['state'] != 'confirmed')][-2:]; out = []; after = _after(s); steps = [r for r in s['rows'] if r['kind'] == 'app' and r['state'] in WENT] if s['task'] or 'app' in of else []
-    if s.get('broken'): out.append({'de': 'Meine Aufzeichnungen sind gerade nicht lesbar, deshalb kann ich nichts bestätigen.'}.get(s['lang'], 'My record cannot be read right now, so I can confirm nothing.'))
+    if s.get('broken'): out.append(_broken(s))
     for c in kinds:
-        if not s.get('broken') and not steps and not after and not any(r['kind'] in BY[c] for r in rows): out.append(_say(NONE[c], s))   # where steps in apps went out, nobody can say that nothing happened
+        if not s.get('broken') and not steps and not after and not any(r['kind'] in BY[c] for r in rows): out += [x for x in (nothing(s, (c,)),) if x not in out]   # where steps in apps went out, nobody can say that nothing happened
     out += after
     if steps: out.append(_say(STEPS, s) % (sum(r['state'] == 'confirmed' for r in steps), len(steps)))
     return ' '.join([*(_say(SAYS[r['state']], s) % (r['name'] or r['kind']) for r in rows), *out])

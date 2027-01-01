@@ -12,8 +12,11 @@ TURN, GATE, WORK = ROOM['TURN'], ROOM['WORK']['GATE'], ROOM['WORK']
 INTENT, TRUTH = TURN['INTENT'], TURN['TRUTH']   # what a message wants, and what may be said about what was done
 SLOW = 8        # seconds that a stopped lookup may take to end before the PC sleeps or the app closes
 LOST = 'This could not be looked up. Send the message again.'
+SLIGHT = 10 ** 9   # bytes: a model file below that is asked what a message wants only if a word of the message, or something open, speaks for more than an answer. Qwen3 0.6B sent plain questions away to be looked up
+WITH = 'FILES came with the message. They are read for the answer.'
 UNSEEN = 'This answer could not be checked, so it is not shown. Send the message again.'
 BESIDE = 'DENBOX AI on Windows cannot show files beside the chat yet. “%s” is kept with its message.'
+HELD = 'Held, because your message may mean that this is not to go on. Press Stop to end it, or Resume to go on.'
 THERE = 'The panel in the message above has the button for that. A message does not press it.'
 
 
@@ -35,6 +38,12 @@ def worked(q):
     global CALC
     CALC = CALC or runpy.run_path(str(macparts.HERE / 'calc.py')); m = DIGITS.fullmatch(q.strip()); plain = CALC['answer'](m[1]) if m else None
     return plain if plain and plain[-1].isdigit() else CALC['said'](q) or plain   # after “calculate” the bare number, to be copied
+
+
+def slight(entry):
+    """Whether the chosen model is so small that it cannot be trusted to sort a message in which nothing speaks for a way."""
+    try: return os.path.getsize(entry['path']) < SLIGHT
+    except (KeyError, OSError): return False   # another program has it, or it is gone: then loading it says so
 
 
 def elsewhere(q, kept):
@@ -178,7 +187,7 @@ class Chat:
         TURN['LATER']['Watches'].start.__globals__['traceback'] = tabwin.DESK['Desk'].changed.__globals__['traceback'] = QUIET
         self.agent = AGENTS['Agent'](store.db, types.SimpleNamespace(root=None, unsaved=0), self.emit, Problem, onmain=self.onmain, far={}, gate=GATE['Gate'], journal=GATE['Journal'](), ledger=book)
         self.book, self.around, self.keys = book, around or (lambda message: {}), keys
-        self.task, self.rests, self.running, self.leave = lambda turn, text: [], lambda turn: [], lambda: None, lambda turn: []   # of the service. task, rests: open the panel for a window of another program, or for “do the rest”, in this message. running(): the task in such a window. leave: closes the panel of a message
+        self.task, self.rests, self.running, self.leave, self.hold = lambda turn, text: [], lambda turn: [], lambda: None, lambda turn: [], lambda: []   # of the service. hold: pauses the task in such a window. task, rests: open the panel for a window of another program, or for “do the rest”, in this message. running(): the task in such a window. leave: closes the panel of a message
         def shut(): self.closed or self.emit(dict(agent=dict(folder='closed')))   # the page stops showing what was in it
         self.safe = Folder(pathlib.Path('secure').resolve(), self, lambda reason: True, told=shut) if keys is None else folder.Folder(pathlib.Path('secure').resolve(), keys, lambda reason: True, told=shut)   # no question who is there: Windows has asked that when the person signed in, and the page says so
         self.tab = tabwin.Desk(told=lambda v: self.emit(dict(agent=dict(tab=v))), grounded=lambda: bool(flight.refused('D4')), reveal=lambda p: self.queued.append(dict(tabFolder=1)), **(dict(ledger=book) | (tab or {})))   # one tab of the person's own browser; nothing of it is there before a browser was allowed
@@ -288,6 +297,7 @@ class Chat:
             return out
         ready(seen=seen if chosen else ())
         base = dict(files=bool(chosen), athome='local' if local and TURN['wants'](q) else '', **(dict(closed=1) if shut or local else {}))   # athome: forbidden, though it asks for something current: the answer says so
+        if slight(entry) and not (s['hints'] or s['open'] or s['shown']): return base
         return dict(base, situation=s, text=q, said=[a.split('\n[')[0] for a, *_ in past]) if INTENT['calls'](q, s) else base
 
     @staticmethod
@@ -298,6 +308,7 @@ class Chat:
     def reads(self, offer, tell):
         """On the thread of the model: what the message wants. 'answer', or the way that it goes (intent.py). The first thread looks at it again."""
         def ask(messages, limit, form, images=()):
+            if offer.get('files') and messages[1]['role'] == 'user': messages = [messages[0], dict(messages[1], content=WITH + '\n' + messages[1]['content']), *messages[2:]]   # the situation does not say it
             try: return tell(messages, limit, form)
             except engine.TooLong: return ''   # then the person is asked, or it is an ordinary message
         r = INTENT['read'](offer['text'], offer['situation'], ask); offer['reading'] = r.dict()
@@ -352,7 +363,7 @@ class Chat:
         if r.force == 'cancel':
             if live and (r.of in (None, '*') or boxes.get(r.of) == live.message): live.stop(); return 'I stop the task. What it had already done stays as it is; its message says what that was.', []
             gone = list(boxes) if r.of in (None, '*') else [r.of] if r.of in boxes else []
-            return ('I leave it. Nothing was done in another window.' if gone else 'No task in another window is waiting or running here.'), [p for i in gone for p in self.leave(boxes[i])]
+            return ('I leave it. It was not started.' if gone else 'No task in another window is waiting or running here.'), [p for i in gone for p in self.leave(boxes[i])]
         if live: return linkedwin.BUSY, []
         if r.force == 'go' and boxes: return THERE, []
         return '', self.task(turn, it.get('task') or q)   # `task`: what was done last, for “do it again”
@@ -380,7 +391,9 @@ class Chat:
         """What is typed while a question of DENBOX AI waits, or a task is under way, waits for its turn. Only words that end it count at once: they never say yes to anything."""
         run, live, here = self.agent.run, self.running(), lambda turn: self.store.db.execute('select 1 from turns where id=? and room=?', (turn or 0, self.store.current)).fetchone()
         on = run if run and here(run.get('turn')) else live if live and here(live.message) else None
-        if not on or not INTENT['refuses'](text): return []
+        if not on: return []
+        if not INTENT['refuses'](text):   # not clear: no next step in another window before the person has said so. What is looked up here asks by itself before anything of consequence
+            return [*self.hold(), dict(notice=HELD)] if on is live and not live.paused.is_set() and not live.testing and INTENT['halting'](text) else []
         with self.store.db as db: db.execute("update rooms set draft='' where id=?", (self.store.current,))
         wait = run.get('waiting') if on is run else None
         _, pages = self.pages(lambda: self.agent.decide(wait['ask'], False) if wait else self.agent.stop() if on is run else live.stop())
@@ -401,7 +414,13 @@ class Chat:
             try: rows = self.tab.orders().all(); figures = [str(v) for n in deal['orders'] for v in ((rows.get(n) or {}).get('number'), (rows.get(n) or {}).get('total')) if v]
             except Exception as e: said(e)   # then no number counts as known
         before = [self.answers.words.show(a) for a, in db.execute('select question from turns where room=? and active=1 and slot<? order by slot desc limit 12', (room, slot or 0)).fetchall()][::-1]
-        return TRUTH['see'](self.answers.words.show(q), before, room, self.book, reading, bool(deal.get('want')) and not deal.get('over'), figures=figures, role=bool(self.store.character(room)))
+        return TRUTH['see'](self.answers.words.show(q), before, room, self.book, reading, bool(deal.get('want')) and not deal.get('over'), figures=figures, doubt=self.doubt(), role=bool(self.store.character(room)))
+
+    def doubt(self):
+        """Whether a part of the record of orders is missing. Without any record nothing is, and a look makes no file."""
+        if not (self.book and self.book.there()) and not (self.tab.folder / 'orders.json').exists(): return False
+        try: return self.tab.orders().gaps()
+        except Exception as e: said(e); return True
 
     def released(self, text, see, end=True):
         """The one way out for text of a model: to the page, the clipboard and the history. What cannot be looked at stays in. end=False: it is still being written."""
@@ -439,6 +458,7 @@ class Chat:
         job = self.answers.job
         if isinstance(job, Lookup): self.answers.job = None; job.over.set()
         answer = AGENTS['sound'](answer)
+        if self.book: self.book.count(self.store)
         def do():
             try: self.agent.finish(run, answer, state)
             except sqlite3.Error as e: said(e)

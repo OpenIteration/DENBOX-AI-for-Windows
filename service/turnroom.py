@@ -164,6 +164,7 @@ class Turns:
         for i, v in ids.items():
             if reading.of not in (i, '*') or v['kind'] not in ('watch', 'form'): continue
             if v['kind'] == 'watch' and reading.force == 'go' and v['turn'] not in self.watches.on:
+                if reading.by != 'rule': out.append('Say “go on” if I shall watch %s again.' % (v['view'].get('name') or 'the page')); continue   # a model took something for a yes: the person says it
                 view = {k: x for k, x in v['view'].items() if k not in ('turn', 'said', 'gap')}; ok = self.watches.again(v['turn'], dict(view, state='on')); out.append('I watch %s again.' % (view.get('name') or 'the page') if ok else 'I could not take that up again. Ask me anew to watch it.')
             elif reading.force == 'cancel' and v['kind'] == 'watch' and v['turn'] in self.watches.on: name = self.watches.on[v['turn']][0]['name']; self.watches.stop(v['turn']); left.append(i); out.append('I no longer watch %s. Say “go on” if that was a mistake.' % name)
             elif reading.force == 'cancel' and v['kind'] == 'form':
@@ -209,7 +210,7 @@ class Turns:
         gate = WORK['GATE']['Gate'](agent.stopping, agent.journal, run, agent.holding, WORK['ACTIONS'], WORK['SECONDS'], engine='DENBOX')
         ask = lambda **shown: self.permission(this, gate, shown)
         leave = WORK['GATE']['Leave'](gate, ask, text); leave.hears(*self.reads(turn, kept, past))
-        if self.prefs().get('chat.web') == 'Always' and not TURN['unsure'](text): leave.covered = frozenset(('search', 'read'))
+        if self.prefs().get('chat.web') == 'Always' and not TURN['unsure'](text) and not TURN['INTENT']['unplaced'](text): leave.covered = frozenset(('search', 'read'))
         self.pages = pages = self.PAGES['Pages'](web, self.window, self.browse, agent.stopping, local=self.local, rules=self.rules(leave))
         self.turn = t = TURN['Turn'](text, needs, lambda *a: self.tell(model, *a), leave, pages, lambda kind, **shown: self.question(this, gate, kind, shown), show=lambda **v: self.show(this, v), screen=self.screen(ask, agent.stopping),
                                      kept=kept if needs in ('earlier', 'further', 'watch', 'form', 'buy', 'order') else None, past=past,   # a new question starts anew: no limit of the one before counts for it

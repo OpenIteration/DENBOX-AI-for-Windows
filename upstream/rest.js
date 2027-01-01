@@ -17,7 +17,7 @@ function restTake(v){
 }
 const restBusy=b=>b.text+(b.of?' — '+b.n+' of '+b.of:'')+'…',restN=(n,one,many)=>n+' '+(n===1?one:many||one+'s')
 const restSettled=v=>v.changed.length?restN(v.changed.length,'name')+' changed just now.':'No name changed.'
-function restDone(v){let n=v.copies;return v.done.undo?n?restN(n,'copy','copies')+' stayed, because you changed '+(n===1?'it':'them')+' since. Your originals are as they were.':'The copies are gone. Your originals are as they were.':restN(n,'copy','copies')+(n===1?' is':' are')+' in “'+v.dest+'”, checked against the originals'+(v.index?', with '+v.index.name+' for all '+v.items.length+' files':'')+'.'+(v.done.state==='done'?'':' Not everything worked: see the list.')}
+function restDone(v){let n=v.copies;return v.done.undo?n?restN(n,'copy','copies')+' stayed, because you changed '+(n===1?'it':'them')+' since. '+v.done.originals:'The copies are gone. '+v.done.originals:restN(n,'copy','copies')+(n===1?' is':' are')+' in “'+v.dest+'”, checked against the originals'+(v.index?', with '+v.index.name+' for all '+v.items.length+' files':'')+'.'+(v.done.state==='done'?'':' Not everything worked: see the list.')}
 const restGone=v=>v.gone===1?'1 copy that DENBOX made is not in “'+v.dest+'” any more: the list shows which one.':v.gone+' copies that DENBOX made are not in “'+v.dest+'” any more: the list shows which ones.'
 function restOpen(){restDraw();restAsk('view').then(restTake,e=>{rest.error=e.message;restDraw()})}
 // The words of the owner: typed, or written down from speech. A command that only looks or changes the plan may follow at once; the copies always need the button.
@@ -69,7 +69,7 @@ function restLearned(box,v){
 function restSource(p,s){if(s)el(p,'q',s.quote,'restquote').title=s.where+(s.line?', line '+s.line:'');if(s)el(p,'small',s.where+(s.line?', line '+s.line:''))}
 function restBatch(box,v){
  if(v.busy){let b=el(box,'p',restBusy(v.busy),'compnote');b.id='restbusy';b.setAttribute('role','status');let a=el(box,'div','','row compacts');restStop(a);if(v.busy.model)el(a,'small',v.busy.model+', on '+restHere);return}
- if(v.open){let n=el(box,'div','','compnote');el(n,'span','The last run was interrupted. Nothing is lost: finish it, or undo it.')}
+ if(v.open){let n=el(box,'div','','compnote');el(n,'span','The last run was interrupted. The list shows which copies are there now. Finish it, or undo it.')}
  if(v.gone&&!v.open)el(box,'p',restGone(v)+' The button below makes '+(v.gone===1?'it':'them')+' again.','compnote').id='restgone'
  if(v.note)el(box,'p',v.note,'compnote')
  if(v.state==='show')return restExample(box,v)

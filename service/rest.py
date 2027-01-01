@@ -407,7 +407,7 @@ class Rest:
         try: got = F.shift(self.rec, want, (lambda out: self.rows(want, out)) if want else None, self.columns() if want else (), stop, tell, label or ('undo' if not want else 'run'))
         except BaseException: self.settled(entry, None); raise
         self.settled(entry, want)
-        got['at'] = time.strftime('%Y-%m-%dT%H:%M:%S'); got['want'] = want; got['undo'] = not want; self.rec.v['versions'] = [*self.rec.v['versions'][-30:], dict(want=want, corrections=copy.deepcopy(self.b['corrections']), pins=dict(self.b['pins']), result=got)]; self.done = got; self.rec.save()
+        got['at'] = time.strftime('%Y-%m-%dT%H:%M:%S'); got['want'] = want; got['undo'] = not want; got['originals'] = F.originals(self.rec); self.rec.v['versions'] = [*self.rec.v['versions'][-30:], dict(want=want, corrections=copy.deepcopy(self.b['corrections']), pins=dict(self.b['pins']), result=got)]; self.done = got; self.rec.save()
         if got['held']: self.note = 'A program has %s open, so that part was left. Close it there, then finish or undo.' % (', '.join('“%s”' % x['name'] for x in got['items'].values() if x['state'] == 'held') or '“%s”' % self.rec.v['index']['name'])
         return got
 
@@ -418,7 +418,7 @@ class Rest:
         if not self.ledger: return None
         L = self.books = getattr(self, 'books', None) or runpy.run_path(str(pathlib.Path(__file__).with_name('ledger.py'))); v = self.rec.v
         try: return self.ledger.begin('file', 'Make %d cop%s with new names' % (len(want), 'y' if len(want) == 1 else 'ies') if want else 'Take the copies away again', L['digest'](dict(id=self.rec.id, dest=str(v['dest']), want=want, sources={i: s['sha'] for i, s in v['sources'].items()})), 'button:rest-' + secrets.token_hex(8), room=self.room)
-        except Exception as e: raise Refused(str(e) if type(e).__name__ in ('Refused', 'Unwritten', 'Twice') else 'This could not be written down on this computer, so it was not done.')
+        except Exception as e: raise Refused(str(e) if type(e).__name__ in ('Refused', 'Unwritten', 'Twice', 'Doubt') else 'This could not be written down on this computer, so it was not done.')
 
     def settled(self, entry, want):
         """Confirmed only if the folder was read again and holds every copy as agreed, and no other one. A part of it is not that."""
@@ -443,4 +443,4 @@ class Rest:
         d = C.doc_of(self.b, self.focus) if self.focus else None
         return dict(state='show' if not self.b['examples'] and not self.b['base'] else 'question' if q else 'review', goal=self.b['goal'], id=self.rec.id, focus=self.focus, items=items, counts=p['counts'], question=q and dict(q, doc=None), changed=self.changed, maybe=self.maybe and dict(text=self.maybe['text'], diff=self.maybe['diff']),
                     fields=[dict(key=f['key'], label=f['label'], raw=f['raw'], kind=f['kind'], source=f['source']) for f in d['fields'] if f['value'] is not None] if d else [], corrections=[dict(n=c['n'], text=C.in_words(self.b, c), scope=c['scope'], said=c['said']) for c in self.b['corrections']], note=self.note, last=self.last, asked=self.asked, back=bool(self.past), model=self.model,
-                    dest=pathlib.Path(self.rec.v['dest']).name, copies=len(have) - len(gone), gone=len(gone), index=self.rec.v['index'] and dict(self.rec.v['index'], there=index), pending=bool(have) and (wanted != have or any(i in wanted for i in gone)), open=bool(self.rec.v['moving']), done=self.done and dict(state=self.done['state'], undo=self.done['undo'], items={i: x for i, x in self.done['items'].items()}), check=self.check(), learned=self.learned(), ready=len(wanted))
+                    dest=pathlib.Path(self.rec.v['dest']).name, copies=len(have) - len(gone), gone=len(gone), index=self.rec.v['index'] and dict(self.rec.v['index'], there=index), pending=bool(have) and (wanted != have or any(i in wanted for i in gone)), open=bool(self.rec.v['moving']), done=self.done and dict(state=self.done['state'], undo=self.done['undo'], originals=self.done.get('originals', ''), items={i: x for i, x in self.done['items'].items()}), check=self.check(), learned=self.learned(), ready=len(wanted))

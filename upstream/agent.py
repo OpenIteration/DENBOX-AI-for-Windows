@@ -496,7 +496,8 @@ class Agent:
             says = 'The app closed before this task finished.' + (' What it had already done there stays.' if mode in self.far else ' Changes made until then are listed.') + (' The last step was: %s. It may or may not have happened, so look before you start again.' % end['title'].rstrip('?') if end else '')
             if mode == 'Chat':   # an ordinary message that was being looked up or filled in (turnroom.py)
                 did = [x for x in (journal.steps(i) if journal else []) if x['state'] not in ('declined', 'canceled', 'failed')]; last = next((x for x in reversed(did) if x.get('risk') == 'grave'), None)
-                says = 'DENBOX AI closed before this message was answered. ' + ('I couldn’t confirm whether this worked: %s. I won’t do it again. Look at the page or your email first.' % last['title'].rstrip('?') if last else 'No form was sent, but the site can have seen what was filled in.' if any(x.get('risk') == 'type' for x in did) else 'Nothing was sent. Send the message again to go on.')
+                says = 'DENBOX AI closed before this message was answered. ' + ('I couldn’t confirm whether this worked: %s. I won’t do it again. Look at the page or your email first.' % last['title'].rstrip('?') if last else 'I can’t tell whether anything was sent, because my record of it is missing or damaged. Look at the page or your email first.' if not self.whole(i) else 'No form was sent, but the site can have seen what was filled in.' if any(x.get('risk') == 'type' for x in did)
+                        else 'No form and no message was sent. What was searched for or opened before that had gone out. Send the message again to go on.' if did else 'Nothing was sent. Send the message again to go on.')
             try:
                 steps = stored((P('checkpoints') / str(i) / 'steps.json').read_text())
             except (OSError, ValueError):
@@ -514,6 +515,11 @@ class Agent:
         self.stopping, self.answer = threading.Event(), threading.Condition()
         self.reply, self.asks, self.byhand = None, 0, False   # byhand: paused because somebody used the app, not with the button
         self.model, self.env = None, None   # which model does the next task, and how its process is told (routing.py)
+
+    def whole(self, run):
+        """Whether the record can show that this message or run sent nothing: the ledger can be read, no part of it is missing, and it has nothing of this run that went out. Without that nobody may say so."""
+        try: return bool(self.ledger) and not self.ledger.damaged() and not any(r['task'] in (run, str(run), 'turn:%s' % run) and r['kind'] not in ('file', 'app') and r['state'] in ('executing', 'submitted', 'verifying', 'unknown', 'confirmed') for r in self.ledger.all())
+        except Exception: return False
 
     # ---- main thread
     def born(self, p):
@@ -552,7 +558,7 @@ class Agent:
         self.holding.clear()
         self.run = dict(id=cursor.lastrowid, who=getattr(self, 'who', ''), root=root, task=task, mode=mode, steps=[], saved=[], allowed=set(), status='Starting', stream='', waiting=None, refused=[], tools={}, skills=[], open={}, room=self.room)
         self.run.update(sees=(self.model or {}).get('kind') == 'vision', given=set(), read=None, wrong=0, row=0, form=mode in self.far and runpy.run_path(str(HERE / 'gate.py'))['wellformed'])   # for steps outside the project: see use()
-        self.run.update(app=app, guided=bool(app))
+        self.run.update(app=app, guided=bool(app), after=int(resume) if resume and mode in self.far else None)
         if app and not resume:
             context = ''   # a task of the panel stands by itself
         job = dict(mode=mode, sees=self.run['sees'], think=bool(think), **(dict(app=app['name'], wish=task) if app and commands else {}), task=(context and 'For reference only, from before:\n' + context + 'Current task:\n') + (app and not commands and 'Work only in the app “%s”.\n' % app['name'] or '') + task)
@@ -664,7 +670,7 @@ class Agent:
         steps = self.journal.steps(run) if self.journal else []
         words = dict(verified='done, seen in the window', unknown='sent, but the result was not seen: look first', failed='did not work', canceled='not done', declined='the owner declined: do not try it again unless the task asks for it')
         lines = ['- %s in %s: %s' % (s['title'], s['where'], words.get(s['state'], s['state'])) for s in steps[-40:]]
-        return 'This task was started before and ended early. What the record of the app shows:\n%s\nOpen the app or page again, look at how it is now, and do only what is still missing. Every step is asked about again.\n\n' % ('\n'.join(lines) or '- Nothing was done yet.')
+        return 'This task was started before and ended early. What the record of the app shows:\n%s\nOpen the app or page again, look at how it is now, and do only what is still missing. Every step is asked about again.\n\n' % ('\n'.join(lines) or '- The record shows no step. That does not prove that nothing was done.')
 
     # ---- tasks started in a chat
     def link(self, turn):
@@ -989,7 +995,7 @@ class Agent:
                 return None   # paused meanwhile: nobody has answered
             if gone() and not self.stopping.is_set():
                 step['undone'] = True
-                raise self.Problem('The model process ended, so nothing was done.')
+                raise self.Problem('The model process ended before you answered, so this step was not done.')
         return reply or (False, False, '')
 
     def planned(self, run, plan):
@@ -1173,6 +1179,7 @@ class Agent:
             run['hand'].target = run['app']
         if self.gate:
             run['hand'].gate = self.gate(self.stopping, self.journal, run['id'], self.holding, engine={'Browse': 'DENBOX Browser window', 'Computer': 'macOS Accessibility'}.get(run['mode'], run['mode']), **(dict(ledger=self.ledger, room=run.get('room')) if self.ledger else {}))
+            if run.get('after') and self.journal: run['hand'].gate.remember(self.journal.steps(run['after']))
         run['hand'].busy('The agent is working. Stop: ⌃⌥⌘.' if run['mode'] == 'Computer' else 'The agent is using this window. Press Stop Agent or ⌘. to end it.')   # each names the key that works there
         if self.gate and hasattr(run['hand'], 'taken'):
             run['hand'].gate.person = lambda: self.taken(run)
@@ -1197,13 +1204,13 @@ class Agent:
                 step['receipt'] = dict(sent, evidence=foryou(sent['evidence'])) if sent['state'] == 'canceled' else sent
                 step.setdefault('title', sent['title'].removesuffix('?'))
                 hand.made.append(dict(name='?'))
-                if kind == 'Trouble' and sent['state'] in ('verified', 'unknown'):
+                if kind in ('Trouble', 'Refused') and sent['state'] in ('verified', 'unknown'):
                     return 'The step was sent, but afterwards: %s Do not assume that it worked or that it did not.' % e, 'failed', 'Sent, but afterwards: ' + str(e)
             if kind == 'Declined':
                 return str(e), 'declined', str(e).replace('The owner declined.', 'You declined.')
             if kind in ('Trouble', 'Refused'):
-                if kind == 'Refused' or getattr(e, 'nothing', False) or sent and sent['state'] == 'canceled':
-                    step['undone'] = True   # nothing was sent: the page says so
+                if not sent and (kind == 'Refused' or getattr(e, 'nothing', False)) or sent and sent['state'] == 'canceled':
+                    step['undone'] = True   # this step was not sent: the page says so
                 new = hand.fresh() if getattr(e, 'stale', False) and hasattr(hand, 'fresh') else ''   # what the model chose from is no longer true
                 return 'Not done: ' + str(e) + (' It was read again:\n' + new if new else ''), 'failed', foryou(e)
             raise
@@ -1361,7 +1368,7 @@ class Agent:
         if not self.ledger: return act()
         L = self.books = getattr(self, 'books', None) or runpy.run_path(str(HERE / 'ledger.py')); before = look()
         try: entry = self.ledger.begin('file', title, L['digest'](what), '%s:%d-%s' % ('button' if asked else 'gate', run, secrets.token_hex(8)), room=room, task=run if task == 0 else task)
-        except Exception as e: raise self.Problem(str(e) if type(e).__name__ in ('Refused', 'Unwritten', 'Twice') else 'This could not be written down on this computer, so it was not done.')
+        except Exception as e: raise self.Problem(str(e) if type(e).__name__ in ('Refused', 'Unwritten', 'Twice', 'Doubt') else 'This could not be written down on this computer, so it was not done.')
         try: v = act()
         except BaseException:
             now = look()
@@ -1387,7 +1394,7 @@ class Agent:
         try: entry = self.ledger.begin(kind, title, L['digest'](what), press or 'gate:%d-%s' % (run['id'], secrets.token_hex(8)), room=run.get('room'), task=run['id'], under='' if press else run.get('yes', {}).get(key or what[0], ''))
         except Exception as e:
             step['ran'] = False
-            raise self.Problem(str(e) if type(e).__name__ in ('Refused', 'Unwritten', 'Twice') else 'This could not be written down on this computer, so it was not done.')
+            raise self.Problem(str(e) if type(e).__name__ in ('Refused', 'Unwritten', 'Twice', 'Doubt') else 'This could not be written down on this computer, so it was not done.')
         try: v, (well, why) = go()
         except BaseException as e:
             with contextlib.suppress(Exception): self.ledger.fail(entry, L['proof']('unsent', str(e) or 'nothing')) if getattr(e, 'unsent', False) else self.ledger.lose(entry, 'no answer')

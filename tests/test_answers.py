@@ -5,7 +5,7 @@ import contextlib, json, os, pathlib, shutil, sqlite3, sys, tempfile, threading,
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'service'))
 import nokeys
-import answers, backends, backup, contract, denbox_service, engine, guard, hardware, loaded, memory, places
+import answers, backends, backup, contract, denbox_service, engine, guard, hardware, loaded, memory, places, turnwin
 
 SECRET = 'zimtstern'
 
@@ -118,7 +118,8 @@ class Answers(unittest.TestCase):
         @contextlib.contextmanager
         def still(path):
             with open(path, 'rb') as f: yield f
-        for module, new in ((guard, dict(Model=StandIn, take_back=lambda: None, here=lambda: 'this PC')), (places, dict(still=still, ready=lambda path: path)), (hardware, dict(memory=lambda: dict(total=16 << 30, free=8 << 30, commit_free=9 << 30))),
+        for module, new in ((turnwin, dict(SLIGHT=0)),   # the made-up file is a few bytes long and stands for a model of a usual size
+                            (guard, dict(Model=StandIn, take_back=lambda: None, here=lambda: 'this PC')), (places, dict(still=still, ready=lambda path: path)), (hardware, dict(memory=lambda: dict(total=16 << 30, free=8 << 30, commit_free=9 << 30))),
                             (backends, dict(chosen=lambda *_: dict(runtime='llama-cpu', path=str(self.model), name=backends.MODELS[0]['name']), known=lambda f, stopped=None: True))):
             p = unittest.mock.patch.multiple(module, **new); p.start(); self.addCleanup(p.stop)
 

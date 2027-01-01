@@ -24,7 +24,7 @@
   "scene": {"op": "text", "id": "id?", "base": "id?", "data": "text?", "part": "id?"},
   "scenePart": {"part": "id", "at": "id", "data": "text", "last": "flag"},
   "sleep": {},
-  "compControl": {"op": "text", "session": "text?", "task": "text?", "model": "text?", "target": "text?"},
+  "compControl": {"op": "text", "session": "text?", "task": "text?", "model": "text?", "target": "text?", "sure": "flag?"},
   "compPlan": {"session": "text", "ask": "id", "answer": "text"},
   "compStop": {"session": "text?", "why": "text?"},
   "rest": {"id": "id", "op": "text", "item": "text?", "text": "text?", "n": "int?", "name": "text?", "keys": "texts?", "names": "texts?", "rule": "text?", "app": "text?", "model": "text?"},

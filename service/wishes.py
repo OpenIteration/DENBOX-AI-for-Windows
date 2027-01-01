@@ -283,6 +283,24 @@ def english(text, known=None, cur='', near=0, langs=None):
     return ''.join([*out, t[at:]])
 
 
+_EXACT = _re('inr|npr|indian|nepali|nepalese|rupaiyan|रुपैयां|ने\\.?रु\\.?')
+
+
+def guessed(text, cur):
+    """Whether the message leaves open which country's money it means, so that the program took one: rupees, or a figure beside which no money stands."""
+    return cur in ('INR', 'NPR') and '₹' not in level(text) and not _EXACT.search(low(level(text)))
+
+
+def own(text, field, value, langs=None):
+    """The words of the person that another word stands for in the wish, or '': “kaala” for black, “viernes” for Friday, “tomorow”. field: colour, condition, day or count."""
+    t = level(text); f = low(t); ks = [k for k in (tongues(t) if langs is None else langs) if k in HUES]; ks += [k for k in HUES if k not in ks]
+    if field == 'colour': return next((w for k in ks for w in words(t) if HUES[k].get(low(w)) == value and low(w) != value), '')
+    if field == 'condition': return next((t[m.start():m.end()] for k in ks for m in [(_FRESH_ if value == 'new' else _WORN_)[k].search(f)] if m), '')
+    if field == 'count': return next((w for k in ks for w in words(t) if NUMBERS[k].get(low(w)) == value), '')
+    if (m := next((m for k in ks for m in _DAYS[k].finditer(f) if DAYS[k][m['d']].lower() in value.lower()), None)): return t[m.start():m.end()].strip()
+    return next((w for w in words(t) for d in _DAYNAMES if d.lower() in value.lower().split() and _close(low(w), d.lower())), '')
+
+
 def _near_no(f, m): return bool(_NOPE.search(f[max(0, m.start() - 14):m.start()]) or re.match(r'\s*(?:wala |wali |wale |वाला |वाली )?', f[m.end():]) and _NOPE.match(f, m.end() + re.match(r'\s*(?:wala |wali |wale |वाला |वाली )?', f[m.end():]).end()))
 
 

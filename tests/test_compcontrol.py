@@ -429,6 +429,13 @@ class Sessions(Service):
         end = c.drive(self.begin(c, 'Press “Bold”'))
         self.assertEqual((c.did, end['state']), ([], 'blocked'))
 
+    def test_a_task_that_says_no_is_asked_about(self):
+        """Nothing begins, no model sees it, and only the button of the panel starts it as it was written."""
+        t = self.talk()
+        for task in ("Don't press “Delete”", 'Nicht senden', 'Press “Bold”? No, rather not'):
+            with self.subTest(task): said = self.refused(t, task=task); self.assertIn('It has not started', said['refused']); self.assertTrue(said['sure']); self.assertEqual(t.do(action='compControl', op='open')[0]['comp'].get('session'), None)
+        c = Calculator(); t = self.begin(c, "Don't press anything but 24 times 7", sure=True); t.do(action='compStop', session=c.session); c.drive(t)
+
     def test_what_a_start_needs(self):
         t = self.talk()
         self.assertIn('what is to be done', self.refused(t, task='  ')['refused'])

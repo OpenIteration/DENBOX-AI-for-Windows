@@ -30,7 +30,21 @@ class Folder(unittest.TestCase):
 
 class Record(Folder):
     def test_nothing_is_made_by_a_look(self):
-        b = self.book(); b.forget_all([1]); self.assertEqual(os.listdir(), [])
+        b = self.book(); b.forget_all([1]); store = types.SimpleNamespace(prefs={}, setting=lambda k, v: self.fail('nothing went out')); b.compare(store); b.count(store)
+        self.assertEqual((b.all(), b.damaged(), os.listdir()), ([], 0, []))
+
+    def test_a_record_that_is_gone_is_noticed(self):
+        """The history knows how many orders went out. An older or an empty record is then one with a gap, and nothing is ordered before the person has looked."""
+        prefs = {}; store = types.SimpleNamespace(prefs=prefs, setting=prefs.__setitem__); d = ledger.digest('x')
+        b = self.book(); i = b.begin('order', 'x', d, 'button:1'); b.verify(i); b.confirm(i, ledger.proof('shop', 's')); b.count(store); self.assertEqual(prefs['sent.count'].split()[0], '1'); b.close()
+        b = self.book(); b.compare(store); self.assertEqual(b.damaged(), 0, 'an ordinary start raises no doubt'); b.close()
+        shutil.rmtree('ledger'); b = self.book(); b.compare(store); self.assertGreater(b.damaged(), 0)
+        with self.assertRaises(ledger.Doubt): b.begin('order', 'y', ledger.digest('y'), 'button:2')
+        b.settle(ledger.digest('y'), 'button:3'); self.assertTrue(b.begin('order', 'y', ledger.digest('y'), 'button:4'), 'after the person has looked, for just this one')
+
+    def test_one_file_without_the_other(self):
+        b = self.book(); b.begin('order', 'x', ledger.digest('x'), 'button:1'); b.close(); os.unlink(self.path)
+        b = self.book(); self.assertEqual([r['state'] for r in b.all()], ['unknown']); self.assertGreater(b.damaged(), 0)
 
     def test_two_programs_write_at_once(self):
         ps = [self.other("for n in range(40): i = book.begin('file', 'x', d, 'gate:%s-%d' % (who, n)); book.confirm(i, ledger.proof('file', 's'))\nprint('done')", w) for w in 'abc']
@@ -50,7 +64,7 @@ class Record(Folder):
         p.kill(); p.wait(); self.assertEqual(b.of(id)['state'], 'unknown'); b.close()
         b = self.book([5]); self.assertEqual((b.of(id)['state'], b.of(id)['why'], b.of(id)['name']), ('unknown', 'ended', 'x')); self.assertEqual(list(self.path.parent.glob('*.on')), [])
         with self.assertRaises(ledger.Twice): b.begin('order', 'x', ledger.digest('x'), 'button:2')
-        b = self.book([6]); self.assertEqual((b.of(id)['state'], b.of(id)['name']), ('unknown', ''), 'the chat is gone, and what is unknown stays')
+        b = self.book([6]); self.assertEqual((b.of(id)['state'], b.of(id)['name']), ('unknown', 'x'), 'the chat is gone; what was ordered and is unknown stays')
 
     def test_half_a_line(self):
         b = self.book(); i = b.begin('file', 'x', ledger.digest('x'), 'gate:1'); b.confirm(i, ledger.proof('file', 's')); size = self.path.stat().st_size
@@ -59,7 +73,7 @@ class Record(Folder):
         raw = self.path.read_bytes(); self.assertNotIn(b'half', raw); self.assertGreater(len(raw), size); self.assertNotIn(b'\r', raw); self.assertEqual(b.of(j)['state'], 'executing')
 
     def test_written_anew_while_somebody_reads(self):
-        b = self.book(); i = b.begin('order', 'x', ledger.digest('x'), 'button:1', 1); b.confirm(i, ledger.proof('shop', 's'))
+        b = self.book(); i = b.begin('order', 'x', ledger.digest('x'), 'button:1', 1); b.verify(i); b.confirm(i, ledger.proof('shop', 's'))
         p = self.other("print('here', flush=True); end = time.time() + 60\nwhile time.time() < end and not book.path.with_name('stop').exists():\n    r = book.all(); assert len([x for x in r if x['kind'] == 'order']) == 1 and not book.damaged(), r\nprint('good')"); p.stdout.readline()
         for n in range(15):
             b.begin('app', 'step', ledger.digest('s'), 'gate:%d' % n, 100 + n); b.forget(100 + n)

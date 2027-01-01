@@ -74,7 +74,8 @@ with tempfile.TemporaryDirectory(prefix='ledger-') as t:
     a = to(led, 'confirmed'); time.sleep(.002); b = to(led, 'proposed', 'form', B); time.sleep(.002); c = to(led, 'unknown', 'message', B); to(led, 'executing', 'file', room=2); d = to(led, 'cancelled')
     assert [r['id'] for r in led.open(1)] == [c, b] and led.last(1)['id'] == c and led.last(2)['kind'] == 'file' and [r['id'] for r in led.done(1)] == [a]
     led.propose('payment', 'Card 4111 1111 1111 1111 at Fjord Audio', A); assert '4111' not in led.path.read_text()
-    led.forget(1); two = New(led.path); assert b'Headphones' not in b''.join(l for l in led.path.read_bytes().splitlines() if b'"room": 2' not in l) and not led.open(1) and two.of(a)['state'] == 'confirmed' and two.of(c)['state'] == 'unknown' and two.of(a)['name'] == '' and two.last(2)['name']; no(two.begin, 'message', 'x', B, 'button:z', of=L['Twice'])
+    led.forget(1); two = New(led.path); left = [l for l in led.path.read_bytes().splitlines() if b'Headphones' in l and b'"room": 2' not in l]; assert len(left) == 1 and a.encode() in left[0]   # of an order that went out the thing and the shop stay known, and nothing else of that chat
+    assert not led.open(1) and two.of(a)['state'] == 'confirmed' and two.of(c)['state'] == 'unknown' and two.of(a)['name'] and two.of(a)['room'] is None and two.of(c)['name'] == two.of(b)['name'] == '' and two.last(2)['name']; no(two.begin, 'message', 'x', B, 'button:z', of=L['Twice'])
     led.keep([2]); assert New(led.path).last(2)['name']; led.keep([]); assert not New(led.path).last(2)
     with open(led.path, 'ab') as f: f.write(b'x\n')
     g = led.begin('file', 'plan.txt', B, 'gate:77', 3); led.forget(3); x = New(led.path); assert 'plan.txt' not in led.path.read_text() and x.damaged() == led.damaged() == 1 and x.of(g)['state'] == 'executing' and x.of(a)['state'] == 'confirmed'   # damage stays to be seen
@@ -98,10 +99,10 @@ with tempfile.TemporaryDirectory(prefix='ledger-') as t:
     # a crash after every byte that was written: the state is one from before, or unknown, and never better than what had happened
     led = New(new()); names = [A, B]; at = []
     i = led.propose('order', 'x', A, 1); at.append((led.path.stat().st_size, 'proposed')); led.show(i, A); at.append((led.path.stat().st_size, 'awaiting')); led.authorize(i, 'button:1', A); at.append((led.path.stat().st_size, 'authorized')); led.execute(i, A); at.append((led.path.stat().st_size, 'executing')); led.submit(i); at.append((led.path.stat().st_size, 'submitted')); led.verify(i); at.append((led.path.stat().st_size, 'verifying')); led.confirm(i, shop()); at.append((led.path.stat().st_size, 'confirmed'))
-    led.mine.close(); data = led.path.read_bytes(); p = new(); p.parent.mkdir(); n = 0
+    led.mine.close(); data = led.path.read_bytes(); went = led.went.read_bytes(); p = new(); p.parent.mkdir(); n = 0; second = p.with_suffix('.went')
     for k in range(len(data) + 1):
-        p.write_bytes(data[:k]); x = New(p); r = x.of(i); want = next((s for z, s in reversed(at) if z <= k + 1), None)   # only the end of the line is missing: all of it stands there
-        assert (r and r['state']) == ('unknown' if want in L['LIVE'] else want) and x.damaged() == 0, (k, r, want)
+        p.write_bytes(data[:k]); second.write_bytes(went if k >= at[2][0] else b''); x = New(p); r = x.of(i); want = next((s for z, s in reversed(at) if z <= k + 1), None)   # only the end of the line is missing: all of it stands there
+        assert (r and r['state']) == ('unknown' if want in L['LIVE'] or want == 'authorized' and k >= at[2][0] else want) and x.damaged() == 0, (k, r, want)
         if k % 7 == 0 or k + 1 in [z for z, _ in at]:
             j = x.propose('form', 'later', B); y = New(p); assert y.of(j)['state'] == 'proposed' and y.damaged() == 0 and (y.of(i) or {}).get('state') == (r and r['state']), k; n += 1; x.mine and x.mine.close()
     ok('cut off after each of %d bytes: no step is invented, what was on its way is unknown, and %d times the file went on without damage' % (len(data), n))

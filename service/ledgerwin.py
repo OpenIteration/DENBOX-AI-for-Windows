@@ -14,15 +14,33 @@ class Ledger(ledger.Ledger):
     def __init__(self, rooms=()):
         """rooms: the chats that are there. The names of what was done in others go."""
         super().__init__(pathlib.Path(FOLDER).resolve() / 'ledger.jsonl')
-        if not self.path.exists(): return   # nothing was done yet, and a look makes no file
+        if not self.there(): return   # nothing was done yet, and a look makes no file
         try: self.wake(); self.keep(rooms); self.tidy()   # what the last run left in the middle is unknown from now on
         except (ledger.Refused, OSError) as e: said(e)    # it says so itself when something is to be done
 
-    def all(self): return super().all() if self.path.exists() else []   # a look makes no file
+    def there(self): return self.path.exists() or self.went.exists()   # one of the two without the other is a record with a gap, not none
+
+    def all(self): return super().all() if self.there() else []   # a look makes no file
+    def damaged(self): return super().damaged() if self.there() else 0
+
+    def count(self, store):
+        """How many orders and payments ever went out stands in the history, too, so that a record that is gone altogether is noticed at the next start."""
+        if not self.there(): return
+        try:
+            with self.alone(): now = '%d %s' % (self.sent(), self.head())
+            if now != store.prefs.get('sent.count'): store.setting('sent.count', now)
+        except Exception as e: said(e)
+
+    def compare(self, store):
+        """At the start: whether the record still has what the history knows of it."""
+        try:
+            n, *head = str(store.prefs.get('sent.count') or '0').split()
+            if self.there() or int(n): self.expect(int(n), ''.join(head))
+        except Exception as e: said(e)
 
     def forget_all(self, rooms):
         """These chats were deleted."""
-        if not self.path.exists(): return
+        if not self.there(): return
         for room in rooms:
             try: self.forget(room)
             except (ledger.Refused, OSError) as e: said(e)

@@ -488,7 +488,7 @@ function jumpEdge(bottom){
  if(!target)return
  if(target.tagName!=='BUTTON')target.tabIndex=-1
  target.focus({preventScroll:true})
- chat.scrollTo({top:bottom?chat.scrollHeight:0,behavior:'instant'})
+ chat.scrollTo({top:bottom?chat.scrollHeight:0,behavior:'instant'});chatNow()   // the new place, not the old one: whoever scrolls up before WebKit tells of this jump is above it
 }
 // The view follows an answer that is being written until somebody scrolls up, and again from the end on. Content or a window that got shorter is no scrolling.
 let chatWas=[0,0,0]

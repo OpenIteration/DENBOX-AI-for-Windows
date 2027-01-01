@@ -59,4 +59,9 @@ runpy.run_path = load
 if sys.platform == 'win32':
     import signal
     signal.SIGKILL = signal.SIGTERM   # Windows has one way to end a program
+    # The record of what was done (ledger.py) holds a small empty file for as long as its program runs. The tests of the Mac app never close it, and Windows deletes no open file and reads no locked one.
+    # That the app lets go of it is in test_ledgerwin.py; what stays here goes with the folder of the whole run.
+    import tempfile
+    tempfile.TemporaryDirectory.__init__.__defaults__ = (None, None, None, True)   # ignore_cleanup_errors
+    pathlib.Path.read_text = lambda self, *a, was=pathlib.Path.read_text, **k: '' if self.suffix == '.on' and not self.stat().st_size else was(self, *a, **k)
     if os.environ.get('DENBOX_TEST_PIPES'): doors()

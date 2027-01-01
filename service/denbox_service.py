@@ -18,7 +18,7 @@ MODEL = {'modelPick': 'import', 'modelCheck': 'doctor', 'modelReport': 'doctorSa
 READING = ('load', 'pref', 'find', 'draft', 'library', 'feedback', 'typing', 'more', 'net', 'agent', 'health')   # after these no message can be gone
 SHOW = 'Show me one file, and I name the others the same way. Your originals stay as they are.'
 WINDOW = 'Choose the window for this, and start it. You agree before anything is pressed or typed.'
-UNOPENED = 'Closed. Nothing was read or pressed in another window.'
+UNOPENED = 'Closed. It was not started.'
 RPC = ('dev', 'agent', 'models', 'health', 'tools', 'hands')   # the page waits for an answer with the same id
 UNSAYABLE = ValueError, TypeError, RecursionError   # what a page can raise that cannot be written as a line. An error of the pipe is none of them: then the host is gone
 TYPED = 60_000   # characters of a text in the message box that are kept. It cannot be sent before it is shorter, and the page shows how long it is
@@ -70,6 +70,7 @@ class Service:
         was = str(self.store.prefs.get('lastturn'))
         if used > (int(was) if was.isascii() and was.isdigit() else 0): self.store.prefs['lastturn'] = str(used)   # store.next_turn() goes on from here
         self.book = ledgerwin.Ledger(() if restored else [r[0] for r in self.store.db.execute('select id from rooms')])   # what became of every step that matters
+        self.book.compare(self.store)
         self.store.gone = self.book.forget_all
         self.words = private.Words()
         self.shelf = knowledge.Shelf(lambda do: self.later(do))
@@ -84,7 +85,7 @@ class Service:
         self.chat = self.answers.chat = turnwin.Chat(self.store, lambda do: self.later(do), self.answers, self.desk, book=self.book, around=self.situation)
         self.rest.desk.x.ledger = self.book
         flight.meter = self.meter = flight.Meter(lambda v: self.later and self.later(lambda: [dict(net=v)]))
-        self.chat.task, self.chat.rests, self.chat.leave, self.comp.finished = self.window, self.rests, self.unopened, self.windowed
+        self.chat.task, self.chat.rests, self.chat.leave, self.chat.hold, self.comp.finished = self.window, self.rests, self.unopened, self.comp.hold, self.windowed
         self.chat.running, self.comp.released = lambda: self.comp.task if self.comp.task and not self.comp.task.testing else None, lambda turn, task, text: self.chat.released(text, self.chat.ofatask(turn, task))
         self.typed, self.fresh = {}, False   # text in the message box that has not been saved yet, per chat; whether it came after the last try
 
@@ -194,7 +195,7 @@ class Service:
         note = [dict(notice=folder.leftout(left))] if left else []
         alone = x.get('q').strip() and not any(x.get(k) for k in ('files', 'waited', 'replace', 'skill', 'made')) and x.get('room') in (None, self.store.current) and not self.answers.job
         if not alone or x.get('plain'): return note + self.question(x)
-        if (task := skydive.opening(x['q'])) is not None: return note + self.window(self.asked(x['q']), task)   # words that ask for a task in another program
+        if (task := skydive.opening(x['q'])) is not None and not orders.refused(x['q']): return note + self.window(self.asked(x['q']), task)   # words that ask for a task in another program
         if orders.meant(x['q']) and orders.certain(x['q']): return note + self.window(self.asked(x['q']), x['q'].strip())   # a program is named, and the work can only be done there
         if own := self.chat.itself(x['q']):
             text, pages = own

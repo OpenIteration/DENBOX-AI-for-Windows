@@ -53,7 +53,9 @@ class Talks(test_answers.Answers):
         def chat(*a, **k): me.chat = c = Chat(*a, web=web, window=window, line=lambda: True, tab=dict(reg=reg, listener=Silent) | me.tabs(), robots=object(), **k); c.turns.local, c.turns.now = True, lambda: me.AT; c.turns.robots = None; return c   # without the rules of sites DENBOX's own list of places for scores is not looked at
         Chat = turnwin.Chat
         def stream(this, messages, limit, think=False, **how):
-            if 'schema' not in how: raise AssertionError('a model was asked for an answer')
+            if 'schema' not in how:
+                if not me.claims: raise AssertionError('a model was asked for an answer')
+                yield engine.Step(me.claims, False, 1, 20.0, 5); return
             form = how['schema']; ways = form.get('properties') or {}
             if 'is' not in ways:
                 if not me.player: raise AssertionError('a model was asked about a score, a price or an order')
@@ -63,7 +65,7 @@ class Talks(test_answers.Answers):
         def out(url, *a, **k): raise AssertionError('a request left this computer')
         for thing, name, new in ((turnwin, 'Chat', chat), (test_answers.StandIn, 'stream', stream), (webfetch, 'request', out)):
             p = unittest.mock.patch.object(thing, name, new); p.start(); self.addCleanup(p.stop)
-        self.asked = 0; self.t = self.talk()
+        self.asked, self.claims = 0, ''; self.t = self.talk()
 
     def tabs(self): return {}
     def part(self, title, text=''): self.lines += ['## ' + title, *([text] if text else [])]
@@ -120,13 +122,14 @@ class Order(Talks):
     def test_order(self):
         my = self.town.my; self.town.my = lambda p: self.town.posted('/my/order', '') if p == 'done' else my(p); C = self.C
         self.part('You pay on the shop’s own page')
-        said = self.send(shoptown.Q, 'buy', 'The shop has your order', 'HB-20455'); record = [r['state'] for r in C['Orders'](self.home / 'shared-tab/orders.json').all().values()]
+        said = self.send(shoptown.Q, 'buy', 'The shop has your order', 'HB-20455'); record = [r['state'] for r in self.chat.tab.orders().all().values()]   # the record of the app itself: what became of an order stands in its ledger
         self.assertEqual(record, ['captured'], said); self.assertEqual([p for p, _ in self.town.sent], ['/my/add'], 'DENBOX put it into the cart and pressed nothing else'); self.assertEqual(self.kinds.count('chatorder'), 1)
         n, asked = len(self.town.got), self.asked
         self.send('How much did I pay?', 'buy', '$284.60'); self.send('What is my order number?', 'buy', 'HB-20455'); self.assertEqual((len(self.town.got), self.asked), (n, asked), 'the record answered, not a page and no model')
-        self.send('Leave it', 'buy', no=('Nothing was ordered',)); self.assertEqual(self.tab.state, 'ended')
+        self.assertEqual(self.tab.state, 'ended'); self.claims = 'I cancelled your order and you got $284.60 back.'   # nothing waits any more, so a model answers, and it claims what nobody did
+        self.send('Leave it', 'answer', no=('Nothing was ordered', 'cancelled your order', 'got $284.60 back')); self.claims = ''
         self.part('With a made-up provider of payments: the price rises after the yes', 'A new chat. The earlier order is gone from the page of the shop, and the test’s own provider stands ready.')
-        self.t.steps.clear(); self.room = self.t.do(action='new')[0]['current']; self.town.past, self.town.cart = list(shoptown.PAST), 0; self.town.sent.clear(); os.remove(self.home / 'shared-tab/orders.json')
+        self.t.steps.clear(); self.room = self.t.do(action='new')[0]['current']; self.town.past, self.town.cart = list(shoptown.PAST), 0; self.town.sent.clear(); [os.remove(self.home / f) for f in ('shared-tab/orders.json', 'ledger/ledger.jsonl', 'ledger/ledger.went')]   # all of the record: one part without the others is a gap, and then it asks first
         self.till = shoptown.Till(C, self.town, raises=2); self.send(shoptown.Q, 'buy', '$284.60 to $301.20', 'your yes does not count any more', 'Nothing was paid'); self.assertFalse(self.till.charges)
         self.part('Again, and the price stays'); self.town.price, self.town.tax, self.town.cart, self.till.raises = 26300, 2160, 0, None
         self.t.steps.clear(); self.room = self.t.do(action='new')[0]['current']; self.send(shoptown.Q, 'buy', 'Paid: ', 'SB-0001', '$13.06 less'); self.assertEqual((len(self.till.charges), self.kinds.count('chatorder')), (1, 1))

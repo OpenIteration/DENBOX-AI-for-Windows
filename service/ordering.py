@@ -3,7 +3,7 @@ the earlier orders, the member price, the cart, the review, and then either a pa
 
 Each step in the tab goes through the hand of tabshare.py, so through the gate, and what puts something in a cart is asked about by itself. No model takes part: which button is meant is decided by its name, and
 if that is not clear nothing is pressed. What the pages say is read by shoppages.py. One yes is for exactly one order."""
-import datetime, hashlib, json, pathlib, re, runpy, time, types, urllib.parse
+import datetime, hashlib, json, pathlib, re, runpy, secrets, time, types, urllib.parse
 
 _of = lambda name: runpy.run_path(str(pathlib.Path(__file__).resolve().with_name(name)))
 OWN = _of('orders.py'); S = _of('shoppages.py'); D = S['D']; E = D['E']; said = E['said']
@@ -210,8 +210,11 @@ class Shop:
     def card(self, q, hand):
         """The review with all earlier orders of the same thing on it. If one of them is not settled, the person can say that they have looked and that it did not go through."""
         for _ in range(9):
-            try: return self.orders.card(q, hand, self.risen(q) + self.notes(self.deal['want']))
+            try: self.orders.sure(q); return self.orders.card(q, hand, self.risen(q) + self.notes(self.deal['want']))
             except Exception as e:
+                if type(e).__name__ == 'Doubt':   # the record itself is not whole
+                    if self.ask('question', title='%s Look at your orders at %s, and at your bank.' % (e, self.deal.get('name') or self.host()), choices=[HALT, LOOKED]) != LOOKED: raise
+                    self.orders.settle(q, 'button:' + secrets.token_hex(12)); continue
                 if type(e).__name__ != 'Unsettled' or self.ask('question', title='%s Look at your orders at %s, or at your bank.' % (e, e.row.get('host') or 'the shop'), choices=[HALT, LOOKED]) != LOOKED: raise
                 self.orders.release(e.name, self.clock())
         raise self.C['No']('There are too many open orders of the same thing.')
@@ -424,7 +427,7 @@ class Shop:
                 self.begun(name, o['name']); self.end(); return told(C['told'](row))
             return told('The offer keeps changing. Nothing was paid.')
         except Exception as e:
-            if kind(e) not in ('No', 'Changed', 'Unsettled'): raise
+            if kind(e) not in ('No', 'Changed', 'Unsettled', 'Doubt'): raise
             return told(str(e), 'Your cart at %s holds the %s.' % (o['name'], want['thing']) if self.deal.get('cart') else '')
 
     def hand(self, buy, o, q):
@@ -476,6 +479,7 @@ class Shop:
         except Exception as e:
             if type(e).__name__ != 'No': raise
             return 'My record of orders cannot be read, so I cannot say whether something was ordered. Look at your orders in the shop, or at your bank.', ''
+        if self.orders.gaps() and not any(n in all_ for n in d.get('orders', ())): return 'A part of my record of orders is damaged or missing, so I cannot say whether something was ordered. Look at your orders in the shop, or at your bank.', ''
         rows = [all_[n] for n in d.get('orders', ()) if n in all_]; new = rows[d.get('more', 0):] or rows[-1:]; loose = [r for r in [*rows[:-1], *(all_[n] for n in d.get('earlier', ()) if n in all_)] if r['state'] in OWN['OPEN'] and not r.get('released')]
         return self.C['told'](new[-1]) if new else '', ' '.join('An earlier order: ' + self.C['told'](r) for r in loose)
 
@@ -487,6 +491,7 @@ class Shop:
         except Exception as e:
             if type(e).__name__ != 'No': raise
             return self.became()[0] if asked or OWN['asks'](text, (), True) or OWN['first'](text) else ''
+        if got and not got[1] and self.orders.gaps(): return self.became()[0]
         return OWN['answer'](got[0], text, got[1], self.t.st['de'], got[2]) if got else ''
 
     def page(self):

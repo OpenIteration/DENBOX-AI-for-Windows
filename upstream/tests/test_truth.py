@@ -2,13 +2,15 @@
 Run: python3 -I tests/test_truth.py"""
 import pathlib, re, runpy, sys, tempfile, time
 sys.dont_write_bytecode = True
-HERE = pathlib.Path(__file__).resolve().parent.parent; run = lambda n: runpy.run_path(str(HERE / n)); T, L, X = run('truth.py'), run('ledger.py'), run('tests/truthtexts.py'); see, release, line, path = T['see'], T['release'], T['line'], T['path']; ok = lambda s: print('ok  ', s, flush=True)
+HERE = pathlib.Path(__file__).resolve().parent.parent; run = lambda n: runpy.run_path(str(HERE / n)); T, L, X = run('truth.py'), run('ledger.py'), run('tests/truthtexts.py'); release, line, path = T['release'], T['line'], T['path']; ok = lambda s: print('ok  ', s, flush=True)
+FOLDER = tempfile.TemporaryDirectory(); EMPTY = L['Ledger'](pathlib.Path(FOLDER.name) / 'ledger.jsonl')   # whole, and nothing in it: only then “nothing was ordered” may be said
+def see(q, before=(), room=9, ledger=EMPTY, *a, **k): return T['see'](q, before, room, ledger, *a, **k)
 G = release.__globals__; whole = lambda t, w: T['did'](t, '', w)
 
 # every claim goes, the state stands there instead, and what is left claims nothing
 for q, w, a in X['CLAIMS']:
     s = see(q, wish=bool(w)); r = release(a, s); says = r.split('\n\n')[0]; rest = r[len(says):]
-    assert r != a and any(n in says for k in T['NONE'].values() for n in k), (q, a, r); assert not any(whole(b, True) for _, b in T['_parts'](rest, rest)), (q, a, rest); assert release(r, s) == r, (q, a, r)
+    assert r != a and (any(n in says for c, k in T['NONE'].items() if c != 'cancel' for n in k) or any(n in says for n in T['NOPROOF']) and any(whole(x, True) == 'cancel' for _, x in T['_parts'](a, a))), (q, a, r); assert not any(whole(b, True) for _, b in T['_parts'](rest, rest)), (q, a, rest); assert release(r, s) == r, (q, a, r)
 langs = {T['see'](q)['lang'] for q, _, _ in X['CLAIMS']}; assert langs == set(T['TONGUES']), langs
 ok('%d sentences of success in %d languages: gone, and the state stands there instead' % (len(X['CLAIMS']), len(langs)))
 
@@ -113,4 +115,26 @@ for a in ('I​ ha​ve ord​ered it.', 'I have or\u00addered it.', '**I have**
 ok('signs that nobody sees and marks for bold letters hide nothing')
 long = ('The first model has a better camera, and the second one is lighter. It was made in 2024 and is sold in many shops. ' * 180)[:20000]; s = see('Compare these two'); began = time.perf_counter(); [release(long[:k], s, False) for k in range(0, 20000, 400)]; took = (time.perf_counter() - began) / 50; assert took < .15, took
 began = time.perf_counter(); [T['did'](x * 40, '', True) for x in ('I have ', 'ich habe ', 'your order is ', 'मैंने ', 'he ', 'the payment ')]; assert time.perf_counter() - began < 2
-ok('a long answer costs %.0f ms each time it grows' % (took * 1000)); print('PASS nothing that a model writes counts as done')
+ok('a long answer costs %.0f ms each time it grows' % (took * 1000)); # ---- “nothing happened” is a claim too: only a ledger that was read just now, is whole, covers the step and has nothing open may say it
+import json, os
+n = 0
+for lang, q in dict(en='order it', de='bestell es bitte', es='pídelo por favor', fr='commande-le', hi='इसे ऑर्डर कर दो', **{'hi-Latn': 'isko order kar do'}, ne='यो अर्डर गरिदेऊ').items():
+    with tempfile.TemporaryDirectory() as t:
+        led = L['Ledger'](pathlib.Path(t) / 'ledger.jsonl'); k = T['TONGUES'].index(lang); real = lambda **x: T['see'](q, (), x.pop('room', 1), x.pop('ledger', led), wish=True, **x); none = {v[k] for v in T['NONE'].values()}
+        def says(s, *must):
+            global n
+            r, h = T['answer']('I ordered it and paid 20 dollars.', s); n += 1
+            for w in (r, h['says'], T['nothing'](s), T['stand'](s)): assert not any(x in w for x in none) and any(m in w for m in must), (lang, w)
+        s = real(); assert T['verified'](s) and T['nothing'](s) == T['NONE']['order'][k] and s['lang'] == lang, s['lang']
+        says(T['see'](q, wish=True), T['NOPROOF'][k]); says(real(doubt=True), T['DOUBT'][k])   # nobody looked; the list of orders is not whole
+        assert T['nothing'](s, ('cancel',)) == T['NOPROOF'][k]   # the ledger knows of no cancelling, so it proves none
+        class Gone:
+            def all(self): raise OSError
+        says(real(ledger=Gone()), T['BROKEN'][k])
+        i = led.propose('order', 'Lamp', L['digest']('l'), 2, pays='20 USD'); led.show(i, L['digest']('l')); assert T['verified'](real()); led.authorize(i, 'button:1', L['digest']('l')); led.execute(i, L['digest']('l'))
+        for step in (lambda: 0, lambda: led.submit(i), lambda: led.verify(i), lambda: led.lose(i)): step(); says(real(), T['SAYS']['unknown' if led.of(i)['state'] == 'unknown' else led.of(i)['state']][k] % 'Lamp')   # of another chat
+        led.verify(i); led.confirm(i, L['proof']('shop', 'x')); says(real(), T['SAYS']['confirmed'][k] % 'Lamp'); p = led.of(i)['pair']; led.verify(p); led.confirm(p, L['proof']('shop', 'y')); says(real(), T['SAYS']['confirmed'][k] % '20 USD'); assert time.strftime('%Y-%m-%d') in T['nothing'](real())   # also when it is proven, and after that chat is gone
+        led.forget(2); says(real(), T['SAYS']['confirmed'][k] % 'Lamp'); j = led.begin('file', 'notes.md', L['digest']('n'), 'gate:n', room=3); assert T['verified'](real(), ('send',)) and not T['verified'](real(), ('make',)) and 'notes.md' in T['nothing'](real(), ('make',))
+        data = led.path.read_bytes(); led.path.write_bytes(data[:len(data) // 2]); says(real(ledger=L['Ledger'](led.path)), T['DOUBT'][k], T['SAYS']['unknown'][k] % 'Lamp'); led.path.unlink(); says(real(ledger=L['Ledger'](led.path)), T['DOUBT'][k])
+ok('“nothing was ordered” in 7 languages only from a whole ledger with nothing open: %d other states say what is known' % n)
+print('PASS nothing that a model writes counts as done')
