@@ -7,12 +7,15 @@ What the person agreed to is written down before the first file moves. A start t
 are opened. A restore deletes nothing: the data before it is kept in Backups. A removal goes to the Recycle Bin."""
 import contextlib, ctypes, datetime, hashlib, json, os, re, shutil, sqlite3, stat, struct, subprocess, sys, threading, time, zipfile, zlib
 
-import backends, door, download, guard, parts, places, spare
+import backends, door, download, guard, parts, places, spare, tabwin
 from places import Refused
 
 HISTORY, LIST = spare.FILE, 'manifest.json'
 FOLDERS = ('artifacts', 'drafts', 'cases', 'knowledge', 'skills')   # cases and skills come only with a backup of the Mac app; nothing here opens them yet
-ALONG = ('checkpoints', 'agent-journal')   # what was looked up for the chats, and the record of it. It is not in a backup: it belongs to a run on this PC
+ALONG = ('checkpoints', 'agent-journal', 'engine-journal')   # what was looked up for the chats, and the record of it. It is not in a backup: it belongs to a run on this PC
+BOOK = ('ledger',)   # what became of each step that had an effect. In no backup, and it stays when an older history is put back, so that nothing is done twice. It goes with the chats
+ENGINE = ('experience', 'system-events.json', 'system-events.json.new', 'system-events.copy.json', 'system-events.copy.json.new', 'system-events.damaged.json', 'system-engine.json', 'specialist.json', 'specialist.new', 'specialist.research', 'specialist.outside', 'specialist.training', 'specialist.paid')   # what the built-in engine remembers, its switches and its records. As in the Mac app they are in no backup and go with the chats
+TORN = re.compile(r'specialist\.json\.damaged-[\w-]+')
 SESSION = 'session.json'   # also in a backup of the Mac app: whether it was closed in order. Checked, but of no use here
 SIDE = ('-wal', '-shm', '-journal')
 PACKED = ('.png', '.jpg', '.jpeg', '.gif', '.webp', '.heic', '.mp4', '.mov', '.m4a', '.mp3', '.zip', '.gz', '.pdf', '.docx', '.xlsx', '.pptx')
@@ -396,14 +399,14 @@ def restore(about):
     stamp, n = os.path.join(KEPT, 'before-restore-' + datetime.datetime.now().strftime('%Y-%m-%d %H%M%S')), 1
     kept = stamp
     while os.path.lexists(kept): n += 1; kept = f'{stamp} ({n})'
-    note(PLAN, dict(kept=kept, move=[n for n in sorted(os.listdir()) if n in FOLDERS or HISTORIES.fullmatch(n) and 'damaged' not in n],
+    note(PLAN, dict(kept=kept, move=[n for n in sorted(os.listdir()) if n in FOLDERS + ALONG or HISTORIES.fullmatch(n) and 'damaged' not in n],   # the records count the messages of this history, not of the other one
                     place=[n for n in (HISTORY, *FOLDERS) if os.path.lexists(os.path.join(NEW, n))], chats=about['chats'], messages=about['messages'], created=about['created']))
 
 
 def planned():
     """What restore() has written down, or an error when that is not what it writes."""
     with open(PLAN, encoding='utf-8') as file: plan = json.load(file)
-    if not (isinstance(plan, dict) and re.fullmatch(re.escape(KEPT) + r'[\\/]before-restore-[0-9 -]+(\([0-9]+\))?', plan['kept']) and all(n in FOLDERS or HISTORIES.fullmatch(n) for n in plan['move'])
+    if not (isinstance(plan, dict) and re.fullmatch(re.escape(KEPT) + r'[\\/]before-restore-[0-9 -]+(\([0-9]+\))?', plan['kept']) and all(n in FOLDERS + ALONG or HISTORIES.fullmatch(n) for n in plan['move'])
             and HISTORY in plan['place'] and all(n == HISTORY or n in FOLDERS for n in plan['place']) and all(type(plan[n]) is int for n in ('chats', 'messages')) and type(plan['created']) is str): raise ValueError('plan')
     return plan
 
@@ -459,7 +462,7 @@ def exchange():
 def groups():
     """{group: (what the person reads, the names that belong to it and are there)}. The spare copy belongs to the chats: alone, it would bring them back."""
     there = sorted(os.listdir())
-    return {'chats': ('Chats with their spare copy, the files made in them, Knowledge documents, notes, prompts, assistants, settings, and legal cases and skills from a Mac backup', [n for n in there if n in FOLDERS + ALONG or HISTORIES.fullmatch(n) or n == backends.ACTIVE and not download.names() or n in ('servers.json', guard.OPENED, SESSION)]),
+    return {'chats': ('Chats with their spare copy, the files made in them, Knowledge documents, notes, prompts, assistants, settings, what DENBOX remembers of you, and legal cases and skills from a Mac backup. Also the way for a browser to share a tab, with the record of orders begun there', [n for n in there if n in (*FOLDERS, *ALONG, *BOOK, *ENGINE, tabwin.FOLDER) or HISTORIES.fullmatch(n) or TORN.fullmatch(n) or n == backends.ACTIVE and not download.names() or n in ('servers.json', *guard.BOXES.values(), SESSION)]),
             'secure': ('The Secure Folder with your details and receipts. It is not in a backup', [n for n in there if n == 'secure']),
             'backups': ('Chats and files that earlier restores have set aside', [n for n in there if n == KEPT]),
             'models': ('The downloaded AI model, or the part of it that is here', (files := [n for m in backends.MODELS for n in (download.file(m), download.part(m)) if os.path.lexists(n)]) + [download.RECORD] * bool(os.path.lexists(download.RECORD) and (files or download.begun()))),
@@ -502,6 +505,10 @@ def clear():
     except (ValueError, KeyError, TypeError):
         os.remove(REMOVE)
         return 'The note about what to remove was damaged, so nothing was removed.'
+    if any(tabwin.FOLDER in names for _, names in gone) and not link(tabwin.FOLDER):   # with the folder goes the way to the browsers
+        try: tabwin.leave('.')
+        except OSError as e: print('removal:', type(e).__name__, file=sys.stderr, flush=True)
+        tabwin.ended('.')
     failed = [os.path.basename(n) for _, names in gone for n in names if link(n) or not recycle(n)]
     if 'models' in chosen: download.deleted()
     os.remove(REMOVE)   # when this fails, the app does not open: the next start would remove new chats

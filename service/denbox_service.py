@@ -7,7 +7,7 @@ request, and then only the model engine (guard.py) and, for a restore, a short t
 import json, os, pathlib, platform, queue, re, shutil, sqlite3, sys, threading, traceback
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # -I leaves this folder out
-import answers, attach, backends, backup, chatfiles, cloud, compcontrol, contract, danger, doctor, door, download, flight, folder, guard, hardware, health, hub, knowledge, linkedwin, memory, orders, places, private, restdesk, restwin, routes, scenewin, servers, skydive, spare, turnwin, windows as system
+import answers, attach, backends, backup, builtin, chatfiles, cloud, compcontrol, contract, danger, doctor, door, download, enginewin, flight, folder, guard, hardware, health, hub, knowledge, ledgerwin, linkedwin, memory, nearwin, orders, places, private, replywin, restdesk, restwin, routes, scenewin, servers, skydive, spare, turnwin, windows as system
 
 DATA = ('backupMake', 'backupStop', 'backupRestore', 'restoreConfirm', 'restoreCancel', 'removeInfo', 'removeConfirm')
 CATALOGUE = ('recommend', 'search', 'details', 'source')   # what the page asks about models on Hugging Face
@@ -15,10 +15,12 @@ FETCH = ('download', 'pause', 'resume', 'cancel', 'discard', 'check', 'use', 'fi
 PROGRAMS = ('serverconnect', 'servermodels', 'useserver', 'serverforget')   # and about Ollama and LM Studio
 CLOUD = ('token', 'cloudmodels', 'cloudproviders', 'usecloud', 'consent')   # and about cloud models (cloud.py)
 MODEL = {'modelPick': 'import', 'modelCheck': 'doctor', 'modelReport': 'doctorSave'}   # the page's name for what a picked file is for
-READING = ('load', 'pref', 'find', 'draft', 'library', 'feedback', 'typing', 'more', 'net', 'agent', 'health')   # after these no message can be gone
+ENGINE = ('engine', 'engineSave', 'learn', 'chosen', 'seen')   # what the page says to the built-in engine (enginewin.py)
+READING = (*ENGINE, 'load', 'askStatus', 'snapshot', 'undrawn', 'beat', 'unsent', 'pref', 'find', 'draft', 'library', 'feedback', 'typing', 'more', 'net', 'agent', 'health')   # after these no message can be gone
 SHOW = 'Show me one file, and I name the others the same way. Your originals stay as they are.'
 WINDOW = 'Choose the window for this, and start it. You agree before anything is pressed or typed.'
-RPC = ('dev', 'agent', 'models', 'health', 'tools', 'hands')   # the page waits for an answer with the same id
+UNOPENED = 'Closed. It was not started.'
+RPC = ('dev', 'agent', 'models', 'health', 'tools', 'hands', 'engine', 'engineSave', 'learn', 'replyonline')   # the page waits for an answer with the same id
 UNSAYABLE = ValueError, TypeError, RecursionError   # what a page can raise that cannot be written as a line. An error of the pipe is none of them: then the host is gone
 TYPED = 60_000   # characters of a text in the message box that are kept. It cannot be sent before it is shorter, and the page shows how long it is
 LICENCES = 'The licences of everything in DENBOX AI are in the folder “licences”, in the folder where DENBOX AI is installed.'
@@ -54,32 +56,44 @@ class Service:
         self.asleep = None    # the timer that runs from the moment before the PC sleeps until it is awake again
         self.work = None      # the backup that is being made or checked
         self.checked = self.report = None   # the path of the last checked model, for `again`, and what was found
+        self.near = []        # the programs that had a window at the last question (nearwin.py)
         self.later = None   # serve() sets it: takes a function that the first thread is to do, and sends the page what that returns
         self.open()
 
     def open(self):
         guard.take_back()   # first of all: a removal that goes on here must not take the record along
+        restored = os.path.lexists(backup.PLAN)   # then the chats are others from now on, and their numbers say nothing about what was done before
         self.told = backup.resume()
         for name in ('artifacts', 'drafts'): pathlib.Path(name).mkdir(exist_ok=True)
+        left = enginewin.leftover()   # before the history is opened, which closes what was open
         self.store, self.set_aside, self.since = system.store(self.path)
         # The files of messages carry their numbers. A history that is new, or older than the files, would give a number again: then the file cannot be added, and an old message shows a wrong one.
         used = max((int(m[1]) for f in os.listdir('artifacts') if (m := re.fullmatch(r'Harbor-(\d{1,12})\..+', f))), default=0)
         was = str(self.store.prefs.get('lastturn'))
         if used > (int(was) if was.isascii() and was.isdigit() else 0): self.store.prefs['lastturn'] = str(used)   # store.next_turn() goes on from here
+        self.book = ledgerwin.Ledger(() if restored else [r[0] for r in self.store.db.execute('select id from rooms')])   # what became of every step that matters. One record for the gate, the steps in other programs, the files and replywin.py; enginewin.py sees to it that the names go with their chat
+        self.book.compare(self.store)
         self.words = private.Words()
         self.shelf = knowledge.Shelf(lambda do: self.later(do))
         self.shelf.own(self.store)   # also after a restore, which opens everything anew
         self.desk = attach.Desk(self.store, lambda do: self.later(do))
         self.answers = answers.Answers(self.store, self.words, lambda do: self.later(do), self.desk, self.shelf, lambda: self.fetch.listing(backends.listing()), self.record)
         self.fetch = download.Download(lambda do: self.later(do), self.answers.loaded)
+        self.builtin = self.answers.loaded.beside = builtin.Engine(busy=lambda: self.answers.loaded.coming, waits=lambda: bool(self.answers.job) or self.answers.loaded.wanted(),
+            told=lambda v: self.later and self.later(lambda: [dict(ownEngine=v)]))   # the built-in engine. Nothing is read or started before something asks it, and what the person asks for goes first
         self.linked = linkedwin.Linked(self.store, lambda do: self.later(do), self.desk, self.answers, self.path.with_name('linked.py'))
         self.scenes = scenewin.Scenes(self.store, lambda do: self.later(do), self.answers, self.linked, self.path.with_name('scene_store.py'))
-        self.comp = compcontrol.Control(self.store, lambda do: self.later(do), self.answers, self.linked)
+        self.comp = compcontrol.Control(self.store, lambda do: self.later(do), self.answers, self.linked, self.book)
         self.rest = restwin.Rest(self.store, lambda do: self.later(do), self.answers, self.linked, self.comp)
-        self.chat = self.answers.chat = turnwin.Chat(self.store, lambda do: self.later(do), self.answers, self.desk)
+        self.chat = self.answers.chat = turnwin.Chat(self.store, lambda do: self.later(do), self.answers, self.desk, book=self.book, around=self.situation)
+        self.rest.desk.x.ledger = self.book
         flight.meter = self.meter = flight.Meter(lambda v: self.later and self.later(lambda: [dict(net=v)]))
-        self.chat.task, self.comp.finished = self.window, self.windowed
+        self.chat.task, self.chat.rests, self.chat.leave, self.chat.hold, self.comp.finished = self.window, self.rests, self.unopened, self.comp.hold, self.windowed
+        self.chat.running, self.comp.released = lambda: self.comp.task if self.comp.task and not self.comp.task.testing else None, lambda turn, task, text: answers.out(text, self.chat.ofatask(turn, task))
+        self.comp.stepped = lambda turn: self.later(lambda: self.keeper.asks_ledger(turn) or [])   # a step in another program stands under its message: the logic of the replies sees it at once
         self.typed, self.fresh = {}, False   # text in the message box that has not been saved yet, per chat; whether it came after the last try
+        self.keeper = self.answers.keeper = replywin.Keeper(self)   # before the engine, which tells it what the page has drawn
+        self.engine = self.answers.engine = enginewin.Side(self, left); self.keeper.left_open()
 
     def act(self, x):
         """Does one checked request and returns what the page is to receive."""
@@ -87,6 +101,7 @@ class Service:
         if self.gone and action != 'load': return []   # sent before the page was loaded again
         if action == 'models' and x.get('op') in ('list', 'routes', 'route', 'remove', 'fit', 'import', 'doctor', *CATALOGUE, *FETCH, *PROGRAMS, *CLOUD) or action in MODEL: return self.models(x)
         if action in contract.RULES['unavailable']: return self.refuse(x)
+        if action in ENGINE: return self.engine.act(x)
         if action == 'sleep':
             if self.asleep: self.asleep.cancel()
             def awake():
@@ -98,7 +113,13 @@ class Service:
             self.fetch.rest()
             if self.comp.task: self.comp.task.stop('sleep')
             self.rest.stop()
+            self.builtin.leave()
             return self.answers.rest() + self.chat.asleep()
+        if action == 'beat': return []   # the window asks whether anybody is here
+        if action == 'askStatus': return [self.votes(p) for p in self.keeper.status(x['mid'])]
+        if action == 'snapshot': return [self.votes(store.packet())]
+        if action == 'undrawn': self.keeper.feed(x['turn'], 'undrawn', why='render'); return []
+        if action == 'replyDo': return [self.votes(p) for p in self.keeper.press(x)]
         if action == 'net': return [dict(net=self.meter.view())]
         if action == 'agent': return [self.votes(p) for p in (self.boxes(x) if x['op'] in ('restover', 'compover', 'compagain') else self.chat.act(x))]
         if action == 'health' and x['op'] in ('flight', 'folder', 'ready'): return getattr(self, x['op'])(x)
@@ -122,9 +143,16 @@ class Service:
             agreed = self.answers.agreed(x)
             if not agreed: return [] if action == 'cloudNo' else [dict(notice=cloud.CLOSED)]
             x, yes = agreed
-            try: return [self.votes(p) for p in self.question(x, yes)]
+            try:
+                with self.keeper.taking(x): pages = self.question(x, yes)
+                return [self.votes(p) for p in pages + self.keeper.answer(x, pages)]
             except Exception as e: return self.failed(x | dict(action='cloudYes') if x.get('waited') else x, e)   # what was typed goes back into the message box, and what waits goes on waiting
-        if action == 'ask': return [self.votes(p) for p in self.masked(x | dict(q=self.whole(x.get('q'), 1, x.get('replace'))))]
+        if action == 'ask':
+            self.near = nearwin.listed(x.pop('apps', None))   # only the host adds it, and nothing keeps it with the question
+            if (had := self.keeper.known(x)) is not None: return [self.votes(p) for p in had]   # it came before
+            if (said := self.keeper.itself(x)) is not None: return said
+            with self.keeper.taking(x): pages = self.masked(x | dict(q=self.whole(x.get('q'), 1, x.get('replace'))))
+            return [self.votes(p) for p in pages + self.keeper.answer(x, pages)]
         if action in ('knowledge', 'knowledgeAdd'): return self.shelf.act(x, store)
         if action == 'stage': return self.desk.picked(x['paths'])
         if action == 'stageData': return self.desk.part(x)
@@ -135,7 +163,7 @@ class Service:
             waits = store.unwait() if x['room'] == store.current else None
             return [self.votes(store.packet()), dict(unwaited=dict(waits, edit=x.get('edit') is True))] if waits else [dict(notice='That question is being answered already.')]
         if action == 'unsent':   # Return while an answer is written: the text waits in the page, and nothing has read it
-            return [dict(help=True)] if danger.danger(x.get('text')) else []
+            return ([dict(help=True)] if danger.danger(x.get('text')) else []) + (self.keeper.asked(x) or self.chat.heardno(str(x.get('text') or '')[:12000]))   # a “no” counts at once. “Stop” is more than a no: it ends everything that is under way, and comes first
         if action == 'typing':
             if x['id'] == store.current: self.typed[x['id']], self.fresh = folder.out(x['text'][:TYPED])[0], True
             return []
@@ -154,6 +182,7 @@ class Service:
             off, store.cleaned = store.cleaned, False
             page = store.packet()
             page['rooms'] = [(*r[:10], self.typed[r[0]], *r[11:]) if r[0] in self.typed else r for r in page['rooms']]   # what could not be saved just now
+            self.engine.opened()
             return [self.votes(page)] + ([told] if since or damaged else []) + ([dict(stay='switchedoff', notice=CLEANED)] if off else []) + ([dict(stay='data', notice=done)] if done else []) + ([dict(backupBusy=True), *self.work.page()] if self.work else []) + said + self.beside(self.need)
         if action == 'promptSave' and x.get('id') and not store.db.execute('select 1 from prompts where id=?', (x['id'],)).fetchone():
             return [dict(promptResult=x.get('request'), promptError='This prompt was removed. Save again to make a new copy.', missingPrompt=True)]
@@ -166,6 +195,7 @@ class Service:
         if action == 'more' and x.get('turn'):   # the page wants to show this message: all that is needed for it, at once
             store.limit = max(store.limit, store.db.execute('select count(*) from turns where room=? and active=1 and slot>=(select slot from turns where id=? and room=?)', (store.current, x['turn'], store.current)).fetchone()[0])
         if action == 'deleteMessage': renamed_for(store, int(x['id']))
+        if action == 'memoryClear': self.engine.learn.clear()   # first: if the app ends in between, the notes that are still there say that it is not done
         result = store.manage({k: v for k, v in x.items() if v is not None})   # a missing field and null mean the same
         if action == 'draft':
             self.typed.pop(x['id'], None)
@@ -186,22 +216,21 @@ class Service:
         note = [dict(notice=folder.leftout(left))] if left else []
         alone = x.get('q').strip() and not any(x.get(k) for k in ('files', 'waited', 'replace', 'skill', 'made')) and x.get('room') in (None, self.store.current) and not self.answers.job
         if not alone or x.get('plain'): return note + self.question(x)
-        if (task := skydive.opening(x['q'])) is not None: return note + self.window(self.asked(x['q']), task)   # words that ask for a task in another program
-        if orders.meant(x['q']) and orders.certain(x['q']): return note + self.window(self.asked(x['q']), x['q'].strip())   # a program is named, and the work can only be done there
+        if (task := skydive.opening(x['q'])) is not None and not orders.refused(x['q']): return note + self.window(self.asked(x), task)   # words that ask for a task in another program
+        if orders.meant(x['q']) and orders.certain(x['q']): return note + self.window(self.asked(x), x['q'].strip())   # a program is named, and the work can only be done there
         if own := self.chat.itself(x['q']):
             text, pages = own
-            return note + self.chat.write(self.asked(x['q']), text, dict(mode='Chat', chat=dict(clauses=[dict(text=text, places=[])], places=[], open=[], remarks=[]))) + pages
-        if restdesk.wanted(x['q']):
-            self.over('rest')
-            return note + self.chat.write(self.asked(x['q']), SHOW, dict(rest=dict(over=0)))
+            return note + self.chat.write(self.asked(x), text, dict(mode='Chat', chat=dict(clauses=[dict(text=text, places=[])], places=[], open=[], remarks=[]))) + pages
+        if (pages := self.chat.atonce(x['q'], lambda q: self.asked(dict(x, q=q)))) is not None: return note + pages
         return note + self.question(x)
 
-    def asked(self, q):
+    def asked(self, x):
         """The message of the person, which DENBOX AI answers itself. Its number."""
         with self.store.db as db:
-            turn = self.store.insert(self.words.hide(q) if self.answers.temporary(self.store.current) else q, kind='agent', commit=False)
+            turn = self.store.insert(self.words.hide(x['q']) if self.answers.temporary(self.store.current) else x['q'], kind='agent', commit=False)
             db.execute("update rooms set draft='' where id=?", (self.store.current,))
         self.typed.pop(self.store.current, None)
+        self.engine.says(turn, x['q'], x.get('typed'))
         return turn
 
     def over(self, kind):
@@ -211,17 +240,35 @@ class Service:
                 v = json.loads(s)
                 if isinstance(v.get(kind), dict) and not v[kind].get('over'): db.execute('update turns set stats=? where id=?', (json.dumps(v | {kind: v[kind] | dict(over=1)}), i))
 
+    def rests(self, turn):
+        """The panel for “do the rest” stands in this message."""
+        self.over('rest')
+        with self.store.db as db: db.execute("update turns set kind='agent' where id=?", (turn,))
+        return self.chat.write(turn, SHOW, dict(rest=dict(over=0)))
+
+    def unopened(self, turn):
+        """Closes the panel of a message in which nothing was started."""
+        return self.windowed(turn, UNOPENED)
+
     def window(self, turn, task):
         """A task in a window of another program: its panel stands in this message (docs/COMPCONTROL.md). Nothing is read or pressed before the person starts it."""
         if self.comp.task: return self.chat.write(turn, linkedwin.BUSY, dict(mode='Computer', win=dict(over=1, text=task)))
         self.over('win')
+        with self.store.db as db: db.execute("update turns set kind='agent' where id=?", (turn,))   # the model handed it over: until now it was a message like any other, and those have no panel
         self.comp.turn = turn
         return self.chat.write(turn, WINDOW, dict(mode='Computer', win=dict(over=0, text=task[:compcontrol.TASK]))) + [dict(comp=dict(opened=task[:compcontrol.TASK]))]
+
+    def situation(self, message=''):
+        """What is known about this PC and the open chat when a message comes, for whoever sorts it (nearwin.py). Nothing is opened, and no window and no file is read."""
+        no = linkedwin.BUSY if self.comp.task else self.comp.choice()['why']
+        return self.words.show(nearwin.situation(self.store, self.book, self.near, message, no, self.comp.task and self.comp.task.message))   # a chat that is not kept has its words only in memory
 
     def windowed(self, turn, text):
         """What came of the task stays as the text of its message. The box is closed."""
         v = self.box(turn, 'win')
-        return self.chat.write(turn, text, v | dict(win=v['win'] | dict(over=1))) if v else []
+        if not v: return []
+        host = self.chat.hostline(self.chat.ofatask(turn, v['win'].get('text') or ''), text) if text != UNOPENED else None
+        return self.chat.write(turn, text, v | dict(win=v['win'] | dict(over=1)) | (dict(host=host) if host else {}))
 
     def box(self, turn, kind):
         row = self.store.db.execute("select stats from turns where id=? and kind='agent'", (turn,)).fetchone()
@@ -240,7 +287,7 @@ class Service:
             return say(ok=True) + self.chat.write(turn, self.rest.desk.outcome(), v | dict(rest=dict(over=1)))
         if self.comp.task: return say(error=linkedwin.BUSY)
         if op == 'compagain': return say(ok=True) + self.window(turn, v['win'].get('text') or '')
-        return say(ok=True) + (self.windowed(turn, 'Closed. Nothing was read or pressed in another window.') if not v['win'].get('over') else [])
+        return say(ok=True) + (self.unopened(turn) if not v['win'].get('over') else [])
 
     def flight(self, x):
         """Only the person turns it. It can take some seconds until all is closed, so it is done beside the chats."""
@@ -260,6 +307,7 @@ class Service:
         if not contract.whole(id): return []
         try:
             v = {}
+            if do == 'still': return [{'dev': dict(id=id, ok=dict(state='open' if safe.opened else 'closed' if safe.exists else 'off', left=safe.left))}]   # the page asks by itself; that is no use of the folder
             if do == 'on': safe.on()
             elif do == 'open': safe.open()
             elif do == 'close': safe.close()
@@ -316,7 +364,8 @@ class Service:
         return [dict(autoChanged=1)]
 
     def waiting(self):
-        """After everything that happens: a question that waits is asked as soon as a model can answer it, but not while the PC goes to sleep."""
+        """After everything that happens: a question that waits is asked as soon as a model can answer it, but not while the PC goes to sleep. And the built-in engine may have a look."""
+        self.engine.look()
         return [] if self.gone or self.asleep or self.fetch.testing else self.answers.waiting()
 
     def data(self, x):
@@ -532,12 +581,12 @@ class Service:
 
     def failed(self, x, e):
         """An error in one action must not end the service. Only the kind and place of the error are logged, never chat text."""
-        self.store.db.rollback()
+        self.store.db.rollback(); self.engine.failed(x, e)
         place = traceback.extract_tb(e.__traceback__)[-1]
         print(f'{x["action"]}: {type(e).__name__} at {pathlib.Path(place.filename).name}:{place.lineno}', file=sys.stderr, flush=True)
         if spare.lost(e) and not spare.sound(spare.FILE): text = self.hurt()
         else: text = system.explain(e, self.store.diskfull(e))
-        if x['action'] == 'ask': return self.answers.back(x, text + ' Your message was not sent.')
+        if x['action'] == 'ask': pages = self.answers.back(x, text + ' Your message was not sent.'); return pages + self.keeper.answer(x, pages)
         if x['action'] in (*MODEL, 'models') and contract.whole(x.get('id')): return [{'dev': {'id': x['id'], 'error': text}}]
         return [dict(promptResult=x.get('request'), promptError=text) if x['action'] == 'promptSave' else dict(notice=text)]
 
@@ -571,13 +620,18 @@ class Service:
             self.desk.close()
             self.answers.close()
             self.chat.close()
+            self.keeper.close()
+            self.engine.close()   # after them, because it hears how they ended
+            self.builtin.close()   # its files are not held any more, and no check of them goes on
             self.shelf.close()   # after the answers, which may be looking something up
             self.keep()
             self.store.current = -1
             self.store.drop_temporary()
             db.commit()
             spare.save(db)
-        finally: db.close()
+        finally:
+            db.close()
+            self.book.close()
 
 
 def serve(service, source, out):
@@ -616,7 +670,7 @@ def serve(service, source, out):
         """Sends on what is too large for one line, a scene with its pictures or a project with its files, and returns the rest."""
         parts, rest = scenewin.split(service.words.show(service.urgent(pages)))
         for p in parts: say(contract.line(type='step', pages=[p]))
-        return rest
+        return [service.engine.noticed(p) for p in rest]
     def step(do):
         """An error here must not end the service either."""
         try: pages = [service.votes(p) for p in [*do(), *service.waiting()]]
@@ -641,7 +695,7 @@ def serve(service, source, out):
             except queue.Empty:
                 step(lambda: service.answers.save(first=False))
                 try: service.keep()
-                except sqlite3.Error as e: print('typed text:', type(e).__name__, file=sys.stderr, flush=True)   # tried again after more typing, and at the end
+                except sqlite3.Error as e: print('typed text:', type(e).__name__, file=sys.stderr, flush=True); service.engine.care.typed(e)   # tried again after more typing, and at the end
 
     while item := following():
         id, x = item

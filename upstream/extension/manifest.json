@@ -1,0 +1,33 @@
+{
+  "manifest_version": 3,
+  "name": "DENBOX Tab",
+  "version": "1.0.0",
+  "description": "Shares one tab with DENBOX AI on this computer, for one task, after you press Share this tab.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAxgs/S4S2DGuE7OZ8TuWwDK2iP5liVeZrT0oSo0Rw5+Vk+m3qZM/UKwLVKu245E4AB3INYIsjNTWuDDRHyt0j4+cWfsIgyAOBmsrNIyAiKdvIJKv9LfEzRifbk+tMkmxEXOGMBXJl2bmMXhSSKsYtPHHBPuF5dm+HvOHr2ttNlWB/KimwptkrRsu0PKTNMeR8RhFudgeUFxBAHuiEl4/q6m/6p98uYzy9flXJjBAYgHd+corv03rananMc+TW8oxC/fjQeYhpwRqNpHRpUvkZ5wva6oeEz10JGoBfNDyWUS8xki8NYfDx63OBf1ERQtT3vVcxjEbMizfU26O4A3bj6QIDAQAB",
+  "minimum_chrome_version": "116",
+  "incognito": "not_allowed",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "nativeMessaging"
+  ],
+  "action": {
+    "default_title": "Share this tab with DENBOX AI",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/16.png",
+      "32": "icons/32.png"
+    }
+  },
+  "icons": {
+    "16": "icons/16.png",
+    "32": "icons/32.png",
+    "128": "icons/128.png"
+  },
+  "background": {
+    "service_worker": "worker.js"
+  },
+  "content_security_policy": {
+    "extension_pages": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+  }
+}

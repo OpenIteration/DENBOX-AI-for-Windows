@@ -59,6 +59,10 @@ class Engine(unittest.TestCase):
     def notes(self): return [json.loads(l) for l in (self.dir / 'notes.txt').read_text('utf-8').splitlines()]
     def ask(self, m, text, limit=100, **more): return list(m.stream([dict(role='user', content=text)], limit, **more))
 
+    def test_an_adapter(self):
+        """It is named only when there is one, so that nothing changes for the model of the person."""
+        self.assertNotIn('--lora', engine.Model(self.dir, 'm.gguf').command()); c = engine.Model(self.dir, 'm.gguf', adapter=self.dir / 'a.gguf').command(); self.assertEqual(c[c.index('--lora') + 1], str(self.dir / 'a.gguf'))
+
     def test_an_answer(self):
         with unittest.mock.patch.dict(os.environ, DENBOX_SECRET='1', GGML_BACKEND_PATH='x', LLAMA_ARG_HOST='0.0.0.0'), self.model() as m:
             steps = self.ask(m, 'hello')

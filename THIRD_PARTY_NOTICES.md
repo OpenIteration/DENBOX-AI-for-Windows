@@ -25,4 +25,6 @@ What is given out brings a list of all parts with it, `NOTICES.txt`, made from t
 
 No other file, picture, sound, voice, model or program of MiniSkydive is in the app. [docs/COMPCONTROL.md](docs/COMPCONTROL.md) says part by part what became of it.
 
-**Not part of the app:** the .NET Framework and the WebView2 Runtime belong to Windows, and AI models come from their publishers. Each has terms of its own.
+**The built-in engine.** The model Qwen3 4B, and Qwen3 8B in the extended edition, by Alibaba Cloud, under the Apache License 2.0. The text is in [`engine/LICENSE`](engine/LICENSE). [`engine/manifest.json`](engine/manifest.json) names the exact files, where they come from, and what was changed in them.
+
+**Not part of the app:** the .NET Framework and the WebView2 Runtime belong to Windows, and the AI models that a person chooses come from their publishers. Each has terms of its own.

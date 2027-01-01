@@ -64,14 +64,15 @@ def candidates(facts):
 def line(view, now):
     """What stands in the message about it: (one sentence, one about times in which nobody looked, or '')."""
     last = 'The last look at %s showed %s.' % (stamp(view['at']), view['value'])
-    said = dict(on='Watching until %s. %s' % (stamp(view['until']), last), met='%s at %s. I no longer watch it.' % (view['value'], stamp(view['at'])), stopped='You stopped this at %s. %s' % (stamp(now), last),
+    said = dict(on='Watching until %s. %s' % (stamp(view['until']), last), met='%s at %s. I no longer watch it.' % (view['value'], stamp(view['at'])), stopped=('I stopped at %s, because looking things up was switched off or this chat was put away. %s' if view.get('off') else 'You stopped this at %s. %s') % (stamp(now), last),
+                full='This is not watched, because three pages are watched already. Stop one of them, then ask again. ' + last,
                 ended='The time was over at %s. %s' % (stamp(view['until']), last), lost='I stopped at %s, because the page no longer shows it as before. %s' % (stamp(now), last))[view['state']]
     if view['state'] == 'on' and view['note']: said += ' Now %s, so I wait and go on by myself.' % view['note'] if 'connection' in view['note'] or view['note'] == FLIGHT else ' Now %s. I try again.' % view['note']
     return said, 'Nobody looked between %s.' % ', and between '.join('%s and %s' % (stamp(a), stamp(b)) for a, b in view['gaps']) if view['gaps'] else ''
 
 
 class Watches:
-    """read(address, stop): the page as text, or an error; it must refuse all that the gate refuses. tell(turn, view, news): on the main thread, writes the view into the message; False if the message is gone.
+    """read(address, stop, mine): the page as text, or an error; it must refuse all that the gate refuses. mine: only if the person gave the address (view['mine']). tell(turn, view, news): on the main thread, writes the view into the message; False if the message is gone.
     main(f): runs f on the main thread and returns its result. line(): whether there is a connection. grounded(): whether flight mode is on. lost(error): whether an error only means that the connection was lost."""
     def __init__(self, read, tell, main=lambda f: f(), line=lambda: True, grounded=lambda: False, lost=lambda e: False, clock=time.time, wait=None, may=lambda turn: True):
         self.read, self.tell, self.main, self.line, self.grounded, self.lost, self.clock = read, tell, main, line, grounded, lost, clock
@@ -120,7 +121,7 @@ class Watches:
             while True:
                 self.wait(stop, max(0, min(due, view['until']) - self.clock()))
                 if stop.is_set(): return
-                if not self.main(lambda: self.may(turn)): return self.end(turn, view, 'stopped')   # before anything goes out
+                if not self.main(lambda: self.may(turn)): view['off'] = True; return self.end(turn, view, 'stopped')   # before anything goes out
                 now = self.clock()
                 if now >= view['until']:
                     if view['away'] or now - view['at'] > view['every'] * slow + LATE: self.missed(view, view['away'] or view['at'], view['until'])
@@ -147,7 +148,7 @@ class Watches:
                 if got[0] == 'changed': view['value'], view['quote'] = got[1:]
                 hit = met(view['value'], view['limit']) if view['limit'] else got[0] == 'gone' or view['value'] != view['first']
                 if hit and self.wait(stop, 2) is not True and not stop.is_set():   # looked at twice: a page that was half drawn is no news
-                    if not self.main(lambda: self.may(turn)): return self.end(turn, view, 'stopped')
+                    if not self.main(lambda: self.may(turn)): view['off'] = True; return self.end(turn, view, 'stopped')
                     try: sure = self.look(view, stop)[0]
                     except Exception: sure = ''   # the next look decides
                     if stop.is_set(): return
@@ -161,7 +162,7 @@ class Watches:
             with self.lock:
                 if self.on.get(turn, (None, None))[1] is stop: del self.on[turn]
 
-    def look(self, view, stop): return E['again'](dict(value=view['value'], quote=view['quote'], near=view.get('near', '')), self.read(view['url'], stop))
+    def look(self, view, stop): return E['again'](dict(value=view['value'], quote=view['quote'], near=view.get('near', '')), self.read(view['url'], stop, *([True] if view.get('mine') else [])))
 
     def say(self, turn, view, stop):
         if self.main(lambda: self.tell(turn, view, '')) is False: stop.set()

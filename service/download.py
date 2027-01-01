@@ -11,7 +11,7 @@ it still. Over a metered connection it waits for another one. When there is no m
 What happened so far stands in download.json in the data folder; the files are in models/."""
 import contextlib, errno, hashlib, http.client, json, os, random, re, secrets, shutil, ssl, stat, sys, threading, time, urllib.error, urllib.parse, urllib.request
 
-import backends, engine, guard, hardware, hub, memory, online, pick, places
+import backends, engine, enginefile, guard, hardware, hub, memory, online, pick, places
 
 RECORD, FOLDER = 'download.json', 'models'
 WAIT, AWAKE, AGAIN = 1, 5, 20   # seconds: the first wait for a connection, which doubles; until a test answer that the sleep of the PC ended is tried again; until something that was in the way is looked at again
@@ -25,6 +25,7 @@ UNNOTED = 'Nothing can be written to the disk. Free some space; then it goes on 
 DAMAGED = 'The file did not arrive as its publisher made it, so it was removed. Try again.'
 DEAR = 'Windows says that this connection costs by use or is limited (a metered connection).'
 COSTS = DEAR + ' Press the button again to download %s over it, or change to another network first.'
+PRESS = 'A message does not start a download. Press the button to get this model, or choose another one under More choices.'
 CAREFUL = f'A download that starts by itself leaves {pick.KEEP >> 30} GB of storage free, and there is less here.'
 HELLO = [dict(role='user', content='Say hello in one short sentence.')]
 
@@ -230,6 +231,7 @@ class Download:
         if any(there(m) for m in backends.MODELS): return 'have'
         if os.path.lexists(backends.ACTIVE): return 'away'   # one was chosen, and it is missing or damaged, or its program does not answer or was disconnected
         if not o or o['short'] or o['doubt'] or o['careful']: return 'room'
+        if enginefile.look(guard.APP / backends.OWN[0])['ok']: return 'engine'   # DENBOX works without a download, as on the Mac. A model for the chat is chosen by a press; the built-in engine never answers there
         if self.wrong: return 'error'
         return 'dear' if hardware.known(hardware.metered) else ''
 
@@ -320,7 +322,9 @@ class Download:
         if r:
             first = mine | dict(state='LOADING' if self.testing else 'PAUSED' if self.dear and busy else r['state'], total=m['size'], done=size(part(m)), goes=bool(self.goes(r)), dear=DEAR if self.dear and busy else '', because=r.get('because'))
         easy = self.offer([m] if first and first.get('state') == 'INSTALLED' and first['error'] else ())
-        return v | dict(first=first, easy=easy, dear=dear, auto=dict(why=self.against(easy), lost=False, busy=False, error=self.wrong), bare=not os.path.lexists(backends.ACTIVE))   # `bare`: nothing was ever chosen
+        why = self.against(easy)
+        if why == 'engine': why, easy = 'room', easy | dict(careful=PRESS, soon=False)   # the page of this version has no sentence for that word yet, and shows this one
+        return v | dict(first=first, easy=easy, dear=dear, auto=dict(why=why, lost=False, busy=False, error=self.wrong), bare=not os.path.lexists(backends.ACTIVE))   # `bare`: nothing was ever chosen
 
     def offer(self, skip=()):
         """The model behind the one button for somebody who has none, or None. Known here; nobody is asked. After one has failed its test on this PC, or while

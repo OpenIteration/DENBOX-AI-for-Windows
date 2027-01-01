@@ -137,12 +137,18 @@ DISTRUST = ('⚠️ **An earlier version of DENBOX AI made this, and its checks 
             'your documents, and leave documents out without saying so. The same goes for the files made with it. Do not sign or file any of it. Send the request again for a new result.\n\n')
 
 
+def unbroken(v):
+    """The same value without halves of an emoji, in every text of it. A page can cut one in two, and then neither the database nor a file can hold the text."""
+    if isinstance(v, str): return v.encode('utf-16', 'surrogatepass').decode('utf-16', 'replace').replace('\ufffd', '') if any('\ud800' <= c <= '\udfff' for c in v) else v
+    return [unbroken(x) for x in v] if isinstance(v, (list, tuple)) else {unbroken(k): unbroken(x) for k, x in v.items()} if isinstance(v, dict) else v
+
+
 class Store:
     cannot = []   # what needs an engine that is not in this copy, set by studio.py
     records = staticmethod(records)
     plain = staticmethod(plain)
     streamed = staticmethod(streamed)
-    diskfull = staticmethod(diskfull); damaged = staticmethod(damaged); Error = sqlite3.Error
+    unbroken = staticmethod(unbroken); diskfull = staticmethod(diskfull); damaged = staticmethod(damaged); Error = sqlite3.Error
     FULL = "This Mac's disk is full. Free some space and try again."
     DAMAGED = 'A part of the file with your chat history is damaged. Quit DENBOX AI and open it again: it then puts everything that can be read into a new file.'
 
@@ -396,9 +402,9 @@ class Store:
         self.db.commit()
         return card
 
-    def find(self, term, archive=None):
+    def find(self, term, archive=None, trash=False):
         """Match visible message versions and limit previews without losing older rooms. Every kind of quotation mark
-        matches every other of its kind, and a line break is a space, as in the preview."""
+        matches every other of its kind, and a line break is a space, as in the preview. trash: only deleted chats."""
         import unicodedata
         term = str(term)[:100].strip()
         if not term:
@@ -414,7 +420,7 @@ class Store:
         hits, matches = {}, []
         rows = self.db.execute(
             'select t.room,t.id,t.question,t.response,r.archive from turns t join rooms r on r.id=t.room '
-            'where t.active=1 and r.trashed=0 and r.temp=0 order by t.id desc')
+            'where t.active=1 and r.temp=0 and r.trashed%s0 order by t.id desc' % ('>' if trash is True else '='))
         for room, turn, question, response, archived in rows:
             previews = len(matches) < 40 and (archive is None or archived == archive)
             if room in hits and not previews:
@@ -497,7 +503,20 @@ class Store:
         self.db.execute('delete from prompt_history where prompt=? and id not in (select id from prompt_history where prompt=? order by id desc limit 50)', (prompt, prompt))
 
     def memory(self):
-        return [list(r) for r in self.db.execute('select id,project,text,active from memory order by project,id')]
+        """All notes: number, project, text, used or not, and whether the model does not get it because there are too many (1; 2: only because of those of the open project)."""
+        rows = [list(r) for r in self.db.execute('select id,project,text,active from memory order by project,id')]
+        here = (self.db.execute('select project from rooms where id=?', (self.current,)).fetchone() or ('',))[0] or ''
+        over = {p: self._notes(p)[1] for p in {r[1] for r in rows} | {here, ''}}
+        return [r + [1 if r[0] in over[r[1]] else 2 if not r[1] and r[0] in over[here] else 0] for r in rows]
+
+    def _notes(self, project):
+        """(the notes that a chat of this project gets, the numbers of those that no longer fit). Those of the project come before those for every chat."""
+        rows = self.db.execute("select id,project,text from memory where active=1 and (project='' or project=?) order by project='',id", (project or '',)).fetchall()
+        out, size, over = [], 0, set()
+        for i, own, text in rows:
+            if size + len(text) > 6000: over.add(i)
+            else: size += len(text); out.append((bool(own), text))
+        return [t for own, t in out if not own] + [t for own, t in out if own], over
 
     def starts_with(self):
         """The character the owner chose for new chats, if any."""
@@ -515,14 +534,7 @@ class Store:
         who = self.character(room)
         if temp or who and characters.setting(self.prefs, who, 'memory') == 'Off':
             return []
-        rows = self.db.execute("select text from memory where active=1 and (project='' or project=?) order by project<>'',id", (project or '',))
-        out, size = [], 0
-        for text, in rows:
-            size += len(text)
-            if size > 6000:
-                break
-            out.append(text)
-        return out
+        return self._notes(project)[0]
 
     # ------------------------------------------------------------ a question that waits for a model
     def waits(self, room=None):
@@ -932,7 +944,7 @@ p{white-space:pre-wrap}aside{border:2px solid #888;border-radius:8px;padding:.6r
                 return None
             self.setting(x['key'], x['value'])
         elif a == 'find':
-            result = self.find(x['term'], x.get('archive'))
+            result = self.find(x['term'], x.get('archive'), x.get('trash'))
             if 'request' in x:
                 result['request'] = x['request']
             return result

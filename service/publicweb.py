@@ -50,6 +50,7 @@ class Web:
         self.card = [dict({k: s.get(k, '') for k in ('name', 'host', 'told', 'terms', 'privacy')}, paid=bool(s.get('paid'))) for s in self.services]
         self.general = any(s.get('general') for s in self.services)   # whether anybody is asked who knows shops, news and the rest of the web
         self.where = ', '.join(self.companies[:-1]) + ' and ' * (len(self.companies) > 1) + ''.join(self.companies[-1:])
+        self.missing = {}   # services for the whole web that did not search the last time they were asked: {name: why}
         self.last = []   # what each service answered to the last search: [(name, how many results or what was wrong)]
 
     same_site = staticmethod(PAGE['same_site'])
@@ -69,9 +70,10 @@ class Web:
             try: found = s['ask'](text)
             except Exception as e:
                 failed += 1
-                self.last.append((name, str(e)[:160] if type(e).__name__ == 'Trouble' else 'It did not answer.'))
+                self.last.append((name, str(e)[:160] if type(e).__name__ in ('Trouble', 'Refused') else 'It did not answer.'))
+                if s.get('general'): self.missing[name] = self.last[-1][1]
                 continue
-            self.last.append((name, len(found)))
+            self.last.append((name, len(found))); self.missing.pop(name, None)
             for title, about, address in found:
                 a = self.clean(address)
                 if a and a not in seen:

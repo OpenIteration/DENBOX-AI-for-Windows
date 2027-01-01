@@ -12,7 +12,7 @@ function asstShow(){
  let chip=$('asstChip');if(!chip)return;let a=asstOf(current)
  chip.hidden=!a;if(!a)return
  chip.querySelector('span').textContent=a[1]
- chip.title=a[1]+(caseOf(current)?': follows your instructions. Its own documents are not used in a legal case.':a[3].length?': answers only from its '+(a[3].length===1?'document':a[3].length+' documents')+', with sources.':': follows your instructions.')+' Click to change it.'
+ chip.title=a[1]+(caseOf(current)?': answers from the documents of a legal case follow neither its instructions nor its own documents. Other messages here follow its instructions.':a[3].length?': answers only from its '+(a[3].length===1?'document':a[3].length+' documents')+', with sources.':': follows your instructions.')+' Click to change it.'
  chip.setAttribute('aria-label',chip.title)
  if(a[3].length)$('knowButton').hidden=true   // its own documents are always used, so the switch does not apply here
 }

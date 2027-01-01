@@ -1,6 +1,6 @@
 """The model in memory. It stays there after an answer, so that only the first question waits for it. It goes after some minutes without a question, when the
 memory of the PC gets short, before another model, before the PC sleeps, when a temporary chat is left, and at the end. As long as it is there, its file is
-held and its container may read it; guard.py takes that back when it goes.
+held and its container may read it; guard.py takes that back when it goes. The built-in engine (builtin.py) makes room for it.
 
 One thread does everything with the model, one thing after the other. Others hand it functions with do(), and may end what it is doing."""
 import contextlib, queue, sys, threading, time
@@ -23,7 +23,7 @@ def short():
 
 
 class Loaded:
-    def __init__(self): self.todo, self.thread, self.model, self.path, self.context, self.held, self.used, self.why = None, None, None, None, 0, None, 0, ''
+    def __init__(self): self.todo, self.thread, self.model, self.path, self.context, self.held, self.used, self.why = None, None, None, None, 0, None, 0, ''; self.beside, self.coming, self.doing = None, False, False   # `beside`: the built-in engine, a builtin.Engine; `coming`: a model is being loaded
 
     def do(self, what):
         if not self.thread:
@@ -36,27 +36,41 @@ class Loaded:
             try: what = todo.get(timeout=LOOK if self.held else None)
             except queue.Empty:
                 tight = short()
+                if tight and self.beside and self.beside.holds(): self.beside.leave(); continue   # it goes first
                 if not tight and (quiet := time.monotonic() - self.used) <= (LONG if quiet > IDLE and plenty() else IDLE): continue
                 what = self.unload
                 if tight: self.why = ' again, because memory was short'   # for the next question, which has to wait
+            self.doing = True
             try: (what or self.unload)()
             except Exception as e: print('answer:', type(e).__name__, file=sys.stderr, flush=True)
+            finally: self.doing = False
             if not what: return
             self.used = time.monotonic()
+
+    def wanted(self):
+        """Whether something of the person is being done with the model, or waits for it."""
+        todo = self.todo; return self.doing or bool(todo and not todo.empty())
 
     def ready(self, path): return bool(self.held) and self.path == path and self.model.alive()
 
     def holds(self):
         """Bytes that would be free again without it, at least."""
-        try: return memory.fit(memory.look(self.path), self.context, 0)['low'] if self.held else 0
-        except OSError: return 0
+        also = self.beside.holds() if self.beside else 0   # it goes when its room is needed
+        try: return also + (memory.fit(memory.look(self.path), self.context, 0)['low'] if self.held else 0)
+        except OSError: return also
 
     # ---- on the thread of the model
 
     def get(self, path, context, status, model):
         """The loaded model for this file and context, and whether it was loaded just now. `model`: a new guard.Model for it, which others may close() while it loads."""
         if self.ready(path) and self.context == context: return self.model, False
-        self.unload()
+        self.unload(); self.coming = True
+        try: return self.load(path, context, status, model)
+        finally: self.coming = False
+
+    def load(self, path, context, status, model):
+        if self.beside:
+            with contextlib.suppress(OSError): self.beside.room(memory.need(memory.look(path), context))
         with contextlib.ExitStack() as held:
             status('Checking the model file…')
             file = held.enter_context(places.still(path))   # nobody can change the file while this is open

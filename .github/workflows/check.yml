@@ -1,4 +1,5 @@
-# Builds and tests the app on a Windows machine. One job, because every part needs the app that is built first.
+# Builds and tests the app on three Windows machines at the same time: each builds the app, then two run one half of the Python tests each, and the third uses the app. The last job is green only when
+# all three are, so the name to look at stays the same.
 # It keeps test logs and pictures only, never the built app. It makes no release and no tag, and needs no secret.
 # It runs the code of the pull request, so a stranger's change is read before its checks are allowed (CONTRIBUTING.md).
 name: check
@@ -13,9 +14,17 @@ concurrency:
   group: check-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  windows:
+  part:
+    strategy:
+      fail-fast: false   # a red half does not hide what the others find
+      matrix:
+        include:
+          - {name: tests-1, how: -Part tests -Share 1/2}
+          - {name: tests-2, how: -Part tests -Share 2/2}
+          - {name: app, how: -Part app}
+    name: ${{ matrix.name }}
     runs-on: windows-2025
-    timeout-minutes: 25   # one file of tests may take 5 before it is stopped, and what is cut here loses all evidence
+    timeout-minutes: 60   # one file of tests may take 5 minutes and some of them 10 or 15 before they are stopped, and what is cut here loses all evidence
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -32,12 +41,22 @@ jobs:
           key: engine-${{ hashFiles('engines/build.*', 'engines/ordinary.ps1') }}
       - name: Build, test and use the app
         shell: pwsh
-        run: ./check.ps1
+        run: ./check.ps1 ${{ matrix.how }}
       - name: Keep pictures and logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: evidence
+          name: evidence-${{ matrix.name }}
           path: out/evidence
           retention-days: 7
           if-no-files-found: warn
+  windows:
+    needs: part
+    if: always()   # without this it would be skipped after a red part, and a skipped job looks like a green one
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: All three parts are green
+        env:
+          RESULT: ${{ needs.part.result }}
+        run: test "$RESULT" = success

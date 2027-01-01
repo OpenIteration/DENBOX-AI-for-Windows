@@ -10,7 +10,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: engine-answer
+  group: ${{ (github.event_name == 'workflow_dispatch' || github.event.label.name == 'engine-answer') && 'engine-answer' || github.run_id }}   # a run for another label takes nobody's place
   cancel-in-progress: false
 jobs:
   answer:

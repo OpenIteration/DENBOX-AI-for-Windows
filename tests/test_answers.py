@@ -5,9 +5,14 @@ import contextlib, json, os, pathlib, shutil, sqlite3, sys, tempfile, threading,
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'service'))
 import nokeys
-import answers, backends, backup, contract, denbox_service, engine, guard, hardware, loaded, memory, places
+import answers, backends, backup, contract, denbox_service, engine, guard, hardware, loaded, memory, places, turnwin
 
 SECRET = 'zimtstern'
+
+
+def wants(form, way):
+    """What a model says when it is asked what a message wants (intent.py), for one of the ways there."""
+    can = form['properties']['is']['enum']; return json.dumps({'is': next((x for x in ('prepare-' + way, 'question-' + way, way, 'talk') if x in can)), 'of': 'none'})
 
 
 class StandIn:
@@ -31,7 +36,7 @@ class StandIn:
     def stream(self, messages, limit, think=False, **how):
         q, self.busy = messages[-1]['content'], True
         if 'schema' in how and self.needs is not None:   # what a message needs (turnwin.py) is asked first, and only for some messages
-            StandIn.first.append(messages); yield engine.Step(json.dumps(dict(needs=self.needs)), False, 1, 20.0, 5); self.busy = False; return
+            StandIn.first.append(messages); form = how['schema']; yield engine.Step(wants(form, self.needs) if 'is' in form['properties'] else json.dumps(dict.fromkeys(form['properties'], self.needs)), False, 1, 20.0, 5); self.busy = False; return
         StandIn.how.append(how)
         self.halt.clear()
         try: yield from self.words(q, messages, limit, think)
@@ -41,7 +46,10 @@ class StandIn:
         if self.dead: raise engine.EngineError(engine.BROKEN)
         StandIn.asked.append(json.loads(json.dumps(messages))); StandIn.room = (self.context, limit)
         if 'long' in q and sum(m['role'] != 'system' for m in messages) > 3: raise engine.TooLong('too long')
+        rest = len(messages) > 3 and q.startswith('The answer above was interrupted')
+        if rest: q = messages[-3]['content']   # the second try (replies.py): the question, what is kept of the answer, and this
         if 'silent' in q: return
+        if rest and 'broken always' not in q: yield engine.Step('Here is the rest.', False, 1, 20.0, 5); yield engine.Step('', False, 3, 20.0, 5); return
         if think: yield engine.Step('hm', True, 1, 20.0, 5)
         for n, word in enumerate((f'You said {q}. ', 'And ', 'more. '), 1):
             if self.pace: self.pace.acquire(timeout=10)
@@ -88,7 +96,7 @@ class Talk:
             v = contract.answer(self.back.readline().rstrip()); assert v['type'] == 'step', v
             self.steps += v['pages']
 
-    def done(self): return self.until(lambda p: p.get('rows') and p['rows'][-1][2] is not None)['rows'][-1]
+    def done(self): return self.until(lambda p: p.get('rows') and p['rows'][-1][2] is not None and not p.get('again'))['rows'][-1]   # `again`: this page never says that it has drawn an answer, so the service sends it once more after some seconds
     def more(self, text='on '): return self.until(lambda p: text in p.get('stream', ''))
 
     def waits(self, q, room):
@@ -100,7 +108,9 @@ class Talk:
         said = self.do(action='models', id=77, op='list')
         return (said[0] if said and 'dev' in said[0] else self.until(lambda p: p.get('dev', {}).get('id') == 77))['dev']['ok']
 
-    def end(self): self.out.close(); self.thread.join(30); assert not self.thread.is_alive(); self.back.close()
+    def end(self):
+        """The host reads until the service has ended, so here, too: a service that has much to say would wait for ever for somebody who takes it."""
+        rest = threading.Thread(target=self.back.read, daemon=True); self.out.close(); rest.start(); self.thread.join(30); assert not self.thread.is_alive(); rest.join(10); self.back.close()
 
 
 class Answers(unittest.TestCase):
@@ -113,7 +123,8 @@ class Answers(unittest.TestCase):
         @contextlib.contextmanager
         def still(path):
             with open(path, 'rb') as f: yield f
-        for module, new in ((guard, dict(Model=StandIn, take_back=lambda: None, here=lambda: 'this PC')), (places, dict(still=still, ready=lambda path: path)), (hardware, dict(memory=lambda: dict(total=16 << 30, free=8 << 30, commit_free=9 << 30))),
+        for module, new in ((turnwin, dict(SLIGHT=0)),   # the made-up file is a few bytes long and stands for a model of a usual size
+                            (guard, dict(Model=StandIn, take_back=lambda: None, here=lambda: 'this PC')), (places, dict(still=still, ready=lambda path: path)), (hardware, dict(memory=lambda: dict(total=16 << 30, free=8 << 30, commit_free=9 << 30))),
                             (backends, dict(chosen=lambda *_: dict(runtime='llama-cpu', path=str(self.model), name=backends.MODELS[0]['name']), known=lambda f, stopped=None: True))):
             p = unittest.mock.patch.multiple(module, **new); p.start(); self.addCleanup(p.stop)
 
@@ -124,7 +135,7 @@ class Answers(unittest.TestCase):
 
     def ask(self, t, q, **more):
         p = t.do(action='ask', q=q, room=self.room, files=[], **more)
-        self.assertIsNone(p[0]['rows'][-1][2], 'the page shows it as being answered')
+        self.assertIn('rows', p[0], p); self.assertIsNone(p[0]['rows'][-1][2], 'the page shows it as being answered')
         return p[0]['rows'][-1]
 
     def until(self, ready):
@@ -142,9 +153,18 @@ class Answers(unittest.TestCase):
         def raw(p):
             try: return p.read_bytes()
             except PermissionError:   # SQLite locks its index of the -wal file on Windows. It holds numbers of pages, no text
-                if not p.name.endswith('-shm'): raise
+                if not p.name.endswith(('-shm', '.lock')) and not (p.name.endswith('.on') and not p.stat().st_size): raise   # the others: the lock of the record of what was done, and an empty file that says that its program is running (ledger.py)
                 return b''
         return [p.name for p in self.home.rglob('*') if p.is_file() and any(f in raw(p) for f in forms)]
+
+    def test_notes_that_do_not_fit(self):
+        """What is left out of the notes is counted with the answer, which the page says below it. With room for all nothing is said."""
+        t = self.talk(); add = lambda text, project='': t.do(action='memoryAdd', text=text, project=project)
+        for n in range(6): add(f'{n} ' + 'x' * 990)
+        self.ask(t, 'one'); self.assertNotIn('notesout', json.loads(t.done()[8]))
+        add('The seventh.' + 'y' * 100); add('Of another project.', 'Garden'); self.ask(t, 'two'); self.assertEqual(json.loads(t.done()[8])['notesout'], 1)
+        self.assertNotIn('The seventh.', told(StandIn.asked[-1])); self.assertIn('5 xxx', told(StandIn.asked[-1]))
+        t.do(action='memoryClear'); self.ask(t, 'three'); self.assertNotIn('notesout', json.loads(t.done()[8]))
 
     def test_step_by_step(self):
         t = self.talk()
@@ -215,12 +235,13 @@ class Answers(unittest.TestCase):
 
     def test_what_goes_wrong(self):
         t = self.talk()
-        self.ask(t, 'broken'); said = t.done()[2]
-        self.assertTrue(said.startswith('You said broken. And more.') and engine.BROKEN in said and said.endswith(answers.CUT), said)
+        self.ask(t, 'broken'); self.assertEqual(t.done()[2], 'You said broken. And more.\n\nHere is the rest.', 'the same model is asked once more, and it is one answer')
+        self.ask(t, 'broken always'); said = t.done()[2]
+        self.assertTrue(said.startswith('You said broken always. And more.') and engine.BROKEN in said and said.endswith(answers.CUT), said)
         self.ask(t, 'silent'); self.assertIn('Could not finish: The model gave no answer', t.done()[2])
         for _ in range(2): self.ask(t, 'words'); t.done()
         self.ask(t, 'long'); row = t.done()
-        self.assertEqual(json.loads(row[8])['older'], 3); self.assertEqual([m['content'] for m in StandIn.asked[-1]][1:], ['words', 'You said words. And more.', 'long'])
+        self.assertEqual(json.loads(row[8])['older'], 4); self.assertEqual([m['content'] for m in StandIn.asked[-1]][1:], ['words', 'You said words. And more.', 'long'])
         t.do(action='sleep')
         with unittest.mock.patch.object(backends, 'known', lambda *_: False): self.ask(t, 'x'); self.assertEqual(t.done()[2], 'Could not finish: ' + backends.only())
         n = len(self.saved())

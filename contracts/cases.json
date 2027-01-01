@@ -1,10 +1,35 @@
 {
  "about": "Shared by the C# and the Python tests. page: what the page sends. request: host to service, with the last number seen. answer: service to host. trips: one page message on its whole way, sent in this order to a new, empty store. %PAD% stands for pad times the letter a.",
  "page": [
+  {"name": "the engine's page asks", "text": "{\"action\":\"engine\",\"op\":\"view\",\"id\":1,\"data\":\"{}\"}", "expect": "ok"},
+  {"name": "the engine is asked without a number", "text": "{\"action\":\"engine\",\"op\":\"view\"}", "expect": "field"},
+  {"name": "a switch of the engine beside its data", "text": "{\"action\":\"engine\",\"op\":\"allow\",\"id\":1,\"on\":true}", "expect": "field"},
+  {"name": "Undo after something was remembered", "text": "{\"action\":\"learn\",\"op\":\"undo\",\"id\":2,\"data\":\"{\\\"id\\\":\\\"C-1\\\"}\"}", "expect": "ok"},
+  {"name": "a button below a sentence of the engine", "text": "{\"action\":\"chosen\",\"ask\":3,\"n\":0}", "expect": "ok"},
+  {"name": "a button with a word", "text": "{\"action\":\"chosen\",\"ask\":3,\"n\":\"yes\"}", "expect": "field"},
+  {"name": "the page says what stands there", "text": "{\"action\":\"seen\",\"on\":true,\"ask\":4,\"room\":1,\"there\":true,\"done\":true,\"chars\":12}", "expect": "ok"},
+  {"name": "the page is hidden", "text": "{\"action\":\"seen\",\"on\":false}", "expect": "ok"},
+  {"name": "the page could not draw a chat", "text": "{\"action\":\"seen\",\"on\":true,\"room\":1,\"refused\":true}", "expect": "ok"},
+  {"name": "the page does not say whether it is seen", "text": "{\"action\":\"seen\",\"ask\":4}", "expect": "field"},
+  {"name": "the file of what is remembered", "text": "{\"action\":\"engineSave\",\"id\":5}", "expect": "ok"},
+  {"name": "the page names that file", "text": "{\"action\":\"engineSave\",\"id\":5,\"path\":\"C:\\\\x.json\"}", "expect": "field"},
+  {"name": "a message that was typed", "text": "{\"action\":\"ask\",\"q\":\"x\",\"room\":1,\"typed\":true}", "expect": "ok"},
+  {"name": "typed as a word", "text": "{\"action\":\"ask\",\"q\":\"x\",\"typed\":\"yes\"}", "expect": "field"},
+  {"name": "how the shared tab stands", "text": "{\"action\":\"agent\",\"op\":\"tabset\",\"id\":1}", "expect": "ok"},
+  {"name": "a browser is allowed", "text": "{\"action\":\"agent\",\"op\":\"tabset\",\"id\":1,\"do\":\"allow\",\"browser\":\"edge\"}", "expect": "ok"},
+  {"name": "a browser without a name", "text": "{\"action\":\"agent\",\"op\":\"tabset\",\"id\":1,\"do\":\"allow\",\"browser\":1}", "expect": "field"},
+  {"name": "the page names a folder of the extension", "text": "{\"action\":\"agent\",\"op\":\"tabset\",\"id\":1,\"do\":\"show\",\"path\":\"C:\\\\x\"}", "expect": "field"},
+  {"name": "the page of the shop in the question", "text": "{\"action\":\"agent\",\"op\":\"tabvisit\",\"id\":1}", "expect": "ok"},
+  {"name": "the page names a page to open", "text": "{\"action\":\"agent\",\"op\":\"tabvisit\",\"id\":1,\"address\":\"https://shop.example/\"}", "expect": "field"},
+  {"name": "the page asks for the folder itself", "text": "{\"action\":\"tabFolder\"}", "expect": "unknown_action"},
+  {"name": "the page opens a link itself", "text": "{\"action\":\"openLink\",\"address\":\"https://shop.example/\"}", "expect": "unknown_action"},
+  {"name": "a yes to an order", "text": "{\"action\":\"agent\",\"op\":\"decide\",\"id\":1,\"ask\":3,\"ok\":true,\"note\":\"abababababababababababababababababababababababababababababababab\"}", "expect": "ok"},
+  {"name": "a yes to an order with its rows", "text": "{\"action\":\"agent\",\"op\":\"decide\",\"id\":1,\"ask\":3,\"ok\":true,\"rows\":[[\"Total\",\"$0\"]]}", "expect": "field"},
   {"name": "the panel for a task in a window", "text": "{\"action\":\"compControl\",\"op\":\"open\"}", "expect": "ok"},
   {"name": "a task in a window", "text": "{\"action\":\"compControl\",\"op\":\"start\",\"task\":\"Press Seven\",\"target\":\"w1\",\"model\":\"\"}", "expect": "ok"},
   {"name": "the page names the program of a task", "text": "{\"action\":\"compControl\",\"op\":\"start\",\"task\":\"x\",\"target\":\"w1\",\"app\":\"Calculator\"}", "expect": "field"},
   {"name": "the page names the window of a task", "text": "{\"action\":\"compControl\",\"op\":\"start\",\"task\":\"x\",\"target\":\"w1\",\"title\":\"Calculator\"}", "expect": "field"},
+  {"name": "the page names the programs that are open", "text": "{\"action\":\"ask\",\"q\":\"x\",\"apps\":[\"notepad\",\"Notepad\",\"\"]}", "expect": "field"},
   {"name": "a yes to a question of a task", "text": "{\"action\":\"compPlan\",\"session\":\"a\",\"ask\":1,\"answer\":\"yes\"}", "expect": "ok"},
   {"name": "a yes to no question", "text": "{\"action\":\"compPlan\",\"session\":\"a\",\"answer\":\"yes\"}", "expect": "field"},
   {"name": "a task is stopped", "text": "{\"action\":\"compStop\",\"session\":\"a\"}", "expect": "ok"},
@@ -110,13 +135,27 @@
   {"name": "number in a list of texts", "text": "{\"action\":\"removeConfirm\",\"groups\":[\"chats\",1]}", "expect": "field"},
   {"name": "a text instead of a list", "text": "{\"action\":\"removeConfirm\",\"groups\":\"chats\"}", "expect": "field"},
   {"name": "the page names a backup", "text": "{\"action\":\"backupRestore\",\"path\":\"C:\\\\a.zip\"}", "expect": "field"},
-  {"name": "object as a value", "text": "{\"action\":\"pref\",\"key\":\"theme\",\"value\":{}}", "expect": "field"}
+  {"name": "object as a value", "text": "{\"action\":\"pref\",\"key\":\"theme\",\"value\":{}}", "expect": "field"},
+  {"name": "a message with its number", "text": "{\"action\":\"ask\",\"q\":\"Hello\",\"room\":2,\"files\":[],\"mid\":\"m0123456789abcdef0123456789abcdef\"}", "expect": "ok"},
+  {"name": "a number that is a number", "text": "{\"action\":\"ask\",\"q\":\"Hello\",\"room\":2,\"mid\":7}", "expect": "field"},
+  {"name": "what became of a message", "text": "{\"action\":\"askStatus\",\"mid\":\"m0123456789abcdef0123456789abcdef\"}", "expect": "ok"},
+  {"name": "what became of nothing", "text": "{\"action\":\"askStatus\"}", "expect": "field"},
+  {"name": "the open chat again", "text": "{\"action\":\"snapshot\"}", "expect": "ok"},
+  {"name": "the open chat again, with a wish", "text": "{\"action\":\"snapshot\",\"room\":2}", "expect": "field"},
+  {"name": "an answer that could not be drawn", "text": "{\"action\":\"undrawn\",\"turn\":7}", "expect": "ok"},
+  {"name": "a button of the line", "text": "{\"action\":\"replyDo\",\"turn\":7,\"room\":2,\"gen\":1,\"do\":\"wait\"}", "expect": "ok"},
+  {"name": "what happened to the last answer", "text": "{\"action\":\"replyDo\",\"turn\":7,\"do\":\"happened\"}", "expect": "ok"},
+  {"name": "a button that says nothing", "text": "{\"action\":\"replyDo\",\"turn\":7,\"room\":2,\"gen\":1}", "expect": "field"},
+  {"name": "a waiting message with its number", "text": "{\"action\":\"unsent\",\"text\":\"why?\",\"room\":2,\"mid\":\"m0123456789abcdef0123456789abcdef\"}", "expect": "ok"},
+  {"name": "the page asks whether anybody is here", "text": "{\"action\":\"beat\"}", "expect": "unknown_action"}
  ],
  "request": [
   {"name": "what came of a step", "line": "{\"v\":2,\"type\":\"request\",\"id\":1,\"body\":{\"action\":\"compResult\",\"session\":\"a\",\"step\":1,\"state\":\"verified\",\"said\":\"Pressed.\",\"text\":\"## Window: A\"}}", "last": 0, "expect": "ok"},
   {"name": "what came of a step, without its number", "line": "{\"v\":2,\"type\":\"request\",\"id\":1,\"body\":{\"action\":\"compResult\",\"session\":\"a\",\"state\":\"verified\",\"said\":\"Pressed.\"}}", "last": 0, "expect": "field"},
   {"name": "what came of a step, with a number as text", "line": "{\"v\":2,\"type\":\"request\",\"id\":1,\"body\":{\"action\":\"compResult\",\"session\":\"a\",\"step\":\"1\",\"state\":\"verified\",\"said\":\"Pressed.\"}}", "last": 0, "expect": "field"},
   {"name": "the host adds the window of a task", "line": "{\"v\":2,\"type\":\"request\",\"id\":1,\"body\":{\"action\":\"compControl\",\"op\":\"start\",\"task\":\"x\",\"session\":\"a\",\"app\":\"Calculator\",\"title\":\"Calculator\"}}", "last": 0, "expect": "ok"},
+  {"name": "the host adds the programs that are open", "line": "{\"v\":2,\"type\":\"request\",\"id\":1,\"body\":{\"action\":\"ask\",\"q\":\"x\",\"room\":1,\"apps\":[\"notepad\",\"Notepad\",\"\"]}}", "last": 0, "expect": "ok"},
+  {"name": "the programs are no list of texts", "line": "{\"v\":2,\"type\":\"request\",\"id\":1,\"body\":{\"action\":\"ask\",\"q\":\"x\",\"room\":1,\"apps\":\"notepad\"}}", "last": 0, "expect": "field"},
   {"name": "the host adds something else to a task", "line": "{\"v\":2,\"type\":\"request\",\"id\":1,\"body\":{\"action\":\"compControl\",\"op\":\"start\",\"task\":\"x\",\"path\":\"C:\\\\a.exe\"}}", "last": 0, "expect": "field"},
   {"name": "load", "line": "{\"v\":2,\"type\":\"request\",\"id\":1,\"body\":{\"action\":\"load\"}}", "last": 0, "expect": "ok"},
   {"name": "later number", "line": "{\"v\":2,\"type\":\"request\",\"id\":9,\"body\":{\"action\":\"load\"}}", "last": 3, "expect": "ok"},
@@ -138,7 +177,8 @@
   {"name": "a file nobody picked", "line": "{\"v\":2,\"type\":\"request\",\"id\":1,\"body\":{\"action\":\"importChats\"}}", "last": 0, "expect": "field"},
   {"name": "cancel", "line": "{\"v\":2,\"type\":\"cancel\",\"id\":2}", "last": 3, "expect": "ok"},
   {"name": "cancel what was never sent", "line": "{\"v\":2,\"type\":\"cancel\",\"id\":4}", "last": 3, "expect": "id"},
-  {"name": "cancel with an extra part", "line": "{\"v\":2,\"type\":\"cancel\",\"id\":2,\"body\":{}}", "last": 3, "expect": "type"}
+  {"name": "cancel with an extra part", "line": "{\"v\":2,\"type\":\"cancel\",\"id\":2,\"body\":{}}", "last": 3, "expect": "type"},
+  {"name": "the window asks whether anybody is here", "line": "{\"v\":2,\"type\":\"request\",\"id\":4,\"body\":{\"action\":\"beat\"}}", "last": 3, "expect": "ok"}
  ],
  "answer": [
   {"name": "ready", "line": "{\"v\":2,\"type\":\"ready\",\"python\":\"3.12.16\"}", "expect": "ok"},
@@ -155,7 +195,8 @@
   {"name": "extra part", "line": "{\"v\":2,\"type\":\"reply\",\"id\":1,\"pages\":[],\"run\":\"calc\"}", "expect": "type"},
   {"name": "no number", "line": "{\"v\":2,\"type\":\"reply\",\"id\":null,\"pages\":[]}", "expect": "id"},
   {"name": "page is text", "line": "{\"v\":2,\"type\":\"reply\",\"id\":1,\"pages\":[\"alert(1)\"]}", "expect": "field"},
-  {"name": "code is a number", "line": "{\"v\":2,\"type\":\"fault\",\"id\":1,\"code\":5}", "expect": "field"}
+  {"name": "code is a number", "line": "{\"v\":2,\"type\":\"fault\",\"id\":1,\"code\":5}", "expect": "field"},
+  {"name": "a receipt", "line": "{\"v\":2,\"type\":\"reply\",\"id\":1,\"pages\":[{\"reply\":{\"receipt\":{\"mid\":\"m0123456789abcdef0123456789abcdef\",\"status\":\"accepted_saved\",\"turn\":7,\"room\":2,\"revision\":1,\"why\":null}}}]}", "expect": "ok"}
  ],
  "trips": [
   {"name": "typing gets no answer for the page", "page": "{\"action\":\"typing\",\"id\":1,\"text\":\"Zürich 🙂\"}", "request": "{\"v\":2,\"type\":\"request\",\"id\":1,\"body\":{\"action\":\"typing\",\"id\":1,\"text\":\"Zürich 🙂\"}}", "answer": "{\"v\":2,\"type\":\"reply\",\"id\":1,\"pages\":[]}"},
@@ -164,5 +205,16 @@
   {"name": "what cannot be sent comes back", "page": "{\"action\":\"ask\",\"q\":\"Hello\",\"room\":2,\"files\":[]}", "request": "{\"v\":2,\"type\":\"request\",\"id\":4,\"body\":{\"action\":\"ask\",\"q\":\"Hello\",\"room\":2,\"files\":[]}}", "answer": "{\"v\":2,\"type\":\"reply\",\"id\":4,\"pages\":[{\"notice\":\"That message belonged to another chat, so it was not sent.\",\"keep\":\"Hello\",\"retryRoom\":2,\"retryEdit\":null}]}"},
   {"name": "a button without a feature", "page": "{\"action\":\"schedule\",\"op\":\"view\"}", "request": "{\"v\":2,\"type\":\"request\",\"id\":5,\"body\":{\"action\":\"schedule\",\"op\":\"view\"}}", "answer": "{\"v\":2,\"type\":\"reply\",\"id\":5,\"pages\":[{\"notice\":\"This is not available on Windows yet.\"}]}"},
   {"name": "the page learns that the chat it asked for is there", "page": "{\"action\":\"opened\"}", "request": "{\"v\":2,\"type\":\"request\",\"id\":6,\"body\":{\"action\":\"opened\"}}", "answer": "{\"v\":2,\"type\":\"reply\",\"id\":6,\"pages\":[{\"opened\":1}]}"}
+ ],
+ "about_watch": "What the window does about a service that is silent (host/Watch.cs). Each look: milliseconds now, when the last line came, what is open, whether an answer is being written, and what is to be done.",
+ "watch": [
+  {"name": "nothing is open, so nobody looks", "looks": [[0, 0, [], false, "rest"]]},
+  {"name": "an answer comes at once", "looks": [[0, 0, ["ask"], false, "nothing"], [2000, 100, [], false, "rest"]]},
+  {"name": "silence is asked about once, and ends", "looks": [[0, 0, ["ask"], false, "nothing"], [2000, 0, ["ask"], false, "ask"], [4000, 0, ["ask", "beat"], false, "nothing"], [10000, 0, ["ask", "beat"], false, "tell"], [12000, 0, ["ask", "beat"], false, "nothing"], [20000, 0, ["ask", "beat"], false, "nothing"], [30000, 0, ["ask", "beat"], false, "nothing"], [40000, 0, ["ask", "beat"], false, "nothing"], [50000, 0, ["ask", "beat"], false, "nothing"], [59999, 0, ["ask", "beat"], false, "nothing"], [60000, 0, ["ask", "beat"], false, "end"], [62000, 0, ["ask", "beat"], false, "nothing"]]},
+  {"name": "Stop does not wait so long", "looks": [[0, 0, ["stop"], false, "nothing"], [2000, 0, ["stop"], false, "ask"], [10000, 0, ["stop", "beat"], false, "tell"], [20000, 0, ["stop", "beat"], false, "nothing"], [25000, 0, ["stop", "beat"], false, "end"]]},
+  {"name": "a copy of all chats takes its time, also when Stop is pressed", "looks": [[0, 0, ["exportChats"], false, "nothing"], [2000, 0, ["exportChats"], false, "ask"], [10000, 0, ["exportChats", "stop", "beat"], false, "tell"], [20000, 0, ["exportChats", "stop", "beat"], false, "nothing"], [30000, 0, ["exportChats", "stop", "beat"], false, "nothing"], [40000, 0, ["exportChats", "stop", "beat"], false, "nothing"], [50000, 0, ["exportChats", "stop", "beat"], false, "nothing"], [60000, 0, ["exportChats", "stop", "beat"], false, "nothing"], [70000, 0, ["exportChats", "stop", "beat"], false, "nothing"], [80000, 0, ["exportChats", "stop", "beat"], false, "nothing"], [90000, 0, ["exportChats", "stop", "beat"], false, "nothing"], [100000, 0, ["exportChats", "stop", "beat"], false, "nothing"], [110000, 0, ["exportChats", "stop", "beat"], false, "nothing"], [120000, 0, ["exportChats", "stop", "beat"], false, "nothing"], [130000, 0, ["exportChats", "stop", "beat"], false, "nothing"], [140000, 0, ["exportChats", "stop", "beat"], false, "nothing"], [150000, 0, ["exportChats", "stop", "beat"], false, "nothing"], [160000, 0, ["exportChats", "stop", "beat"], false, "nothing"], [170000, 0, ["exportChats", "stop", "beat"], false, "nothing"], [180000, 0, ["exportChats", "stop", "beat"], false, "nothing"], [190000, 0, ["exportChats", "stop", "beat"], false, "nothing"], [200000, 0, ["exportChats", "stop", "beat"], false, "nothing"], [210000, 0, ["exportChats", "stop", "beat"], false, "nothing"], [220000, 0, ["exportChats", "stop", "beat"], false, "nothing"], [230000, 0, ["exportChats", "stop", "beat"], false, "nothing"], [240000, 0, ["exportChats", "stop", "beat"], false, "nothing"], [250000, 0, ["exportChats", "stop", "beat"], false, "nothing"], [260000, 0, ["exportChats", "stop", "beat"], false, "nothing"], [270000, 0, ["exportChats", "stop", "beat"], false, "nothing"], [280000, 0, ["exportChats", "stop", "beat"], false, "nothing"], [290000, 0, ["exportChats", "stop", "beat"], false, "nothing"], [300000, 0, ["exportChats", "stop", "beat"], false, "nothing"], [310000, 0, ["exportChats", "stop", "beat"], false, "nothing"], [320000, 0, ["exportChats", "stop", "beat"], false, "nothing"], [330000, 0, ["exportChats", "stop", "beat"], false, "nothing"], [340000, 0, ["exportChats", "stop", "beat"], false, "nothing"], [350000, 0, ["exportChats", "stop", "beat"], false, "nothing"], [360000, 0, ["exportChats", "stop", "beat"], false, "nothing"], [370000, 0, ["exportChats", "stop", "beat"], false, "nothing"], [380000, 0, ["exportChats", "stop", "beat"], false, "nothing"], [390000, 0, ["exportChats", "stop", "beat"], false, "nothing"], [400000, 0, ["exportChats", "stop", "beat"], false, "nothing"], [410000, 0, ["exportChats", "stop", "beat"], false, "nothing"], [420000, 0, ["exportChats", "stop", "beat"], false, "nothing"], [430000, 0, ["exportChats", "stop", "beat"], false, "nothing"], [440000, 0, ["exportChats", "stop", "beat"], false, "nothing"], [450000, 0, ["exportChats", "stop", "beat"], false, "nothing"], [460000, 0, ["exportChats", "stop", "beat"], false, "nothing"], [470000, 0, ["exportChats", "stop", "beat"], false, "nothing"], [480000, 0, ["exportChats", "stop", "beat"], false, "nothing"], [490000, 0, ["exportChats", "stop", "beat"], false, "nothing"], [500000, 0, ["exportChats", "stop", "beat"], false, "nothing"], [510000, 0, ["exportChats", "stop", "beat"], false, "nothing"], [520000, 0, ["exportChats", "stop", "beat"], false, "nothing"], [530000, 0, ["exportChats", "stop", "beat"], false, "nothing"], [540000, 0, ["exportChats", "stop", "beat"], false, "nothing"], [550000, 0, ["exportChats", "stop", "beat"], false, "nothing"], [560000, 0, ["exportChats", "stop", "beat"], false, "nothing"], [570000, 0, ["exportChats", "stop", "beat"], false, "nothing"], [580000, 0, ["exportChats", "stop", "beat"], false, "nothing"], [590000, 0, ["exportChats", "stop", "beat"], false, "nothing"], [600000, 0, ["exportChats", "stop", "beat"], false, "end"]]},
+  {"name": "a sign of life begins the count anew", "looks": [[0, 0, ["ask"], false, "nothing"], [2000, 0, ["ask"], false, "ask"], [10000, 0, ["ask", "beat"], false, "tell"], [12000, 11000, ["ask"], false, "nothing"], [13000, 11000, ["ask"], false, "ask"], [20000, 11000, ["ask", "beat"], false, "nothing"], [21000, 11000, ["ask", "beat"], false, "tell"]]},
+  {"name": "an answer is being written and its steps stop", "looks": [[0, 0, [], true, "nothing"], [2000, 1900, [], true, "nothing"], [4000, 1900, [], true, "ask"], [6000, 1900, ["beat"], true, "nothing"], [14000, 1900, ["beat"], true, "tell"], [24000, 1900, ["beat"], true, "nothing"], [34000, 1900, ["beat"], true, "nothing"], [44000, 1900, ["beat"], true, "nothing"], [54000, 1900, ["beat"], true, "nothing"], [61900, 1900, ["beat"], true, "end"]]},
+  {"name": "the PC slept", "looks": [[0, 0, ["ask"], false, "nothing"], [2000, 0, ["ask"], false, "ask"], [9000000, 0, ["ask", "beat"], false, "nothing"], [9010000, 0, ["ask", "beat"], false, "tell"]]}
  ]
 }

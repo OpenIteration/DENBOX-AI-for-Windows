@@ -1,0 +1,51 @@
+# The built-in engine beside the model of a person, both with the real llama.cpp and the smallest model (engines/second.ps1). That is a download of 639 MB, so it never starts by itself: only
+# the label "engine-second" on a pull request starts it, or a person by hand. The label "engine-real" also measures the true built-in engine, 2.5 GB more, and plays the demonstrations with it (engines/demos.py). The engine comes from the cache of engine-build. If it is not there, this stops at once and builds nothing.
+# The label runs the code of the pull request: read a stranger's change first (CONTRIBUTING.md).
+name: engine-second
+on:
+  pull_request:
+    types: [labeled]
+  workflow_dispatch:
+    inputs:
+      real:
+        description: Also measure the true built-in engine and play the demonstrations, a download of 2.5 GB
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: ${{ (github.event_name == 'workflow_dispatch' || github.event.label.name == 'engine-real' || github.event.label.name == 'engine-second') && 'engine-second' || github.run_id }}   # a run for another label takes nobody's place
+  cancel-in-progress: false
+jobs:
+  second:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'engine-second' || github.event.label.name == 'engine-real'
+    runs-on: windows-2025
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            out/engine
+            out/engine.json
+          key: engine-${{ hashFiles('engines/build.*', 'engines/ordinary.ps1') }}
+          fail-on-cache-miss: true
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: out/cache
+          key: parts-${{ runner.os }}-${{ hashFiles('parts.json') }}
+      - name: Build the app and run both engines, without a network
+        shell: pwsh
+        env:
+          REAL: ${{ inputs.real || github.event.label.name == 'engine-real' }}
+        run: ./engines/second.ps1 -Real:($env:REAL -eq 'true')
+      - name: Keep what was said, no programs and no model
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: engine-second
+          path: out/engine-second.txt
+          retention-days: 7
+          if-no-files-found: warn

@@ -2,7 +2,7 @@
 differences are put in there: every copy gets them, and no line of the modules is changed. What is copied and from where stands in tests/test_turnwin.py.
 
 A name without a folder means this folder here, never the current one, which is the data folder."""
-import ctypes, os, pathlib, runpy, subprocess, threading
+import contextlib, ctypes, datetime, os, pathlib, runpy, shutil, subprocess, tempfile, threading, types, uuid, zoneinfo
 
 import webfetch
 
@@ -29,7 +29,7 @@ def load(path, *a, **k):
     return names
 
 
-OTHER = {'online.py': 'offline.py', 'flight.py': 'flight.py'}   # what the Mac calls online.py says what to tell when there is no internet; ours loads files. Flight mode is one for the whole program
+OTHER = {'online.py': 'offline.py', 'orders.py': 'ownorders.py', 'flight.py': 'flight.py', 'macpace.py': 'winpace.py'}   # what the Mac calls online.py says what to tell when there is no internet, and its orders.py answers from the record of orders; ours are others. Flight mode is one for the whole program. What a computer says about itself, each system says in its own way
 
 
 # ---- what is different
@@ -96,13 +96,74 @@ def sky(names):
     return dict(region=region)
 
 
+def inner(name): return next((p for p in (HERE.parent / 'builtin' / name, HERE.parent / 'engine' / name) if p.is_file()), HERE / 'engine' / name)   # a small file of the built-in engine. `engine` is llama.cpp in the Windows app; in the source it is as on the Mac
+
+
+class Zone(datetime.tzinfo):
+    """A time zone by its rule: Windows has no list of the kind that Python reads. (hours from UTC in winter, whether summer time is that of Europe)."""
+    ALL = {'America/New_York': (-5, False), 'America/Chicago': (-6, False), 'America/Denver': (-7, False), 'America/Los_Angeles': (-8, False), 'Europe/Berlin': (1, True)}
+
+    def __init__(self, key): self.key = key; hours, self.europe = self.ALL[key]; self.winter = datetime.timedelta(hours=hours)   # KeyError: any other one is not known
+
+    def summer(self, year):
+        """When summer time begins and ends, in UTC. Europe: the last Sundays of March and October, 1:00 UTC. USA since 2007: the second one of March and the first one of November, 2:00 by the clock there."""
+        def sunday(month, day): d = datetime.datetime(year, month, day); return d + datetime.timedelta(6 - d.weekday())   # the first one on or after that day
+        if self.europe: return tuple(sunday(m, 25) + HOUR for m in (3, 10))
+        return sunday(3, 8) + 2 * HOUR - self.winter, sunday(11, 1) + HOUR - self.winter
+
+    def utcoffset(self, dt):
+        if dt is None: return None
+        t = dt.replace(tzinfo=None, fold=0) - self.winter; a, b = self.summer(dt.year)
+        return self.winter + HOUR * (a + HOUR * (not dt.fold) <= t < b + HOUR * (not dt.fold))   # the hour that is skipped and the one that comes twice: as zoneinfo does it
+
+    def dst(self, dt): return dt and self.utcoffset(dt) - self.winter
+    def tzname(self, dt): return self.key
+
+    def fromutc(self, dt):
+        u = dt.replace(tzinfo=None); a, b = self.summer(u.year)
+        return (dt + self.winter + HOUR * (a <= u < b)).replace(fold=b <= u < b + HOUR)
+
+
+HOUR = datetime.timedelta(hours=1)
+try: zoneinfo.ZoneInfo('America/New_York')
+except zoneinfo.ZoneInfoNotFoundError: zoneinfo.ZoneInfo = Zone   # live.py asks for the start of a game on the clock of this PC
+
+
+@contextlib.contextmanager
+def room(dir, prefix):
+    """A folder for new parts, with the rights of the one it is in. The program that was replaced may still run in there: then it stays until the next start (tabwin.py) and is no failure."""
+    at = pathlib.Path(dir) / (prefix + uuid.uuid4().hex[:8]); at.mkdir()
+    try: yield str(at)
+    finally: shutil.rmtree(at, ignore_errors=True)
+
+
 EXE = next((str(f) for f in [HERE.parent / 'DENBOX AI.exe'] if f.is_file()), '')   # the program that shows pages; '' where only the service is there, as in the tests
+def asked_first(names):
+    """turn.py: a page whose address stands in the message is opened before anything is searched for. A model on a processor alone takes a minute or more for each page, and results of a search would be read before the page that was named."""
+    class Turn(names['Turn']):
+        opened = False
+
+        def next(self):
+            if self.opened or not self.given or self.needs not in ('web', 'further') or not self.pages or self.local: return super().next()
+            self.opened, was = True, self.leave.covered
+            self.show('observing', 'Opening ' + ', '.join(dict.fromkeys(map(self.pages.host, self.given)))); self.open([self.ref('R', a, 'the address in the message', '') for a in self.given[:3]])
+            if 'search' not in was: self.leave.covered -= {'search'}   # the yes was for this page. The words of a search are shown before they go out
+            return True
+    def release(*a):
+        import answers   # not before: it loads this module
+        return answers.out(*a)
+    return dict(ROOM=4200, Turn=Turn, TRUTH=dict(names['TRUTH'], release=release))   # ROOM: characters of one page for the model: the conversation has 4,096 tokens here, half of what it has on the Mac. TRUTH: what a lookup says goes out on the one way of all answers
+
+
 CHANGED = {
     'browse.py': browser,
     'weather.py': sky,
     'webpage.py': lambda names: dict(request=lambda url, host, ip: fetched(names, url, host, ip)),
     'research.py': lambda names: dict(get=webfetch.asked(load(HERE / 'webpage.py'))),
-    'turn.py': lambda names: dict(ROOM=4200),   # characters of one page for the model: the conversation has 4,096 tokens here, half of what it has on the Mac
+    'brain.py': lambda names: dict(TEXT=inner('instructions.txt')),
+    'enginectx.py': lambda names: dict(TEXT=inner('instructions.txt'), BOOK=inner('abilities.json')),
+    'tabshare.py': lambda names: dict(tempfile=types.SimpleNamespace(mkstemp=tempfile.mkstemp, TemporaryDirectory=room)),
+    'turn.py': asked_first,
 }
 
 

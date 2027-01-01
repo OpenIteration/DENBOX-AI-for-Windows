@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="..\Common.props" />
+  <!-- One file that runs by itself: a copy of it lies in the data folder, and a browser starts it there (service/tabwin.py). So nothing of the app goes into it, and no package. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>DENBOX Tab</AssemblyName>
+    <RootNamespace>Denbox.Tab</RootNamespace>
+    <UseWindowsForms>false</UseWindowsForms>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Remove="Microsoft.Web.WebView2;System.Text.Json" />
+    <Reference Remove="UIAutomationClient;UIAutomationTypes;WindowsBase" />
+    <EmbeddedResource Remove="@(EmbeddedResource)" />
+    <Compile Include="*.cs" />
+  </ItemGroup>
+</Project>

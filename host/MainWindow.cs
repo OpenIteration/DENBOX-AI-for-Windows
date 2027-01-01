@@ -17,7 +17,7 @@ sealed class MainWindow : Form {
   readonly Contract contract = new();
   readonly List<long> restarts = [], reloads = [], graphics = [];   // when the service was started again, when the page was loaded again after a crash, and when the part that draws was lost, in milliseconds
   Service service;
-  bool shown, stuck;   // stuck: the page keeps crashing, and only the button goes on
+  bool shown, stuck, inSight = true;   // stuck: the page keeps crashing, and only the button goes on
   internal readonly WebView2 View = new() { Dock = DockStyle.Fill };
   // Covers the empty window until the page has the chats. The first start of WebView2 on a PC can take several seconds.
   readonly Label opening = new() { Dock = DockStyle.Fill, Text = "Opening DENBOX AI…", TextAlign = ContentAlignment.MiddleCenter, Font = new Font("Segoe UI", 12) };
@@ -25,6 +25,9 @@ sealed class MainWindow : Form {
   internal bool Failed;
   internal string LogFile => paths.LogFile;
   string? picking;   // the action whose file window is open
+  readonly Watch watch = new();
+  readonly System.Windows.Forms.Timer clock = new() { Interval = Watch.Every };   // runs only while something is on its way
+  bool answering;   // an answer is being written
   internal bool BackupRuns;   // a backup is being written
   internal bool Unsaved;   // the page has changes that are not saved, in a 3D scene
   internal Func<string, bool>? MayClose;   // the tests answer here whether the window may close
@@ -32,6 +35,9 @@ sealed class MainWindow : Form {
   readonly CompControl comp;   // a task in the window of another program
   readonly RestWindow rest;    // what “Do the rest” shows in another program
   internal static Func<ITarget> Windows = () => new DesktopTarget();   // the tests put made-up ones here
+  internal static Func<string[]> Near = DesktopTarget.Open;   // and here which programs are open
+  string[] near = [];   // the programs that had a window when ours came to the front the last time: whoever opens another one leaves ours for it
+  int looks;
   internal string Limiter = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "PerfLimiter", "PerfLimiter.exe");   // where its installer puts it
   internal Action<string>? Linked;   // and here which address
   internal Action<string>? Opened;   // the tests hear here what would be opened, and then nothing is
@@ -42,6 +48,7 @@ sealed class MainWindow : Form {
     comp = new(Windows(), contract, (action, body) => service!.Send(action, body), json => ToPage(json), log.Write) { Keys = StopKeys };
     rest = new(Windows(), (action, body) => service!.Send(action, body), text => Notice(text), log.Write);   // with a reading of its own, so that a task in another window keeps its numbers
     service = Connect();
+    clock.Tick += (_, _) => LookAfter();
     Text = "DENBOX AI";
     try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch (ArgumentException) { }   // it does not take a path on another computer
     StartPosition = FormStartPosition.CenterScreen;
@@ -54,15 +61,32 @@ sealed class MainWindow : Form {
 
   Service Connect() {
     var made = new Service(paths, contract, log);
-    made.Pages += pages => OnWindow(() => { if (made == service) foreach (var p in pages) if (Heard(p) && p.TryGetProperty("openFile", out var file)) OpenCopy(file.GetString()); else if (p.TryGetProperty("openLink", out var link)) OpenLink(link.GetString()); else if (!comp.FromService(p) && !rest.FromService(p)) ToPage(p.GetRawText(), p.TryGetProperty("rooms", out _)); });
+    made.Pages += pages => OnWindow(() => { if (made == service) foreach (var p in pages) if (Heard(p) && p.TryGetProperty("openFile", out var file)) OpenCopy(file.GetString()); else if (p.TryGetProperty("openLink", out var link)) OpenLink(link.GetString()); else if (p.TryGetProperty("tabFolder", out _)) OpenExtension(); else if (!comp.FromService(p) && !rest.FromService(p)) ToPage(p.GetRawText(), p.TryGetProperty("rooms", out _)); });
     made.Ended += why => OnWindow(() => { if (made == service) Ended(why); });
     return made;
   }
 
-  /// Notes whether a backup is being written. Always true, so that it can stand in a condition.
+  /// Notes whether a backup is being written, and calls from the taskbar when something that the person waits for has happened while another program is in front. Always true, so that it can stand in a condition.
   bool Heard(JsonElement page) {
+    if (page.TryGetProperty("agent", out var a) && a.ValueKind == JsonValueKind.Object && a.TryGetProperty("news", out var news) && news.ValueKind == JsonValueKind.String && news.GetString() != "" && ActiveForm == null) {
+      var call = new Flash { Size = (uint)Marshal.SizeOf<Flash>(), Window = Handle, How = 2, Times = 3 };   // FLASHW_TRAY: only the button in the taskbar
+      FlashWindowEx(ref call);
+    }
     if (page.TryGetProperty("working", out var w)) BackupRuns = w.ValueKind == JsonValueKind.Object && w.TryGetProperty("saving", out var s) && s.ValueKind == JsonValueKind.True;
+    if (page.TryGetProperty("rows", out _)) answering = false;
+    else if (page.TryGetProperty("stream", out _) || page.TryGetProperty("status", out _)) { answering = true; clock.Start(); }
     return true;
+  }
+
+  /// See Watch. The answer to a “beat” is empty: only that it comes counts.
+  void LookAfter() {
+    if (Failed) { clock.Stop(); return; }
+    switch (watch.Next(Net48.Now, service.Heard, service.Open, answering)) {
+      case Look.Rest: clock.Stop(); break;
+      case Look.Ask: try { service.Send("beat", JsonSerializer.SerializeToElement(new { action = "beat" })); } catch (Fault) { } break;   // so much waits already that there is no need for one more
+      case Look.Tell: Notice("DENBOX AI does not answer at the moment. It is watched, and started again if it stays silent. What you write stays in the message box."); break;
+      case Look.End: service.End(); break;
+    }
   }
 
   /// A service that stops by itself is started again, three times in five minutes at most: after that something is really wrong.
@@ -74,7 +98,7 @@ sealed class MainWindow : Form {
     restarts.RemoveAll(at => Net48.Now - at > 300_000);
     if (restarts.Count == 3) { Fail(Stopped); return; }
     restarts.Add(Net48.Now);
-    BackupRuns = false;
+    BackupRuns = answering = false;
     var task = comp.Session;
     comp.Drop();
     if (task != null) ToPage(JsonSerializer.Serialize(new { comp = new { session = task, state = "failed", result = new { met = "no", said = "A part of DENBOX AI stopped, so the task ended. Look at the window yourself." } } }));
@@ -84,6 +108,7 @@ sealed class MainWindow : Form {
       service.Start();
       var (action, _, body) = contract.Page("{\"action\":\"load\"}");
       service.Send(action, body);
+      clock.Start();
     }
     catch (Exception x) when (x is System.ComponentModel.Win32Exception or IOException or InvalidOperationException or Fault) {
       log.Write("restart failed: " + x.GetType().Name);
@@ -111,6 +136,9 @@ sealed class MainWindow : Form {
   /// For the tests: ends the service as a crash would.
   internal void Crash() { using var p = System.Diagnostics.Process.GetProcessById(service.Id); p.Kill(); }
 
+  /// For the tests: which program the service is.
+  internal int ServiceId => service.Id;
+
   /// So many points of the page as pixels, but never more than the screen has where the window is.
   Size Room(int width, int height, int dots) {
     var most = Screen.FromHandle(Handle).WorkingArea.Size;
@@ -127,6 +155,14 @@ sealed class MainWindow : Form {
   }
 
   [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr window);
+
+  /// The page cannot tell by itself that its window lies in the taskbar, where nobody sees an answer.
+  protected override void OnSizeChanged(EventArgs e) {
+    base.OnSizeChanged(e);
+    if (inSight == (WindowState != FormWindowState.Minimized)) return;
+    inSight = !inSight;
+    ToPage(JsonSerializer.Serialize(new { inSight }));
+  }
 
   protected override async void OnLoad(EventArgs e) {
     base.OnLoad(e);
@@ -233,7 +269,13 @@ sealed class MainWindow : Form {
       var (action, by, body) = contract.Page(text);
       // Written in full: a window has its own property named Owner.
       if (action is "compControl" or "compPlan" or "compStop") comp.FromPage(action, body);
-      else if (by == Denbox.Owner.Service) service.Send(action, body);
+      else if (by == Denbox.Owner.Service) {
+        try { service.Send(action, action == "ask" && near.Length > 0 ? contract.Added(body, "apps", near) : body); clock.Start(); }
+        catch (Fault) when (action == "ask" && body.TryGetProperty("mid", out var mid) && mid.ValueKind == JsonValueKind.String) {   // the page still has the text and puts it back
+          ToPage(JsonSerializer.Serialize(new { reply = new { receipt = new { mid = mid.GetString(), status = "rejected" } } }));
+          throw;
+        }
+      }
       else if (by == Denbox.Owner.Picked) BeginInvoke(() => Pick(action, body));   // afterwards: WebView2 allows no waiting window inside its events
       else if (action == "copy") Copy(body.GetProperty("text").GetString()!);
       else if (action == "perflimiter") BeginInvoke(() => PerfLimiter(body.GetProperty("show").ValueEquals("app")));
@@ -279,6 +321,7 @@ sealed class MainWindow : Form {
         "backupRestore" => new OpenFileDialog { Title = "Restore a backup", Filter = "Backups (*.zip)|*.zip|All files (*.*)|*.*" },
         "modelReport" => new SaveFileDialog { Title = "Save the model report", FileName = "DENBOX model report.txt", Filter = "Text (*.txt)|*.txt" },
         "healthReport" => new SaveFileDialog { Title = "Save the report", FileName = "DENBOX report.txt", Filter = "Text (*.txt)|*.txt" },
+        "engineSave" => new SaveFileDialog { Title = "Save what DENBOX remembers", FileName = "What DENBOX remembers.json", Filter = "What is remembered (*.json)|*.json" },
         "importChats" => new OpenFileDialog { Title = "Import chats", Filter = "Exported chats (*.json)|*.json|All files (*.*)|*.*" },
         "saveText" or "memoryExport" => Saving(action),
         "linkedSource" => new OpenFileDialog { Title = "Replace a source", Filter = "Text, tables and documents|*.txt;*.md;*.csv;*.tsv;*.pdf;*.docx;*.xlsx;*.pptx" },
@@ -297,6 +340,7 @@ sealed class MainWindow : Form {
       if (window is SaveFileDialog) window.DefaultExt = Regex.Match(window.Filter, @"\|\*\.(\w+)").Groups[1].Value;
       if (window.ShowDialog(this) != DialogResult.OK) {
         if (action is "modelPick" or "modelCheck" or "modelReport" or "knowledgeAdd") ToPage(JsonSerializer.Serialize(new { dev = new { id = body.GetProperty("id").GetInt64(), ok = new { } } }));   // the page waits for an answer
+        if (action == "engineSave") ToPage(JsonSerializer.Serialize(new { dev = new { id = body.GetProperty("id").GetInt64(), ok = new { saved = false } } }));
         if (action is "restPick" or "restRule") RestAsBefore(body);
         if (action == "sceneImport") ToPage(JsonSerializer.Serialize(new { scene = new { imported = new { id = body.GetProperty("id").GetInt64(), cancelled = true } } }));
         if (action == "sceneSave") {
@@ -359,10 +403,19 @@ sealed class MainWindow : Form {
   }
 
   /// Shows the folder with the chats in File Explorer. The page asks for it, but never says which folder.
-  void OpenData() {
-    var folder = paths.Data + Path.DirectorySeparatorChar;   // with the sign at its end it can only be a folder
+  void OpenData() => ShowFolder(paths.Data);
+
+  void ShowFolder(string place) {
+    var folder = place + Path.DirectorySeparatorChar;   // with the sign at its end it can only be a folder
     try { Opened?.Invoke(folder); if (Opened == null) { var start = new ProcessStartInfo(folder) { UseShellExecute = true }; Process.Start(start)?.Dispose(); } }
-    catch (Exception x) when (x is Win32Exception or FileNotFoundException) { Notice("Windows did not open the folder. It is " + paths.Data); }
+    catch (Exception x) when (x is Win32Exception or FileNotFoundException) { Notice("Windows did not open the folder. It is " + place); }
+  }
+
+  /// Shows the folder with the extension for Chrome and Edge, which the person chooses there (docs/BROWSER-TAB.md). The service asks for it after a press, and never says which folder.
+  internal void OpenExtension() {
+    var folder = Path.Combine(paths.Data, "shared-tab", "extension");
+    if (!Directory.Exists(folder) || new[] { folder, Path.Combine(paths.Data, "shared-tab") }.Any(f => new DirectoryInfo(f).Attributes.HasFlag(FileAttributes.ReparsePoint))) { Notice("The folder with the extension is not there. Allow the browser again in Preferences, Privacy."); return; }
+    ShowFolder(folder);
   }
 
   /// Opens PerfLimiter as a click on its icon does, or the page to get it, after the person has pressed the button for that. PerfLimiter is a separate app.
@@ -429,6 +482,17 @@ sealed class MainWindow : Form {
     return "";
   }
 
+  /// Looks beside the window which programs are open, so that no question waits for it.
+  protected override void OnActivated(EventArgs e) {
+    base.OnActivated(e);
+    var mine = ++looks;
+    _ = Task.Run(() => {
+      string[] found;
+      try { found = Near(); } catch (Win32Exception) { found = []; }
+      OnWindow(() => { if (mine == looks) near = found; });
+    });
+  }
+
   protected override void OnHandleCreated(EventArgs e) {
     base.OnHandleCreated(e);
     WTSRegisterSessionNotification(Handle, 0);   // Windows then says when the PC is locked
@@ -441,6 +505,8 @@ sealed class MainWindow : Form {
 
   [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr window, int id, uint with, uint key);
   [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr window, int id);
+  [StructLayout(LayoutKind.Sequential)] struct Flash { public uint Size; public IntPtr Window; public uint How, Times, Pause; }
+  [DllImport("user32.dll")] static extern bool FlashWindowEx(ref Flash call);
   [DllImport("wtsapi32.dll")] static extern bool WTSRegisterSessionNotification(IntPtr window, int which);
   [DllImport("wtsapi32.dll")] static extern bool WTSUnRegisterSessionNotification(IntPtr window);
 
@@ -463,6 +529,7 @@ sealed class MainWindow : Form {
 
   protected override void OnFormClosed(FormClosedEventArgs e) {
     comp.Dispose();
+    clock.Dispose();
     service.Dispose();   // the service saves what was typed last
     base.OnFormClosed(e);
   }

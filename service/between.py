@@ -43,7 +43,7 @@ def main():
     while x := todo.get():
         try:
             if 'model' in x:
-                model = Alone(x['engine'], x['model'], x['context'])
+                model = Alone(x['engine'], x['model'], x['context'], x.get('adapter'))
                 model.start()
             else:
                 for s in model.stream(x['messages'], x['limit'], answers[x['answer']], think=x['think'], vary=x['vary'], goes_on=x['goes_on'], **({'schema': x['schema']} if 'schema' in x else {})): say(step=s)

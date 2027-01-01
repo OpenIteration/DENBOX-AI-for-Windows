@@ -9,8 +9,8 @@ import test_backup as backed
 import backends, backup, contract, engine, files, places, rest, rest_files, restdesk, restwin
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-COPIES = {   # byte for byte from the Mac app. A fault in one is mended there first and then copied
-    'service/rest_core.py': 'f8647e78bc2db42be3de5f0785651be6e84d74c6c6d1975de7ac969654af6bad', 'service/rest_files.py': '6bd0fb50a3d3604d7237bbcb0af41938557aadc8c4958faeaebbbc5cf2367cd6', 'service/rest.py': 'cce174476c9b3445ad3c6e25dee4f688408b2ff5df06912282e765f7467d3b91', 'service/restdesk.py': '6ac58cc4d446e2a9cfe2a2456817ebe1a0daeb8182f7c34e3263cd640ea81370'}
+SUMS = json.loads((ROOT / 'tests' / 'copies.json').read_text('utf-8'))['before']
+COPIES = {f'service/{n}': SUMS[n] for n in ('rest_core.py', 'rest_files.py', 'rest.py', 'restdesk.py')}   # byte for byte from the Mac app. A fault in one is mended there first and then copied
 
 
 def pdf(lines):
@@ -69,6 +69,8 @@ class Rest(unittest.TestCase):
     def choose(self, t, paths, op='choose'):
         self.assertTrue(self.ask(t, op, 'restPick', paths=[str(p) for p in paths], **(dict(text='Name these like this one') if op == 'choose' else {}))['busy'])
         return self.ready(t)
+
+    def states(self, v): return [x['state'] for x in v['done']['items'].values()]
 
     def named(self, v): return {x['source']: x['name'] for x in v['items'] if x['state'] == 'ready'}
 
@@ -130,8 +132,22 @@ class Rest(unittest.TestCase):
 
         (out / NAMES[1]).write_bytes(b'my own remarks')   # Undo leaves what was changed since
         v = self.copies(t, v, 'undo')
-        self.assertEqual((os.listdir(out), (out / NAMES[1]).read_bytes()), ([NAMES[1]], b'my own remarks'))
+        for _ in range(5):   # Windows lets nobody move a file that another program has open, such as one that looks for viruses. DENBOX AI says so then, and one can undo again. Nothing else is tried twice.
+            if os.name != 'nt' or 'held' not in self.states(v): break
+            self.assertIn('Close it there, then finish or undo', v['note']); time.sleep(2); v = self.copies(t, v, 'undo')
+        self.assertEqual((os.listdir(out), (out / NAMES[1]).read_bytes()), ([NAMES[1]], b'my own remarks'), (self.states(v), v['note']))
         self.assertEqual({f.name: f.read_bytes() for f in self.files}, self.before)
+
+    def test_after_an_answer_it_means_that_answer(self):
+        t = self.talk(); put = lambda q: t.do(action='ask', q=q, room=self.room, files=[]); card = lambda: '{"rest"' in (self.saved('stats')[-1][0] or '')
+        put('Do the rest'); self.assertTrue(card()); put('Do the rest'); self.assertTrue(card(), 'the message before it was the same place')
+        put('Write two of four lines about ships'); t.done(); put('Do the rest'); row = t.done(); self.assertFalse(card()); self.assertIn('You said', row[2])
+        put('Do the rest of the receipts' if restdesk.wanted('Do the rest of the receipts') else 'Do the rest of the files'); self.assertTrue(card())
+
+    def test_a_copy_that_is_gone_is_made_again(self):
+        t = self.talk(); v = self.choose(t, self.files[:4]); v = self.ask(t, 'show', item='1', name=FIRST); v = self.ask(t, 'answer', n=0) if v['question'] else v
+        v = self.copies(t, v); first = next(iter(self.named(v).values())); (self.box / 'Named copies' / first).unlink()
+        v = self.ask(t, 'view'); self.assertEqual((v['gone'], v['pending']), (1, True)); v = self.copies(t, v); self.assertEqual(v['gone'], 0); self.assertTrue((self.box / 'Named copies' / first).exists())
 
     def test_what_the_page_cannot_do(self):
         """No path comes from the page, and nothing begins without a file window."""

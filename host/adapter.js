@@ -4,7 +4,8 @@
   // WebRTC and WebTransport can send without a request that the host sees, and the page needs neither. They go in every document, also in a frame.
   for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'WebTransport']) delete window[name]
   if (window !== window.top || location.href.split('#')[0] !== 'PAGE') return
-  const host = window.chrome.webview
+  const host = window.chrome.webview, unseen = []   // unseen: what the page confirmed as drawn while its window lay in the taskbar. It is said when the window is back
+  let inSight = true
   // A dropped or pasted file goes in parts, each small enough for one message. The service asks for every next one, so nothing else waits long.
   const PART = 900000   // characters of Base64; four of them are three bytes
   const sending = []
@@ -124,10 +125,12 @@
     if (text.startsWith('{"action":"models","op":"doctorSave"')) text = JSON.stringify({action: 'modelReport', id: JSON.parse(text).id})
     if (text.startsWith('{"action":"health","op":"export"')) text = JSON.stringify({action: 'healthReport', id: JSON.parse(text).id})   // the host asks where to save it
     if (text.startsWith('{"action":"knowledge"')) { const m = JSON.parse(text); text = JSON.stringify(m.op === 'add' ? {action: 'knowledgeAdd', id: m.id} : {action: m.action, op: m.op, id: m.id, ...m.args}) }   // the host opens the window for the documents
+    // The built-in engine has its arguments as one piece of JSON: service/enginepage.py looks at them. A file is chosen in a window of Windows, which the host opens.
+    if (/^{"action":"(engine|learn)"/.test(text)) { const {action, op, id, args = {}} = JSON.parse(text); if (op === 'drawn' && !inSight) return void unseen.push(text); text = JSON.stringify(op === 'export' ? {action: 'engineSave', id} : {action, op, id, data: JSON.stringify(args)}) }
     // The agent's questions and the Secure Folder have their fields in an object of their own; the bridge takes only plain ones.
     if (text.startsWith('{"action":"agent"')) {
       const {op, id, args} = JSON.parse(text), m = {action: 'agent', op, id}
-      for (const k of ['ask', 'ok', 'always', 'note', 'on', 'run', 'turn', 'n', 'to']) if (args?.[k] !== undefined && args[k] !== null) m[k] = args[k]
+      for (const k of ['ask', 'ok', 'always', 'note', 'on', 'run', 'turn', 'n', 'to', 'do', 'browser']) if (args?.[k] !== undefined && args[k] !== null) m[k] = args[k]
       if (typeof args?.id === 'string') m.ref = args.id
       text = JSON.stringify(m)
     }
@@ -167,7 +170,7 @@
   const style = new CSSStyleSheet()
   // Models for messages with documents and for coding cannot be chosen, because Windows has neither yet.
   // Legal cases do not exist here yet, so none is offered: neither in the list on the left nor among the commands, see below. The service refuses them, too.
-  style.replaceSync('.shortcut:has(> kbd:empty), [onclick="newCase()"], #codebutton, #agentuse, #talkbutton, #support, header [title="Workspace"], [title="Read aloud or stop"], [title="Open as a new file in Code"], #library [title="Save a copy"], #library [title="Move to Trash"], .perms > h3, .perms .perm, .websearch, .routes label:has(select:is([aria-label^="Messages with documents"], [aria-label^="Coding and agent tasks"])) { display: none } kbd { font-family: inherit }')
+  style.replaceSync('#replyset, .shortcut:has(> kbd:empty), [onclick="newCase()"], #codebutton, #agentuse, #talkbutton, #support, header [title="Workspace"], [title="Read aloud or stop"], [title="Open as a new file in Code"], #library [title="Save a copy"], #library [title="Move to Trash"], .perms > h3, .perms .perm, .websearch, .routes label:has(select:is([aria-label^="Messages with documents"], [aria-label^="Coding and agent tasks"])) { display: none } kbd { font-family: inherit }')
   // Nothing in an answer is drawn over what stands beside it, so no formula covers a question of the app. And a message from the person has the direction of its own script.
   style.insertRule('.assistant { clip-path: inset(-4px) }')
   style.insertRule('.bubble, #heading, #rooms button span { unicode-bidi: plaintext }')
@@ -275,7 +278,12 @@
         {text: '“Not enough free disk space”: the message says how much is needed, with 2 GB in reserve. A download that starts by itself also leaves 6 GB free.'},
         {text: '“could not confirm that the site that answered is really Hugging Face”: check the date and the time of this PC. A protection program, or a network that wants a sign-in first, can also cause this.'},
         {text: '“The proxy server that is set in Windows did not let DENBOX AI through”: a proxy that wants a sign-in, or one that a setup script chooses, is not supported.'},
-        {text: 'A download that stopped goes on where it ended: choose [[Go on]] above the message box, or [[Resume]] on the page Model.'}], see: ['download-stopped', 'disk-full']}
+        {text: 'A download that stopped goes on where it ended: choose [[Go on]] above the message box, or [[Resume]] on the page Model.'}], see: ['download-stopped', 'disk-full']},
+    {id: 'windows-tab', topic: 'Working with DENBOX', title: 'Share one tab of your browser to buy something', words: 'share shop store orders member price cart extension chrome edge buy order pay checkout purchase developer mode load unpacked',
+      text: ['Ask for something to buy in an ordinary message, with the most you want to pay and the day it has to be there. DENBOX AI compares offers by their whole price. To look at your own orders, your member price and your cart it needs one tab of your own browser, and only if you share it.',
+        'It is off until you allow Chrome or Edge in Preferences, Privacy. You press the DENBOX button in your browser each time, and [[Stop sharing]] ends it. Your other tabs, passwords, cookies and cards are never seen. DENBOX AI does not pay: you do that yourself on the page of the shop.'],
+      steps: [{text: 'In Preferences, Privacy, press [[Allow Google Chrome]] or [[Allow Microsoft Edge]].'}, {text: 'In that browser open [[chrome://extensions]] or [[edge://extensions]], switch on [[Developer mode]], press [[Load unpacked]], and choose the folder that [[Show the folder]] opens.'},
+        {text: 'Pin DENBOX Tab, so that its button stands beside the address bar.'}, {text: '[[Take back]] on the same page ends it. Then remove the extension in the browser, too.'}], see: ['privacy', 'look-up']}
   ]
   // Articles of the Mac app that would send a person on Windows to places that are not there.
   const OURS = {
@@ -302,22 +310,20 @@
       'Showing the page of a cited PDF. The file opens in your own program. Files in chats that came from the Mac app are kept and listed, but they cannot be opened, saved elsewhere or deleted one by one here.',
       'Looking at pictures. Only text in them is read.',
       'The workspace for code, the coding agent, and tasks that DENBOX does alone. In another program a task works in one window that you choose.',
-      'Opening links that a model wrote into an answer. The address of a link stands behind its words. The sources of something that was looked up do open, in your own browser.',
+      'Opening links that a model wrote into an answer. The address of a link stands behind its words. The sources of something that was looked up do open, in your own browser, and so does the page of a shop when you press its button.',
       'Settings for the engine of one answer, one model in several roles, Model Lab, and the local API for other programs.',
       'Models in MLX format, and model files other than the three that Preferences, Model, names.',
       'Scheduled tasks, skills, plugins and connected tools.',
       'Legal cases.',
       'Cloud models. Answers come from this PC, or from Ollama or LM Studio on it.',
-      'Performance modes, readings of heat and battery, safe mode and repairs.',
+      'Performance modes, readings of heat and battery, and safe mode. The page [[DENBOX engine]] in Preferences lists what is looked after here. Not among it: drawing the whole window anew, a voice chat, the local API, downloads, and files that were made.',
       'Showing the assistant in a small window or beside the clock, and leaving a tip.',
       'Buttons for these things are not shown. A page of Preferences that is about one of them says so in its first line.'],
     steps: [], see: ['this-mac', 'no-model']
   }
-  // For the search of the page, as upstream/help.js does it for the articles that it came with.
-  const found = a => ({a, title: helpWords(a.title).map(helpStem), words: helpWords(a.words).map(helpStem), text: new Set(helpWords(helpPlain([...a.text, ...a.steps.map(s => s.text), a.after || ''].join(' '))).map(helpStem))})
-  const windowsHelp = () => {
-    HELP.articles.forEach((a, n) => { if (OURS[a.id]) helpIndex[n] = found(Object.assign(a, {after: ''}, OURS[a.id])) })
-    for (const a of [NOT_YET, ...SETUP].reverse()) { HELP.articles.unshift(a); helpIndex.unshift(found(a)) }
+  const windowsHelp = () => {   // before the first search, which reads the articles
+    HELP.articles.forEach(a => { if (OURS[a.id]) Object.assign(a, {after: ''}, OURS[a.id]) })
+    HELP.articles.unshift(NOT_YET, ...SETUP)
   }
   // end of the Help of Windows
   // An answer is shown as the model wrote it. The page alone reads $20 to $35 as a formula, gives every step the number 1, makes 108 out of 10<sup>8</sup>, and drops ticks and <words>.
@@ -364,12 +370,66 @@
     }
     window.queueMessage = () => q.value.trim().length > 12000 ? message('This message is longer than 12,000 characters. Shorten it, or attach the text as a file.') : wait()
   }
+  // From Send to the receipt, and the line about an answer: the page does that itself (reply.js, docs/REPLIES.md). Here is what only this app has.
+  let replyHeard = null
+  const replies = () => {
+    const missing = new Set(), send = m => postMessage(JSON.stringify(m))
+    workAround('replyStory', was => v => {
+      was(v)
+      if (v.gone) return
+      const choice = el(modal, 'label', '', 'consentline'), tick = el(choice, 'input'), says = el(choice, 'span')
+      tick.type = 'checkbox'; tick.checked = v.auto !== false
+      el(says, 'b', 'Try once more when an answer stops or repeats itself')
+      el(says, 'small', 'With the same model, once for each message. When this is off, DENBOX still says what is going on, and Stop still works.').style.display = 'block'
+      tick.onchange = () => send({action: 'replyDo', turn: v.turn, room: v.room, do: tick.checked ? 'auto_on' : 'auto_off'})
+    })
+    replyHeard = line => {
+      if (line?.room !== current || !line.turn || !line.text || missing.has(line.turn) || rows.some(x => x[0] === line.turn)) return
+      missing.add(line.turn); send({action: 'snapshot'})   // the page lost the packet with this message
+    }
+  }
   document.addEventListener('DOMContentLoaded', () => {
     asWritten()
     notCut()
     q.dir = 'auto'
     const take = receive
-    window.receive = v => { if (v.prefs) keep(v.prefs); opening ? opened(v, take) : take(v)
+    // The built-in engine works in the background. The line below the message box says so, and only while it does; the whole sentence is its title. Nothing waits for it.
+    const inBack = document.createElement('span')
+    inBack.id = 'inBack'; inBack.hidden = true
+    statusText.after(inBack)
+    const ownEngine = v => { inBack.hidden = v.state !== 'working'; inBack.textContent = inBack.hidden ? '' : ' · A check runs in the background'; inBack.title = inBack.hidden ? '' : v.why || '' }
+    // What the built-in engine asks this page, and what it says to the person: a sentence, or a question that stays until it is answered or over.
+    const seen = more => host.postMessage(JSON.stringify({action: 'seen', on: inSight && !document.hidden, ...more}))
+    const chatNow = () => typeof current === 'number' ? {room: current} : {}
+    const pageLook = ({ask, turn}) => {
+      const s = document.getElementById('t' + turn), a = s?.querySelector('.assistant')
+      seen({ask, ...chatNow(), there: !!s, done: !!s?.querySelector('.tools'), chars: a ? a.textContent.trim().length : 0})
+    }
+    const engineSays = v => {
+      if (!v) { if (noticeKept.delete('repair')) noticeRest(); return }
+      const press = n => postMessage(JSON.stringify({action: 'chosen', ask: v.ask, n}))
+      const way = v.help ? ['What to do', () => helpOpen(v.help)] : v.page ? ['Open Preferences', () => settings(v.page)] : []
+      if (!v.options.length) message(v.text, ...way)
+      else if (v.options.length === 1) noticeKeep('repair', v.text, v.options[0][1], () => press(v.options[0][0]))
+      else noticeKeep('repair', v.text, v.offer ? 'Choose' : 'Answer', () => {
+        modalStart(v.offer ? 'What shall DENBOX do?' : 'What happened?')
+        el(modal, 'p', v.text, 'muted')
+        for (const [n, words] of v.options) command('check', words, () => press(n))
+        command('x', v.offer ? 'Leave it as it is' : 'I do not know', () => {})
+        icons()
+      })
+    }
+    replies()
+    document.addEventListener('visibilitychange', () => seen({}))
+    seen({})
+    window.receive = v => { if (v.ownEngine) return ownEngine(v.ownEngine)
+      if (v.pageLook) return pageLook(v.pageLook)
+      if ('engineSays' in v) return engineSays(v.engineSays)
+      if ('inSight' in v) { inSight = v.inSight; seen({}); if (inSight) { drawnSoon(); unseen.splice(0).forEach(postMessage) } return }
+      if (v.prefs) keep(v.prefs)
+      try { opening ? opened(v, take) : take(v) } catch (e) { if ('rows' in v) seen({...chatNow(), refused: true}); throw e }
+      replyHeard(v.reply?.line)
+      if (v.stay === 'restart') { ownEngine({}); replyStep({kind: 'back'}) }   // the service was started again, and nothing of it goes on
       if (v.stay === 'restart' && chatComing) { chatComing.count = 1; chatOpened() }   // the service was started again: the answer to `opened` will not come
       if (v.notice && !v.stay) { clearTimeout(timer); timer = setTimeout(noticeRest, Math.max(2300, Math.min(15000, v.notice.length * 60))) }   // time enough to read it
     }
@@ -475,6 +535,7 @@
     const send = (op, more = {}) => say({action: 'compControl', op, ...more})
     const look = () => send('open', {model: once})
     const start = button('Start', () => { if (going()) return; waits = true; clear(); draw(); send('start', {task: task.value, model: once, target: where.value}) }, {className: 'primary'})
+    const sure = button('Start it as written', () => { if (going()) return; waits = true; clear(); draw(); send('start', {task: task.value, model: once, target: where.value, sure: true}) })   // the task has a “not” in it that DENBOX AI could not place
     const test = button('Test this model', () => { if (going()) return; waits = true; clear(); draw(); send('test', {model: once}) }, {title: 'Twelve made-up tasks. Nothing on this PC is read or pressed. It can take some minutes.'})
     const pause = button('Pause', () => send(state === 'paused' ? 'resume' : 'pause', {session}))
     const over = button('Take over', () => send('takeover', {session}), {title: 'Pauses and brings the window to the front for you'})
@@ -486,11 +547,11 @@
     const form = made('div', {id: 'compform'}, made('label', {htmlFor: 'comptask', textContent: 'What is to be done'}), task,
       made('label', {htmlFor: 'compwindow', textContent: 'Window'}), made('div', {className: 'row'}, where, again), made('label', {htmlFor: 'compmodel', textContent: 'Model'}), made('div', {className: 'row'}, model, about),
       made('small', {className: 'muted', textContent: 'Input: typing. A task cannot be spoken on Windows yet. Browsers, terminals, and programs for passwords, money or the system are not listed.'}))
-    const panel = made('section', {id: 'comppanel', hidden: true}, head, form, now, why, ask, steps, result, made('div', {className: 'row', id: 'compacts'}, start, test, plain, pause, over, stop), keys)
+    const panel = made('section', {id: 'comppanel', hidden: true}, head, form, now, why, ask, steps, result, made('div', {className: 'row', id: 'compacts'}, start, sure, test, plain, pause, over, stop), keys)
     panel.setAttribute('role', 'region')
     panel.setAttribute('aria-labelledby', 'comptitle')
     panel.addEventListener('keydown', e => { if (e.key === 'Escape' && !going()) { e.stopPropagation(); hub.over(turn) } })
-    task.oninput = () => draw()
+    task.oninput = () => { view.sure = false; draw() }
     where.onchange = () => draw()
     model.onchange = () => { once = model.value; look() }
     const clear = () => { why.hidden = steps.hidden = result.hidden = ask.hidden = now.hidden = true; asked = 0 }
@@ -521,6 +582,7 @@
       close.hidden = on
       start.hidden = on
       start.disabled = !task.value.trim() || !where.value || !!view.why
+      sure.hidden = on || !view.sure
       test.hidden = on || !view.test
       plain.hidden = on
       pause.hidden = over.hidden = !session || testing
@@ -566,7 +628,7 @@
         if (v.trouble) tell(v.trouble)
         return draw()
       }
-      if (v.refused !== undefined) { waits = false; tell(v.refused); if (v.test) view.test = true; return draw() }
+      if (v.refused !== undefined) { waits = false; tell(v.refused); if (v.test) view.test = true; view.sure = !!v.sure; return draw() }
       if (v.stopKeys !== undefined) { keys.textContent = v.stopKeys && 'Stop from anywhere: ' + v.stopKeys; keys.hidden = !v.stopKeys; session = v.session; waits = false; return draw() }
       if (v.open) {
         view = v

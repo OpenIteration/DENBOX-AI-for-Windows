@@ -180,3 +180,140 @@ network (run 51461898776, windows-2025, no graphics card). Every point passed: f
 the container and starting a program were all refused inside. The engine inside loaded the model in 1.8 s (outside 2.7 s, which ran first) and wrote
 13.5 tokens per second (outside 12.5, middle of three; the machine is shared, so this only shows that the fence costs nothing one would notice).
 Afterwards the rights of all 750 files and folders were as before, byte for byte.
+
+## The built-in engine
+
+DENBOX AI comes with a model of its own (Qwen3 4B, in the extended edition Qwen3 8B as well) that does its own thinking. It is not a model for the chat.
+
+- **Files.** `engine/manifest.json` alone says which files there are; it has the form of the one in the Mac app, and another model needs a change there and nowhere else. In the app they lie in `builtin\`, because `engine\` is llama.cpp. `tools/builtin.py` fetches them (`get`), puts them into the app (`put`), and writes the lines for the installer (`lines`). `tools/parts.py` refuses a release without them, or without a file that the manifest names.
+- **Running.** `service/builtin.py`: a second llama-server in a container of its own, `DENBOX.AI.Builtin`, with a record of its own for the rights of its file. It is not started when less than its need and 1 GB, or a sixteenth of the memory, would stay free, and not while the person's model is being loaded. It goes when that model needs the room, when memory gets short, before the PC sleeps, and 75 seconds after the last question. There is never more than one model of its own in memory.
+- **For the shared code.** `service/brain.py`, `broker.py` and `brainworker.py` are the files of the Mac app, byte for byte. `Engine.brain()` gives a `Brain` with this engine. `Engine.make` gives it the model, and `Engine.worker` runs it on a thread for `brain.py`; there is no second Python process, because the container already holds what the Mac's process keeps apart. A request that did not fit is told as a wrong request, not as a broken engine. The engine notes how long its start, the first answer and the last one took (`Engine.last`), as numbers in `engine-kept/times.json`, so that they are known after a new start of the app.
+- **On a slow PC.** The limits come from these numbers. A decision may take three times what it took here before, 15 seconds at least and 120 at most, and 120 while nothing is known (`limit()`). All decisions about one event may take half as much again as a first one and five others, 90 seconds at least and 300 at most (`patience()`). What cannot come in time is not asked at all (`timely()`). A PC that was too slow is tried again after 10 minutes, and each time that it was too slow again after twice as long, up to a day.
+- **The person goes first.** While an answer is being written, or something else of the person waits for the model, the engine is not asked, and what it was deciding is given up (`waits`). Nothing that a person waits for ever waits for it: the sentence that a rule has for the case without the engine stands at once. When it works for more than a second, the line below the message box says “A check runs in the background”, with the rest as its title: that one can go on, and how long a step takes on this PC when it is 5 seconds or more (`view()`). It is loaded only for a decision, only when enough memory is free, and it leaves after 75 seconds.
+- **No download by itself.** While the built-in engine is there, a question does not start the download of a model for the chat, as on the Mac: a press does. Without the engine, or with a damaged one, it starts as before.
+- **Installing.** The large files are stored as they are (`nocompression`) and written first; only then the older program goes. A large file that is there already, byte for byte, is not written again, and one that is damaged is. The installer looks for enough free space before it changes anything, and an installer in pieces first looks whether all of them lie beside it and those with the program are whole. Between the large files and the program minutes can go by, so an app that was opened again is closed once more before the old program goes.
+- **After an update.** What has worked once keeps a second name in the data folder (`engine-kept`, a hard link, so it takes no room as long as the app has the same file). If the files of a new version are damaged or do not work on the PC, that one is used until the app is repaired. Only a decision in its form counts as working. An engine that gives none in two tries is not used again for a week, or until other files lie there. One that only ended by itself gives way until the next start; that counts for a week only if it happens again later, and not at all while memory is short. A copy of the ZIP on another disk than the data has no such second name.
+- **Sizes.** GitHub takes no release file of 2 GiB (2,147,483,648 bytes) or more, so `package.ps1` makes none: an app that is smaller goes into one Setup.exe and one ZIP; a larger one gets files `Setup-1.bin` and so on beside Setup.exe, and a ZIP in pieces, of 1,900,000,000 bytes at most. `SHA256SUMS.txt` has the number of each piece and that of the whole ZIP.
+
+Tried on 31 December 2026 on GitHub's Windows machine (an AMD EPYC with 2 cores and 4 threads, 16 GB, no graphics card), by an ordinary user without a network (`engines/second.ps1`): the real engine beside another one, each in its container, Stop, making room, and going back after a damaged update. With the true Qwen3 4B Q4_K_M and decisions of `brain.py` on made-up events:
+
+| | First run | Second run, the same day, another machine under the same name (its processor was not noted) |
+|---|---|---|
+| Loading for the first decision; the file may still have been in the memory of Windows | 3.0 s | 3.4 s |
+| First decision after a start, with it | 40.8 s; 1,344 tokens are read, 42 a second | 22.0 s; 85 a second |
+| Later decisions, the middle one of five | 9.9 s; 192 tokens are read again, 39 a second, and 21 written, 8 a second | 5.7 s; 75 and 12 a second |
+| Memory | 2.2 GB less were free; 3.0 GB are counted | 2.1 GB; 3.0 GB |
+| The smallest model of a person, Qwen3 0.6B | 44.5 tokens a second alone, 44.1 with the engine at rest beside it, 27.8 while it decides | 56.5, 56.4 and 33.2 |
+| A decision while that model writes | 12.7 s | 8.2 s |
+| The person asks for something in the middle of a decision: until the engine is quiet | not tried | 0.7 s; 0.9 s in the first one after a start |
+
+The two runs differ by nearly half, on machines that GitHub gives the same name. That is why the limits are not written down anywhere but measured on each PC: in the second run a first decision got 60 seconds, a later one 25, one event 93, and a new start of the app still knew it.
+
+An answer of the person's model would come at about 60 % of its speed beside a decision, so a decision gives way to it. That is what the lower priority of the built-in engine is worth: in a run before, where both had the same one, it was a third (34.8 and 12.1 tokens a second). It is one kind of machine, and two runs. Not tried: a PC of a person, one with a graphics card, and a larger model of the person beside it.
+
+### At its true size
+
+`installer/trial.ps1` (label `engine-package`) makes the installer and the ZIP, tries them with `installer/check.ps1` as an ordinary user, and deletes them. Run 52986662338 of 31 December 2026, GitHub's windows-2025, was green with both files: one that is made up, of 1,870,000,000 bytes that cannot be compressed, and the public Qwen3 4B Q4_K_M. The made-up one cannot think, so that part shows the way of the files only.
+
+| | Made up, 1,870,000,000 bytes | Qwen3 4B Q4_K_M, 2,497,280,256 bytes |
+|---|---|---|
+| Installer | Setup.exe, 1,890,364,883 bytes | Setup.exe 2,439,705, Setup-1.bin 1,897,559,808, Setup-2.bin 617,695,576 |
+| ZIP | 1,901,598,270 bytes | 1,900,000,000 and 628,891,162 |
+| The app without its uninstaller | 1,958,583,089 bytes | 2,585,863,425 |
+| Making all of it | 73 s | 107 s |
+| Installing | 15 to 18 s; 1,971,367,936 bytes more in use at most | 29 s; 2,598,977,536 |
+| The same version again, nothing damaged: the large file is only read | 13 s; 10,600,448 bytes | 28 s; 10,604,544 |
+| Repairing the damaged large file | 24 s; 1,879,166,976 bytes | 53 s; 2,506,498,048 |
+| Over 0.4.0, the published version | 19 s; 1,880,809,472 bytes | 29 s; 2,507,554,816 |
+| Back to 0.4.0 | 3 s | 5 s |
+| Forward again: the large file is still there and is not written again | 13 s | 28 s |
+| Uninstalling | 1.3 s | 1.5 s |
+| Unpacking the ZIP | 27 s | 52 s |
+| Reading every file and comparing it with SHA256SUMS.txt | 1.4 s | 2.4 s |
+
+The installer of 0.4.0 does not know the large file, so after going back 1,870,038,048 bytes stay in `builtin\` until the next update or until the app is uninstalled; the uninstaller of 0.4.0 takes them along. The chats were the same after each step. The installer asks for all that it writes and 1 GB more, which was enough each time. With the other files as they are now, one Setup.exe and one ZIP are possible up to a model of about 2,058,900,000 bytes. Not tried: the disk, the virus scanner and SmartScreen of a person's PC, which can make all of this slower.
+
+### For what it is asked, and how often
+
+`brain.py` knows 13 kinds of decision: observe, request_context, return_evidence, propose_tool, run_workflow, request_research, request_deep, verify, recover, ask_user, wait, stop, complete. They are the answers that the model may give, not reasons to ask it. Only those that are possible at that moment are offered to it, and the host looks at every one again.
+
+Whether it is asked at all is decided by rules, without a model. The list of the Mac app (`triggers.json`) is the one of this app, too. 30 of its 81 rules have a place on Windows, that is an event that this app can send, and only these stand on the page “DENBOX engine”. `tests/test_engineplaces.py` makes each of them begin in the real service. The others are about parts that are not here: tasks in the shell and in the browser, voice, the local API, planned tasks, files that a model makes, a page that is loaded again. Four more, about a model that is quiet or hangs, are not here because the replies look after it alone (docs/REPLIES.md).
+
+Two of the 30 may ask the engine, and only after their plain way did not help. **As the app is given out, neither does:** `passed` in `engine/manifest.json` names the rules in which this model has shown that it helps, and the list is empty, as on the Mac. The rules, their buttons, the memory and what worked before go on without it.
+
+| Rule | When | What it may point to |
+|---|---|---|
+| errors | the same error of the app five times in ten minutes | the button “Let go of the unused model”, a text of the help, or nothing |
+| asked_often | the same request four times | a text of the help, or nothing |
+
+The engine does nothing by itself. It reads what the program wrote and the help of the app, and points to a text or offers a button. A repair begins with a rule or with a press, never with a decision.
+
+How often that is on an ordinary day is **an estimate, nobody has counted it**: on most days never. After an installation or an update there is one decision as a trial.
+
+### Joined to the service
+
+The parts of the Mac app run here as they are, byte for byte. `tests/copies.json` has their sums. One command takes them all anew, and one says whether they are still the same:
+
+    python -X utf8 -B tools/copies.py take <folder of the Mac app> [commit]
+    python -X utf8 -B tools/copies.py check
+
+The engine and version 0.23.1 stand on two lines of the Mac app that are not joined there yet. Three files have something from both: `gate.py`, `redact.py` and the help. The command joins them with git, from the last version that both lines have, and stops if they contradict each other; `joined` in `tests/copies.json` names them. Once the Mac app has joined them, its own file is taken.
+
+| Runs as it is | Has a Windows side |
+|---|---|
+| `events.py` with `triggers.json`, `mend.py`, `enginectx.py`, `enginepace.py`, `enginepage.py`, `experience.py`, `enginelearn.py`, `specialist.py`, `dataset.py`, `live.py`, `sources.py`, `robots.py`, `redact.py`, `gate.py`, `pages.py`, `ledger.py`, `broker.py`, `brain.py`, `brainworker.py`, `enginefile.py`; in the page `engine.js` | `enginehost.py`, the same file: `service/enginewin.py` stands above it and gives the ways of this service. What is asked, saved, drawn and ended goes through `answers.py`, `denbox_service.py` and `turnwin.py`, as without the engine |
+| | `macpace.py`: `service/winpace.py` reads the same numbers from Windows. Windows says nothing about heat and has no word for short memory, so both are “not known”, and more room is kept free |
+
+**Messages.** `contracts/bridge.json` has them: `engine`, `learn`, `chosen`, `seen` and `engineSave` from the page, `pageLook` and `engineSays` to it. The place of a saved file comes from a window of Windows, never from the page. Only the service allows something: the page can ask for a switch, and a decision of the engine can switch nothing on.
+
+**Two switches**, looking things up and asking an AI outside, are off at the start and stand for themselves: neither opens the other, and no setting of the chat opens one of them. The second one is on the page only when a rule of the app can use it, so not now. A third one, learning from examples, is not here, because this app trains nothing.
+
+**What worked before.** When a press of the person repaired something, and the proof was seen, the same button is offered at once the next time, without a model. The page shows these ways, and each can be switched off or forgotten.
+
+**Without a connection.** When an answer had to do without the internet, its question can be kept until there is a connection, if looking things up is switched on. An ordinary answer is never offered for that.
+
+**A repair that this app does not have is not offered**, neither to the engine nor in the page.
+
+**A temporary chat** leaves no words: not in the history, not in the record of the rules, not in the ledger, and the engine does not read it.
+
+**The ledger.** `service/ledger.py` is the file of the Mac app, byte for byte, and the one place that says what became of a step that has an effect. `service/ledgerwin.py` joins it to Computer use in Notepad and the calculator: a step stands on the disk before the window hears of it; it is confirmed only by what the window then showed; and what was cut off is unknown, also after a crash, and is not done again by itself. If it cannot be written down, it is not done. No typed text is in it. Its file is `ledger\ledger.jsonl` in the data folder. It is in no backup, the names in it go with their chat, and all of it goes with “Remove data from this PC…”, chats. Forms, orders, “Do the rest” and the steps of the chat agent write into the same ledger (`webforms.py`, `checkout.py`, `rest.py`, `gate.py`).
+
+In this table, “unit tests” of the Mac are those of its repository. The Windows column says what the app does; the last one says how it was seen, and on what. The runs are on GitHub's windows-2025, not on the PC of a person.
+
+| Capability | Mac | Windows | Seen on Windows |
+|---|---|---|---|
+| The engine in the package, offline, nothing to set up | manifest and files; Qwen3 4B on an M4 Max | the same manifest; in a container of its own without a network | real engine, run 53063696572; as an installer and a ZIP at true size, run 53063704891 |
+| The first decision after a start, a later one | 2.2 to 3.0 s; 0.65 s | 23.5 s; 5.8 s (41.4 and 9.9 s in run 53063696572, on a slower machine) | real engine, run 53060909460 |
+| Gives way to the person | yes; the person's model keeps 58 % of its speed beside it | yes, after 0.6 to 0.7 s; 61 % | real engine beside a real Qwen3 0.6B, run 53063696572 |
+| Memory | counts the pressure that macOS tells | counts free bytes; no pressure and no heat are told | real engine: 2,063 MB less were free, 3,033 MB are counted |
+| Rules that watch | 81 | 30 of the same list; a model that is quiet is looked after by the replies | each of the 30 began in the real service with made-up faults, `check` run 53071122692 |
+| An answer that is saved and not on the page comes back | yes | yes, by drawing the chat anew; the page itself is not loaded again | made-up fault, real model of the person, run 53063696572 |
+| An answer that broke off, came empty, repeats itself, or has no room | goes on or asks once more | the same; a circle is ended by `answers.py` itself, and nothing is asked again after it | a real circle of Qwen3 0.6B, run 53063696572; the others with a stand-in |
+| A text that could not be saved | saved later | the same | a stand-in for the full or locked disk, `check` |
+| Let go of an unused model, start the engine of the chat anew | yes | yes, after a rule or a press | real models: 7.6 s, run 53002607217 |
+| Load the page again, voice, local API, planned tasks, safe mode, leftovers, making a file again, downloads | yes | no: not offered. A download goes on by a press or by itself, as before | – |
+| What became of a step that has an effect | the ledger, for all of them | the same file, for steps in a window. Forms, “Do the rest” and the steps of the chat agent follow | real files and programs ended by force, a made-up window, `check` run 53063582429 |
+| A way that worked before | offered at once | the same | the engine's button, pressed once and offered again, run 53063696572 |
+| Steps of a task: failed, in doubt, repeated | said and asked | no: a looked-up message says in its answer how it ended. Only a yes that nobody sees is called to mind | unit tests |
+| Memory: corrections, preferences, examples, with view, change, export and removal | yes | the same file | one correction reached a request in another chat, real model of the person, run 53063696572 |
+| Looking things up, while the connection is there, and later when it was not | yes | the same file, the browser of the app | only the wanted question went out. The browser of the app then read three real pages and kept “Release date: Oct. 2, 2023” from python.org with its source, its time and an end, run 53071208909. In that run the list of results was made up. In run 53076715905 nothing of it was: the app’s own search found pages of Wikipedia, its browser read two of them, and one fact was kept. Wikipedia refuses several pages at the same moment and gives them one after the other, so they are read one by one; the first page of each search was still refused, twice |
+| Asking an AI outside, after a yes to the exact words | yes | the same file. The app that is given out has the web only, because it has no cloud answers, and no switch for an AI service, because no rule can use one yet | the card with the exact words, run 53063696572; an AI service was not asked |
+| Learning from examples | keeps them, and trains with a switch and a yes | keeps them; there is no training on a PC | – |
+| An update of the engine that does not work | the kept one takes over at once | the same | real engine, made-up faulty update, run 53063696572 |
+| The page “DENBOX engine” | yes | the same file | the real window with the real service without a model, `check` run 53063582429 |
+
+### The seven demonstrations
+
+Played by `engines/demos.py` in run 53063696572 and again in run 53076715905, by an ordinary user, with the true Qwen3 4B Q4_K_M as the engine and Qwen3 0.6B as the model of the person. The page is a stand-in that draws and answers as `engine.js` does; the service, the database, the containers and both models are the real ones.
+
+| | Seen | Made up | Not shown |
+|---|---|---|---|
+| 1. Without a network, nothing set up | as given out the engine is not asked, and the button of the rule stands. For the trial it counted as if it had shown that it helps: it decided in 31.8 s, chose “ask the person” and pointed to no button. The button of the rule was pressed, the unused model went, and the next time the same button was there at once without the engine | the error that came five times | a repair that the true 4B itself pointed to |
+| 2. The model of the person stays theirs | both answers are by the chosen model, also after a new start | – | a stronger internal route: this edition has one engine |
+| 3. Recovery by itself | the answer came back and the model was asked once; a real circle was ended, with what came before it kept (run 53063696572; in run 53076715905 the model went round in none of eight questions) | the lost drawing | a program that ends by itself with the real models; that is in the tests |
+| 4. Learning from a correction | it reached a request in another chat, by the memory alone | – | a training: there is none on a PC |
+| 5. From offline to online | in flight mode two questions waited; afterwards only the wanted one went out, with nothing of the chats in it. The app’s own search found the pages, its browser read two of them at Wikipedia, and a fact was kept with source, time and end (run 53076715905) | – | the first page that was asked for, which Wikipedia refused twice, and a scientific paper, whose address leads on to another site. Whether the fact answers the question well was not judged |
+| 6. An update that does not work | it was not taken, the one from before decided in 33.9 s, and the model of the person answered | the update | – |
+| 7. A failure that nobody described before | the engine read it and left it to the person: 62.5 s. The person sees the exact words before anything is looked up, and then quotations from two pages that the app’s own search had found (run 53076715905) | the error | a page that leads on to another site, where the app does not go by itself. One failure is no procedure, and none is kept by itself |
+
+Not tried anywhere: the PC of a person, its virus scanner, a graphics card, and a larger model of the person beside the engine.

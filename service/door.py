@@ -153,7 +153,7 @@ def checked(name):
         if any(column not in ('stats', 'waiting') for _, column, _, _ in found): raise Refused(FOREIGN % 'the name of an attached file that is not one of its own')
         with db:
             for table, column, row, right in found: db.execute(f'update {table} set {column}=? where rowid=?', (right, row))   # these name no file, so they are put right as at a start
-            if 'k' in spare.columns(db, 'settings'): db.execute("delete from settings where k='local.seen'")
+            if 'k' in spare.columns(db, 'settings'): db.execute("delete from settings where k in ('local.seen','replies') or k glob 'reply:*'")   # the last two: the receipts of messages, which belong to the page that sent them, and how their answers stood
             distrust(db)   # before the next line: after it, nothing tells a result of an old version from a newer one
             if 'known' in spare.columns(db, 'turns'): db.execute('update turns set known=0')
             if 'waiting' in spare.columns(db, 'rooms'):   # nothing is asked, and no model fetched, before the person presses something here

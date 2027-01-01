@@ -8,6 +8,7 @@ import cloud, places, servers
 
 ACTIVE = 'active-model.json'   # in the data folder: {"runtime": ID, "path": full path of the .gguf file}, or the record of a model in another program or in the cloud, see servers.py and cloud.py
 APP = pathlib.Path(__file__).resolve().parent.parent
+OWN = 'builtin', 'engine-kept'   # where the files of the built-in engine lie, in the app and in the data folder (builtin.py). They are no model for the chat
 ENGINES = {   # `can`: only what a test on Windows has shown. A new engine gets an ID of its own, also for another kind of graphics card
     'llama-cpu': dict(name='the built-in llama.cpp engine, on the processor', program='engine/llama-server.exe', format='GGUF', can=frozenset(('text', 'stop'))),
 }
@@ -59,6 +60,12 @@ def fault(entry):
     return ''
 
 
+def tokens(*texts):
+    """A careful count, for specialist.py: a price is named by it."""
+    import attach   # it is read when this is asked, because it needs parts that begin with this one
+    return min(1 << 15, sum(attach.tokens(t) for t in texts))
+
+
 def chosen(*needs):
     """The checked record of the chosen model, with its `name` and, unless another program has it, its real place. `needs`: what the engine must be able to do for this question."""
     try:
@@ -108,10 +115,17 @@ def only():
             + '; '.join(f'{m["name"]}.gguf from huggingface.co/{m["repo"]}' for m in MODELS) + '.')
 
 
+def own(path):
+    """Whether this file belongs to the built-in engine."""
+    return any(os.path.normcase(path).startswith(os.path.normcase(places.usual(os.path.realpath(p))) + os.sep) for p in (APP / OWN[0], OWN[1]))
+
+
 def choose(path):
     """Records a file or folder that the person picked as the model for new questions, or says why it cannot be used. The old choice stays then."""
     entry = dict(runtime='llama-cpu', path=places.usual(model(path)))
     if bad := fault(entry): raise EngineError(bad)
+    if own(entry['path']):
+        raise EngineError('This file belongs to the built-in engine of DENBOX AI, which may replace it with every update. Download the model in Preferences, Model, or choose a copy of your own.')
     with places.still(entry['path']) as file:
         if not known(file): raise EngineError(only())
     write(entry)

@@ -53,7 +53,9 @@ sys.exit(denbox_service.main(sys.argv[1]))
 def digest(path): return hashlib.sha256(pathlib.Path(path).read_bytes()).hexdigest()
 
 
-def files(folder='.', but=()): return {p.relative_to(folder).as_posix(): digest(p) for p in sorted(pathlib.Path(folder).rglob('*')) if p.is_file() and not p.name.startswith(but or '\0')}
+def files(folder='.', but=()):
+    """Without system-events.json and its copy, in which the built-in engine counts its starts: it changes with every start and holds nothing of the person."""
+    return {p.relative_to(folder).as_posix(): digest(p) for p in sorted(pathlib.Path(folder).rglob('*')) if p.is_file() and not p.name.startswith(but or '\0') and p.name not in ('system-events.json', 'system-events.copy.json')}
 
 
 def content(name='history.db'):
@@ -222,7 +224,7 @@ class Restore(Data):
         """Only the known places get in: no keys that some part may keep beside them, no temporary chat, no older copies of the chats."""
         self.fill()
         self.start()
-        for name in ('opened-model.json', 'active-model.json', 'servers.json', 'vault.json', 'token.txt', '.env', 'tooldata/key', 'history.damaged-20260101-000000.db'):
+        for name in ('opened-model.json', 'active-model.json', 'servers.json', 'vault.json', 'token.txt', '.env', 'tooldata/key', 'shared-tab/orders.json', 'history.damaged-20260101-000000.db'):
             pathlib.Path(name).parent.mkdir(exist_ok=True)
             pathlib.Path(name).write_text('hf_SECRETSECRETSECRETSECRET')
         self.act('new', temp=True)

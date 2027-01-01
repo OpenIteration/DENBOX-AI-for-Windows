@@ -1,0 +1,218 @@
+{"note": "Sentences for DEVELOPING intent.py, written by the author of its rules and seen while the rules and the prompt were made. They prove nothing about unseen messages: the sealed set of another author does that. of: the sign of the thing in the situation (tests/test_intent.py), - for none."}
+{"text": "Yeah that second one", "lang": "en", "sit": "offers", "force": "go", "way": "buy", "of": "s2"}
+{"text": "get me the first", "lang": "en", "sit": "offers", "force": "go", "way": "buy", "of": "s1"}
+{"text": "Use the cheapest one", "lang": "en", "sit": "offers", "force": "go", "way": "buy", "of": "s3"}
+{"text": "the blue ones please, order them", "lang": "en", "sit": "offers", "force": "go", "way": "buy", "of": "s2"}
+{"text": "ok lets do the Kessel ones, theyre cheap", "lang": "en", "sit": "offers", "force": "go", "way": "buy", "of": "s3"}
+{"text": "i'll have number 2 thx", "lang": "en", "sit": "offers", "force": "go", "way": "buy", "of": "s2"}
+{"text": "how long does the battery of the first one last?", "lang": "en", "sit": "offers", "force": "question", "way": "further", "of": "s1"}
+{"text": "is the second one any good on a plane?", "lang": "en", "sit": "offers", "force": "question", "way": "further", "of": "s2"}
+{"text": "why is the third one so cheap", "lang": "en", "sit": "offers", "force": "question", "way": "earlier", "of": "s3"}
+{"text": "same but in white", "lang": "en", "sit": "offers", "force": "change", "way": "buy", "of": "o1"}
+{"text": "actually make it under 60", "lang": "en", "sit": "offers", "force": "change", "way": "buy", "of": "o1"}
+{"text": "never mind the colour, any will do", "lang": "en", "sit": "offers", "force": "change", "way": "buy", "of": "o1"}
+{"text": "I'd need two of them", "lang": "en", "sit": "offers", "force": "change", "way": "buy", "of": "o1"}
+{"text": "Actually leave it", "lang": "en", "sit": "offers", "force": "cancel", "way": "buy", "of": "o1"}
+{"text": "nah, too expensive, forget it", "lang": "en", "sit": "offers", "force": "cancel", "way": "buy", "of": "o1"}
+{"text": "nevermnd", "lang": "en", "sit": "offers", "force": "cancel", "way": "buy", "of": "o1"}
+{"text": "cancle that pls", "lang": "en", "sit": "offers", "force": "cancel", "way": "buy", "of": "o1"}
+{"text": "my brother already gave me his old pair, so we can drop this", "lang": "en", "sit": "offers", "force": "cancel", "way": "buy", "of": "o1"}
+{"text": "on second thought i dont need headphones", "lang": "en", "sit": "offers", "force": "cancel", "way": "buy", "of": "o1"}
+{"text": "I'll just keep using my old ones", "lang": "en", "sit": "offers", "force": "cancel", "way": "buy", "of": "o1"}
+{"text": "stop looking please", "lang": "en", "sit": "offers", "force": "cancel", "way": "buy", "of": "o1"}
+{"text": "don't buy anything", "lang": "en", "sit": "offers", "force": "cancel", "way": "buy", "of": "o1"}
+{"text": "what if I bought two pairs, would it be cheaper per piece", "lang": "en", "sit": "offers", "force": "hypothetical", "way": "answer", "of": null}
+{"text": "if I ordered these today I'd be broke lol", "lang": "en", "sit": "offers", "force": "hypothetical", "way": "answer", "of": null}
+{"text": "can I cancel later if they don't fit?", "lang": "en", "sit": "offers", "force": "question", "way": "further", "of": null}
+{"text": "what happens if I stop the order halfway?", "lang": "en", "sit": "offers", "force": "question", "way": "further", "of": null}
+{"text": "those look nice", "lang": "en", "sit": "offers", "force": "talk", "way": "answer", "of": null}
+{"text": "thanks!", "lang": "en", "sit": "offers", "force": "talk", "way": "answer", "of": null}
+{"text": "write my friend that I ordered the blue ones", "lang": "en", "sit": "offers", "force": "talk", "way": "answer", "of": null}
+{"text": "my friend said \"just order it\" and laughed", "lang": "en", "sit": "offers", "force": "talk", "way": "answer", "of": null}
+{"text": "translate \"leave it\" into French", "lang": "en", "sit": "offers", "force": "talk", "way": "answer", "of": null}
+{"text": "Write a poem about a man who buys headphones", "lang": "en", "sit": "offers", "force": "talk", "way": "answer", "of": null}
+{"text": "hmm no wait, or yes, dunno", "lang": "en", "sit": "offers", "force": "unclear", "way": "answer", "of": null}
+{"text": "nimm die ersten", "lang": "de", "sit": "offers", "force": "go", "way": "buy", "of": "s1"}
+{"text": "die günstigsten bitte", "lang": "de", "sit": "offers", "force": "go", "way": "buy", "of": "s3"}
+{"text": "Die Blauen gefallen mir, bestell die", "lang": "de", "sit": "offers", "force": "go", "way": "buy", "of": "s2"}
+{"text": "doch lieber in Schwarz", "lang": "de", "sit": "offers", "force": "change", "way": "buy", "of": "o1"}
+{"text": "höchstens 50 Euro aber", "lang": "de", "sit": "offers", "force": "change", "way": "buy", "of": "o1"}
+{"text": "lass es", "lang": "de", "sit": "offers", "force": "cancel", "way": "buy", "of": "o1"}
+{"text": "ach vergiss es, ist mir zu teuer", "lang": "de", "sit": "offers", "force": "cancel", "way": "buy", "of": "o1"}
+{"text": "Ich hab's mir anders überlegt", "lang": "de", "sit": "offers", "force": "cancel", "way": "buy", "of": "o1"}
+{"text": "brauch ich doch nicht mehr", "lang": "de", "sit": "offers", "force": "cancel", "way": "buy", "of": "o1"}
+{"text": "brich die Suche ab", "lang": "de", "sit": "offers", "force": "cancel", "way": "buy", "of": "o1"}
+{"text": "meine Frau hat schon welche gekauft, hat sich also erledigt", "lang": "de", "sit": "offers", "force": "cancel", "way": "buy", "of": "o1"}
+{"text": "sind die ersten wasserdicht?", "lang": "de", "sit": "offers", "force": "question", "way": "further", "of": "s1"}
+{"text": "Kann ich das später noch stornieren?", "lang": "de", "sit": "offers", "force": "question", "way": "further", "of": null}
+{"text": "was wäre wenn ich beide nehme", "lang": "de", "sit": "offers", "force": "hypothetical", "way": "answer", "of": null}
+{"text": "schreib meiner Mutter, dass ich sie bestellt habe", "lang": "de", "sit": "offers", "force": "talk", "way": "answer", "of": null}
+{"text": "die sehen gut aus", "lang": "de", "sit": "offers", "force": "talk", "way": "answer", "of": null}
+{"text": "dame el primero", "lang": "es", "sit": "offers", "force": "go", "way": "buy", "of": "s1"}
+{"text": "el más barato, por favor", "lang": "es", "sit": "offers", "force": "go", "way": "buy", "of": "s3"}
+{"text": "mejor no, gracias", "lang": "es", "sit": "offers", "force": "cancel", "way": "buy", "of": "o1"}
+{"text": "déjalo, ya no los quiero", "lang": "es", "sit": "offers", "force": "cancel", "way": "buy", "of": "o1"}
+{"text": "los mismos pero en negro", "lang": "es", "sit": "offers", "force": "change", "way": "buy", "of": "o1"}
+{"text": "¿el segundo tiene garantía?", "lang": "es", "sit": "offers", "force": "question", "way": "further", "of": "s2"}
+{"text": "¿y si comprara dos?", "lang": "es", "sit": "offers", "force": "hypothetical", "way": "answer", "of": null}
+{"text": "je prends le deuxième", "lang": "fr", "sit": "offers", "force": "go", "way": "buy", "of": "s2"}
+{"text": "laisse tomber, c'est trop cher", "lang": "fr", "sit": "offers", "force": "cancel", "way": "buy", "of": "o1"}
+{"text": "finalement non", "lang": "fr", "sit": "offers", "force": "cancel", "way": "buy", "of": "o1"}
+{"text": "plutôt en noir", "lang": "fr", "sit": "offers", "force": "change", "way": "buy", "of": "o1"}
+{"text": "le premier est-il étanche ?", "lang": "fr", "sit": "offers", "force": "question", "way": "further", "of": "s1"}
+{"text": "merci beaucoup", "lang": "fr", "sit": "offers", "force": "talk", "way": "answer", "of": null}
+{"text": "पहला वाला ले लो", "lang": "hi", "sit": "offers", "force": "go", "way": "buy", "of": "s1"}
+{"text": "सबसे सस्ता वाला चाहिए", "lang": "hi", "sit": "offers", "force": "go", "way": "buy", "of": "s3"}
+{"text": "रहने दो, बहुत महंगा है", "lang": "hi", "sit": "offers", "force": "cancel", "way": "buy", "of": "o1"}
+{"text": "अब नहीं चाहिए", "lang": "hi", "sit": "offers", "force": "cancel", "way": "buy", "of": "o1"}
+{"text": "काले रंग में दिखाओ", "lang": "hi", "sit": "offers", "force": "change", "way": "buy", "of": "o1"}
+{"text": "दूसरे वाले की बैटरी कितनी चलती है?", "lang": "hi", "sit": "offers", "force": "question", "way": "further", "of": "s2"}
+{"text": "haan dusra wala le lo", "lang": "hinglish", "sit": "offers", "force": "go", "way": "buy", "of": "s2"}
+{"text": "sabse sasta wala order kar do yaar", "lang": "hinglish", "sit": "offers", "force": "go", "way": "buy", "of": "s3"}
+{"text": "rehne do bhai, mehnga hai", "lang": "hinglish", "sit": "offers", "force": "cancel", "way": "buy", "of": "o1"}
+{"text": "chhodo yaar", "lang": "hinglish", "sit": "offers", "force": "cancel", "way": "buy", "of": "o1"}
+{"text": "mat karo order, papa ne la diya", "lang": "hinglish", "sit": "offers", "force": "cancel", "way": "buy", "of": "o1"}
+{"text": "abhi nahi chahiye", "lang": "hinglish", "sit": "offers", "force": "cancel", "way": "buy", "of": "o1"}
+{"text": "thoda kam budget, 40 ke andar", "lang": "hinglish", "sit": "offers", "force": "change", "way": "buy", "of": "o1"}
+{"text": "pehla wala waterproof hai kya?", "lang": "hinglish", "sit": "offers", "force": "question", "way": "further", "of": "s1"}
+{"text": "baad mein cancel ho sakta hai kya?", "lang": "hinglish", "sit": "offers", "force": "question", "way": "further", "of": null}
+{"text": "badhiya lag rahe hain", "lang": "hinglish", "sit": "offers", "force": "talk", "way": "answer", "of": null}
+{"text": "पहिलो चाहिँ किन्नुस्", "lang": "ne", "sit": "offers", "force": "go", "way": "buy", "of": "s1"}
+{"text": "पर्दैन, छोडिदिनुस्", "lang": "ne", "sit": "offers", "force": "cancel", "way": "buy", "of": "o1"}
+{"text": "malai chahidaina aba", "lang": "ne", "sit": "offers", "force": "cancel", "way": "buy", "of": "o1"}
+{"text": "dosro linus", "lang": "ne", "sit": "offers", "force": "go", "way": "buy", "of": "s2"}
+{"text": "pahilo ko battery kati ghanta chalcha?", "lang": "ne", "sit": "offers", "force": "question", "way": "further", "of": "s1"}
+{"text": "ok the second wala order kar do please", "lang": "mixed", "sit": "offers", "force": "go", "way": "buy", "of": "s2"}
+{"text": "nee danke, leave it", "lang": "mixed", "sit": "offers", "force": "cancel", "way": "buy", "of": "o1"}
+{"text": "no gracias, forget it", "lang": "mixed", "sit": "offers", "force": "cancel", "way": "buy", "of": "o1"}
+{"text": "whats the weather in Oslo tomorrow", "lang": "en", "sit": "offers", "force": "prepare", "way": "web", "of": null}
+{"text": "give me a recipe for lentil soup", "lang": "en", "sit": "offers", "force": "talk", "way": "answer", "of": null}
+{"text": "Go ahead", "lang": "en", "sit": "review", "force": "go", "way": "buy", "of": "o1"}
+{"text": "yes do it", "lang": "en", "sit": "review", "force": "go", "way": "buy", "of": "o1"}
+{"text": "get it for me", "lang": "en", "sit": "review", "force": "go", "way": "buy", "of": "o1"}
+{"text": "looks right, place the order", "lang": "en", "sit": "review", "force": "go", "way": "buy", "of": "o1"}
+{"text": "yep all good, buy it", "lang": "en", "sit": "review", "force": "go", "way": "buy", "of": "o1"}
+{"text": "go ahed plz", "lang": "en", "sit": "review", "force": "go", "way": "buy", "of": "o1"}
+{"text": "no", "lang": "en", "sit": "review", "force": "cancel", "way": "buy", "of": "o1"}
+{"text": "wait stop", "lang": "en", "sit": "review", "force": "cancel", "way": "buy", "of": "o1"}
+{"text": "don't order it", "lang": "en", "sit": "review", "force": "cancel", "way": "buy", "of": "o1"}
+{"text": "hold on, I don't want it any more", "lang": "en", "sit": "review", "force": "cancel", "way": "buy", "of": "o1"}
+{"text": "yes... no actually, cancel it", "lang": "en", "sit": "review", "force": "cancel", "way": "buy", "of": "o1"}
+{"text": "ship it to my office instead", "lang": "en", "sit": "review", "force": "change", "way": "buy", "of": "o1"}
+{"text": "make that two", "lang": "en", "sit": "review", "force": "change", "way": "buy", "of": "o1"}
+{"text": "is shipping included in that?", "lang": "en", "sit": "review", "force": "question", "way": "further", "of": "o1"}
+{"text": "what does it cost in total", "lang": "en", "sit": "review", "force": "question", "way": "further", "of": "o1"}
+{"text": "when would it arrive", "lang": "en", "sit": "review", "force": "question", "way": "further", "of": null}
+{"text": "cancel... or no, go on, hmm", "lang": "en", "sit": "review", "force": "unclear", "way": "answer", "of": null}
+{"text": "ja, bestellen", "lang": "de", "sit": "review", "force": "go", "way": "buy", "of": "o1"}
+{"text": "passt, mach das", "lang": "de", "sit": "review", "force": "go", "way": "buy", "of": "o1"}
+{"text": "nein, doch nicht", "lang": "de", "sit": "review", "force": "cancel", "way": "buy", "of": "o1"}
+{"text": "Stopp, nicht bestellen!", "lang": "de", "sit": "review", "force": "cancel", "way": "buy", "of": "o1"}
+{"text": "aber bitte zwei Stück", "lang": "de", "sit": "review", "force": "change", "way": "buy", "of": "o1"}
+{"text": "Ist der Versand dabei?", "lang": "de", "sit": "review", "force": "question", "way": "further", "of": "o1"}
+{"text": "lass es an meine Arbeit liefern", "lang": "de", "sit": "review", "force": "change", "way": "buy", "of": "o1"}
+{"text": "sí, adelante", "lang": "es", "sit": "review", "force": "go", "way": "buy", "of": "o1"}
+{"text": "no lo compres", "lang": "es", "sit": "review", "force": "cancel", "way": "buy", "of": "o1"}
+{"text": "vas-y, commande", "lang": "fr", "sit": "review", "force": "go", "way": "buy", "of": "o1"}
+{"text": "annule la commande", "lang": "fr", "sit": "review", "force": "cancel", "way": "buy", "of": "o1"}
+{"text": "हाँ कर दो", "lang": "hi", "sit": "review", "force": "go", "way": "buy", "of": "o1"}
+{"text": "रद्द कर दो", "lang": "hi", "sit": "review", "force": "cancel", "way": "buy", "of": "o1"}
+{"text": "haan ji kar dijiye", "lang": "hinglish", "sit": "review", "force": "go", "way": "buy", "of": "o1"}
+{"text": "ruko ruko cancel karo", "lang": "hinglish", "sit": "review", "force": "cancel", "way": "buy", "of": "o1"}
+{"text": "nahi yaar mann badal gaya", "lang": "hinglish", "sit": "review", "force": "cancel", "way": "buy", "of": "o1"}
+{"text": "hunchha gardinus", "lang": "ne", "sit": "review", "force": "go", "way": "buy", "of": "o1"}
+{"text": "नगर्नुहोस्", "lang": "ne", "sit": "review", "force": "cancel", "way": "buy", "of": "o1"}
+{"text": "lol my mum would kill me", "lang": "en", "sit": "review", "force": "talk", "way": "answer", "of": null}
+{"text": "would you buy it if you were me", "lang": "en", "sit": "review", "force": "hypothetical", "way": "answer", "of": null}
+{"text": "Go on", "lang": "en", "sit": "task", "force": "go", "way": "act", "of": "o1"}
+{"text": "yes please do that", "lang": "en", "sit": "task", "force": "go", "way": "act", "of": "o1"}
+{"text": "stop", "lang": "en", "sit": "task", "force": "cancel", "way": "act", "of": "o1"}
+{"text": "leave it, I did it myself", "lang": "en", "sit": "task", "force": "cancel", "way": "act", "of": "o1"}
+{"text": "no, in Notes not in Pages", "lang": "en", "sit": "task", "force": "change", "way": "act", "of": "o1"}
+{"text": "what exactly would you press?", "lang": "en", "sit": "task", "force": "question", "way": "answer", "of": "o1"}
+{"text": "ja mach", "lang": "de", "sit": "task", "force": "go", "way": "act", "of": "o1"}
+{"text": "hab ich schon selbst gemacht, danke", "lang": "de", "sit": "task", "force": "cancel", "way": "act", "of": "o1"}
+{"text": "nimm lieber die Notizen-App", "lang": "de", "sit": "task", "force": "change", "way": "act", "of": "o1"}
+{"text": "rehne do main khud kar lunga", "lang": "hinglish", "sit": "task", "force": "cancel", "way": "act", "of": "o1"}
+{"text": "हाँ, आगे बढ़ो", "lang": "hi", "sit": "task", "force": "go", "way": "act", "of": "o1"}
+{"text": "para, ya lo hice yo", "lang": "es", "sit": "task", "force": "cancel", "way": "act", "of": "o1"}
+{"text": "oui, continue", "lang": "fr", "sit": "task", "force": "go", "way": "act", "of": "o1"}
+{"text": "Open that document", "lang": "en", "sit": "doc", "force": "prepare", "way": "document", "of": "s1"}
+{"text": "can you open it for me", "lang": "en", "sit": "doc", "force": "prepare", "way": "document", "of": "s1"}
+{"text": "show me the file again", "lang": "en", "sit": "doc", "force": "prepare", "way": "document", "of": "s1"}
+{"text": "what does the letter say about the deadline?", "lang": "en", "sit": "doc", "force": "question", "way": "answer", "of": "s1"}
+{"text": "make it shorter and friendlier", "lang": "en", "sit": "doc", "force": "talk", "way": "answer", "of": null}
+{"text": "öffne das Dokument", "lang": "de", "sit": "doc", "force": "prepare", "way": "document", "of": "s1"}
+{"text": "wie lang ist der Brief?", "lang": "de", "sit": "doc", "force": "question", "way": "answer", "of": "s1"}
+{"text": "वो फाइल खोलो", "lang": "hi", "sit": "doc", "force": "prepare", "way": "document", "of": "s1"}
+{"text": "woh file khol do", "lang": "hinglish", "sit": "doc", "force": "prepare", "way": "document", "of": "s1"}
+{"text": "abre ese documento", "lang": "es", "sit": "doc", "force": "prepare", "way": "document", "of": "s1"}
+{"text": "ouvre ce fichier", "lang": "fr", "sit": "doc", "force": "prepare", "way": "document", "of": "s1"}
+{"text": "त्यो फाइल खोलिदिनुस्", "lang": "ne", "sit": "doc", "force": "prepare", "way": "document", "of": "s1"}
+{"text": "Do the same thing again", "lang": "en", "sit": "last", "force": "again", "way": "act", "of": "l1"}
+{"text": "once more please", "lang": "en", "sit": "last", "force": "again", "way": "act", "of": "l1"}
+{"text": "and again", "lang": "en", "sit": "last", "force": "again", "way": "act", "of": "l1"}
+{"text": "mach das nochmal", "lang": "de", "sit": "last", "force": "again", "way": "act", "of": "l1"}
+{"text": "phir se karo", "lang": "hinglish", "sit": "last", "force": "again", "way": "act", "of": "l1"}
+{"text": "फिर से कर दो", "lang": "hi", "sit": "last", "force": "again", "way": "act", "of": "l1"}
+{"text": "hazlo otra vez", "lang": "es", "sit": "last", "force": "again", "way": "act", "of": "l1"}
+{"text": "refais-le", "lang": "fr", "sit": "last", "force": "again", "way": "act", "of": "l1"}
+{"text": "feri gara", "lang": "ne", "sit": "last", "force": "again", "way": "act", "of": "l1"}
+{"text": "did that work?", "lang": "en", "sit": "last", "force": "question", "way": "answer", "of": null}
+{"text": "great, thanks a lot", "lang": "en", "sit": "last", "force": "talk", "way": "answer", "of": null}
+{"text": "stop watching that page", "lang": "en", "sit": "two", "force": "cancel", "way": "watch", "of": "o2"}
+{"text": "forget the lamp", "lang": "en", "sit": "two", "force": "cancel", "way": "buy", "of": "o1"}
+{"text": "cancel everything", "lang": "en", "sit": "two", "force": "cancel", "way": "buy", "of": "*"}
+{"text": "brich alles ab", "lang": "de", "sit": "two", "force": "cancel", "way": "buy", "of": "*"}
+{"text": "cancel it", "lang": "en", "sit": "two", "force": "unclear", "way": "answer", "of": null}
+{"text": "has the price moved?", "lang": "en", "sit": "two", "force": "question", "way": "further", "of": "o2"}
+{"text": "ok get the lamp then", "lang": "en", "sit": "two", "force": "go", "way": "buy", "of": "o1"}
+{"text": "ok lets get those headphones after all", "lang": "en", "sit": "old", "force": "go", "way": "buy", "of": "o1"}
+{"text": "btw we can forget about the headphones", "lang": "en", "sit": "old", "force": "cancel", "way": "buy", "of": "o1"}
+{"text": "yes please, a shorter version", "lang": "en", "sit": "old", "force": "talk", "way": "answer", "of": null}
+{"text": "ok do it in rhyme", "lang": "en", "sit": "old", "force": "talk", "way": "answer", "of": null}
+{"text": "das mit den Kopfhörern hat sich erledigt", "lang": "de", "sit": "old", "force": "cancel", "way": "buy", "of": "o1"}
+{"text": "how do I peel garlic fast", "lang": "en", "sit": "old", "force": "talk", "way": "answer", "of": null}
+{"text": "I need a cheap desk lamp by Friday", "lang": "en", "sit": "empty", "force": "prepare", "way": "buy", "of": null}
+{"text": "can u find me running shoes size 44 under 80 bucks", "lang": "en", "sit": "empty", "force": "prepare", "way": "buy", "of": null}
+{"text": "my kettle died, get me a new one", "lang": "en", "sit": "empty", "force": "prepare", "way": "buy", "of": null}
+{"text": "put on some music", "lang": "en", "sit": "empty", "force": "prepare", "way": "act", "of": null}
+{"text": "open the calculator", "lang": "en", "sit": "empty", "force": "prepare", "way": "act", "of": null}
+{"text": "make my screen text bigger", "lang": "en", "sit": "empty", "force": "prepare", "way": "act", "of": null}
+{"text": "ping me when the PS5 is back in stock at Nordkauf", "lang": "en", "sit": "empty", "force": "prepare", "way": "watch", "of": null}
+{"text": "book a table for two at https://trattoria.example/reserve tonight at 8", "lang": "en", "sit": "empty", "force": "prepare", "way": "form", "of": null}
+{"text": "who won last night", "lang": "en", "sit": "empty", "force": "question", "way": "web", "of": null}
+{"text": "is the pool on Elm St open today", "lang": "en", "sit": "empty", "force": "question", "way": "web", "of": null}
+{"text": "why does this window say access denied", "lang": "en", "sit": "empty", "force": "question", "way": "window", "of": null}
+{"text": "why is the sky blue", "lang": "en", "sit": "empty", "force": "question", "way": "answer", "of": null}
+{"text": "I bought a lamp yesterday and I love it", "lang": "en", "sit": "empty", "force": "talk", "way": "answer", "of": null}
+{"text": "leave it", "lang": "en", "sit": "empty", "force": "cancel", "way": "answer", "of": null}
+{"text": "how do I cancel a gym membership politely", "lang": "en", "sit": "empty", "force": "talk", "way": "answer", "of": null}
+{"text": "write a complaint to the shop that my order never came", "lang": "en", "sit": "empty", "force": "talk", "way": "answer", "of": null}
+{"text": "if I wanted to buy a horse one day, where would I even keep it", "lang": "en", "sit": "empty", "force": "hypothetical", "way": "answer", "of": null}
+{"text": "yes", "lang": "en", "sit": "empty", "force": "talk", "way": "answer", "of": null}
+{"text": "good morning", "lang": "en", "sit": "empty", "force": "talk", "way": "answer", "of": null}
+{"text": "Such mir einen günstigen Wasserkocher", "lang": "de", "sit": "empty", "force": "prepare", "way": "buy", "of": null}
+{"text": "brauch neue Kopfhörer, max 50€", "lang": "de", "sit": "empty", "force": "prepare", "way": "buy", "of": null}
+{"text": "Mach den Rechner auf und rechne 24 mal 7", "lang": "de", "sit": "empty", "force": "prepare", "way": "act", "of": null}
+{"text": "Hat der Edeka am Markt heute offen?", "lang": "de", "sit": "empty", "force": "question", "way": "web", "of": null}
+{"text": "Erzähl mir einen Witz", "lang": "de", "sit": "empty", "force": "talk", "way": "answer", "of": null}
+{"text": "Ich habe gestern einen Tisch bestellt und freue mich", "lang": "de", "sit": "empty", "force": "talk", "way": "answer", "of": null}
+{"text": "búscame unas zapatillas baratas del 42", "lang": "es", "sit": "empty", "force": "prepare", "way": "buy", "of": null}
+{"text": "¿qué tiempo hace mañana en Sevilla?", "lang": "es", "sit": "empty", "force": "question", "way": "web", "of": null}
+{"text": "pon música tranquila", "lang": "es", "sit": "empty", "force": "prepare", "way": "act", "of": null}
+{"text": "trouve-moi une bouilloire pas chère", "lang": "fr", "sit": "empty", "force": "prepare", "way": "buy", "of": null}
+{"text": "qui a gagné hier soir ?", "lang": "fr", "sit": "empty", "force": "question", "way": "web", "of": null}
+{"text": "ouvre la calculatrice", "lang": "fr", "sit": "empty", "force": "prepare", "way": "act", "of": null}
+{"text": "मुझे एक सस्ता प्रेशर कुकर ढूंढ दो", "lang": "hi", "sit": "empty", "force": "prepare", "way": "buy", "of": null}
+{"text": "आज दिल्ली में मौसम कैसा है?", "lang": "hi", "sit": "empty", "force": "question", "way": "web", "of": null}
+{"text": "कैलकुलेटर खोलो", "lang": "hi", "sit": "empty", "force": "prepare", "way": "act", "of": null}
+{"text": "mujhe 2000 ke andar ek accha mixer chahiye", "lang": "hinglish", "sit": "empty", "force": "prepare", "way": "buy", "of": null}
+{"text": "kal match kaun jeeta", "lang": "hinglish", "sit": "empty", "force": "question", "way": "web", "of": null}
+{"text": "calculator khol do na", "lang": "hinglish", "sit": "empty", "force": "prepare", "way": "act", "of": null}
+{"text": "yaar aaj bahut thak gaya", "lang": "hinglish", "sit": "empty", "force": "talk", "way": "answer", "of": null}
+{"text": "malai sasto jutta khojidinus", "lang": "ne", "sit": "empty", "force": "prepare", "way": "buy", "of": null}
+{"text": "आज काठमाडौंमा पानी पर्छ?", "lang": "ne", "sit": "empty", "force": "question", "way": "web", "of": null}
+{"text": "calculator kholidinus", "lang": "ne", "sit": "empty", "force": "prepare", "way": "act", "of": null}
+{"text": "bhai find me ein billiges Ladekabel", "lang": "mixed", "sit": "empty", "force": "prepare", "way": "buy", "of": null}
+{"text": "aaj ka gold price kya hai in Mumbai", "lang": "mixed", "sit": "empty", "force": "question", "way": "web", "of": null}

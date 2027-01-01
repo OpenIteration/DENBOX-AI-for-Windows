@@ -1,0 +1,1 @@
+Setup opens this file before it changes anything. It lies behind the files of the program, so the piece in which they end is there and whole.

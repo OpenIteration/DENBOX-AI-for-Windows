@@ -23,7 +23,7 @@ only for GitHub's machine.
 - `upstream/` holds files of the Mac app, unchanged except for what `UPSTREAM.json` names under `changed`. A change to them belongs in [DENBOX-AI](https://github.com/OpenIteration/DENBOX-AI). What Windows needs differently goes into `host/`, `service/` or `words.json`.
 - A message between page, host and service is described in `contracts/bridge.json` first.
 - A download, package or library needs its hash and its licence in `parts.json`.
-- Say what you tried, and where. "Passed" is for what somebody saw pass; what was tried with stand-ins, or on a Mac, is called that. The rows of `parity/parity.json` follow this, too.
+- Say what you tried, and where. "Passed" is for what somebody saw pass; what was tried with stand-ins, or on a Mac, is called that. The rows of `parity/parity.json` follow this, too. After a change there, or of the version, run `parity/audit.py` and `parity/abilities.py --write`: the second makes the list of what the app can do for its built-in engine, only from rows with a run.
 - Never make a test, a limit or a refusal weaker to get a change through.
 - No chats, names, keys or paths of real people in tests, texts or pictures.
 
@@ -34,13 +34,16 @@ says which texts, scripts and rows of `parity/parity.json` belong together. In t
 
 ## Checks on GitHub, for whoever may set labels
 
-The check `check` builds and tests every pull request and every push to `main`. The others are long or download models, so they start only when a label is set on a pull request, or by hand. No workflow publishes anything: none makes a release or a tag. Only `package` keeps a built app, for 7 days.
+The check `check` builds and tests every pull request and every push to `main`, on three machines at the same time: two run one half of the Python tests each, one uses the app. Its last job, `windows`, is green only when all three are. The others are long or download models, so they start only when a label is set on a pull request, or by hand. No workflow publishes anything: none makes a release or a tag. Only `package` keeps a built app, for 7 days.
 
 | Label | What it does |
 |---|---|
-| `engine-build` | Builds the model engine from its source, about 497 MB of downloads. It can also be started by hand; started on `main`, its result can be used by the checks of all pull requests |
+| `engine-build` | Builds the model engine from its source, about 229 MB of downloads. It can also be started by hand; started on `main`, its result can be used by the checks of all pull requests |
 | `window` | Uses the whole app with the real model, 639 MB. It can also be started by hand |
 | `engine-fence` | Tries to get out of the container of the engine. It can also be started by hand |
+| `engine-second` | Runs the built-in engine beside the model of a person, both with the real engine and the smallest model, 639 MB. It can also be started by hand |
+| `engine-real` | The same, and measures how long the true built-in engine needs for a decision, 2.5 GB more |
+| `engine-package` | Makes the installer and the ZIP and tries them (`installer/trial.ps1`), once with a made-up model file of 1,870,000,000 bytes and once with the true one of the manifest, 2.5 GB, in pieces. Neither is kept; only pictures and logs are |
 | `engine-answer` | Asks two larger models, 1.8 and 2.5 GB, and measures how fast they are. It can also be started by hand |
 | `commands` | Gives the two larger models the test for Computer use, for up to 80 minutes, and lets the largest one work in the calculator and Notepad of Windows. It can also be started by hand |
 | `engines` | Compares model engines |

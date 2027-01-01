@@ -1,0 +1,51 @@
+# The installer and the ZIP at their true size, with a built-in engine inside (installer/trial.ps1): made, installed, checked, repaired, updated from the published version, taken back, and uninstalled. Nothing is
+# published, and neither file is kept: only pictures and logs. It takes long, so it never starts by itself: only the label "engine-package" on a pull request starts it, or a person by hand.
+# The label runs the code of the pull request: read a stranger's change first (CONTRIBUTING.md).
+name: engine-package
+on:
+  pull_request:
+    types: [labeled]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ (github.event_name == 'workflow_dispatch' || github.event.label.name == 'engine-package') && 'engine-package' || github.run_id }}   # a run for another label takes nobody's place
+  cancel-in-progress: false
+jobs:
+  package:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'engine-package'
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [made-up, real]   # a made-up file of the size that is planned, in one piece; and the file of the manifest, which is larger than a release page takes, so in pieces
+    name: ${{ matrix.kind }}
+    runs-on: windows-2025
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            out/engine
+            out/engine.json
+          key: engine-${{ hashFiles('engines/build.*', 'engines/ordinary.ps1') }}
+          fail-on-cache-miss: true
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: out/cache
+          key: parts-${{ runner.os }}-${{ hashFiles('parts.json') }}
+      - name: Make the installer and the ZIP, try them, and delete them
+        shell: pwsh
+        env:
+          KIND: ${{ matrix.kind }}
+        run: ./installer/trial.ps1 -Real:($env:KIND -eq 'real')
+      - name: Keep pictures and logs, no installer and no model
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: engine-package-${{ matrix.kind }}
+          path: out/package
+          retention-days: 7
+          if-no-files-found: warn

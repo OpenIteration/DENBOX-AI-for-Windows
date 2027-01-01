@@ -6,7 +6,7 @@ using System.Text.Json;
 namespace Denbox;
 
 /// Runs the Python service and exchanges one-line messages with it through its input and output. No port, no pipe name: nobody
-/// else can connect. The events come from background threads.
+/// else can connect to that. (Once a browser is allowed, the service has a pipe of its own for the one shared tab, service/tabwin.py.) The events come from background threads.
 sealed class Service(Paths paths, Contract contract, Log log) : IDisposable {
   const int Waiting = 256;   // requests without an answer yet; the page never needs this many, so more means that something is stuck
   static readonly string[] Kept = ["SystemRoot", "SystemDrive", "TEMP", "TMP", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "NUMBER_OF_PROCESSORS", "DENBOX_NO_NET"];
@@ -17,6 +17,7 @@ sealed class Service(Paths paths, Contract contract, Log log) : IDisposable {
   Thread? writer, reader;
   long last;
   volatile bool stopping;
+  long heard;
 
   public event Action<JsonElement[]>? Pages;
   public event Action<string>? Ended;
@@ -50,6 +51,16 @@ sealed class Service(Paths paths, Contract contract, Log log) : IDisposable {
     queue.Add(line);
   }
 
+  /// The actions that have no answer yet, and when the last line came. For Watch.
+  internal string[] Open => [.. open.Values];
+  internal long Heard => Interlocked.Read(ref heard);
+
+  /// Ends a service that hangs, as a crash would. Then Ended comes.
+  internal void End() {
+    log.Write("service does not answer and is ended");
+    try { process.Kill(); } catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { }   // it has just ended by itself
+  }
+
   /// For the tests: the calls that have no answer yet.
   internal IEnumerable<string> Unanswered => open.Values;
 
@@ -73,6 +84,7 @@ sealed class Service(Paths paths, Contract contract, Log log) : IDisposable {
     try {
       var lines = new Lines(process.StandardOutput.BaseStream, contract.AnswerBytes);
       while (lines.Next() is { } raw) {
+        Interlocked.Exchange(ref heard, Net48.Now);
         var (type, id, pages, code) = contract.Answer(raw);
         if (type == "ready") { log.Write("service ready"); continue; }
         if (type == "step") { if (!stopping) Pages?.Invoke(pages); continue; }

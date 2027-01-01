@@ -114,6 +114,12 @@ sealed class Contract {
     return JsonSerializer.SerializeToElement(made);
   }
 
+  public JsonElement Added(JsonElement body, string name, string[] texts) {
+    var made = System.Text.Json.Nodes.JsonObject.Create(body)!;
+    made[name] = JsonSerializer.SerializeToNode(texts);
+    return JsonSerializer.SerializeToElement(made);
+  }
+
   /// Whether a new request of this action makes the ones before it useless.
   public bool Latest(string action) => latest.Contains(action);
 

@@ -7,7 +7,9 @@ sys.path.insert(0, str(ROOT / 'service'))
 import contract
 
 UP = ROOT / 'upstream'
-FILES = [UP / 'studio.html', *sorted(UP.glob('*.js'))]
+NEW = ROOT / 'page'   # parts that are newer than upstream/ and lie over it, see tools/page.py
+part = lambda name: next(f for f in (NEW / name, UP / name) if f.is_file())
+FILES = [part('studio.html'), *(part(n) for n in sorted({f.name for at in (UP, NEW) for f in at.glob('*.js')}))]
 
 
 def closing(text, at):
@@ -47,14 +49,14 @@ def parts(text):
 def calls():
     """(file, action, fields) for each post('action', {...}). fields is None when they are put together elsewhere."""
     for file in FILES:
-        text = file.read_text('utf-8')
-        for m in re.finditer(r"\bpost\(", text):
+        text = re.sub(r'(?m)^ *// .*$', '', file.read_text('utf-8'))   # without lines that only explain
+        for m in re.finditer(r"\b(?:post|toApp)\(", text):
             if text[:m.start()].endswith('function '): continue
             args = parts(text[m.end():closing(text, m.end() - 1) - 1])
             action, fields = args[0], []
             if len(args) > 1:
                 fields = parts(args[1][1:-1]) if args[1].startswith('{') else None
-                if fields is not None: fields = None if any(f.startswith('...') for f in fields) else [re.match(r'\w+', f)[0] for f in fields]
+                if fields is not None: fields = None if any(re.match(r'\.\.\.(?!\()', f) for f in fields) else [n for f in fields for n in (re.findall(r'[{,](\w+):', f) if f[0] == '.' else [re.match(r'\w+', f)[0]])]   # `...(a?{b:1}:{c:1})`: either of them
             yield file.name, action, fields
 
 
@@ -71,7 +73,7 @@ class Page(unittest.TestCase):
                 known = (rules['service'] | rules['picked'] | rules['host']).get(action)
                 self.assertIsNotNone(known, 'not in the contract')
                 if action in ('health', 'ask', 'linked') and fields is None: continue   # healthAsk(), routeSend() and linked.js, see below
-                if action in ('knowledge', 'agent', 'rest'): continue   # askKnow(), askAgent() and restAsk(), see below
+                if action in ('knowledge', 'agent', 'rest', 'engine', 'learn'): continue   # askKnow(), askAgent(), restAsk(), engineAsk() and learnAsk(), see below
                 self.assertIsNotNone(fields, 'fields that cannot be read here')
                 self.assertLessEqual(set(fields), set(known))
                 self.assertLessEqual({k for k, v in known.items() if not v.endswith('?')}, set(fields), 'a needed field is missing')
@@ -88,12 +90,12 @@ class Page(unittest.TestCase):
                 n += 1
                 with self.subTest(file=file.name, call=call[:80]): self.assertLessEqual(names, known)
         self.assertGreater(n, 5)
-        self.assertIn('return{...v,...(r?.key?{shown:r.key}:{}),...(pick?{model:pick.key}:', (UP / 'routing.js').read_text('utf-8'))
+        self.assertIn('return{...v,...(r?.key?{shown:r.key}:{}),...(pick?{model:pick.key}:', part('routing.js').read_text('utf-8'))
         self.assertLessEqual({'shown', 'model'}, known)
 
     def test_questions_about_a_project(self):
         """linked.js puts the message together in one place, with only the fields that have a value."""
-        said = (UP / 'linked.js').read_text('utf-8')
+        said = part('linked.js').read_text('utf-8')
         self.assertEqual(said.count("post('linked',"), 1)
         self.assertIn("post('linked',{op,...(id?{id}:{}),...(base?{base}:{}),...(data?{data:JSON.stringify(data)}:{})})", said)
         self.assertEqual(contract.RULES['service']['linked'], dict(op='text', id='id?', base='id?', data='text?'))
@@ -132,13 +134,27 @@ class Page(unittest.TestCase):
             self.assertEqual(text.count("post('agent',{op,id,args})"), file.name == 'agent.js'); self.assertEqual(text.count("post('agent'"), file.name == 'agent.js')
             if file.name != 'turn.js': continue
             for m in re.finditer(r"\b(?:askAgent|agentTry)\('(\w+)'(?:,\{([^}]*)\})?\)", text): ops.add(m[1]); self.assertLessEqual({'ref' if f.split(':')[0] == 'id' else f.split(':')[0] for f in (m[2] or '').split(',') if f}, known, m[0])
-        self.assertEqual(ops, {'decide', 'turnshow', 'turnopen', 'turnweb', 'watchstop'})
+        self.assertEqual(ops, {'decide', 'turnshow', 'turnopen', 'turnweb', 'watchstop', 'tabset', 'tabvisit'})
         adapter = (ROOT / 'host/adapter.js').read_text('utf-8'); taken = re.search(r"for \(const k of \[([^\]]*)\]\) if \(args", adapter)[1]
         self.assertEqual({k.strip(" '") for k in taken.split(',')} | {'op', 'id', 'ref'}, known); self.assertIn("m.ref = args.id", adapter)
 
+    def test_the_page_of_the_engine(self):
+        """engineAsk(op,args) and learnAsk(op,args): every op is one that service/enginepage.py or enginelearn.py knows, with the fields it asks for. host/adapter.js sends the arguments as one text, and Export to the host."""
+        self.addCleanup(setattr, runpy, 'run_path', runpy.run_path); import enginewin   # the service loads modules in a way of its own (macparts.py), which is not for tools/
+        forms, learn = enginewin.page.OPS, enginewin.L['Learn'].OPS; asked = set()
+        for file in FILES:
+            text = file.read_text('utf-8'); self.assertEqual((text.count("post('engine',{op,id,args})"), text.count("post('engine'")), (1, 1) if file.name == 'engine.js' else (0, 0)); self.assertEqual((text.count("post('learn',{op,id,args})"), text.count("post('learn'")), (1, 1) if file.name == 'studio.html' else (0, 0))
+            for m in re.finditer(r"\bengine(?:Ask|Do)\((?:\w+,)?'(\w+)'(?:,\{([^{}]*)\})?", text): asked.add(m[1]); self.assertIn(m[1], forms); self.assertLessEqual({f.split(':')[0] for f in re.sub(r'\([^()]*\)', '', m[2] or '').split(',') if f}, set(forms[m[1]][0]), m[0])
+            for m in re.finditer(r"\blearn(?:Ask|Do)\('(\w+)',\{([^{}]*)\}", text): self.assertEqual({f.split(':')[0] for f in m[2].split(',')}, set(learn[m[1]]), m[0])
+        self.assertLessEqual({'view', 'open', 'along', 'leave', 'keep', 'drawn', 'outside', 'export'}, asked)
+        adapter = (ROOT / 'host/adapter.js').read_text('utf-8'); self.assertIn("op === 'export' ? {action: 'engineSave', id} : {action, op, id, data: JSON.stringify(args)}", adapter)
+        look = enginewin.H['LOOK']   # what enginehost.py asks a page of the Mac app with one line of JavaScript, the adapter answers with the same words
+        for same in (".querySelector('.assistant')", ".querySelector('.tools')", 'a.textContent.trim().length'): self.assertIn(same, look); self.assertIn(same, adapter.replace('?.querySelector', '.querySelector'))
+        self.assertEqual(set(contract.RULES['service']['seen']), {'on', 'ask', 'room', 'there', 'done', 'chars', 'refused'})
+
     def test_do_the_rest(self):
         """restAsk(op,{...}) sends its fields in `args`; host/adapter.js takes them out, and makes the messages for the windows in which files are chosen."""
-        text, known = (UP / 'rest.js').read_text('utf-8'), set(contract.RULES['service']['rest'])
+        text, known = part('rest.js').read_text('utf-8'), set(contract.RULES['service']['rest'])
         self.assertEqual(text.count("post('rest',{op,id,args})"), 1); self.assertEqual(text.count("post('rest'"), 1)
         for m in re.finditer(r"\brest(?:Do|Ask)\('(\w+)',\{([^}]*)\}", text): self.assertLessEqual({'item' if f.split(':')[0] == 'id' else f.split(':')[0] for f in m[2].split(',') if f}, known, m[0])
         adapter = (ROOT / 'host/adapter.js').read_text('utf-8')
@@ -160,7 +176,7 @@ class Page(unittest.TestCase):
         icon = (UP / 'Harbor.iconset/icon_128x128.png').read_bytes()
         self.assertEqual([base64.b64decode(v) for v in re.findall(r'data:image/png;base64,([^"]+)', page[page.index('<img id=logo '):][:200000].split('>')[0])], [icon])
         self.assertEqual((icon[:8], icon[16:24]), (b'\x89PNG\r\n\x1a\n', bytes([0, 0, 0, 128] * 2)))
-        self.assertEqual(sorted(set(re.findall(r'[^.!?{}\'"]{0,40}(?:no AI model yet|sends nothing)', re.sub(r'(?m)^// .*$', '', page)))), [' DENBOX sends nothing', 'There is no AI model yet'], 'the first is about the local API, which Windows does not show; the second is shown above the message box, and only while there is none')
+        self.assertEqual(sorted(set(re.findall(r'[^.!?{}\'"]{0,40}(?:no AI model yet|sends nothing)', re.sub(r'(?m)^// .*$', '', page)))), [' Choosing one sends nothing', ' DENBOX sends nothing', 'There is no AI model yet'], 'the first is about the services of the built-in engine; the second is about the local API, which Windows does not show; the last is shown above the message box, and only while there is none')
 
     def test_words_about_models_are_still_true(self):
         """A model or a provider that comes in must bring its own words for privacy in the same change."""
@@ -175,7 +191,7 @@ class Page(unittest.TestCase):
         only = re.search(r'const ONLY_MAC = \[(.*)\]', adapter)[1]
         partly, articles = (re.search(rf'const {n} = {{\n(.*?)\n  }}\n', adapter, re.S)[1] for n in ('PARTLY', 'ARTICLES'))
         for n in re.findall("'([^']+)'", only) + re.findall(r'^    (\w+):', partly, re.M): self.assertRegex(page, rf"PAGES\.{n}=|PAGES\['{n}'\]=|\n{n}\(\)\{{")
-        have = {a['id'] for a in json.loads((ROOT / 'upstream/help.json').read_text('utf-8'))['articles']}
+        have = {a['id'] for a in json.loads(part('help.json').read_text('utf-8'))['articles']}
         said = re.findall(r"(?:^    |, )'?([\w-]+)'?: (?=LATER|')", articles, re.M)
         self.assertGreater(len(said), 14); self.assertLessEqual(set(said), have)
         built = page.replace('Mac apps', 'apps')
@@ -192,7 +208,7 @@ class Page(unittest.TestCase):
     def test_help_for_what_goes_wrong_on_windows(self):
         adapter = (ROOT / 'host/adapter.js').read_text('utf-8')
         ours = adapter[adapter.index('  const SETUP = ['):adapter.index('  // end of the Help of Windows')]
-        have = {a['id'] for a in json.loads((UP / 'help.json').read_text('utf-8'))['articles']} | set(re.findall(r"\{id: '([\w-]+)'", ours))
+        have = {a['id'] for a in json.loads(part('help.json').read_text('utf-8'))['articles']} | set(re.findall(r"\{id: '([\w-]+)'", ours))
         for listed in re.findall(r'see: \[(.*?)\]', ours): self.assertLessEqual(set(re.findall(r"'([\w-]+)'", listed)), have, listed)
         # What an article quotes is what the app says. “Windows protected your PC” and “Unknown publisher” are the words of Windows.
         said = ''.join(f.read_text('utf-8') for d, kind in (('host', '*.cs'), ('installer', '*.iss'), ('service', '*.py')) for f in (ROOT / d).glob(kind))
@@ -203,7 +219,7 @@ class Page(unittest.TestCase):
     @unittest.skipUnless(shutil.which('node'), 'needs Node.js to run the search of the page')
     def test_questions_about_what_goes_wrong_find_their_article(self):
         """Without a model and without a network: the search of upstream/help.js on the articles of the built page and those of host/adapter.js."""
-        adapter, part = (ROOT / 'host/adapter.js').read_text('utf-8'), (UP / 'help.js').read_text('utf-8')
+        adapter, helps = (ROOT / 'host/adapter.js').read_text('utf-8'), part('help.js').read_text('utf-8')
         with tempfile.TemporaryDirectory() as folder:
             new = pathlib.Path(folder) / 'index.html'
             subprocess.run([sys.executable, '-B', '-X', 'utf8', str(ROOT / 'tools/page.py'), str(new)], check=True, capture_output=True, timeout=60)
@@ -214,11 +230,12 @@ class Page(unittest.TestCase):
                      'DENBOX does not start and says that files are missing': 'windows-start',
                      'the model download does not work on my company network': 'windows-download',
                      'it says that WebView2 is missing': 'windows-part',
+                     'how do I share a tab of my browser with my orders and member price?': 'windows-tab',
                      'does it want access to my microphone?': 'permissions'}
             script = pathlib.Path(folder) / 'ask.js'
-            script.write_text('\n'.join(['const HELP=' + articles, part[part.index('const HELP_SKIP'):part.index('\nfunction helpOpen')],
+            script.write_text('\n'.join(['const HELP=' + articles + ',HELP_FAR=null', helps[helps.index('const HELP_SKIP'):helps.index('\nfunction helpOpen')],
                                          adapter[adapter.index('  const SETUP = ['):adapter.index('  // end of the Help of Windows')], 'windowsHelp()',
-                                         f'console.log(JSON.stringify({{found: {json.dumps(list(asked))}.map(q => helpSearch(q).map(a => a.id)), permissions: HELP.articles.find(a => a.id === "permissions")}}))']), 'utf-8')
+                                         f'console.log(JSON.stringify({{found: {json.dumps(list(asked))}.map(q => helpSearch(q).map(x => x.article ? x.article.id : x.id)), permissions: HELP.articles.find(a => a.id === "permissions")}}))']), 'utf-8')
             p = subprocess.run([shutil.which('node'), str(script)], capture_output=True, text=True, encoding='utf-8', timeout=60)
         self.assertEqual(p.returncode, 0, p.stderr)
         got = json.loads(p.stdout)
@@ -233,7 +250,7 @@ class Page(unittest.TestCase):
     def test_keys(self):
         """No key of a Mac is shown, and each key that is shown is one that host/adapter.js or the page listens for. tests/host/Checks.cs presses them in the window."""
         adapter = (ROOT / 'host/adapter.js').read_text('utf-8')
-        with contextlib.chdir(UP): page = runpy.run_path('bundle.py')['build']()
+        page = runpy.run_path(str(ROOT / 'tools/page.py'))['built']()[0]
         page = runpy.run_path(str(ROOT / 'tools/page.py'))['put'](page, WORDS)
         for text in (page, adapter): self.assertEqual(re.findall('.{0,40}[⌘⌥⇧⌃⌫⏎⎋].{0,40}', text), [])
         named = r"[^\n]{0,40}\b(?:(?:Command|Option|Cmd|Opt)[-+ ](?:Shift[-+ ])?(?:Enter|Return|Delete|click|[A-Z]\b)|(?:[Pp]ress|[Hh]old|[Hh]it) (?:the )?(?:Command|Option|Cmd|Return|Control)\b|data-lucide=command)[^\n]{0,20}"
@@ -256,11 +273,11 @@ class Page(unittest.TestCase):
         self.assertRegex(rules, r'\$\{ON\} \{[^}]*background: Highlight !important; color: HighlightText !important')
         self.assertRegex(rules, r'(?m)^ +button \{ border: 1px solid ButtonText')
         self.assertRegex(rules, r'button\[aria-label\^="Accent "\] \{ forced-color-adjust: none \}')
-        self.assertIn(",'Accent '+c)", (UP / 'studio.html').read_text('utf-8'))
+        self.assertIn(",'Accent '+c)", part('studio.html').read_text('utf-8'))
 
     def test_the_list_of_files_offers_only_what_works(self):
         """A button there whose message the service refuses is hidden."""
-        adapter, page = (ROOT / 'host/adapter.js').read_text('utf-8'), (UP / 'studio.html').read_text('utf-8')
+        adapter, page = (ROOT / 'host/adapter.js').read_text('utf-8'), part('studio.html').read_text('utf-8')
         listed = page[page.index('function drawLibrary(){'):page.index('\nconst paneCommand=')]
         titles = []
         for m in re.finditer(r'\bbtn\(r,', listed):
@@ -271,7 +288,7 @@ class Page(unittest.TestCase):
         for t in titles: self.assertIn(f'#library [title="{t}"]', hidden)
 
     def test_words_that_were_true_only_on_the_mac(self):
-        with contextlib.chdir(UP): page = runpy.run_path('bundle.py')['build']()
+        page = runpy.run_path(str(ROOT / 'tools/page.py'))['built']()[0]
         page = runpy.run_path(str(ROOT / 'tools/page.py'))['put'](page, WORDS)
         for old in ('is read when you attach it (18,000', 'Dragging the app', 'a program on another computer; then you see', 'a program on another computer, his'): self.assertNotIn(old, page)
         for new in ('a note below the answer says how much', 'Uninstalling the app leaves your data', 'that program gets the instructions along', 'what he calls you go to that program'): self.assertIn(new, page)

@@ -34,20 +34,24 @@ function compTakeOver(){agentTry('takeover').then(()=>announceText('Paused. The 
 function compDone(id,met){agentTry('run',{run:id}).then(r=>{if(r)announceText(({done:met==='yes'?'The task is finished.':'The task has ended.',stopped:'The task was stopped.',failed:'The task has failed.'}[r.state]||'The task has ended.')+' '+r.answer.split('\n')[0])})}
 // ---- “Do the rest”: its box stands in the message that asked for it
 async function compShut(){
- if(comp.hear)post('talk',{op:'stop'});let t=comp.turn
- try{await askAgent('restover',{turn:t})}catch(e){rest.error=e.message;return restDraw()}
- comp.on=false;comp.hear='';comp.turn=0;compEl.hidden=true;compEl.remove();q.focus()
+ comp.shut=true;if(comp.hear)post('talk',{op:'stop'});let t=comp.turn
+ try{await askAgent('restover',{turn:t})}catch(e){comp.shut=false;rest.error=e.message;return restDraw()}
+ comp.shut=false;comp.on=false;comp.hear='';comp.turn=0;compEl.hidden=true;compEl.remove();q.focus()
 }
 function compHead(box,state){let h=el(box,'div','','comphead');icon(h,'files');el(h,'b','Do the rest');let st=el(h,'span',state,'compstate');st.dataset.is=state;el(h,'span','','grow');let x=btn(h,'x','',compShut,'Close');x.id='compclose'}
-function compDictate(){if(comp.hear)return post('talk',{op:comp.hear==='hearing'?'done':'stop'});rest.error='';post('talk',{op:'dictate'})}
+// Why listening ended, where the words of voice.js would speak of a voice chat.
+const DICTEND={changed:'The microphone changed. Press Speak again.',broken:'Writing down stopped because of an error. Press Speak again.',lost:'The microphone helper stopped. Press Speak again.',nohelper:'The microphone helper did not start. Press Speak again.',left:'I stopped listening, because you opened another chat.'}
+function compDictate(){if(comp.hear==='writing')return;if(comp.hear)return post('talk',{op:comp.hear==='hearing'?'done':'stop'});rest.error='';post('talk',{op:'dictate'})}
 // Words from the microphone for “Do the rest”. They are written down first; copies always need the button.
 function compHeard(v){
- if(v.compdraft!==undefined){comp.hear='';if(comp.on)restHeard(v.compdraft);else giveBack(v.compdraft);return true}
+ if(v.compdraft!==undefined){comp.hear=comp.words='';if(comp.on&&!comp.shut)restHeard(v.compdraft);else giveBack(v.compdraft);return true}
  if(v.to!=='comp')return false
  if(v.canwrite!==undefined){if(comp.on&&rest.v){rest.dictate=v.canwrite;restDraw()}return true}
  if(v.level!==undefined)return true
  if(v.partial!==undefined){comp.words=v.partial;let n=$('compwords');if(n)n.textContent=v.partial;return true}
- if(v.state==='starting')comp.words='';if(v.ended){comp.hear='';let why=typeof TALKEND!=='undefined'&&TALKEND[v.ended];if(why)rest.error=why}else if(v.missed)rest.error='I could not make that out. Please say it again.';else if(v.state)comp.hear=v.state
+ if(v.state==='starting')comp.words='';if(v.ended){comp.hear=comp.words='';let why=DICTEND[v.ended]||typeof TALKEND!=='undefined'&&TALKEND[v.ended]||'',w=(v.words||'').trim(),here=comp.on&&!comp.shut
+  if(w){if(here)restKeep(w);else giveBack(w);why=(why||'I stopped listening.')+' What you had said so far stands in '+(here?'the field of “Do the rest”':'the message box')+'. Nothing was done with it.'}   // half a sentence is no order
+  if(why){rest.error=why;if(v.ended==='left'||w)message(why,'OK',()=>{})}}else if(v.missed)rest.error='I could not make that out. Please say it again.';else if(v.state)comp.hear=v.state
  restDraw();return true
 }
 compEl.addEventListener('keydown',e=>{if(e.key==='Escape'&&!e.isComposing&&!document.getElementById('menu')){e.stopPropagation();compShut()}})

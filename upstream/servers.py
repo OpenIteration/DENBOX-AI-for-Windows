@@ -314,6 +314,33 @@ class Step:
     def __init__(self, text, n, speed=0.0, read=0): self.text, self.count, self.generation_tps, self.prompt_tokens = text, n, speed, read
 
 
+THINKS = pathlib.Path('thinking-models.json')   # hosted models that were seen to think before each answer. Only their names
+WHOLE = {'stop', 'eos', 'eos_token', 'end_turn', 'stop_sequence', 'stop_token', 'complete', 'completed', 'tool_calls', 'tool_use', 'function_call'}   # the words with which a program or service says that an answer came to its own end
+FULL = {'length', 'max_tokens', 'max_output_tokens', 'max_new_tokens', 'model_length'}                                                                    # and that the room for it was used up
+RULES = re.compile(r'filter|safety|policy|refus|blocked|moderat|prohibit|recitation|guardrail', re.I)
+
+
+def thinkers():
+    """The hosted models that think before each answer, as far as it was seen."""
+    try: v = json.loads(THINKS.read_text())
+    except (OSError, ValueError, RecursionError): return []
+    return [m for m in v if isinstance(m, str)] if isinstance(v, list) else []
+
+
+def joined(text):
+    """A text in which the two halves of an emoji stand together again, and a half without its other one is the sign for something unreadable: nothing can store or show a half."""
+    return text.encode('utf-16', 'surrogatepass').decode('utf-16', 'replace') if re.search('[\ud800-\udfff]', text) else text
+
+
+class Halves:
+    """Joins an emoji that came in two pieces: a first half at the end of a piece is held back until the next one."""
+    def __init__(self): self.kept = ''
+    def __call__(self, text, last=False):
+        text, self.kept = self.kept + text, ''
+        if not last and text and '\ud800' <= text[-1] <= '\udbff': text, self.kept = text[:-1], text[-1]
+        return joined(text)
+
+
 class Told:
     """The steps (reasoning, text, why it ended or None, numbers) of a program or a service that DENBOX AI does not run, as the steps of an answer: for Model
     below and the one in cloud.py. Reasoning is told apart from the words, and an answer that did not come to its end is never given as a whole one."""
@@ -323,10 +350,12 @@ class Told:
 
     def told(self, steps, limit, think, fail, lost):
         n, spoken, size, said, mused, open_, end, last = 0, 0, 0, False, False, think, None, {}; first = None; split = Inline(); most = limit + self.extra(think)
+        sort = lambda e: 'length' if e.lower() in FULL else 'stop' if e.lower() in WHOLE else e; a, b = Halves(), Halves()
         speed = lambda: last.get('speed') or (n / max(.01, time.monotonic() - first) if n > 1 else 0.0)
         try:
             for thought, text, why, last in steps:
-                more, text = split(text, why is not None); thought += more; end = why
+                thought, text = a(thought, why is not None), b(text, why is not None)
+                more, text = split(text, why is not None); thought += more; end = why and sort(why)
                 mused = mused or bool(thought.strip())
                 if thought.strip() and not think: self.reasons = True
                 if thought or text: n += 1; first = first or time.monotonic()
@@ -338,6 +367,9 @@ class Told:
                 if n > most + 64 or spoken > limit + 64 or size > most * 40 + 10000: end = 'length'; break   # it does not keep to the length it was given
         finally: steps.close()
         if end is None: raise fail(lost)
+        if end not in ('stop', 'length'):   # what came stays on the screen, and the reason stands below it: half an answer is never given as a whole one
+            if RULES.search(end): raise fail('NAME stopped this answer because of its content rules.' if said else 'NAME gave no answer because of its content rules. The same question will probably end the same way.')
+            raise fail('NAME ended this answer before it was finished%s.' % (' (%s)' % plain(end, 40) if end.lower() not in ('error', 'unknown', 'other', 'null') else ', because of an error'))
         if not said and not (think and mused) and limit >= 1000: raise fail('The model used the whole answer for its reasoning. Ask a narrower question, or choose another model.' if mused else 'NAME sent an empty answer. Try again, or choose another model.')
         done = Step('', last.get('tokens') or n, speed(), last.get('read') or 0); done.cut = end == 'length'
         yield done

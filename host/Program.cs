@@ -23,13 +23,13 @@ static class Program {
   const string Missing = "Some files of DENBOX AI are missing here.\n\nIf you opened it inside the ZIP: right-click the ZIP, choose “Extract All”, then open DENBOX AI in the new folder. " +
     "Otherwise run the installer of DENBOX AI again.\n\nYour chats are kept.";
 
-  /// The names in the list of the packed app (tools/package.py) that the start needs. Names only, which is fast. Without the engine or a text the chats still open. An app that was just built has no list.
+  /// The names in the list of the packed app (tools/package.py) that the start needs. Names only, which is fast. Without the engine, the parts for the browser or a text the chats still open. An app that was just built has no list.
   static readonly string[] Kinds = [".exe", ".dll", ".pyd", ".py", ".json", ".html", ".config"];
   static IEnumerable<string> Listed(string app) {
     var list = Path.Combine(app, "SHA256SUMS.txt");
     if (!File.Exists(list)) return [];
     return File.ReadAllLines(list).Where(line => line.Length > 66).Select(line => line.Substring(66))   // the hash and two spaces
-      .Where(name => !name.StartsWith("engine/", StringComparison.Ordinal) && Kinds.Any(kind => name.EndsWith(kind, StringComparison.Ordinal)));
+      .Where(name => !name.StartsWith("engine/", StringComparison.Ordinal) && !name.StartsWith("builtin/", StringComparison.Ordinal) && !name.StartsWith("tab/", StringComparison.Ordinal) && !name.StartsWith("upstream/extension/", StringComparison.Ordinal) && Kinds.Any(kind => name.EndsWith(kind, StringComparison.Ordinal)));
   }
 
   /// Why the app cannot work from the folder it is in, or null. Windows opens a program inside a ZIP without the files beside it.

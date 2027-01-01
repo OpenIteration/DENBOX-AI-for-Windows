@@ -35,6 +35,7 @@ static partial class Checks {
     var paths = new Paths(Path.GetFullPath(a[0]), folder);
     var log = new Log(paths.LogFile);
     Shared(cases.RootElement);
+    Silence(cases.RootElement.GetProperty("watch"));
     Addresses();
     PageRules();
     Task.Run(PageGate).GetAwaiter().GetResult();   // away from the thread for windows
@@ -45,6 +46,7 @@ static partial class Checks {
     Copies(Path.Combine(folder, "copies"));
     LongLines();
     PageProgram(Path.Combine(folder, "pages"));
+    Tab(Path.GetFullPath(a[0]), Path.Combine(folder, "tab"));   // before Trips(), after which Windows' .NET puts a mark before the first words for a program
     Trips(cases.RootElement.GetProperty("trips"), paths, log);
     Flood(new Paths(Path.GetFullPath(a[0]), Path.Combine(folder, "flood")));
     Killed(a[0], Path.Combine(folder, "killed"));
@@ -66,7 +68,9 @@ static partial class Checks {
     Window("Computer use in the window", new Paths(Path.GetFullPath(a[0]), Path.Combine(folder, "comp")), Panel);
     MainWindow.Windows = () => new DesktopTarget();
     Window("a foreign page in the window", new Paths(Path.GetFullPath(a[0]), Path.Combine(folder, "foreign")), Foreign);
+    Window("the line about an answer", new Paths(Path.GetFullPath(a[0]), Path.Combine(folder, "replies")), Replies);
     Window("a service that crashes", new Paths(Path.GetFullPath(a[0]), Path.Combine(folder, "crash")), Crash, fails: true);
+    Window("a service that stands still", new Paths(Path.GetFullPath(a[0]), Path.Combine(folder, "hang")), Hang);
     Window("a page that crashes", new Paths(Path.GetFullPath(a[0]), Path.Combine(folder, "page")), PageCrash);
     Window("a service of another version", Older(Path.GetFullPath(a[0]), Path.Combine(folder, "older")), async (_, _) => Is(await CloseBox(), "is refused in a message"), fails: true);
     Is(!File.ReadAllText(Path.Combine(folder, "older", "data", "host.log")).Contains("started again"), "and at once, without trying it again");
@@ -75,6 +79,12 @@ static partial class Checks {
     var texts = Fill(chat);
     Window("documents and the 3D workspace", new Paths(Path.GetFullPath(a[0]), Path.Combine(folder, "making")), Making);
     Window("a chat with hostile text", chat, (window, _) => Hostile(window, texts));
+    Window("the page of the DENBOX engine", chat, OwnEngine);
+    Window("the same page after a new start", chat, async (window, _) => {
+      if (!await Loaded(window)) return;
+      await window.View.CoreWebView2.ExecuteScriptAsync("settings('DENBOX engine')");
+      Is(await Until(async () => await window.View.CoreWebView2.ExecuteScriptAsync(Allowed("true")) == "true"), "the switch that was set is still on, and no other is there");
+    });
     Is(!Directory.EnumerateDirectories(folder, "models", SearchOption.AllDirectories).Any(), "no check has begun to download a model");
     Is(Freed(folder), "every file is let go in the end");
     Console.WriteLine(bad == 0 ? "All host checks passed" : $"{bad} host check(s) failed");
@@ -96,6 +106,36 @@ static partial class Checks {
       Is(n > 5, $"{kind}: {n} cases read");
     }
   }
+
+  /// When a silent service is asked, spoken of and ended. tests/test_replies.py plays the same cases with its copy of the rules.
+  static void Silence(JsonElement cases) {
+    Console.WriteLine("a service that is silent");
+    foreach (var c in cases.EnumerateArray()) {
+      var watch = new Watch();
+      var wrong = "";
+      foreach (var l in c.GetProperty("looks").EnumerateArray()) {
+        var got = watch.Next(l[0].GetInt64(), l[1].GetInt64(), [.. l[2].EnumerateArray().Select(a => a.GetString()!)], l[3].GetBoolean()).ToString().ToLowerInvariant();
+        if (got != l[4].GetString() && wrong == "") wrong = $"at {l[0]}: {got}, expected {l[4]}";
+      }
+      Is(wrong == "", c.GetProperty("name").GetString()!, wrong);
+    }
+  }
+
+  /// A service that stands still is ended by the window and comes back with its chats, and what was typed stays. Its program is stopped with the debugging interface of Windows.
+  static async Task Hang(MainWindow window, List<string> refused) {
+    if (!await Loaded(window)) return;
+    Task<string> Run(string script) => window.View.CoreWebView2.ExecuteScriptAsync(script);
+    await Run("window.testBack=0;window.testWas=receive;receive=v=>{if(v.rooms)testBack++;testWas(v)};q.value='typed before it hangs';q.dispatchEvent(new Event('input',{bubbles:true}))");
+    await Task.Delay(1500);
+    await Run("testBack=0");
+    using (var p = Process.GetProcessById(window.ServiceId)) Is(NtSuspendProcess(p.Handle) == 0, "the service stands still");
+    await Run("webkit.messageHandlers.bridge.postMessage('{\"action\":\"stop\"}')");
+    var until = Net48.Now + 60_000;
+    while (await Run("testBack>0") != "true" && Net48.Now < until) await Task.Delay(500);
+    Is(await Run("testBack>0") == "true", "it was ended and started again, and the chats are there");
+    Is(await Run("q.value") == "\"typed before it hangs\"", "the typed text stays", await Run("q.value"));
+  }
+
 
   static void Addresses() {
     Console.WriteLine("addresses");
@@ -273,6 +313,8 @@ static partial class Checks {
       if (pages.Length == 0) continue;
       Is(got.TryTake(out var back, 20000) && back.Length == pages.Length && back.Zip(pages, JsonElement.DeepEquals).All(same => same), name + ": the answer");
     }
+    using (var near = JsonDocument.Parse(contract.Added(contract.Page("{\"action\":\"ask\",\"q\":\"x\"}").Body, "apps", ["notepad", "Notepad", ""]).GetRawText()))
+      Is(near.RootElement.GetProperty("q").GetString() == "x" && near.RootElement.GetProperty("apps").EnumerateArray().Select(x => x.GetString()).SequenceEqual(new[] { "notepad", "Notepad", "" }), "a question takes along which programs are open");
     var id = service.Id;
     var clock = Stopwatch.StartNew();
     service.Dispose();
@@ -452,6 +494,10 @@ static partial class Checks {
     await Comes("notice.textContent.includes('cannot be opened on Windows yet')&&right.hidden", "and a press on it says that it cannot be opened here");
     await Comes("setupLook({key:'k',state:'INSTALLED',broken:true,message:'A part is missing.'}).text==='The AI model is on this PC, but it could not be tried. A part is missing.'", "a model that could not be tried has not failed its test");
     await Comes("(was=>{hubState={first:{key:'k',state:'DOWNLOADING',lost:'Hugging Face is busy at the moment.',total:2,done:1}};const w=setupWords();hubState=was;return !!w&&w[0].endsWith('waiting for Hugging Face')})(hubState)", "a busy site is not called a lost connection");
+    await Run("receive({ownEngine:{state:'working',why:'What you ask goes first.'}})");
+    await Comes("(b=>!b.hidden&&b.textContent.includes('A check runs in the background')&&b.title==='What you ask goes first.'&&b.closest('[role=status]')!==null&&!busy)(document.getElementById('inBack'))", "a check of the built-in engine is said below the message box, and nothing is blocked by it");
+    await Run("receive({ownEngine:{state:'resting',why:null}})");
+    await Comes("(b=>b.hidden&&b.textContent==='')(document.getElementById('inBack'))", "and the words go with it");
     await Run("helpOpen()");
     await Comes("modal.open&&modal.innerText.includes('What Windows cannot do yet')&&!modal.innerText.includes('What DENBOX sees now')", "Help has no look at this PC");
     await Run("settings('Setup')");
@@ -636,6 +682,57 @@ static partial class Checks {
     Is(await Run("window.hit===undefined&&!!document.getElementById('raw')") == "true", "and from running");
     Console.WriteLine($"  info  the page's own calls: {before} before the clicks, {await Run("testCalls.filter(c=>c.own).map(c=>c.action+' '+c.at+' ms').join(', ')")} in all");
     Is(Policy.IsPage(core.Source), "the page is still the app's");
+  }
+
+  /// The switches in the page. Of looking up, an AI outside and learning only the first one is there, because this app can use no other.
+  static string Allowed(string want) => $"[...modal.querySelectorAll('#engineweb input,#engineout>label input,#enginetrain input')].map(i=>i.checked).join()==='{want}'&&!modal.querySelector('#engineweb input').disabled";
+
+  /// The page of the built-in engine with the real service. No engine works here: what it decides is tried by engines/demos.py.
+  static async Task OwnEngine(MainWindow window, List<string> refused) {
+    if (!await Loaded(window)) return;
+    Task<string> Run(string script) => window.View.CoreWebView2.ExecuteScriptAsync(script);
+    async Task Comes(string script, string name) => Is(await Until(async () => await Run(script) == "true"), name, await Run("(modal.open?modal.innerText:notice.textContent).slice(0,600)"));
+    await Run("{const b=webkit.messageHandlers.bridge,p=b.postMessage;window.told=[];b.postMessage=t=>{told.push(JSON.parse(t));p(t)}}");
+    const string Drawn = "told.some(m=>m.op==='drawn'&&m.args.turn===rows.at(-1)[0]&&m.args.chars===[...rows.at(-1)[2]].length&&!dev.waiting.has(m.id))";
+    await Run("drawnAsk([[rows.at(-1)[0],1]])");
+    await Comes(Drawn, "an answer that the app waits for is confirmed after it was drawn, with its true length");
+    window.WindowState = FormWindowState.Minimized;
+    await Task.Delay(1000);
+    Console.WriteLine($"  info  in the taskbar the page itself says hidden: {await Run("document.hidden")}");
+    await Run("told.length=0;drawnAsk([[rows.at(-1)[0],2]]);1");
+    await Task.Delay(1500);
+    Is(await Run(Drawn) == "false", "nothing is confirmed while the window lies in the taskbar");
+    window.WindowState = FormWindowState.Normal;
+    await Comes(Drawn, "and it is as soon as the window is back");
+    await Run("settings('DENBOX engine')");
+    await Comes("!!engineUI.view&&!engineUI.view.trouble&&engineUI.view.rules.length>20&&!!modal.querySelector('[data-part=rules]')", "its page in Preferences shows what the service says");
+    await Comes(Allowed("false"), "one switch is there, and it is off at the start");
+    await Run("modal.querySelector('#engineweb input').click()");
+    await Comes("engineUI.view.allowed.research===true&&" + Allowed("true"), "it can be switched on, and no other appears");
+    await Run("window.saved='';engineAsk('export').then(v=>saved=JSON.stringify(v),e=>saved='error '+e.message)");
+    Is(await Choose("Save what DENBOX remembers", null) && await Until(async () => await Run("saved") != "\"\""), "the window for saving can be cancelled, and the page is told", await Run("saved"));
+    Is(await Run("saved") == "\"{\\\"saved\\\":false}\"", "nothing was saved then", await Run("saved"));
+    await Run("modal.close()");
+    Is(refused.Count == 0, "nothing was opened", string.Join(", ", refused));
+  }
+
+  /// The line about an answer and the receipt of a message, in the real page. What the service would say of a slow model is put in here; the question about the app goes to the real one.
+  static async Task Replies(MainWindow window, List<string> refused) {
+    if (!await Loaded(window)) return;
+    Task<string> Run(string script) => window.View.CoreWebView2.ExecuteScriptAsync(script);
+    const string Line = "document.getElementById('replyLine')", Mid = "'m'+'0123456789abcdef'.repeat(2)";
+    Is(await Run(Line + "?.hidden") == "true", "the line is there and says nothing");
+    await Run("receive({reply:{line:{turn:0,room:current,gen:1,text:'No new text for 120 seconds.',actions:[{do:'wait',label:'Wait'},{do:'stop',label:'Stop'}],fresh:true}}})");
+    Is(await Run($"{Line}.hidden+[...{Line}.querySelectorAll('button')].map(b=>b.textContent).join()") == "\"falseWait,Stop\"", "it has its buttons", await Run(Line + ".textContent"));
+    Is(await Run($"thread.contains({Line})") == "false", "and is no part of the chat");
+    await Run("receive({reply:{line:{turn:0,room:-1,gen:1,text:'of another chat',actions:[],fresh:true}}})");
+    Is((await Run(Line + ".textContent")).Contains("120 seconds"), "the line of another chat is passed over");
+    await Run("receive({reply:{line:{turn:0,room:current,gen:1,text:'',actions:[],fresh:true}}})");
+    Is(await Run(Line + ".hidden") == "true", "an empty one takes it away");
+    await Run($"q.value='';webkit.messageHandlers.bridge.postMessage(JSON.stringify({{action:'ask',q:'never arrives',room:current,files:[],mid:{Mid}}}));receive({{reply:{{receipt:{{mid:{Mid},status:'unknown'}}}}}})");
+    Is(await Run("q.value") == "\"never arrives\"", "a message that did not arrive is in the message box again", await Run("q.value"));
+    await Run("webkit.messageHandlers.bridge.postMessage(JSON.stringify({action:'unsent',text:'Why aren’t you answering?'}))");
+    Is(await Until(async () => await Run(Line + ".hidden") == "false"), "a question about the app is answered at once", await Run(Line + ".textContent"));
   }
 
   /// Killed three times, the service comes back with the same chats, and what is being typed stays. The fourth time the app gives up.
@@ -842,6 +939,14 @@ static partial class Checks {
       window.Opened = path => folder = path;
       await Press("Show the data folder");
       Is(await Until(() => Task.FromResult(folder != "")) && Directory.Exists(folder) && File.Exists(Path.Combine(folder, "history.db")), "the folder with the chats is what would be shown", Path.GetFileName(folder.TrimEnd('\\')));
+      var extension = Path.Combine(folder, "shared-tab", "extension");
+      folder = "";
+      window.OpenExtension();
+      Is(folder == "" && await Says("The folder with the extension is not there."), "without an allowed browser there is no folder with the extension to show");
+      Directory.CreateDirectory(extension);
+      window.OpenExtension();
+      Is(folder == extension + "\\", "and with one it is that folder", Path.GetFileName(folder.TrimEnd('\\')));
+      Directory.Delete(Path.GetDirectoryName(extension)!, true);
       window.Opened = null;
       await Run("settings('Voice')");
       Is(await Shows("DENBOX AI cannot do this on Windows yet.") && await Run("pane.querySelectorAll('button:enabled,select:enabled').length") == "0", "a page of the Mac app that Windows has nothing for says so, and nothing on it can be pressed");
