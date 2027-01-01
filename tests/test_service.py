@@ -164,5 +164,17 @@ def opened():
         """A thread of the service may be writing a line for the log while the service ends. It ends in order all the same. tests/closing.py shows what happens otherwise."""
         codes, _, lines = closing.many(12, 'busy', 'now'); self.assertEqual((codes, lines), ({0: 12}, []))
 
+    def test_work_that_is_still_to_be_done_at_the_end(self):
+        """The service ends itself, so it has to wait for what Python would have waited for: a thread that is not only there to listen, and what is to be done at the end."""
+        slow = pathlib.Path(self.folder.name) / 'slow.py'; slow.write_text('''import atexit, runpy, sys, threading, time
+def work(): time.sleep(.5); print('worked', file=sys.stderr, flush=True)
+def opened():
+    made = runpy.run_path(%r)['opened'](); atexit.register(lambda: print('tidied', file=sys.stderr, flush=True)); real = made[0].drop_temporary
+    def last(): threading.Thread(target=work).start(); return real()   # while the service closes
+    made[0].drop_temporary = last
+    return made
+''' % STORE, encoding='utf-8')
+        self.talk(ask(1, action='load'), store=str(slow)); self.assertEqual(self.errors.split(), ['worked', 'tidied'])
+
 
 if __name__ == '__main__': unittest.main()

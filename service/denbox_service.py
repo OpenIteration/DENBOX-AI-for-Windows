@@ -712,6 +712,8 @@ def main(store):
 def over(code):
     """Ends this program at once. Other threads may still be writing a line for the log: a model that was just stopped, a game whose link is gone. Python would end them wherever they are,
     also in the middle of that line, and then finds that the log cannot be closed: it ends with a fault, although everything was saved. What is done at the end of a program is done before."""
+    for t in threading.enumerate():
+        if t is not threading.current_thread() and not t.daemon: t.join(1)   # Python waits for these, too; but the host ends this program after five seconds
     atexit._run_exitfuncs()   # such as temporary folders that are still there
     os._exit(code)
 
