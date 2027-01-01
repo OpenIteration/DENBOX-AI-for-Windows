@@ -297,7 +297,7 @@ class Chat:
             return out
         ready(seen=seen if chosen else ())
         base = dict(files=bool(chosen), athome='local' if local and TURN['wants'](q) else '', **(dict(closed=1) if shut or local else {}))   # athome: forbidden, though it asks for something current: the answer says so
-        if slight(entry) and not (s['hints'] or s['open'] or s['shown']): return base
+        if slight(entry) and not (s['hints'] or any(x['kind'] != 'app' for x in [*s['open'], *s['shown']])): return base   # that some program is open speaks for nothing
         return dict(base, situation=s, text=q, said=[a.split('\n[')[0] for a, *_ in past]) if INTENT['calls'](q, s) else base
 
     @staticmethod

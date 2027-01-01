@@ -275,10 +275,10 @@ class Chat(test_answers.Answers):
                 self.assertEqual((int('win' in json.loads(row[8] or '{}')), len(StandIn.first)), (opens, asked)); t.end()
 
     def test_the_smallest_model_is_not_asked_without_a_reason(self):
-        """It answers at once, as before, what has no word for anything else. A word that speaks for it, or something open, still has it asked."""
-        for size, q, asked in ((1000, 'Which number is my favourite? Answer with the number only.', 0), (1000, 'Is the pharmacy still open?', 1), (0, 'Which number is my favourite? Answer with the number only.', 1)):
+        """It answers at once, as before, what has no word for anything else. A word that speaks for it, or something open, still has it asked. That programs are open, as on every PC, speaks for nothing."""
+        for size, q, asked in ((1000, 'Which number is my favourite? Answer with the number only.', 0), (1000, 'Is the pharmacy still open?', 1), (1000, 'What is the rent in euros a month? Answer with the number only.', 0), (0, 'Which number is my favourite? Answer with the number only.', 1)):
             with self.subTest(q, size=size), unittest.mock.patch.object(turnwin, 'SLIGHT', size):
-                StandIn.needs, StandIn.first, StandIn.asked = 'answer', [], []; t = self.talk(); self.room = t.do(action='new')[0]['current']; self.ask(t, q); t.done(); self.assertEqual((len(StandIn.first), len(StandIn.asked)), (asked, 1)); t.end()
+                StandIn.needs, StandIn.first, StandIn.asked = 'answer', [], []; t = self.talk(); self.room = t.do(action='new')[0]['current']; self.ask(t, q, apps=['WindowsTerminal', 'Terminal', '', 'notepad', 'Notepad', '']); t.done(); self.assertEqual((len(StandIn.first), len(StandIn.asked)), (asked, 1)); t.end()
         self.assertFalse(turnwin.slight(dict(name='of another program')))
 
     def test_the_model_hears_that_files_came_with_the_message(self):
