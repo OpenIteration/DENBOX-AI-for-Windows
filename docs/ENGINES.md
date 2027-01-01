@@ -237,9 +237,9 @@ The installer of 0.4.0 does not know the large file, so after going back 1,870,0
 
 `brain.py` knows 13 kinds of decision: observe, request_context, return_evidence, propose_tool, run_workflow, request_research, request_deep, verify, recover, ask_user, wait, stop, complete. They are the answers that the model may give, not reasons to ask it. Only those that are possible at that moment are offered to it, and the host looks at every one again.
 
-Whether it is asked at all is decided by rules, without a model. The list of the Mac app (`triggers.json`) is the one of this app, too. 34 of its 81 rules have a place on Windows, that is an event that this app can send, and only these stand on the page “DENBOX engine”. `tests/test_engineplaces.py` makes each of them begin in the real service. The others are about parts that are not here: tasks in the shell and in the browser, voice, the local API, planned tasks, files that a model makes, a page that is loaded again.
+Whether it is asked at all is decided by rules, without a model. The list of the Mac app (`triggers.json`) is the one of this app, too. 30 of its 81 rules have a place on Windows, that is an event that this app can send, and only these stand on the page “DENBOX engine”. `tests/test_engineplaces.py` makes each of them begin in the real service. The others are about parts that are not here: tasks in the shell and in the browser, voice, the local API, planned tasks, files that a model makes, a page that is loaded again. Four more, about a model that is quiet or hangs, are not here because the replies look after it alone (docs/REPLIES.md).
 
-Two of the 34 may ask the engine, and only after their plain way did not help. **As the app is given out, neither does:** `passed` in `engine/manifest.json` names the rules in which this model has shown that it helps, and the list is empty, as on the Mac. The rules, their buttons, the memory and what worked before go on without it.
+Two of the 30 may ask the engine, and only after their plain way did not help. **As the app is given out, neither does:** `passed` in `engine/manifest.json` names the rules in which this model has shown that it helps, and the list is empty, as on the Mac. The rules, their buttons, the memory and what worked before go on without it.
 
 | Rule | When | What it may point to |
 |---|---|---|
@@ -286,7 +286,7 @@ In this table, “unit tests” of the Mac are those of its repository. The Wind
 | The first decision after a start, a later one | 2.2 to 3.0 s; 0.65 s | 23.5 s; 5.8 s (41.4 and 9.9 s in run 53063696572, on a slower machine) | real engine, run 53060909460 |
 | Gives way to the person | yes; the person's model keeps 58 % of its speed beside it | yes, after 0.6 to 0.7 s; 61 % | real engine beside a real Qwen3 0.6B, run 53063696572 |
 | Memory | counts the pressure that macOS tells | counts free bytes; no pressure and no heat are told | real engine: 2,063 MB less were free, 3,033 MB are counted |
-| Rules that watch | 81 | 34 of the same list | each began in the real service with made-up faults, `check` run 53063582429 |
+| Rules that watch | 81 | 30 of the same list; a model that is quiet is looked after by the replies | each began in the real service with made-up faults, `check` run 53063582429 |
 | An answer that is saved and not on the page comes back | yes | yes, by drawing the chat anew; the page itself is not loaded again | made-up fault, real model of the person, run 53063696572 |
 | An answer that broke off, came empty, repeats itself, or has no room | goes on or asks once more | the same; a circle is ended by `answers.py` itself, and nothing is asked again after it | a real circle of Qwen3 0.6B, run 53063696572; the others with a stand-in |
 | A text that could not be saved | saved later | the same | a stand-in for the full or locked disk, `check` |

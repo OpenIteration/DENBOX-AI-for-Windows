@@ -118,6 +118,13 @@ class Alone:
     def __getattr__(self, name): return lambda *a, **k: None
 
 
+def unnoted(store):
+    """How many notes of the person for the open chat are not given to the model, because those before them fill the room (store.notes() ends at 6,000 letters)."""
+    if hasattr(store, 'notesfit'): return len(store.notesfit()[1])   # a newer store.py of the Mac app says it itself
+    given = len(store.notes())   # none: nothing is written down, or this chat uses no notes
+    return given and store.db.execute("select count(*) from memory m join rooms r on m.project in ('', coalesce(r.project,'')) where r.id=? and m.active=1", (store.current,)).fetchone()[0] - given
+
+
 class Job:
     """One answer on its way."""
     linked = None   # linkedwin.Task, which can stand in Answers.job too, has its own
@@ -130,7 +137,7 @@ class Job:
         self.half = ''   # the first half of a character whose second half comes with the next words
         self.docs, self.about, self.found, self.lost, self.own = None, '', [], {}, False   # documents of Knowledge to answer from and what they are searched for; the passages; what was left out; nobody asked the model
         self.kept, self.part, self.read = None, False, ''   # (the earlier message with files, their records); whether the model got an earlier message only in part; the text of files that it got
-        self.left = 0   # earlier messages that do not go along at all, because there are too many
+        self.left = self.unnoted = 0   # earlier messages that do not go along at all, because there are too many; the same for notes
         self.gone, self.turns, self.now, self.how = [], [], '', {}   # names of files that went along until now; the numbers of the earlier messages that do; what holds for this question only; what else the model is told, see engine.Model.stream()
         self.reads, self.pace, self.usual = '', 0, 0   # what the page shows while the engine reads, how many tokens per second it read, and how many the last time
         self.heard, self.thinks, self.ours, self.broke, self.empty = time.monotonic(), False, False, False, False   # for the built-in engine: when there was a sign of it; whether it thinks; that a repair ended it; that the model failed; that it said nothing
@@ -261,7 +268,7 @@ class Answers:
         if way['wanted']:   # it belongs to this message, so trying again asks the same model
             with db: db.execute('update turns set pick=? where id=?', (way['wanted'], turn))
         job = self.job = Job(store.current, turn, temp, entry, context, way['instead'], yes, way['key'])
-        job.files, job.docs, job.about, job.gone, job.turns, job.left = records, docs, q, gone, turns, left
+        job.files, job.docs, job.about, job.gone, job.turns, job.left, job.unnoted = records, docs, q, gone, turns, left, unnoted(store)
         if again and not x.get('edit'): job.how['vary'] = VARY
         if own:
             job.usual = self.pace(entry)
@@ -350,6 +357,7 @@ class Answers:
         block = text or (cloud.NOT_SENT % ', '.join(r['name'] for r in records) if records else '')
         def show(text, notes):
             v, _ = cloud.question(entry, q or NO_WORDS, past, records, text or block, stay, **own)
+            if n := unnoted(store): v['left'].append('%d of your notes %s left out, because there are too many. Preferences, Memory shows your notes.' % (n, 'is' if n == 1 else 'are'))
             self.asked = dict(mark=v['mark'], room=store.current, x=x, text=text, notes=notes)
             put = dict(keep=x['q'], retryRoom=x['room'], retryEdit=x.get('replace'), **(dict(retryModel=x['model']) if x.get('model') else {})) if x.get('room') is not None and not x.get('waited') else {}   # one that waits in its chat goes on doing so until the yes
             return [dict(staged=store.staged()), dict(cloudAsk=v, **put)]
@@ -548,6 +556,7 @@ class Answers:
                     if not once_more('cut' if job.cut else 'memory' if loaded.short() else 'exit'): raise
             if read: self.part = [f.text() for _, f in read], room
             if older: job.stats['older'] = older
+            if job.unnoted: job.stats['notesout'] = job.unnoted   # the page says it below the answer
             job.part = any(m['role'] == 'user' and SHORTER.search(m['content']) for m in messages[1:-1])
             job.read = text if read else ''
             given = '\n\n'.join(([text] if read and not keep else [job.given] if job.given else []) + ([knowledge.mac.block(job.found)] if job.found else []))

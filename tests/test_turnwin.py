@@ -1,6 +1,6 @@
 """Messages that need something current (service/turnwin.py, docs/CHAT_AGENT.md), through the real loop of the service, a real database and the modules of the Mac app. The model, the weather service and
 the other sites are made up here; nothing goes online. What a real model does with it, and the window for pages (host/PagesWindow.cs), are tried where they run."""
-import contextlib, datetime, functools, hashlib, json, os, pathlib, runpy, subprocess, sys, tempfile, time, types, unittest, unittest.mock
+import contextlib, datetime, functools, hashlib, json, os, pathlib, re, runpy, subprocess, sys, tempfile, time, types, unittest, unittest.mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / 'service'), str(ROOT / 'tests')]
@@ -143,7 +143,7 @@ class Chat(test_answers.Answers):
         t.do(action='typing', id=self.room, text='again ' + CARD); t.do(action='draft', id=self.room, text='and ' + CARD); t.end()
         self.assertNotIn('4111', json.dumps(StandIn.asked))
         for f in self.home.rglob('*'):
-            if f.is_file(): self.assertNotIn(b'4111', f.read_bytes(), f.name)
+            if f.is_file(): self.assertNotIn(b'4111', re.sub(rb'\d+\.\d{4,}|[0-9a-f]{16,}', b'', f.read_bytes()), f.name)   # without times and marks, in which any four figures can stand
 
     def test_links_go_to_the_host_and_not_to_the_page(self):
         self.assertIn('openLink', (ROOT / 'host' / 'MainWindow.cs').read_text('utf-8'))

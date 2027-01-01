@@ -102,6 +102,15 @@ class Cloud(unittest.TestCase):
 
     # ---- the question and the yes
 
+    def test_notes_that_do_not_fit(self):
+        """The question says before the yes how many notes are left out, and the answer has the number."""
+        t = self.talk()
+        for n in range(6): t.do(action='memoryAdd', text=f'{n} ' + 'x' * 990, project='')
+        v = self.question(t, 'one'); self.assertNotIn('of your notes', json.dumps(v['left'])); self.assertNotIn('notesout', json.loads(self.yes(t, v)[8]))
+        for text in ('The seventh.' + 'y' * 100, 'The eighth.'): t.do(action='memoryAdd', text=text, project='')
+        v = self.question(t, 'two'); self.assertIn('2 of your notes are left out', json.dumps(v['left'])); self.assertNotIn('The seventh.', json.dumps(v['parts']))
+        self.assertEqual(json.loads(self.yes(t, v)[8])['notesout'], 2)
+
     def test_from_the_token_to_the_answer(self):
         """Everything a person does, in its order. What is not our own wording was on the screen, and what was on the screen is what was sent."""
         t = self.talk(ready=False)

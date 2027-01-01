@@ -15,7 +15,7 @@ def save(path, text, sorry):
 def notes(store):
     """The notes and the settings of the character, as the Mac app writes them. Its key in the history is an old internal one, so the file gets the key that newer versions of the Mac app use."""
     known = runpy.run_path(str(pathlib.Path(__file__).resolve().parent.parent / 'upstream' / 'characters.py'))['keys']()
-    return dict(app=f'DENBOX AI {windows.VERSION} for Windows', notes=[dict(project=p, text=t, used=bool(on)) for _, p, t, on in store.memory()], settings={'mascot.' + k.split('.', 1)[1]: v for k, v in store.prefs.items() if k in known})
+    return dict(app=f'DENBOX AI {windows.VERSION} for Windows', notes=[dict(project=p, text=t, used=bool(on)) for _, p, t, on, *_ in store.memory()], settings={'mascot.' + k.split('.', 1)[1]: v for k, v in store.prefs.items() if k in known})
 
 
 def allow(store, room):

@@ -15,8 +15,8 @@ SHOWN = 'not_shown'      # the rule for a saved answer that the page does not sh
 LINE = ('cut', 'nothing_came', 'no_room')   # rules whose sentence the line of replywin.py says already, with its buttons
 TRY = 60                 # seconds for the test of a model that was loaded anew
 SHALL = re.compile(r' Shall (?:it|I) [^?]*\?(?: Each step is asked about again\.)?')   # goes when there is no button for it here
-WATCHED = frozenset('''no_sign not_shown wrong_chat unsaved unsaved_damaged typed_unsaved silent_note long_reading stuck stuck_away endless_thinking cut nothing_came nothing_by_hand no_room cut_by_hand at_the_limit odd_end odd_letters
-    letters_by_hand left_open same_answer page_refused approval_waits inner_damaged inner_fails engine_down memory_short memory_critical disk_full slow errors database_locked asked_often'''.split())   # the rules whose event has a place in this app; tests/test_engineplaces.py makes each begin there
+WATCHED = frozenset('''no_sign not_shown wrong_chat unsaved unsaved_damaged typed_unsaved endless_thinking cut nothing_came nothing_by_hand no_room cut_by_hand at_the_limit odd_end odd_letters
+    letters_by_hand left_open same_answer page_refused approval_waits inner_damaged inner_fails engine_down memory_short memory_critical disk_full slow errors database_locked asked_often'''.split())   # the rules whose event has a place in this app; tests/test_engineplaces.py makes each begin there. A model that is quiet is looked after by replywin.py alone, so silent_note, long_reading, stuck and stuck_away are not here
 HELLO = [dict(role='user', content='Say hello in one short sentence.')]
 
 

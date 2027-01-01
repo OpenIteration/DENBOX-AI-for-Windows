@@ -151,6 +151,15 @@ class Answers(unittest.TestCase):
                 return b''
         return [p.name for p in self.home.rglob('*') if p.is_file() and any(f in raw(p) for f in forms)]
 
+    def test_notes_that_do_not_fit(self):
+        """What is left out of the notes is counted with the answer, which the page says below it. With room for all nothing is said."""
+        t = self.talk(); add = lambda text, project='': t.do(action='memoryAdd', text=text, project=project)
+        for n in range(6): add(f'{n} ' + 'x' * 990)
+        self.ask(t, 'one'); self.assertNotIn('notesout', json.loads(t.done()[8]))
+        add('The seventh.' + 'y' * 100); add('Of another project.', 'Garden'); self.ask(t, 'two'); self.assertEqual(json.loads(t.done()[8])['notesout'], 1)
+        self.assertNotIn('The seventh.', told(StandIn.asked[-1])); self.assertIn('5 xxx', told(StandIn.asked[-1]))
+        t.do(action='memoryClear'); self.ask(t, 'three'); self.assertNotIn('notesout', json.loads(t.done()[8]))
+
     def test_step_by_step(self):
         t = self.talk()
         t.do(action='memoryAdd', text='I like short words', project='')

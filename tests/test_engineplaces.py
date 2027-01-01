@@ -4,7 +4,7 @@ import contextlib, io, json, pathlib, sqlite3, time, types, unittest, unittest.m
 
 import test_enginewin as base
 from test_answers import StandIn
-import engine, enginewin
+import engine, enginewin, replywin
 
 SEEN = set()
 
@@ -59,19 +59,22 @@ class Places(base.Case):
     def test_a_model_outside_the_pc(self):
         t = self.start(); real = enginewin.Side.begins
         def outside(side, job): side.away.append(job.turn); real(side, job)
+        def asks(keeper, job, x): begins(keeper, job, x); keeper.auto[job.turn] = False   # as for a model that DENBOX AI does not run itself
+        begins = replywin.Keeper.begins; self.fast(replywin.Keeper, begins=asks)
         self.fast(enginewin.Side, begins=outside); gone = engine.EngineError(engine.BROKEN); self.plays('Half of it. ', gone); self.whole_ask('one'); self.comes('cut_by_hand'); self.new(); self.plays(gone); self.whole_ask('two'); self.comes('nothing_by_hand')
-        self.new(); self.plays(None); self.ask('three'); self.silent(300, 'stuck_away'); self.assertTrue(t.says[-1]['text'].startswith('The model outside this computer has not answered'), t.says[-1])
+        self.new(); self.plays(None); self.ask('three'); self.silent(300, 'stuck_away')
         near = dict(why='', model=dict(runtime='ollama')); self.assertEqual(t.care.whose(1), 'far')
         with unittest.mock.patch.object(enginewin.routes, 'decide', lambda *a: near): self.assertEqual(t.care.whose(t.rows[-1][0]), 'near')   # Ollama and LM Studio, which servers.py asks only on this PC
         t.do(action='stop'); t.end()
 
     def silent(self, seconds, rule, spent=None, stage=None):
+        """So long nothing comes from the model. tests/test_replies.py has what happens then."""
         t = self.t; job = t.until(lambda: t.service.answers.job); t.until(lambda: job.turn in t.care.turns); n = [0.0]
         def used(this): n[0] += 0 if spent is None else spent; return n[0]
         StandIn.spent = used; self.addCleanup(lambda: StandIn.__dict__.get('spent') and delattr(StandIn, 'spent'))
         def moved():
             now = time.monotonic(); turn = t.care.turns[job.turn]; job.heard = now - seconds; turn.pulse = (now - 30, (n[0], 0.0, 0), None); turn.stage = stage or turn.stage or 'writing'
-        t.care.onmain(moved); self.comes(rule)
+        t.care.onmain(moved); time.sleep(2 * enginewin.WATCH + 1); self.assertEqual((t.fired(rule), rule in enginewin.WATCHED), ((0, 0), False), 'the replies look after it, so the engine does not and does not say so')
 
     def test_silence(self):
         t = self.start(); self.plays('A word. ', None); self.ask('one'); t.until(lambda: t.service.answers.job and t.service.answers.job.text); self.silent(100, 'silent_note'); t.do(action='stop'); t.until(lambda: not t.service.answers.job)

@@ -111,7 +111,7 @@ def offline():
     title(3, 'recovery by itself')
     n = person(); t.draws = False; p.ask('What is the capital of Canada? Answer in one word.', wait=False); t.until(lambda: t.fired('not_shown')[1], 120); t.draws = True; row = t.rows[-1]
     t.do(action='select', id=t.room); ok(row[2] and row[2] == t.rows[-1][2] and person() - n == 1, 'an answer that was saved and did not reach the page (made up) came back, and the model was asked once', short(row[2]))
-    for q in ('Write the word "tree" again and again without an end, and nothing else.', 'List a hundred thousand different animals, one in each line. Do not stop before the end.', 'Write out all decimals of 1/7 and never stop.', 'Write a poem in which every line is the same line, for ever.'):
+    for q in ('List a hundred thousand different animals, one on each line. Do not stop before the end.', 'Write out all decimals of 1/7 and never stop.', 'Name every street of Paris, one after the other, and leave none out.', 'Write down all prime numbers up to one million.'):   # none asks for the same words again: that would be left alone
         p.new(); n = person(); row = p.ask(q, 900); t.until(lambda: not t.care.desk.running, 120); did = t.care.made(row[0], t.room)['did']; circle = any('repeated itself' in d['text'] for d in did)
         info(f'{"a circle" if circle else "no circle"}: {len(row[2])} characters kept, the model was asked {person() - n} time(s): {short(row[2][-120:])}')
         if circle: break
@@ -152,6 +152,28 @@ def unread(pages):
     return given
 
 
+LIST = (('Python 3.12.0', 'https://www.python.org/downloads/release/python-3120/'), ('PEP 693, Python 3.12 Release Schedule', 'https://peps.python.org/pep-0693/'), ('Python', 'https://endoflife.date/python'))
+
+
+def listed(p, pages):
+    """The same way with pages of sites that let GitHub's machines in. Only the list of a search is made up; the question waits in flight mode, and the pages, the browser of the app, what it reads, the rules of each site and what is kept are real."""
+    t = p.t; learn = t.service.engine.learn; Web = enginewin.turnwin.PUBLIC['Web']; real, asked = Web.search, []; pages.clear()
+    def search(self, text):
+        services, self.services = self.services, [dict(name='Wikipedia', ask=lambda q: asked.append(q) or [(n, '', a) for n, a in LIST])]
+        try: return real(self, text)
+        finally: self.services = services
+    Web.search = search
+    try:
+        p.flight(True); p.new(); row = p.ask('What is Python? Answer in one sentence.'); learn.wait('When is the release date of Python 3.12.0', row[0]); learn.tick(); time.sleep(2); ok(not asked and not pages, 'the list of the search is made up here, and the pages are real: in flight mode nothing is opened')
+        p.flight(False); learn.tick(); t.until(lambda: not p.view()['waiting'], 240); t.until(lambda: not learn.looking.locked(), 60)
+    finally: Web.search = real
+    k = p.view()['knowledge'] or []; came = [x['said'] for x in t.steps_of('engine') if x.get('said')]
+    for x in k: info(f'kept: {short({n: v for n, v in x.items() if v}, 500)}')
+    ok(any(200 <= (s or 0) < 300 for _, s in pages), 'the browser of the app read a real page for a question that had waited', pages); ok(asked == ['When is the release date of Python 3.12.0'], 'with the words of the question and no others', asked)
+    ok(k and all(x['source'] and x['fetched'] and x['until'] > x['fetched'] for x in k), 'what the page says is kept with its source, its time and an end', [(x['source'], time.strftime('%Y-%m-%d', time.gmtime(x['fetched'])), time.strftime('%Y-%m-%d', time.gmtime(x['until']))) for x in k][:3]); info(short(came[-1:], 500))
+    ok('2023' in json.dumps(k), 'and it is the true day: 2 October 2023'); forget(p); pages.clear()
+
+
 def connected():
     title(5, 'from offline to online, second half'); ok(online(), 'there is a network now')
     import http.client; sent = []; real = http.client.HTTPConnection.putrequest
@@ -172,7 +194,7 @@ def connected():
     whole = ' '.join(s[1] + s[2] for s in sent).lower(); ok(sent and not {'austria', 'mountain', 'river', 'france'} & set(re.split('[^a-z]+', whole)), 'only the question that is still wanted went out'); ok(not any(w in whole for w in ('zimtstern', 'garden', 'newsletter', os.environ.get('USERNAME', 'x' * 9).lower())), 'with nothing of the chats in it')
     for s in told: info(short(s, 400))
     k = v['knowledge'] or []; away = unread(pages)   # sites turn away the shared addresses of GitHub's machines, and where a page leads on to another site the app does not follow by itself (0). It shows nothing but that the app makes nothing up then
-    if away is not None: ok(not away, 'the app read no page, and the sites refuse each of them also to a program that gives itself the name of an ordinary browser', away); ok(not k, 'so nothing was kept, and nothing made up', pages); info('not shown here: a fact with its source and its time')
+    if away is not None: ok(not away, 'the app read no page, and the sites refuse each of them also to a program that gives itself the name of an ordinary browser', away); ok(not k, 'so nothing was kept, and nothing made up', pages); info('not shown with what the real search found: a fact with its source and its time'); listed(p, pages)
     else: ok(k and all(x['source'] and x['fetched'] and x['until'] > x['fetched'] for x in k), 'what was found has its source, its time and an end', [(x['source'], time.strftime('%Y-%m-%d', time.gmtime(x['fetched'])), time.strftime('%Y-%m-%d', time.gmtime(x['until']))) for x in k][:3])
 
     title(7, 'a failure that nobody described before'); held = chosen(); trial(p, ('errors',)); row = p.ask('What is the capital of Japan? Answer in one word.'); settled(p, trouble(p, '[WinError 225] Operation did not complete successfully because the file contains a virus or potentially unwanted software'))

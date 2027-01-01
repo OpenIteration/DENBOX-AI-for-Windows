@@ -247,6 +247,12 @@ class ChatFiles(unittest.TestCase):
         self.assertEqual((sorted(got), got['app'][-11:], got['settings']), (['app', 'notes', 'settings'], 'for Windows', {'mascot.callme': 'Mirela'}))
         self.assertNotIn(key.split('.')[0], (self.root / 'n.json').read_text('utf-8').replace('mascot', '').lower())   # the old key stays in the history
 
+    def test_the_notes_of_a_newer_store(self):
+        """A later store.py of the Mac app says with each note whether it is left out. The file stays as it was."""
+        self.store.manage(dict(action='memoryAdd', text='She said "yes"\nand went')); self.act('memoryExport', 'a.json'); rows = [[*r[:4], True] for r in self.store.memory()]
+        with mock.patch.object(type(self.store), 'memory', lambda _: rows): self.act('memoryExport', 'b.json')
+        self.assertEqual((self.root / 'a.json').read_bytes(), (self.root / 'b.json').read_bytes()); self.assertEqual(json.loads((self.root / 'b.json').read_text('utf-8'))['notes'], [dict(project='', text='She said "yes"\nand went', used=True)])
+
     def test_what_cannot_be_imported(self):
         before = self.store.db.execute('select count(*) from rooms').fetchone()
         good = json.dumps(dict(format='denbox-chats', version=1, chats=[]))
