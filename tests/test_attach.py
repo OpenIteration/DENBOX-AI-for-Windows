@@ -5,7 +5,7 @@ import base64, json, os, pathlib, re, sqlite3, time, unittest, unittest.mock
 import test_answers as base
 import test_chats as chats
 import test_files as made
-import answers, attach, backends, files, places
+import answers, attach, backends, files, places, turnwin
 
 StandIn = base.StandIn
 LONG = '\n'.join(f'Line {n}: the boat Heron was painted in colour {n}.' for n in range(1, 1501))
@@ -56,6 +56,14 @@ class Attach(unittest.TestCase):
         host = (pathlib.Path(base.__file__).resolve().parents[1] / 'host' / 'MainWindow.cs').read_text('utf-8')
         listed = re.search(r'Readable = "([^"]+)"', host)[1].split(';')
         self.assertEqual((sorted(listed), len(listed)), (sorted('*' + e for e in files.KNOWN), len(files.KNOWN)))
+
+    def test_a_question_about_a_file_goes_to_the_smallest_model_at_once(self):
+        """That a file came along, or that programs are open, is no reason to ask it first what the message wants. The model gets the text, and it is kept for the next question."""
+        with unittest.mock.patch.object(turnwin, 'SLIGHT', 1 << 60), unittest.mock.patch.object(turnwin.Chat, 'reads', side_effect=AssertionError('it was asked first')) as first:
+            t = self.talk(); open_ = ['WindowsTerminal', 'Terminal', '', 'notepad', 'Notepad', '']
+            self.send(t, 'What is the rent in euros a month? Answer with the number only.', *self.pick(t, ('Lease.pdf', (made.SAMPLES / 'mixed.pdf').read_bytes())), apps=open_); t.done()
+            self.assertIn('The rent is 1,250 euros a month', StandIn.asked[-1][-1]['content']); self.assertIn('The rent is 1,250 euros a month', self.saved('extract')[-1][0])
+            self.send(t, 'And which fee is for storage?', apps=open_); t.done(); self.assertEqual((first.call_count, len(StandIn.asked)), (0, 2)); self.assertIn('The rent is 1,250 euros a month', str(StandIn.asked[-1]))
 
     def test_a_mixed_set(self):
         t = self.talk()
