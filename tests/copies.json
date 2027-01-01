@@ -1,5 +1,5 @@
 {
- "about": "Files of the Mac app, byte for byte, with their SHA-256. A fault in one is mended there first and then copied. engine: taken with tools/copies.py. before: in service/, from an earlier version of the Mac app.",
+ "about": "Files of the Mac app, byte for byte, with their SHA-256. A fault in one is mended there first and then copied. engine: taken with tools/copies.py. replies: service/replies.py and service/said.py, which have a commit of their own; published says whether that commit is on GitHub. before: in service/, from an earlier version of the Mac app.",
  "engine": {
   "commit": "2d946cb7c50dc1db4e289190bbfd87c4b1357757",
   "upstream": "1fac392637132702b77fa895afdc032dba587aa7",
@@ -55,9 +55,16 @@
   "browse.py": "a9efd10ca95c70edd7bc5e2fc28f424e27faa1788641ff2bb8e29919a0c6e397",
   "research.py": "2d38720a3ca35279b7564d5da898db1320572875bb9a8cb53611209e7b907290",
   "webpage.py": "b8f4bb7cf01a7651b3743be48e1ec7e608f7c72cb1cdcc9c1b25e5dfab3e4409",
-  "said.py": "708817d21f523c955f0d01773b1051d47bfff0217319c4134967565f31ddbde0",
   "folder.py": "924b2fb4da9091b6731c0d3d596cc3fea4ced41366fcdb5a1bc15748e8f80975",
   "offline.py": "321b997cf0b1aab627a6c1293e0a6e8716eeda1f8a8237921b6db5f93af7d0d3",
   "ledger.py": "d35ce0606105b378017773897b5fa2437484694ccbd3994953c7a71c39068208"
+ },
+ "replies": {
+  "commit": "efffcbd0352bb727c41425378db9f2551a414b0f",
+  "published": false,
+  "files": {
+   "service/replies.py": "c7ef9577ebc72af6124aa77a7eae678786a88f38e5475c8140bc70c83bf3fc40",
+   "service/said.py": "3aefae53f24d685b538c5498a03e73002c4cc6a4963d0d62c57d57cb9a132aa8"
+  }
  }
 }

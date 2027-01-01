@@ -21,6 +21,9 @@ Made from [parity.json](../parity/parity.json) by `parity/audit.py`, table of 20
 - Run 52875386422: commands, windows-2025, commit 6d10f54: Qwen3 4B passed the test for Computer use twice and failed it once, in the window, so no task was started; Qwen3 1.7B passed once and failed once; the run counts as failed because of the test in the window.
 - Run 52929452994: check, windows-2025, commit f3b5736, with the shared files of 0.23.0: every test file, the fence, the real window without a model, the window for pages, and tasks in Notepad and the calculator without a model; passed.
 - Run 52929600122: commands, windows-2025, commit f3b5736: Qwen3 4B gave the real weather of a place and the newest finished version from a real page of python.org, after a yes each; and it worked in the real calculator (2 of 3 sums) and Notepad.
+- Run 53063582429: check, windows-2025, commit cdb74ff, with the shared files of 0.23.1 and the built-in engine: every test file, the fence, and the real window without a model; passed.
+- Run 53063696572: engine-second, windows-2025, commit cdb74ff: the true Qwen3 4B as the built-in engine beside a real Qwen3 0.6B as the model of the person, each in its container, and the seven demonstrations as far as they can be there.
+- Run 53063704891: engine-package, windows-2025, commit cdb74ff: installer and ZIP at their true size, installed, repaired, updated, taken back and removed by an ordinary user; passed.
 
 Run 52929452994 (the main checks) used the shared files of the Mac app 0.23.0. Those here now are of 0.23.1, where only what is looked up from a chat changed. A row that names an older run was not tried again by hand with them.
 
@@ -30,19 +33,19 @@ download of a model over a home or a metered connection, a signed build.
 
 ## Counts
 
-59 rows.
+60 rows.
 
 | Result for Windows | Rows |
 |---|---|
 | unbuilt | 16 |
 | untested | 4 |
-| partial | 39 |
+| partial | 40 |
 | implemented | 0 |
 | verified | 0 |
 | blocked | 0 |
 | unavailable | 0 |
 
-## Partly checked on Windows (39)
+## Partly checked on Windows (40)
 
 A run on Windows saw part of the feature. What is under "Open" was not seen there.
 
@@ -124,6 +127,8 @@ A run on Windows saw part of the feature. What is under "Open" was not seen ther
   Open: No real network was switched off, and nobody has compared the figures of the sign with those of Windows.
 - **X20 Secure Folder for details of forms and receipts (0.23)** (run 52929452994)
   Open: Windows does not ask who is there when it is opened, and that is said in the app. The Credential Manager and DPAPI were tried by tests/test_vault.py for other keys, not by hand for this one.
+- **X21 The DENBOX engine: a small model of the app's own, its rules, repairs, memory and page** (run 53063582429, 53063696572)
+  Open: As it is given out, the engine is asked by no rule, because it has not shown yet that it helps; the rules, their buttons and the memory work without it. The PC of a person, a graphics card and a virus scanner were not tried. No page could be read from GitHub's machines, so no fact was kept there. An AI service was never asked.
 
 ## There, and unproven on Windows (4)
 

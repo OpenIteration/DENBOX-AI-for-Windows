@@ -41,7 +41,10 @@ class StandIn:
         if self.dead: raise engine.EngineError(engine.BROKEN)
         StandIn.asked.append(json.loads(json.dumps(messages))); StandIn.room = (self.context, limit)
         if 'long' in q and sum(m['role'] != 'system' for m in messages) > 3: raise engine.TooLong('too long')
+        rest = len(messages) > 3 and q.startswith('The answer above was interrupted')
+        if rest: q = messages[-3]['content']   # the second try (replies.py): the question, what is kept of the answer, and this
         if 'silent' in q: return
+        if rest and 'broken always' not in q: yield engine.Step('Here is the rest.', False, 1, 20.0, 5); yield engine.Step('', False, 3, 20.0, 5); return
         if think: yield engine.Step('hm', True, 1, 20.0, 5)
         for n, word in enumerate((f'You said {q}. ', 'And ', 'more. '), 1):
             if self.pace: self.pace.acquire(timeout=10)
@@ -88,7 +91,7 @@ class Talk:
             v = contract.answer(self.back.readline().rstrip()); assert v['type'] == 'step', v
             self.steps += v['pages']
 
-    def done(self): return self.until(lambda p: p.get('rows') and p['rows'][-1][2] is not None)['rows'][-1]
+    def done(self): return self.until(lambda p: p.get('rows') and p['rows'][-1][2] is not None and not p.get('again'))['rows'][-1]   # `again`: this page never says that it has drawn an answer, so the service sends it once more after some seconds
     def more(self, text='on '): return self.until(lambda p: text in p.get('stream', ''))
 
     def waits(self, q, room):
@@ -100,7 +103,9 @@ class Talk:
         said = self.do(action='models', id=77, op='list')
         return (said[0] if said and 'dev' in said[0] else self.until(lambda p: p.get('dev', {}).get('id') == 77))['dev']['ok']
 
-    def end(self): self.out.close(); self.thread.join(30); assert not self.thread.is_alive(); self.back.close()
+    def end(self):
+        """The host reads until the service has ended, so here, too: a service that has much to say would wait for ever for somebody who takes it."""
+        rest = threading.Thread(target=self.back.read, daemon=True); self.out.close(); rest.start(); self.thread.join(30); assert not self.thread.is_alive(); rest.join(10); self.back.close()
 
 
 class Answers(unittest.TestCase):
@@ -215,12 +220,13 @@ class Answers(unittest.TestCase):
 
     def test_what_goes_wrong(self):
         t = self.talk()
-        self.ask(t, 'broken'); said = t.done()[2]
-        self.assertTrue(said.startswith('You said broken. And more.') and engine.BROKEN in said and said.endswith(answers.CUT), said)
+        self.ask(t, 'broken'); self.assertEqual(t.done()[2], 'You said broken. And more.\n\nHere is the rest.', 'the same model is asked once more, and it is one answer')
+        self.ask(t, 'broken always'); said = t.done()[2]
+        self.assertTrue(said.startswith('You said broken always. And more.') and engine.BROKEN in said and said.endswith(answers.CUT), said)
         self.ask(t, 'silent'); self.assertIn('Could not finish: The model gave no answer', t.done()[2])
         for _ in range(2): self.ask(t, 'words'); t.done()
         self.ask(t, 'long'); row = t.done()
-        self.assertEqual(json.loads(row[8])['older'], 3); self.assertEqual([m['content'] for m in StandIn.asked[-1]][1:], ['words', 'You said words. And more.', 'long'])
+        self.assertEqual(json.loads(row[8])['older'], 4); self.assertEqual([m['content'] for m in StandIn.asked[-1]][1:], ['words', 'You said words. And more.', 'long'])
         t.do(action='sleep')
         with unittest.mock.patch.object(backends, 'known', lambda *_: False): self.ask(t, 'x'); self.assertEqual(t.done()[2], 'Could not finish: ' + backends.only())
         n = len(self.saved())

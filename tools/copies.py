@@ -1,6 +1,7 @@
 """The files that run here byte for byte as in the Mac app and belong to the built-in engine. tests/copies.json has the SHA-256 of each and the commit it comes from.
 
     python tools/copies.py take <Mac repository> [commit] [more files]     takes all of them anew from that commit, or from the last one there
+    python tools/copies.py replies <Mac repository> <commit>               takes service/replies.py, which decides about every answer (docs/REPLIES.md), and service/said.py, which knows a circle: they have a commit of their own until all are in one
     python tools/copies.py check                                           every one is there and unchanged
 
 A new file is named as it is to lie here: service/x.py, or page/x.js for a part of the page. What lies in service/ or page/ lies in the main folder of the Mac app, and page/engine/ in its folder engine/. service/ runs in the service; what is different on Windows is
@@ -18,7 +19,7 @@ place = lambda root: root / 'tests' / 'copies.json'
 
 def problems(root=ROOT):
     said = json.loads(place(root).read_text('utf-8'))
-    return [f'{"changed" if (root / n).is_file() else "missing"}: {n}' for n, want in [*said['engine']['files'].items(), *(('service/' + n, s) for n, s in said['before'].items())] if not (root / n).is_file() or sha((root / n).read_bytes()) != want]
+    return [f'{"changed" if (root / n).is_file() else "missing"}: {n}' for n, want in [*said['engine']['files'].items(), *said.get('replies', {}).get('files', {}).items(), *(('service/' + n, s) for n, s in said['before'].items())] if not (root / n).is_file() or sha((root / n).read_bytes()) != want]
 
 
 def git(source, *a): return subprocess.run(['git', '-C', source, *a], check=True, capture_output=True).stdout
@@ -61,7 +62,17 @@ def take(source, commit='HEAD', more=(), root=ROOT):
     return [n for n in names if said['engine']['files'][n] != old.get(n)]
 
 
+def replies(source, commit, root=ROOT):
+    """published stays false here: whoever pushes the commit of the Mac app says so by hand, after it is there for everybody."""
+    said, names = json.loads(place(root).read_text('utf-8')), ('replies.py', 'said.py')
+    commit = subprocess.run(['git', '-C', source, 'rev-parse', '--verify', commit + '^{commit}'], check=True, capture_output=True, text=True).stdout.strip()
+    data = {'service/' + n: subprocess.run(['git', '-C', source, 'cat-file', 'blob', f'{commit}:{n}'], check=True, capture_output=True).stdout for n in names}   # the bytes themselves, with no change of line ends
+    for n, raw in data.items(): (root / n).write_bytes(raw)
+    said['replies'] = dict(commit=commit, published=False, files={n: sha(raw) for n, raw in data.items()}); said['before'] = {n: s for n, s in said['before'].items() if n not in names}; place(root).write_bytes((json.dumps(said, indent=1) + '\n').encode()); return commit
+
+
 if __name__ == '__main__':
+    if sys.argv[1:2] == ['replies'] and len(sys.argv) == 4: print(replies(*sys.argv[2:])); sys.exit()
     if sys.argv[1:] == ['check']: bad = problems(); print('\n'.join(bad) or 'the copies are what tests/copies.json says'); sys.exit(bool(bad))
     if len(sys.argv) < 3 or sys.argv[1] != 'take': raise SystemExit(__doc__)
     commit, more = (sys.argv[3], sys.argv[4:]) if len(sys.argv) > 3 and '/' not in sys.argv[3] else ('HEAD', sys.argv[3:])

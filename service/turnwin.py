@@ -74,7 +74,7 @@ class Mind:
             except engine.TooLong: return GATE['Refused']('That was too much text for this model at once. Ask about one page or one thing, or choose a larger model.')
             except (engine.EngineError, places.Refused) as e:
                 loaded.unload()
-                if new or again or isinstance(e, places.Refused): return GATE['Refused'](str(e))
+                if new or again or isinstance(e, places.Refused) or not self.answers.keeper.spend(): return GATE['Refused'](str(e))
                 again = True   # the engine had ended while nobody asked it anything: once more with a new one
             except Exception as e:
                 said(e); loaded.unload()
@@ -270,7 +270,7 @@ class Chat:
         turn = run['turn']; self.answers.engine.task(run, answer, unseen(run, state))
         if self.store.db.execute('select 1 from turns where id=? and response is null', (turn,)).fetchone():
             stats = dict(run=run['id'], mode=run['mode'], state=state, steps=len(run['steps']), noted=AGENTS['noted'](run['mode'], state, run['steps'], run['saved']), **(run.get('stats') or {}))
-            pages += self.write(turn, answer or 'This answer could not be finished.', stats)
+            pages += self.write(turn, answers.out(answer, turn) or 'This answer could not be finished.', stats)
             if run.get('watch'): _, more = self.pages(lambda: self.turns.watch(run)); pages += [self.store.packet(), *more]
         room = self.store.db.execute('select room from turns where id=?', (turn,)).fetchone()
         if room and room[0] != self.store.current: pages.append(dict(finished=[room[0], *self.store.db.execute('select title from rooms where id=?', room).fetchone()]))

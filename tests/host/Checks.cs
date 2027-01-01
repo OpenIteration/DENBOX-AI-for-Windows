@@ -35,6 +35,7 @@ static partial class Checks {
     var paths = new Paths(Path.GetFullPath(a[0]), folder);
     var log = new Log(paths.LogFile);
     Shared(cases.RootElement);
+    Silence(cases.RootElement.GetProperty("watch"));
     Addresses();
     PageRules();
     Task.Run(PageGate).GetAwaiter().GetResult();   // away from the thread for windows
@@ -66,7 +67,9 @@ static partial class Checks {
     Window("Computer use in the window", new Paths(Path.GetFullPath(a[0]), Path.Combine(folder, "comp")), Panel);
     MainWindow.Windows = () => new DesktopTarget();
     Window("a foreign page in the window", new Paths(Path.GetFullPath(a[0]), Path.Combine(folder, "foreign")), Foreign);
+    Window("the line about an answer", new Paths(Path.GetFullPath(a[0]), Path.Combine(folder, "replies")), Replies);
     Window("a service that crashes", new Paths(Path.GetFullPath(a[0]), Path.Combine(folder, "crash")), Crash, fails: true);
+    Window("a service that stands still", new Paths(Path.GetFullPath(a[0]), Path.Combine(folder, "hang")), Hang);
     Window("a page that crashes", new Paths(Path.GetFullPath(a[0]), Path.Combine(folder, "page")), PageCrash);
     Window("a service of another version", Older(Path.GetFullPath(a[0]), Path.Combine(folder, "older")), async (_, _) => Is(await CloseBox(), "is refused in a message"), fails: true);
     Is(!File.ReadAllText(Path.Combine(folder, "older", "data", "host.log")).Contains("started again"), "and at once, without trying it again");
@@ -102,6 +105,37 @@ static partial class Checks {
       Is(n > 5, $"{kind}: {n} cases read");
     }
   }
+
+  /// When a silent service is asked, spoken of and ended. tests/test_replies.py plays the same cases with its copy of the rules.
+  static void Silence(JsonElement cases) {
+    Console.WriteLine("a service that is silent");
+    foreach (var c in cases.EnumerateArray()) {
+      var watch = new Watch();
+      var wrong = "";
+      foreach (var l in c.GetProperty("looks").EnumerateArray()) {
+        var got = watch.Next(l[0].GetInt64(), l[1].GetInt64(), [.. l[2].EnumerateArray().Select(a => a.GetString()!)], l[3].GetBoolean()).ToString().ToLowerInvariant();
+        if (got != l[4].GetString() && wrong == "") wrong = $"at {l[0]}: {got}, expected {l[4]}";
+      }
+      Is(wrong == "", c.GetProperty("name").GetString()!, wrong);
+    }
+  }
+
+  /// A service that stands still is ended by the window and comes back with its chats, and what was typed stays. Its program is stopped with the debugging interface of Windows.
+  static async Task Hang(MainWindow window, List<string> refused) {
+    if (!await Loaded(window)) return;
+    Task<string> Run(string script) => window.View.CoreWebView2.ExecuteScriptAsync(script);
+    await Run("window.testBack=0;window.testWas=receive;receive=v=>{if(v.rooms)testBack++;testWas(v)};q.value='typed before it hangs';q.dispatchEvent(new Event('input',{bubbles:true}))");
+    await Task.Delay(1500);
+    await Run("testBack=0");
+    using (var p = Process.GetProcessById(window.ServiceId)) Is(NtSuspendProcess(p.Handle) == 0, "the service stands still");
+    await Run("webkit.messageHandlers.bridge.postMessage('{\"action\":\"stop\"}')");
+    var until = Net48.Now + 60_000;
+    while (await Run("testBack>0") != "true" && Net48.Now < until) await Task.Delay(500);
+    Is(await Run("testBack>0") == "true", "it was ended and started again, and the chats are there");
+    Is(await Run("q.value") == "\"typed before it hangs\"", "the typed text stays", await Run("q.value"));
+  }
+
+  [System.Runtime.InteropServices.DllImport("ntdll.dll")] static extern int NtSuspendProcess(nint process);
 
   static void Addresses() {
     Console.WriteLine("addresses");
@@ -678,6 +712,25 @@ static partial class Checks {
     Is(await Run("saved") == "\"{\\\"saved\\\":false}\"", "nothing was saved then", await Run("saved"));
     await Run("modal.close()");
     Is(refused.Count == 0, "nothing was opened", string.Join(", ", refused));
+  }
+
+  /// The line about an answer and the receipt of a message, in the real page. What the service would say of a slow model is put in here; the question about the app goes to the real one.
+  static async Task Replies(MainWindow window, List<string> refused) {
+    if (!await Loaded(window)) return;
+    Task<string> Run(string script) => window.View.CoreWebView2.ExecuteScriptAsync(script);
+    const string Line = "document.getElementById('replyLine')", Mid = "'m'+'0123456789abcdef'.repeat(2)";
+    Is(await Run(Line + "?.hidden") == "true", "the line is there and says nothing");
+    await Run("receive({reply:{line:{turn:0,room:current,gen:1,text:'No new text for 120 seconds.',actions:[{do:'wait',label:'Wait'},{do:'stop',label:'Stop'}],fresh:true}}})");
+    Is(await Run($"{Line}.hidden+[...{Line}.querySelectorAll('button')].map(b=>b.textContent).join()") == "\"falseWait,Stop\"", "it has its buttons", await Run(Line + ".textContent"));
+    Is(await Run($"thread.contains({Line})") == "false", "and is no part of the chat");
+    await Run("receive({reply:{line:{turn:0,room:-1,gen:1,text:'of another chat',actions:[],fresh:true}}})");
+    Is((await Run(Line + ".textContent")).Contains("120 seconds"), "the line of another chat is passed over");
+    await Run("receive({reply:{line:{turn:0,room:current,gen:1,text:'',actions:[],fresh:true}}})");
+    Is(await Run(Line + ".hidden") == "true", "an empty one takes it away");
+    await Run($"q.value='';webkit.messageHandlers.bridge.postMessage(JSON.stringify({{action:'ask',q:'never arrives',room:current,files:[],mid:{Mid}}}));receive({{reply:{{receipt:{{mid:{Mid},status:'unknown'}}}}}})");
+    Is(await Run("q.value") == "\"never arrives\"", "a message that did not arrive is in the message box again", await Run("q.value"));
+    await Run("webkit.messageHandlers.bridge.postMessage(JSON.stringify({action:'unsent',text:'Why aren’t you answering?'}))");
+    Is(await Until(async () => await Run(Line + ".hidden") == "false"), "a question about the app is answered at once", await Run(Line + ".textContent"));
   }
 
   /// Killed three times, the service comes back with the same chats, and what is being typed stays. The fourth time the app gives up.

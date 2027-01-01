@@ -130,7 +130,8 @@ def offline():
 
 def unread(pages):
     """None when the app read one of these pages. Else the addresses that this machine gives to others that call themselves a browser, as the one of the app does: there the app should have read something. Those that are
-    given to no browser from here, or that lead on to another site, where the app does not follow by itself, say nothing about the app. A plain program and the Edge of this machine are asked as well, to see what the site turns away."""
+    refused to such a name from here, or that lead on to another site, where the app does not follow by itself, say nothing about the app. A plain program and the Edge of this machine are asked as well, Edge under its own name without a window and under
+    the name of an ordinary browser, to see what the site turns away."""
     import glob, re, subprocess, tempfile, urllib.parse, urllib.request
     if not pages or any(200 <= (s or 0) < 300 for _, s in pages): return None
     given, site, edge = [], lambda u: urllib.parse.urlsplit(u).hostname, [*glob.glob(r'C:\Program Files*\Microsoft\Edge\Application\msedge.exe')]
@@ -141,12 +142,12 @@ def unread(pages):
             with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': agent, 'Accept': 'text/html,application/xhtml+xml', 'Accept-Language': 'en-US,en;q=0.9'}), timeout=30) as r: return r.status, r.url, len(r.read(2000))
         except Exception as e: return getattr(e, 'code', None) or type(e).__name__, getattr(e, 'url', None) or url, 0
     for url in dict.fromkeys(u for u, _ in pages):
-        got, to, size = asked(url, browser); plain = asked(url, 'Mozilla/5.0')[0]; real = 'not there'
-        if edge:
+        got, to, size = asked(url, browser); plain = asked(url, 'Mozilla/5.0')[0]; real = []
+        for name in ([], ['--user-agent=' + browser]) if edge else ():
             with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as at:
-                try: page = subprocess.run([edge[0], '--headless=new', '--disable-gpu', '--no-first-run', f'--user-data-dir={at}', '--dump-dom', url], capture_output=True, timeout=60).stdout.decode('utf-8', 'replace'); real = f'{len(page)} characters, {short((re.search("(?is)<title[^>]*>(.*?)</title>", page) or ["", ""])[1], 60)!r}'
-                except Exception as e: real = type(e).__name__
-        info(f'the same address without the app: {short(url, 90)}: {got} as a browser{"" if site(to) == site(url) else ", from " + str(site(to))}, {plain} as a plain program. Edge: {real}')
+                try: page = subprocess.run([edge[0], '--headless=new', '--disable-gpu', '--no-first-run', *name, f'--user-data-dir={at}', '--dump-dom', url], capture_output=True, timeout=60).stdout.decode('utf-8', 'replace'); real.append(f'{len(page)} characters, {short((re.search("(?is)<title[^>]*>(.*?)</title>", page) or ["", ""])[1], 60)!r}')
+                except Exception as e: real.append(type(e).__name__)
+        info(f'the same address without the app: {short(url, 90)}: {got} as a browser{"" if site(to) == site(url) else ", from " + str(site(to))}, {plain} as a plain program. Edge without a window, under its own name and as an ordinary browser: {"; ".join(real) or "not there"}')
         if got == 200 and size and site(to) == site(url): given.append(url)
     return given
 
@@ -171,7 +172,7 @@ def connected():
     whole = ' '.join(s[1] + s[2] for s in sent).lower(); ok(sent and not {'austria', 'mountain', 'river', 'france'} & set(re.split('[^a-z]+', whole)), 'only the question that is still wanted went out'); ok(not any(w in whole for w in ('zimtstern', 'garden', 'newsletter', os.environ.get('USERNAME', 'x' * 9).lower())), 'with nothing of the chats in it')
     for s in told: info(short(s, 400))
     k = v['knowledge'] or []; away = unread(pages)   # sites turn away the shared addresses of GitHub's machines, and where a page leads on to another site the app does not follow by itself (0). It shows nothing but that the app makes nothing up then
-    if away is not None: ok(not away, 'the app read no page, and the sites give none of them to another browser on this machine either', away); ok(not k, 'so nothing was kept, and nothing made up', pages); info('not shown here: a fact with its source and its time')
+    if away is not None: ok(not away, 'the app read no page, and the sites refuse each of them also to a program that gives itself the name of an ordinary browser', away); ok(not k, 'so nothing was kept, and nothing made up', pages); info('not shown here: a fact with its source and its time')
     else: ok(k and all(x['source'] and x['fetched'] and x['until'] > x['fetched'] for x in k), 'what was found has its source, its time and an end', [(x['source'], time.strftime('%Y-%m-%d', time.gmtime(x['fetched'])), time.strftime('%Y-%m-%d', time.gmtime(x['until']))) for x in k][:3])
 
     title(7, 'a failure that nobody described before'); held = chosen(); trial(p, ('errors',)); row = p.ask('What is the capital of Japan? Answer in one word.'); settled(p, trouble(p, '[WinError 225] Operation did not complete successfully because the file contains a virus or potentially unwanted software'))
@@ -185,7 +186,7 @@ def connected():
         why = {n: short(f()) for n, f in (('switch', lambda: learn.may('research')), ('chat', lambda: learn._stays(event['origin'])), ('connection', learn.research.connected), ('flight', lambda: [enginewin.flight.refused(k) for k in ('D4', 'D5')]))}; info(f'it may not be looked up: {why}')
     pages.clear(); y = threading.Thread(target=yes); y.start(); found = learn.look_up(event, 'llama.cpp GGUF file format'); over.append(1); y.join(70)
     ok(card and 'llama.cpp GGUF file format' in str(card[0]['parts']), 'the person sees the exact words before anything is looked up', card and (card[0]['provider'], card[0]['place'])); refused = unread(pages)
-    if refused is not None: ok(not refused, 'the app read no page, and the sites give none of them to another browser on this machine either', refused); ok(not found['quoted'], 'and the app says that it found nothing', f'{found["state"]}: {found["says"]} {pages}'); info('not shown here: quotations from pages')
+    if refused is not None: ok(not refused, 'the app read no page, and the sites refuse each of them also to a program that gives itself the name of an ordinary browser', refused); ok(not found['quoted'], 'and the app says that it found nothing', f'{found["state"]}: {found["says"]} {pages}'); info('not shown here: quotations from pages')
     else: ok(found['state'] == 'seen' and found['quoted'], 'and the pages come back as quotations with their place', short([q['from'] for q in found['quoted']], 200) if found['quoted'] else f'{found["state"]}: {found["says"]}')
     v = p.view()['procedures'] or []; info(f'ways that worked and are remembered: {[(r["name"], r["worked"]) for r in v]}'); forget(p); ok(not p.view()['procedures'], 'the person can forget them'); ok(chosen() == held, 'the choice of the person is as it was'); p.end()
 

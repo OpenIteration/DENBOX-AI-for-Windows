@@ -11,6 +11,8 @@ H, L = macparts.load('enginehost.py'), macparts.load('enginelearn.py')
 page, real = types.SimpleNamespace(**macparts.load('enginepage.py')), macparts.its(H, 'enginehost.py')
 OFTEN, WATCH = 20, 2     # seconds between two looks at the PC, and only when something happens; between two looks at an answer that is being written
 FEW, SOON = 3, 600       # after so many failures of the model in so many seconds nothing is asked again by itself
+SHOWN = 'not_shown'      # the rule for a saved answer that the page does not show. replywin.py carries it out for every answer that it knows; its switch counts as before
+LINE = ('cut', 'nothing_came', 'no_room')   # rules whose sentence the line of replywin.py says already, with its buttons
 TRY = 60                 # seconds for the test of a model that was loaded anew
 SHALL = re.compile(r' Shall (?:it|I) [^?]*\?(?: Each step is asked about again\.)?')   # goes when there is no button for it here
 WATCHED = frozenset('''no_sign not_shown wrong_chat unsaved unsaved_damaged typed_unsaved silent_note long_reading stuck stuck_away endless_thinking cut nothing_came nothing_by_hand no_room cut_by_hand at_the_limit odd_end odd_letters
@@ -89,7 +91,7 @@ class Side:
         self.learn = L['Learn']('experience', types.SimpleNamespace(db=lambda: store.db, remembers=self.remembers, names=self.names, stays=self.stays, doors=self.door, save=self.save, away=self.elsewhere, services=self.services), self.told, self.onmain, keys=self.key)
         self.learn._main = self.onmain   # the first thread of the service is not always the first one of the program
         remove = store.remove_turns
-        def removed(turns): remove(turns); self.over.is_set() or self.learn.lost(turns)   # what was remembered from a message goes with it. While the app closes only temporary chats go, and of them nothing is remembered
+        def removed(turns): remove(turns); self.s.keeper.gone(turns); self.over.is_set() or self.learn.lost(turns)   # what was remembered from a message goes with it. While the app closes only temporary chats go, and of them nothing is remembered
         def gone(rooms): effects.forget(service.ledger, rooms); self.learn.gone(rooms)
         store.gone, store.remove_turns = gone, removed; self.page.drawn = self.drawn; self.care.page(self.page, page.Wrong); self.learn.page(self.page, Problem)
         self.learn.gone([r for r, in store.db.execute('select id from rooms')], only=True)
@@ -127,7 +129,7 @@ class Side:
         """What `do` returns goes to the page, in its place among everything else."""
         if self.s.later: self.s.later(lambda: [] if self.over.is_set() else do())
     def emit(self, page_): self.emits(lambda: [page_])
-    def again(self, turn=None): self.emits(lambda: [self.s.store.packet() | (dict(again=1) if turn else {})])
+    def again(self, turn=None): self.emits(lambda: [self.s.keeper.packet(turn) | (dict(again=1) if turn else {})])
 
     def noticed(self, p):
         """Every packet comes by here on its way."""
@@ -136,6 +138,7 @@ class Side:
             p['awaits'] = self.drawings.asks()
             for r in p['rows']:
                 if (v := self.drawings.open.get(r[0])) and r[2] is not None: v['cut'] = len(r[2])   # door.py gives the page only the beginning of a very long answer
+            self.s.keeper.look(); p['line'] = self.s.keeper.said(p['current'])   # the line of a chat comes with it
             self.tick()
         else: self.care.sent(p)
         return p
@@ -158,7 +161,7 @@ class Side:
         self.on = bool(x['on'])
         if x.get('refused'): self.refused(x.get('room'))
         if back := self.looks.pop(x.get('ask'), None): back(json.dumps(dict(page=True, room=x.get('room'), there=x.get('there') is True, done=x.get('done') is True, chars=max(0, x.get('chars') or 0))), None)
-        self.tick(); return []
+        self.s.keeper.look(); self.tick(); return []
 
     def refused(self, room):
         """The page could not draw a chat."""
@@ -175,7 +178,7 @@ class Side:
     def drawn(self, turn, revision, chars):
         """The page says that this answer stands there."""
         v = self.drawings.open.get(turn); known = bool(v) and self.drawings.confirm(turn, revision, v['chars'] if chars == v.get('cut') else chars)
-        if known: self.care.stood(turn, chars)
+        if known: self.care.stood(turn, chars); self.s.keeper.shown(turn)
         return dict(known=known)
 
     def tick(self):
@@ -184,7 +187,7 @@ class Side:
         self.ticking = True
         def go():
             self.ticking = False
-            for v in self.drawings.look(self.inview(self.drawings.open).get): self.care.late(v['turn'], v['chars'])
+            for v in self.drawings.look(self.inview(self.drawings.open).get): self.s.keeper.tracks(v['turn']) or self.care.late(v['turn'], v['chars'])   # an answer that replywin.py knows is shown again from there
             self.tick()
         self.later(1, go)
 
@@ -229,7 +232,8 @@ class Side:
     def watch(self, job):
         """While this answer is written: whether there is any sign of it."""
         if job is not self.s.answers.job: return
-        self.care.quiet(job, time.monotonic() - job.heard, 0); self.later(WATCH, self.watch, job)
+        if not self.s.keeper.tracks(job.turn): self.care.quiet(job, time.monotonic() - job.heard, 0)   # one looks after it, not two
+        self.later(WATCH, self.watch, job)
 
     def step(self, v, job): self.care.step(v, job, job.turn)
 
@@ -243,7 +247,7 @@ class Side:
         how = self.care.over(job, job.turn, result) or ''; b = self.app['breaker']
         if t: self.care.lost.pop(job.turn, None)   # answers.py keeps every word itself, so there is nothing to put back
         if job.circle is not None and t: t.did.append(dict(text='Ended an answer that repeated itself, and kept what it said before', by='code', state='done', at=time.time()))
-        if job.path and how not in ('stopped', 'ours', 'handed', 'refused', ''): b.failed() if broke else b.worked()
+        if job.path and how not in ('stopped', 'ours', 'handed', 'refused', ''): b.failed() if broke else job.repaired or b.worked()   # an answer that came only at the second try does not close it
         return (result['answer'], how) if how == 'ours' else (text, how)
 
     def kept(self, turn, text, stats):
@@ -347,14 +351,25 @@ class Care(H['Care']):
     """enginehost.py's Care with the ways of this service. What is None is not on Windows: the page is drawn by the window of the app itself, there is no voice and no local service, and a download goes on by a press or by itself (download.py)."""
     reload_page = restart_voice = restart_service = safe_mode = clear_leftovers = make_file_again = resume = can_resume = resumed = resume_download = download_state = test_model = voice_listens = service_answers = file_state = None
 
-    def __init__(self, side, left): self.side, self.s = side, side.s; super().__init__(side.app, left or dict(answers=[], tasks=[])); d = self.desk; d.all = {i: r for i, r in d.all.items() if i in WATCHED}; d._index()   # the page lists what is really watched here
+    def __init__(self, side, left):
+        self.side, self.s = side, side.s; super().__init__(side.app, left or dict(answers=[], tasks=[])); d = self.desk; d.all = {i: r for i, r in d.all.items() if i in WATCHED}; d._index()   # the page lists what is really watched here
+        weigh = d._weigh
+        self.desk._weigh = lambda r, e, now: r['id'] == SHOWN and self.s.keeper.tracks(e['turn']) or weigh(r, e, now)   # whether such an answer is shown again is decided in replies.py, and not a second time here
+
+    def booked(self, rule, turn, mended):
+        """What replywin.py did for an answer, so that the counts of the rule and “How this answer was made” know it."""
+        d = self.desk; t = self.turns.get(turn)
+        with d.lock:
+            c = d.counts.setdefault(rule, dict(fired=0, mended=0, failed=0, last=0)); d.dirty = True
+            if mended: c['mended'] += 1; d._put(d.all[rule], dict(origin='turn:%d' % turn, room=t.room if t else None, turn=turn, seen={}), 'mended', '')
+            else: c['fired'] += 1; c['last'] = int(d.clock())
     def onmain(self, f): return self.side.onmain(f)
     def service(self, do): pass
     def row(self, turn): r = super().row(turn); return r and (self.s.words.show(r[0]), *r[1:])
 
     def told(self, v):
         try:
-            if v['state'] in H['SAID'].get(v['rule'], ()): return
+            if v['state'] in H['SAID'].get(v['rule'], ()) or v['rule'] in LINE and v['turn'] is not None and self.s.keeper.tracks(v['turn']): return
             g, text = self.g, v['say'].replace('macOS', 'Windows') + (' (%d more like this)' % v['more'] if v['more'] else ''); room = v['room']
             if room is not None and room != g['store'].current and (title := g['db'].execute('select title from rooms where id=? and trashed=0', (room,)).fetchone()): text = '“%s”: %s' % (title[0], text)
             q = self.desk.questions.get(v['ask']) if v['ask'] else None; does = [[n, o] for n, o in enumerate(v['options']) if q and q[2][n]]
@@ -406,6 +421,7 @@ class Care(H['Care']):
         s, person, no = self.s, getattr(self.here, 'person', False), self.M.NotDone
         def go():
             if still() is not True: return False
+            if not person: raise no('not twice')   # the one second try of a message is decided in replies.py, and has been made or refused by now
             row, a, store = self.newest(turn), s.answers, s.store
             if not row or a.job or s.chat.agent.busy() or s.fetch.testing or s.asleep or s.gone or self.g['quitting'].is_set(): raise no('busy')
             if self.g['breaker'].state == 'DEGRADED' and not person: raise no('degraded')

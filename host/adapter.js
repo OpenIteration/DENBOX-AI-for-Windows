@@ -109,11 +109,65 @@
     early = null
     q.oninput()
   }
+  // DENBOX replies: from Send to the receipt, and the line about an answer (docs/REPLIES.md). It stands here only until the page of the Mac app does the same by itself.
+  // One entry for each message without a receipt. The steps and times are those of page() in service/replies.py; tests/test_replies.py compares the two.
+  const REPLY_TAKEN = ['accepted_saved', 'accepted_in_memory', 'waiting_for_model', 'awaiting_consent'], REPLY_ASK = 2000, REPLY_OFFER = 8000
+  const REPLY_SAYS = {checking: 'I’m checking whether your message arrived. Your draft is still here.', unknown: 'I can’t confirm that your message arrived. Your text is still here.', not_arrived: 'Your message did not arrive. Your text is still here.'}
+  const replyDesk = ({post, say, back, later}) => {
+    const open = new Map()
+    const look = mid => {
+      const m = open.get(mid)
+      if (!m) return
+      if (m.step === 'sending') { m.step = 'checking'; post({action: 'askStatus', mid}); say('checking', mid); later(() => look(mid), REPLY_OFFER - REPLY_ASK) }
+      else if (m.step === 'checking') { m.step = 'offering'; post({action: 'askStatus', mid}); say('unknown', mid) }
+    }
+    return {
+      sent(mid, message) { open.set(mid, {...message, step: 'sending'}); later(() => look(mid), REPLY_ASK) },
+      receipt({mid, status}) {
+        const m = open.get(mid)
+        if (!m || status === 'cannot_tell') return   // the text stays, and it is asked again
+        open.delete(mid)
+        if (REPLY_TAKEN.includes(status)) return say('', mid)
+        say(status === 'unknown' ? 'not_arrived' : '', mid)
+        if (!m.given) back(m)
+      },
+      given(room) { const m = [...open.values()].find(m => !m.given && (room == null || m.room === undefined || m.room === room)); if (m) m.given = true },   // the service gave the text back itself, and its receipt comes next
+      take(mid) { const m = open.get(mid); if (m) { open.delete(mid); say('', mid); if (!m.given) back(m) } },   // the person takes the text back
+      lost() { for (const [mid, m] of open) if (m.step !== 'offering') { m.step = 'checking'; post({action: 'askStatus', mid}); say('checking', mid) } },   // the service was started again
+      waits: () => open.size
+    }
+  }
+  const replyNumber = () => 'm' + [...crypto.getRandomValues(new Uint8Array(16))].map(n => n.toString(16).padStart(2, '0')).join('')
+  // The line stands above the message box, not in the chat: it is in no copy, no question to a model and nothing that is read aloud with an answer.
+  const replyLine = ({place, post, press, make}) => {
+    let own = null, now = null, told = null
+    const draw = fresh => {
+      const v = own || told || now
+      place.hidden = !v?.text
+      place.setAttribute('aria-live', fresh ? 'polite' : 'off')   // a number that grew is not read aloud again
+      if (!v?.text) return place.replaceChildren()
+      if (place.firstChild?.nodeName !== 'SPAN' || place.dataset.of !== v.of) { place.replaceChildren(); make(place, 'span', v.text); for (const a of v.actions || []) make(place, 'button', a.label).onclick = () => press(v, a.do); place.dataset.of = v.of }
+      else if (place.firstChild.textContent !== v.text) place.firstChild.textContent = v.text   // the buttons stay, so that nobody clicks beside one
+    }
+    const mark = v => [v.turn, v.gen, ...(v.actions || []).map(a => a.do)].join()
+    return {
+      own(text, actions = []) { own = text ? {text, actions, of: 'own' + actions.map(a => a.do)} : null; draw(true) },
+      line(v) { now = v.text ? {...v, of: mark(v)} : null; told = null; draw(v.fresh) },
+      told(v) { told = {...v, actions: [...(v.happened ? [v.happened] : []), {do: 'shut', label: 'OK'}], of: 'told' + v.text}; draw(true) },
+      passed(v) { if (now?.text === v.text) { now = null; draw(false) } },
+      shut() { told = null; draw(false) },
+      now: () => now
+    }
+  }
+  // end of DENBOX replies
+  let desk = null, unsentNow = null   // unsentNow: the number of the message that waits in the page
   const postMessage = text => {
     if (text.startsWith('{"action":"new"') && !opening++) before = q.value
     if (opening && /^{"action":"(typing|draft)"/.test(text)) return
     if (text === '{"action":"more"}' && jump) text = JSON.stringify({action: 'more', turn: jump})   // up to this message at once, not 36 at a time
     if (opening && text.startsWith('{"action":"ask"')) { const m = JSON.parse(text); early = {...m, q: written(m.q), files: [], replace: undefined, edit: undefined}; return }
+    if (desk && text.startsWith('{"action":"ask"')) { const m = JSON.parse(text); if (!m.mid) { m.mid = replyNumber(); text = JSON.stringify(m) } desk.sent(m.mid, m) }
+    if (desk && text.startsWith('{"action":"unsent"')) { const m = JSON.parse(text); if (!m.mid) { m.mid = replyNumber(); if (typeof current === 'number') m.room = current; text = JSON.stringify(m) } unsentNow = m.mid }
     if (text.startsWith('{"action":"pref"')) { const m = JSON.parse(text); chosen.set(m.key, [String(m.value).slice(0, 120), Date.now() + 10000]) }
     if (text.startsWith('{"action":"characterReset"')) { const own = JSON.parse(text).character + '.'; for (const key of chosen.keys()) if (key.startsWith(own)) chosen.delete(key) }
     if (text.startsWith('{"action":"stageData"')) { sending.push({...JSON.parse(text), at: 0}); if (sending.length === 1) sendPart(); return }
@@ -365,6 +419,66 @@
     }
     window.queueMessage = () => q.value.trim().length > 12000 ? message('This message is longer than 12,000 characters. Shorten it, or attach the text as a file.') : wait()
   }
+  // Joins the two parts above to the page.
+  let replyHeard = null, plainOnly = 0   // plainOnly: the answer that could not be drawn, and is shown as it was written
+  const replies = () => {
+    const place = Object.assign(document.createElement('div'), {id: 'replyLine', className: 'muted', hidden: true})
+    place.setAttribute('role', 'status')
+    queueBar.before(place)
+    const send = m => postMessage(JSON.stringify(m)), missing = new Set()
+    const textOf = turn => rows.find(r => r[0] === turn)?.[2] ?? document.querySelector('#t' + turn + '>.assistant')?.textContent ?? ''
+    const line = replyLine({place, post: send, make: (at, tag, text) => el(at, tag, text), press: (v, what) => {
+      if (what === 'shut') return line.shut()
+      if (what === 'take') return desk.take(v.actions[0].mid)
+      if (what === 'other_model') return document.getElementById('modelChip')?.click()
+      if (what === 'copy') return send({action: 'copy', text: textOf(v.turn)})
+      send({action: 'replyDo', turn: v.turn, room: v.room, gen: v.gen, do: what})
+    }})
+    desk = replyDesk({
+      post: send, later: (f, ms) => setTimeout(f, ms),
+      say: (code, mid) => line.own(REPLY_SAYS[code] || '', code === 'unknown' ? [{do: 'take', label: 'Put the text back', mid}] : []),
+      back: m => {
+        submitting = false; composer()
+        if (!m.q?.trim() || m.made || m.replace && !m.edit) return   // Continue and Regenerate: no text of the person
+        if (m.room === undefined || m.room === current) return giveBack(m.q, m.skill)
+        const at = all.find(r => r[0] === m.room)
+        if (at) { at[10] = at[10] && at[10] !== m.q ? m.q + '\n\n' + at[10] : m.q; send({action: 'draft', id: m.room, text: at[10]}) }
+        message('Your message did not arrive. Its text was kept in its chat.')
+      }
+    })
+    const answered = mid => { if (queued && mid && mid === unsentNow) { setQueue(null); send({action: 'draft', id: current, text: q.value}) } }   // such a question does not wait for the model
+    const happened = v => {
+      answered(v.mid)
+      if (v.gone) { modal.close(); return message('This list was deleted.') }
+      modalStart('What happened?')
+      const list = el(modal, 'ul')
+      for (const [at, text] of v.rows) el(list, 'li', at === null ? text : `${at} s: ${text}`)
+      const choice = el(modal, 'label', '', 'consentline'), tick = el(choice, 'input'), says = el(choice, 'span')
+      tick.type = 'checkbox'; tick.checked = v.auto !== false
+      el(says, 'b', 'Try once more when an answer stops or repeats itself')
+      el(says, 'small', 'With the same model, once for each message. When this is off, DENBOX still says what is going on, and Stop still works.').style.display = 'block'
+      tick.onchange = () => send({action: 'replyDo', turn: v.turn, room: v.room, gen: v.gen, do: tick.checked ? 'auto_on' : 'auto_off'})
+      if (v.can_forget) command('trash-2', 'Delete this list', () => send({action: 'replyDo', turn: v.turn, room: v.room, gen: v.gen, do: 'forget'}))
+      icons()
+    }
+    replyHeard = r => {
+      if (r.receipt) return desk.receipt(r.receipt)
+      if (r.timeline) return happened(r.timeline)
+      if (r.told) {
+        answered(r.told.mid)
+        return r.told.room === current && line.told(r.told)
+      }
+      if (!r.line || r.line.room !== current) return
+      line.line(r.line)
+      if (r.line.passing) setTimeout(() => line.passed(r.line), 12000)
+      if (r.line.turn && r.line.text && !missing.has(r.line.turn) && !rows.some(x => x[0] === r.line.turn)) { missing.add(r.line.turn); send({action: 'snapshot'}) }   // the page lost the packet with this message
+    }
+    workAround('renderText', was => (node, text) => {
+      const turn = +node.closest?.('section')?.id.slice(1) || 0
+      if (plainOnly && turn === plainOnly) { node.textContent = text; return }
+      try { return was(node, text) } catch (e) { node.textContent = text; if (turn) send({action: 'undrawn', turn}) }   // one answer that cannot be drawn does not take the others along
+    })
+  }
   document.addEventListener('DOMContentLoaded', () => {
     asWritten()
     notCut()
@@ -396,6 +510,7 @@
         icons()
       })
     }
+    if (!/\.reply\b/.test(String(take))) replies()
     document.addEventListener('visibilitychange', () => seen({}))
     seen({})
     window.receive = v => { if (v.ownEngine) return ownEngine(v.ownEngine)
@@ -403,8 +518,13 @@
       if ('engineSays' in v) return engineSays(v.engineSays)
       if ('inSight' in v) { inSight = v.inSight; seen({}); if (inSight) { drawnSoon(); unseen.splice(0).forEach(postMessage) } return }
       if (v.prefs) keep(v.prefs)
+      if (v.keep !== undefined) desk?.given(v.retryRoom)
+      plainOnly = v.plain || 0
       try { opening ? opened(v, take) : take(v) } catch (e) { if ('rows' in v) seen({...chatNow(), refused: true}); throw e }
-      if (v.stay === 'restart') ownEngine({})   // the service was started again, and nothing of it goes on
+      finally { plainOnly = 0 }
+      if (v.reply) replyHeard?.(v.reply)
+      if (v.line) replyHeard?.({line: {...v.line, fresh: false}})   // it comes with the chat
+      if (v.stay === 'restart') { ownEngine({}); desk?.lost() }   // the service was started again, and nothing of it goes on
       if (v.stay === 'restart' && chatComing) { chatComing.count = 1; chatOpened() }   // the service was started again: the answer to `opened` will not come
       if (v.notice && !v.stay) { clearTimeout(timer); timer = setTimeout(noticeRest, Math.max(2300, Math.min(15000, v.notice.length * 60))) }   // time enough to read it
     }

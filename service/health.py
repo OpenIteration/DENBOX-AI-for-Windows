@@ -10,8 +10,8 @@ import backends, backup, hardware, places, spare, windows as system
 KNOWN = re.compile(r'''page has the chats|(comp|rest): \w+|ready for sleep|not ready for sleep in time|service ready|service started again|shown for a second start|closed by the installer|closing after a failure|end|the data folder is open to others
 |start, WebView2 (missing|[\d.]+( (beta|dev|canary))?)|Visual C\+\+ runtime (beside Python|in Windows, [\d.]+|vcruntime140(_1)?\.dll (missing|[\d.]+ too old))
 |restart failed: \w+|start failed: \w+|web view: \w+|web view: keeps crashing|web view found|web view started|refused (address|frame address|new window|other program|download|permission|network|message from another page|message: \w+)
-|service (ended|failed|store|restore|version|sent \w+)|service ended, code -?\d+|service did not end in time and was stopped|service refused \w+: \w+
-|service: (\w+: \w+ at \w+\.py:\d+|(typed text|spare copy|backup|store|a question that waits|(half )?an answer|answer|catalogue|download|program|files|knowledge|history|project|comp|rest|lookup|flight|folder|ledger|the record of opened models cannot be (read|written)): \w+)
+|service (ended|failed|store|restore|version|sent \w+)|service ended, code -?\d+|service did not end in time and was stopped|service does not answer and is ended|service refused \w+: \w+
+|service: (\w+: \w+ at \w+\.py:\d+|(typed text|spare copy|backup|store|a question that waits|(half )?an answer|answer|catalogue|download|program|files|knowledge|history|project|comp|rest|replies|lookup|flight|folder|ledger|the record of opened models cannot be (read|written)): \w+)
 |service: history: put right, \d+|service: engine: \w+( at \w+\.py:\d+)?|service: the built-in engine: \w+|service: (the rights of a model could not be (taken back yet|changed)|the container|the reader): \w+ ([\w -]+)'''.replace('\n', ''), re.A)
 LINE = re.compile(r'(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ) +\d+ ms  (.*)')
 last = None   # when the checks ran, since the start

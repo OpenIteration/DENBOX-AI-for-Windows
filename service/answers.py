@@ -4,7 +4,7 @@ The store belongs to the one thread that does the requests. The thread of the mo
 `later`; the first thread does them and sends the page what they return."""
 import json, pathlib, re, sqlite3, sys, threading, time
 
-import attach, backends, cloud, contract, danger, engine, files, guard, knowledge, loaded, memory, places, routes, said as spoken, servers
+import attach, backends, cloud, contract, danger, engine, files, guard, knowledge, loaded, memory, places, replies, routes, said as spoken, servers
 
 SLOW = 3   # seconds in which an answer must have stopped; after that the model is ended with it
 LIMITS = {False: 1536, True: 2560}   # tokens of an answer, and with the thinking before it, in the usual context. In a smaller one they are fewer
@@ -105,6 +105,12 @@ class Handed(Exception):
     """This message needs something current: turnwin.py goes on with it."""
 
 
+def out(text, turn, end=True):
+    """The only way out for the words of a model. What the page draws while they come, what is kept of them meanwhile, what is saved at the end and what a lookup answers all go through here, and what is saved is what was
+    shown. So a look at what a model says about things it cannot have done has its place here, and nowhere else. `end`: nothing comes after it. It gets the whole that is shown, never a part of it, and its own result again when a saved answer is shown once more."""
+    return contract.mended(text)
+
+
 class Alone:
     """Stands for the built-in engine (enginewin.Side) where none is joined: everything goes on as without it."""
     def notes(self, notes, *a): return notes
@@ -128,6 +134,8 @@ class Job:
         self.gone, self.turns, self.now, self.how = [], [], '', {}   # names of files that went along until now; the numbers of the earlier messages that do; what holds for this question only; what else the model is told, see engine.Model.stream()
         self.reads, self.pace, self.usual = '', 0, 0   # what the page shows while the engine reads, how many tokens per second it read, and how many the last time
         self.heard, self.thinks, self.ours, self.broke, self.empty = time.monotonic(), False, False, False, False   # for the built-in engine: when there was a sign of it; whether it thinks; that a repair ended it; that the model failed; that it said nothing
+        self.gen, self.cut, self.use, self.turned, self.repaired, self.circles = 1, False, 'all', threading.Event(), False, True   # for replywin.py: the number of this try; whether that ended it; which text stays; set when the next try begins; whether there was one; whether to look for one that goes round
+        self.base, self.before = '', ''   # what is kept from the try before, when this one goes on from there; and all that it had written, when this one began anew
         self.offer, self.handed, self.circle = None, '', None   # whether the message may need something current (turnwin.py); what it needs, when it goes on there; where the model began to repeat itself
         self.files, self.reader, self.notes, self.given = [], files.Reader(), [], ''   # records of the attached files, what reads them, what the person is told about that, and their text that a cloud model got
 
@@ -138,6 +146,7 @@ class Job:
     @property
     def pid(self): return self.model   # whose processor time says whether it still works
     def poll(self): return 0 if self.over.is_set() else None
+    def words(self): return replies.joined(self.base, self.text) if self.base else self.text   # the answer so far, over both tries
 
     def stop(self):
         """Ends the answer. A model that is still loading ends with it; one that is loaded stays."""
@@ -157,6 +166,7 @@ class Answers:
         self.part = [], 0   # on the thread of the model: the text of the files that went along the last time, and how many tokens of it could
         self.stuck = set()   # chats whose waiting question can neither be asked nor get its reason written down
         self.chat = None   # turnwin.Chat: messages that need something current
+        self.keeper = Alone()   # replywin.Keeper: decides whether the model is asked once more for the same answer, and what is said meanwhile
         self.engine = Alone()   # enginewin.Side: the built-in engine, which hears how each answer goes
         self.asked = None   # the cloud answer that the person is being asked about: its words, files and chat
 
@@ -262,7 +272,8 @@ class Answers:
         if away: job.files, job.notes, job.stats['away'], job.given = [], yes['notes'], 1, yes['text']   # its files are read already. `away`: store.py knows by it that such a model was asked
         if self.chat and docs is None and not x.get('made') and not x.get('skill') and x.get('style') != 'Spoken' and not away and not self.engine.known(x): job.offer = self.chat.lookup(q, turn, ALL if slot is None else slot, entry, context, records, store.past(slot), x.get('plain'))
         if docs is not None and q.startswith(knowledge.AGAIN) and len(messages) > 2: job.about = messages[-3]['content'][:12000]   # what the answer that goes on was looked up for
-        self.engine.heard(turn, q, x, bool(waited)); self.engine.begins(job)
+        job.circles = not spoken.WANTED.search(q or NO_WORDS)
+        self.engine.heard(turn, q, x, bool(waited)); self.engine.begins(job); self.keeper.begins(job, x)
         think = store.prefs.get('depth') == 'Deep'
         self.loaded.do(lambda: self.run(job, messages, think))
         less, self.context = said and context < self.context, context   # said once, not with every question
@@ -379,6 +390,7 @@ class Answers:
     def withdrawn(self):
         """The consent or the token was taken back: no open question counts any more, and an answer that is on its way ends."""
         self.asked = None
+        self.keeper.withdrawn()
         if self.job and self.job.yes: self.job.stop()
 
     # ---- what a model is told
@@ -424,9 +436,30 @@ class Answers:
 
     def run(self, job, messages, think):
         def status(text): job.heard = time.monotonic(); self.later(lambda: self.page(job, dict(status=text)))
-        older, new, again, clock = job.left, False, False, time.monotonic()
+        self.later(lambda: self.keeper.runs(job) or [])
+        older, new, clock = job.left, False, time.monotonic()
         limit = LIMITS[think] * job.context // memory.CONTEXT
-        circles = not spoken.WANTED.search(messages[-1]['content']); asked = messages[-1]['content']
+        rounds = lambda: replies.Circles(lambda text: spoken.loop(text, question=job.about))   # what stands in the question may have been asked for
+        asked, round_, say = messages[-1]['content'], rounds(), None   # `say`: how the second try is asked
+        def once_more(how, keep=None):
+            """Whether the same model is asked once more for this answer. One place decides that, for every reason together and once for a message (replies.py); a Stop wins until the last moment."""
+            nonlocal say, think, round_
+            if not (c := self.keeper.verdict(job, how, keep)): return False
+            if c['mode'] == 'continue': job.base = job.text[:c['keep']]
+            else: job.base, job.before = '', job.text
+            say, round_ = c, rounds()
+            job.text, job.half, job.circle, job.told, job.reads = '', '', None, False, ''
+            job.how.pop('goes_on', None); job.stats.pop('cut', None)
+            if c['cause'] in ('empty', 'reasoning', 'loop') and not job.base: job.how['vary'] = VARY   # otherwise it would say the same once more
+            if c['cause'] == 'reasoning': think = False
+            if c['mode'] == 'shorter': shorter()
+            if not job.path or not job.model.alive(): self.loaded.unload(); job.model = job.new()
+            if job.stopped: job.model.close()
+            return True
+        def shorter():
+            """All that was said before stays out, but for the message with the files."""
+            nonlocal older
+            while len(messages) > (4 if keep else 2) and (n := fewer()) is not None: older += n
         try:
             if job.offer and job.offer.get('say'): raise Said(job.offer['say'])
             if job.files: status('Reading the attached files…')
@@ -487,15 +520,20 @@ class Answers:
                         new = True   # the engine has just read something else
                     job.sent = time.monotonic()
                     said = [*messages[:-1], dict(role='system', content=job.now), messages[-1]] if job.now else messages
+                    if job.base: said = [*said, dict(role='assistant', content=ends(job.base, 12000)), dict(role='user', content=replies.again(say['cause']))]
                     for n, s in enumerate(job.model.stream(said, limit, think, **{k: v for k, v in job.how.items() if k != 'goes_on' or not new})):
                         self.heard(job, s)
-                        if circles and job.circle is None and n % 16 == 15 and (at := spoken.loop(job.text)) is not None:   # it goes round in circles, and would do so to the limit
-                            job.circle = at
+                        if job.circles and job.circle is None and (found := round_.see(job.text)):   # it goes round in circles, and would do so to the limit
+                            if not found['sure']: self.later(lambda at=found['keep']: self.keeper.repeats(job, at) or []); continue   # only the person knows
+                            job.circle = found['keep']
                             if not job.model.stop(): job.model.close()
-                    job.text += contract.mended(job.half)   # its second half never came
+                    job.text += contract.mended(job.half); job.half = ''   # its second half never came
+                    if job.circle is not None and once_more('loop', job.circle) or not job.text.strip() and once_more('reasoning' if job.stats.get('cut') else 'empty'): continue
                     break
                 except engine.Stopped:
-                    if job.circle is None or job.stopped: raise
+                    if job.stopped or job.circle is None and not job.cut: raise
+                    if once_more('loop', job.circle) if job.circle is not None else once_more('cut'): continue   # `cut`: nothing came for so long that the first thread ended it
+                    if job.circle is None: raise
                     break
                 except engine.TooLong:   # the oldest question and its answer go first, then the end of the files
                     many = not read or self.size([m for m in messages[1:-1] if m is not keep]) > room // 3
@@ -505,9 +543,9 @@ class Answers:
                     elif (n := room_made()) is not None: older += n
                     else: raise
                 except engine.EngineError:
-                    if not job.path or new or again or job.text or job.stopped: raise   # another program is asked once
-                    self.loaded.unload()   # the engine had ended while nobody asked it anything: once more with a new one
-                    again, job.model, job.half = True, job.new(), ''
+                    if not job.path or job.stopped: raise   # another program is asked once
+                    self.loaded.unload()   # it may be in the middle of something, or have ended while nobody asked it anything
+                    if not once_more('cut' if job.cut else 'memory' if loaded.short() else 'exit'): raise
             if read: self.part = [f.text() for _, f in read], room
             if older: job.stats['older'] = older
             job.part = any(m['role'] == 'user' and SHORTER.search(m['content']) for m in messages[1:-1])
@@ -515,6 +553,7 @@ class Answers:
             given = '\n\n'.join(([text] if read and not keep else [job.given] if job.given else []) + ([knowledge.mac.block(job.found)] if job.found else []))
             if given and not job.temp: self.later(lambda: self.extract(job, given))
             if job.circle is not None: job.text = spoken.ended(job.text, job.circle)
+            job.text, job.base = job.words(), ''
             if job.offer and not job.offer.get('closed') and not job.offer['files'] and self.chat.missed(asked, job.text): job.handed = 'web'; raise Handed()   # it says that it cannot look, and the app can
             if job.text.strip(): job.whole = True
             else: job.empty, job.why = True, 'The model gave no answer. Ask again, or in other words.' if not job.stats.get('cut') else 'The model used up its room for thinking. Ask a narrower question, or use Quick mode.'
@@ -531,6 +570,7 @@ class Answers:
             print('answer:', type(e).__name__, file=sys.stderr, flush=True)
             job.why, job.broke = 'The model engine failed.', True
             self.loaded.unload()
+        if job.base or job.use == 'before' and job.before and not job.whole: job.text, job.base = job.before if job.use == 'before' and job.before else job.words(), ''   # the second try did not come to its end either: the longer text stays
         job.over.set()
         if job.model is self.loaded.model and not job.model.alive(): self.loaded.unload()   # stopped by force. One that was never asked is another object
         self.later(lambda: self.finish(job))
@@ -558,6 +598,7 @@ class Answers:
         pace = job.pace or job.usual
         text = f'Reading {what}: {done * 20 // fresh * 5}%' + (f', {duration(wait)} more' if pace and (wait := (fresh - done) / pace) >= 10 else '')
         if text != job.reads: job.reads = text; self.later(lambda: self.page(job, dict(status=text)))
+        if (now := time.monotonic()) - job.stats.get('at', 0) > 1: job.stats['at'] = now; self.later(lambda gen=job.gen: self.keeper.read(job, done, gen) or [])   # it moves, however slowly
 
     def pace(self, entry):
         """How many tokens per second this PC read with this model the last time, or 0. A backup can bring the settings of another PC."""
@@ -577,29 +618,31 @@ class Answers:
 
     def page(self, job, page):
         if job is not self.job or job.stopped: return []
-        self.engine.step(page, job)
+        self.engine.step(page, job); self.keeper.step(page, job)
         return [page] if job.room == self.store.current else []
 
     def progress(self, job):
         """Shows the answer so far, and saves it every second, so that a crash leaves what was there. Of a temporary chat nothing is saved."""
         job.told = False
         if job is not self.job: return []
+        text = out(job.words(), job.turn, end=False)
         if not job.temp and time.monotonic() - job.saved > 1:
             job.saved = time.monotonic()
             try:
-                with self.store.db as db: db.execute('update turns set partial=? where id=? and response is null', (job.text, job.turn))
+                with self.store.db as db: db.execute('update turns set partial=? where id=? and response is null', (text, job.turn))
             except sqlite3.Error as e: print('half an answer:', type(e).__name__, file=sys.stderr, flush=True)
-        return self.page(job, dict(stream=job.text))
+        if not text: self.keeper.step(dict(stream=''), job); return []   # nothing of it may go out yet. That the model writes is seen all the same
+        return self.page(job, dict(stream=text))
 
     def finish(self, job):
         if job is not self.job: return []
         if job.linked: return job.linked.ended(job)   # a project, a batch, a task in a window, or a message that is looked up
-        text, how = self.engine.ended(job, job.text.strip()); self.job = None
+        text, how = self.engine.ended(job, job.text.strip()); self.keeper.over(job); self.job = None
         if how == 'ours': job.text, job.handed, job.whole, job.own, job.stats = text, '', True, True, {}   # a repair ended it, and goes on from here
         if job.handed not in ('', 'answer') and not job.stopped and not job.why and self.there(job):
             if (pages := self.chat.go_on(job, job.handed)) is not None: return pages
         if self.chat: self.chat.offers.pop(job.turn, None)
-        text = job.text.strip()
+        text = job.text.strip() if job.own else out(job.text, job.turn).strip()
         if text and not job.own and job.whole:
             files_ = any(f not in ('', '[]', None) for _, _, f in self.store.past(ALL, 8, job.room))
             if spoken.honest(text, files_): text += NOTHING_MADE
@@ -635,9 +678,9 @@ class Answers:
         for turn, (text, stats) in list(self.unsaved.items()):
             try:
                 with self.store.db as db: db.execute('update turns set partial=null,response=?,stats=? where id=?', (text, stats, turn))
-                del self.unsaved[turn]; self.engine.kept(turn, text, stats)
+                del self.unsaved[turn]; self.engine.kept(turn, text, stats); self.keeper.saved(turn, text)
             except (sqlite3.Error, UnicodeError) as e:   # the second is about this text alone, so it does not hold up the others
-                print('an answer:', type(e).__name__, file=sys.stderr, flush=True); self.engine.cannot(turn, e)
+                print('an answer:', type(e).__name__, file=sys.stderr, flush=True); self.engine.cannot(turn, e); self.keeper.cannot(turn, 'full' if self.store.diskfull(e) else 'damaged' if self.store.damaged(e) else 'locked' if 'locked' in str(e) else 'other')
                 if isinstance(e, sqlite3.Error): break
         if self.unsaved: return [self.store.packet(), dict(notice=FULL, stay='answer')] if first else []
         return [self.store.packet()] + ([] if first else [dict(notice='The answer is saved now.', stay='answer')])
@@ -657,7 +700,7 @@ class Answers:
         return pages
 
     def stop(self):
-        self.engine.halt()   # first, so that no repair begins any more
+        self.engine.halt(); self.keeper.stop()   # first, so that no repair begins any more
         if self.job: self.job.stop()
 
     def rest(self):

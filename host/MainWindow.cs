@@ -25,6 +25,9 @@ sealed class MainWindow : Form {
   internal bool Failed;
   internal string LogFile => paths.LogFile;
   string? picking;   // the action whose file window is open
+  readonly Watch watch = new();
+  readonly System.Windows.Forms.Timer clock = new() { Interval = Watch.Every };   // runs only while something is on its way
+  bool answering;   // an answer is being written
   internal bool BackupRuns;   // a backup is being written
   internal bool Unsaved;   // the page has changes that are not saved, in a 3D scene
   internal Func<string, bool>? MayClose;   // the tests answer here whether the window may close
@@ -42,6 +45,7 @@ sealed class MainWindow : Form {
     comp = new(Windows(), contract, (action, body) => service!.Send(action, body), json => ToPage(json), log.Write) { Keys = StopKeys };
     rest = new(Windows(), (action, body) => service!.Send(action, body), text => Notice(text), log.Write);   // with a reading of its own, so that a task in another window keeps its numbers
     service = Connect();
+    clock.Tick += (_, _) => LookAfter();
     Text = "DENBOX AI";
     try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch (ArgumentException) { }   // it does not take a path on another computer
     StartPosition = FormStartPosition.CenterScreen;
@@ -62,7 +66,20 @@ sealed class MainWindow : Form {
   /// Notes whether a backup is being written. Always true, so that it can stand in a condition.
   bool Heard(JsonElement page) {
     if (page.TryGetProperty("working", out var w)) BackupRuns = w.ValueKind == JsonValueKind.Object && w.TryGetProperty("saving", out var s) && s.ValueKind == JsonValueKind.True;
+    if (page.TryGetProperty("rows", out _)) answering = false;
+    else if (page.TryGetProperty("stream", out _) || page.TryGetProperty("status", out _)) { answering = true; clock.Start(); }
     return true;
+  }
+
+  /// See Watch. The answer to a “beat” is empty: only that it comes counts.
+  void LookAfter() {
+    if (Failed) { clock.Stop(); return; }
+    switch (watch.Next(Net48.Now, service.Heard, service.Open, answering)) {
+      case Look.Rest: clock.Stop(); break;
+      case Look.Ask: try { service.Send("beat", JsonSerializer.SerializeToElement(new { action = "beat" })); } catch (Fault) { } break;   // so much waits already that there is no need for one more
+      case Look.Tell: Notice("DENBOX AI does not answer at the moment. It is watched, and started again if it stays silent. What you write stays in the message box."); break;
+      case Look.End: service.End(); break;
+    }
   }
 
   /// A service that stops by itself is started again, three times in five minutes at most: after that something is really wrong.
@@ -74,7 +91,7 @@ sealed class MainWindow : Form {
     restarts.RemoveAll(at => Net48.Now - at > 300_000);
     if (restarts.Count == 3) { Fail(Stopped); return; }
     restarts.Add(Net48.Now);
-    BackupRuns = false;
+    BackupRuns = answering = false;
     var task = comp.Session;
     comp.Drop();
     if (task != null) ToPage(JsonSerializer.Serialize(new { comp = new { session = task, state = "failed", result = new { met = "no", said = "A part of DENBOX AI stopped, so the task ended. Look at the window yourself." } } }));
@@ -84,6 +101,7 @@ sealed class MainWindow : Form {
       service.Start();
       var (action, _, body) = contract.Page("{\"action\":\"load\"}");
       service.Send(action, body);
+      clock.Start();
     }
     catch (Exception x) when (x is System.ComponentModel.Win32Exception or IOException or InvalidOperationException or Fault) {
       log.Write("restart failed: " + x.GetType().Name);
@@ -110,6 +128,9 @@ sealed class MainWindow : Form {
 
   /// For the tests: ends the service as a crash would.
   internal void Crash() { using var p = System.Diagnostics.Process.GetProcessById(service.Id); p.Kill(); }
+
+  /// For the tests: which program the service is.
+  internal int ServiceId => service.Id;
 
   /// So many points of the page as pixels, but never more than the screen has where the window is.
   Size Room(int width, int height, int dots) {
@@ -241,7 +262,13 @@ sealed class MainWindow : Form {
       var (action, by, body) = contract.Page(text);
       // Written in full: a window has its own property named Owner.
       if (action is "compControl" or "compPlan" or "compStop") comp.FromPage(action, body);
-      else if (by == Denbox.Owner.Service) service.Send(action, body);
+      else if (by == Denbox.Owner.Service) {
+        try { service.Send(action, body); clock.Start(); }
+        catch (Fault) when (action == "ask" && body.TryGetProperty("mid", out var mid) && mid.ValueKind == JsonValueKind.String) {   // the page still has the text and puts it back
+          ToPage(JsonSerializer.Serialize(new { reply = new { receipt = new { mid = mid.GetString(), status = "rejected" } } }));
+          throw;
+        }
+      }
       else if (by == Denbox.Owner.Picked) BeginInvoke(() => Pick(action, body));   // afterwards: WebView2 allows no waiting window inside its events
       else if (action == "copy") Copy(body.GetProperty("text").GetString()!);
       else if (action == "perflimiter") BeginInvoke(() => PerfLimiter(body.GetProperty("show").ValueEquals("app")));
@@ -473,6 +500,7 @@ sealed class MainWindow : Form {
 
   protected override void OnFormClosed(FormClosedEventArgs e) {
     comp.Dispose();
+    clock.Dispose();
     service.Dispose();   // the service saves what was typed last
     base.OnFormClosed(e);
   }

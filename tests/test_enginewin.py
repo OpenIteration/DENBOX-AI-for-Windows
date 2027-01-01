@@ -37,24 +37,27 @@ class Repairs(Case):
         self.assertEqual((t.service.engine.drawings.open[turn]['waited'], t.care.desk.counts), (0, {})); t.end()
 
     def test_a_model_that_broke_off_is_loaded_anew_and_goes_on_once(self):
-        t = self.start(); turn = self.ask('one broken'); t.until(lambda: len(self.saved()) == 2 and self.saved()[-1][1]); t.quiet(); q, a, partial, _ = self.saved()[-1]
-        self.assertEqual((StandIn.loads, t.fired('cut')[0]), (2, 1)); self.assertIn('You said one broken.', self.saved()[0][1], 'what was there stays'); t.end()
+        """It is one answer to one message: what was there stays, and the same model writes the rest."""
+        t = self.start(); turn = self.ask('one broken'); self.assertEqual(self.whole(turn), 'You said one broken. And more.\n\nHere is the rest.'); t.quiet()
+        self.assertEqual((StandIn.loads, len(StandIn.asked), len(self.saved()), t.says), (2, 2, 1, [])); self.assertIn('Asked the same model once more', str(t.care.made(turn, t.room))); t.end()
 
     def test_a_failure_that_comes_again_is_not_tried_for_ever(self):
-        """The rules allow so many tries, and after some failures of the model nothing is asked by itself."""
+        """The same model is asked once more for a message, whatever else goes wrong, and the person hears of it once, in the line."""
         t = self.start()
         with unittest.mock.patch.object(StandIn, 'words', lambda this, *a: (StandIn.asked.append(1), (_ for _ in ()).throw(engine.EngineError(engine.BROKEN)))[1]):
-            self.ask('one'); t.until(lambda: t.says); t.quiet(); self.assertEqual(len(StandIn.asked), 2); self.assertIn('also at the second try', t.says[-1]['text']); time.sleep(4); self.assertEqual((len(StandIn.asked), len(self.saved())), (2, 2))
+            line = lambda: [r['line'] for r in t.steps_of('reply') if 'line' in r][-1:]
+            self.ask('one'); t.until(lambda: line() and line()[0]['text'].startswith('The model ended unexpectedly.') and not t.service.answers.job); t.quiet(); self.assertEqual(len(StandIn.asked), 2); time.sleep(4)
+            self.assertEqual((len(StandIn.asked), len(self.saved()), t.says, [a['do'] for a in line()[0]['actions']]), (2, 1, [], ['again', 'other_model', 'happened']))
         t.end()
 
     def test_stop_of_the_person_is_never_repaired(self):
         t = self.start(); self.ask('endless'); t.until(lambda: any('on ' in p.get('stream', '') for p in t.steps)); t.do(action='stop'); t.until(lambda: not t.service.answers.job); time.sleep(1)
         self.assertEqual((len(StandIn.asked), len(self.saved()), t.care.desk.counts), (1, 1, {})); t.end()
 
-    def test_a_circle_keeps_what_was_said_and_nothing_is_asked_again(self):
-        """answers.py itself ends such an answer; the engine only knows of it."""
+    def test_a_circle_keeps_what_was_said_and_the_model_is_asked_once_more(self):
+        """answers.py itself ends such an answer; the engine only knows of it. The second one goes round, too, and that is the end."""
         t = self.start(); turn = self.ask('endless circles'); t.until(lambda: not t.service.answers.job, 60); t.quiet(); text = self.whole(turn)
-        self.assertIn('You said endless circles.', text); self.assertEqual((len(StandIn.asked), t.fired('repeats'), t.fired('repeats_at_once')), (1, (0, 0), (0, 0)))
+        self.assertIn('You said endless circles.', text); self.assertEqual((len(StandIn.asked), t.fired('repeats'), t.fired('repeats_at_once')), (2, (0, 0), (0, 0)))
         self.assertIn('Ended an answer that repeated itself', str(t.care.made(turn, t.room))); t.end()
 
     def test_a_chat_that_the_page_cannot_draw_is_sent_again(self):
@@ -121,7 +124,7 @@ class Temporary(Case):
 
     def test_what_the_service_wrote_itself_is_never_lost(self):
         """answers.py keeps the whole text of an answer that broke off, also when it writes its sources in another form."""
-        t = self.start(); turn = self.ask('one broken'); t.until(lambda: len(self.saved()) == 2 and self.saved()[-1][1]); t.quiet(); self.assertEqual(t.care.lost, {}); self.assertNotIn('text_lost', t.care.desk.counts); t.end()
+        t = self.start(); turn = self.ask('one broken'); self.assertEqual(self.whole(turn), 'You said one broken. And more.\n\nHere is the rest.'); t.quiet(); self.assertEqual((len(self.saved()), t.care.lost), (1, {})); self.assertNotIn('text_lost', t.care.desk.counts); t.end()
 
 
 class Pointing(Case):

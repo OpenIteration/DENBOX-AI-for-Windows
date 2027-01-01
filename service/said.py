@@ -3,7 +3,8 @@ import re
 AGAIN = '\n\n*The model began to repeat itself, so the answer ends here. Ask again in other words, or choose a larger model.*'
 MADE = '\n\n*No file or app was made, opened or sent with this answer. To get one, ask for it by its kind, for example: Make a timer as an HTML page.*'
 OWN = re.compile(r'\n\n\*(?:The model began to repeat itself|No file or app was made)[^\n]*\*\s*(?=\n|\Z)')   # these remarks, for the history that the model gets
-WANTED = re.compile(r"\b(?:\d+|hundred|many|several|ten|twenty|fifty) (?:times|copies|mal)\b|\brepeat|\bover and over\b|\bwiederhol", re.I)   # they ask for the same words many times
+WANTED = re.compile(r"\b(?:repeat\w*|again and again|over and over|times|twice|copies|lines|rows|song|lyrics|chorus|poem|refrain|mantra|chant|pattern|filler|placeholder|lorem|fill(?:ed|s)?|wiederhol\w*|lied\w*|gedicht\w*|zeilen|füll\w*|r[ée]p[èée]t\w*|fois|chanson|po[èe]me|rempli\w*|repet\w*|repit\w*|veces|canci[óo]n|poema|llena\w*|rellena\w*|ripet\w*|volte|riemp\w*|vezes|preench\w*|herhaal\w*|keer|gånger|razy|kez|kere|baar|dohra\w*)\b|(?:\d|\b(?:zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn|zwanzig|dreißig|fünfzig|hundert|tausend|viele|mehrere|paar|hundred|many|several|ten|twenty|fifty))\s*(?:x|×|mal|times)\b|повтор|заполн|(?:\d|сто|десять|двадцать|пятьдесят|много|тысячу)\s*раз|बार|दोहरा|भर दो|[\d一二三四五六七八九十百千两]\s*[遍次回]|重复|重複|繰り返|반복|\d\s*번", re.I)   # words with which the same is asked for many times. Only a hint: what stands in the question itself is found by loop() without any list
+SHEET = re.compile(r"_{3}|\.{5}|…{2}|\[[ xX]?\]|[☐□☑✓]|\|[^\n]*\||(?m:^[^\s,;\t][^\n,;\t]*(?:[,;\t][^\s,;\t][^\n,;\t]*){2,}$)")   # rows to fill in or to tick off, a table, values with commas
 CLAIM = re.compile(r"(?<!if )(?<!when )(?<!once )(?<!unless )(?<!until )\bI(?:['’]ve| have|['’]m done| just)?\s+(?:just |now |already |also )*(?:created|made|built|added|saved|put|dropped|placed|generated|set up|installed|uploaded|written|wrote|launched|deployed|opened|sent|emailed|booked|ordered)\b[^.!?\n]{0,140}?\b(?:(?:in|into|to|on|onto) (?:your|the|this) (?:\w+ ){0,2}(?:panel|workspace|desktop|downloads?|folder|computer|mac|pc|disk|drive|calendar|inbox|browser)|to your (?:\w+ )?(?:email|contact|boss|friend|team|customer|teacher)s?)\b", re.I)
 NAMED = re.compile(r"(?<!if )(?<!when )(?<!once )(?<!unless )(?<!until )\bI(?:['’]ve| have| just)?\s+(?:just |now |already |also )*(?:created|made|generated|saved|exported|attached|prepared)\b[^.!?\n]{0,60}?\b[\w-]+\.(?:docx?|pdf|xlsx?|pptx?|html?|csv|txt|zip|png|jpe?g|mp[34])\b|\b(?:file|document|pdf|spreadsheet|presentation)\b[^.!?\n]{0,30}\bis (?:now )?(?:ready|available) (?:to|for) (?:open|download)", re.I)   # a file by its name. Where the answer holds code, the name is that of the code
 THERE = re.compile(r"(?:\b(?:it|app|game|tool|file)(?:['’]s| is)(?: \w+){0,3}\W{1,3}|\b(?:live|running|ready|open|waiting|already there)\b[^.!?\n]{0,40}?)\b(?:in|beside) (?:your|the) (?:\w+ )?(?:panel|workspace)\b|\bI(?:['’]m| am) (?:now |already )?(?:making|building|creating|putting)\b[^.!?\n]{0,100}\bin (?:your|the) (?:\w+ )?(?:panel|workspace)\b|\bI(?:['’]ve| have)? (?:just )?(?:made|built|created) it\b", re.I)   # only where no file was ever made in the chat
@@ -12,8 +13,14 @@ ROUND = 'That answer went in circles and said nothing.'
 TAIL = 6000   # as much of the end is looked at
 
 
-def loop(text, tail=TAIL):
-    """Where a text began to go round: the place behind the first round, or None. Spaces and line ends do not count. In code the same line may stand many times."""
+def _same(part, question):
+    """Whether what comes again and again stands in the question itself, wherever the round begins: then the person may have asked for it, in a language that WANTED does not know. It is no proof: a model that goes round mostly repeats what it was asked about."""
+    p, q = (re.sub(r'[\W_]+', '', t).casefold() for t in (part, question)); p = p[:(p + p).find(p, 1)]   # “hellohello” is “hello”
+    return bool(p) and (len(p) >= 4 or not p.isascii() and len(p) >= 2) and len(p) <= 300 and any(p[n:] + p[:n] in q for n in range(len(p)))
+
+
+def loop(text, tail=TAIL, question='', patience=3000):
+    """Where a text began to go round: the place behind the first round, or None. Spaces and line ends do not count. In code the same line may stand many times, and so may the rows of a table, a list to tick off or a sheet to fill in. question: what stands in it may have been asked for, so it is a circle only after `patience` letters: about a page."""
     start = max(0, len(text) - tail); at = [n for n in range(start, len(text)) if not text[n].isspace()]
     s = ''.join(text[n].casefold()[:1] for n in at)
     if len(s) < 260: return None
@@ -26,7 +33,11 @@ def loop(text, tail=TAIL):
         n = p
         while n < end and s[end - 1 - n] == s[end - 1 - n + p]: n += 1   # how far back the same round goes
         rounds = n / p
-        if (rounds >= 30 and n >= 2400) if code else rounds >= 5 and n >= (600 if p < 8 else 260): return at[end - n + p - 1] + 1
+        if not ((rounds >= 30 and n >= 2400) if code else rounds >= 5 and n >= (600 if p < 8 else 260)): continue
+        part = text[at[end - 2 * p]:at[end - 1] + 1]   # two rounds, so that whole lines are seen wherever the round begins
+        if not code and SHEET.search(part) and not (rounds >= 60 and n >= 5000): return None
+        if question and (rounds < patience / 50 or at[end - 1] - at[end - n] < patience) and _same(text[at[end - p]:at[end - 1] + 1], question): return None
+        return at[end - n + p - 1] + 1
     return None
 
 

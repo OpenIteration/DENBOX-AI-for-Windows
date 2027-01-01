@@ -9,7 +9,11 @@
  "about_sleep": "The host sends this by itself just before the PC sleeps. It ends an answer and unloads the model; the next question loads it again.",
  "service": {
   "load": {},
-  "ask": {"q": "text?", "waited": "value?", "room": "id?", "files": "texts?", "replace": "id?", "edit": "value?", "style": "text?", "skill": "text?", "model": "text?", "shown": "text?", "anyway": "flag?", "made": "id?", "plain": "id?", "typed": "flag?"},
+  "ask": {"q": "text?", "waited": "value?", "room": "id?", "files": "texts?", "replace": "id?", "edit": "value?", "style": "text?", "skill": "text?", "model": "text?", "shown": "text?", "anyway": "flag?", "made": "id?", "plain": "id?", "typed": "flag?", "mid": "text?"},
+  "askStatus": {"mid": "text"},
+  "snapshot": {},
+  "undrawn": {"turn": "id"},
+  "replyDo": {"turn": "id?", "room": "id?", "gen": "id?", "do": "text"},
   "stageData": {"room": "id", "tokens": "texts", "name": "text", "data": "text", "at": "id?", "last": "flag?"},
   "unstage": {"id": "text", "room": "id"},
   "licences": {},
@@ -35,7 +39,7 @@
   "agent": {"op": "text", "id": "id?", "ask": "id?", "ok": "flag?", "always": "flag?", "note": "text?", "on": "flag?", "run": "id?", "turn": "id?", "n": "id?", "ref": "text?", "to": "text?"},
   "net": {},
   "typing": {"id": "id", "text": "text"},
-    "unsent": {"text": "text"},
+  "unsent": {"text": "text", "room": "id?", "mid": "text?"},
   "draft": {"id": "id", "text": "text"},
   "pref": {"key": "text", "value": "value"},
   "find": {"term": "text", "request": "id?", "archive": "flag?"},
@@ -89,8 +93,10 @@
  "about_agent": "Messages that need something current (docs/CHAT_AGENT.md). decide answers the question with the number ask; ok false declines; note holds words or, for a form, its fields as JSON. turnopen asks for a source in the person's own browser: the service then sends the host openLink, which the page never gets. net asks what is connected now. In health, flight turns flight mode, and folder is the Secure Folder; values are names and values in turn.",
  "about_added": "Fields that only the host can add to a message of the page, because only it knows them: the program and the window that the person chose. When the page sends one, the message is refused.",
  "added": {"compControl": {"app": "text?", "title": "text?"}},
+ "about_replies": "Reliable replies (docs/REPLIES.md). mid is the number that the page gives a message when it is sent; the service answers with a receipt, and the same number again brings the same receipt and begins nothing. askStatus asks for the receipt of one, and only reads. snapshot asks for the open chat again, after the page lost something. undrawn says that the page can show the answer of this message only as plain text. replyDo is a button of the line about an answer; gen is the number that the line had, and an older one does nothing; “What happened?” needs none. The service answers with reply: receipt, line, told or timeline. beat comes from the window alone and is answered with nothing: so it knows that the service still does its work.",
  "about_native": "What only the host itself says to the service. The page cannot send these: for it they are unknown. compResult is what came of the one step with this session and number; text is what the window shows now.",
  "native": {
+  "beat": {},
   "compResult": {"session": "text", "step": "id", "state": "text", "said": "text", "text": "text?"},
   "restSeen": {"step": "id", "state": "text", "app": "text?", "text": "text?"}
  },

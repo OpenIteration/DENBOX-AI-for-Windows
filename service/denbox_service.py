@@ -7,7 +7,7 @@ request, and then only the model engine (guard.py) and, for a restore, a short t
 import json, os, pathlib, platform, queue, re, shutil, sqlite3, sys, threading, traceback
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # -I leaves this folder out
-import answers, attach, backends, backup, builtin, chatfiles, cloud, compcontrol, contract, danger, doctor, door, download, effects, enginewin, flight, folder, guard, hardware, health, hub, knowledge, linkedwin, memory, orders, places, private, restdesk, restwin, routes, scenewin, servers, skydive, spare, turnwin, windows as system
+import answers, attach, backends, backup, builtin, chatfiles, cloud, compcontrol, contract, danger, doctor, door, download, effects, enginewin, flight, folder, guard, hardware, health, hub, knowledge, linkedwin, memory, orders, places, private, replywin, restdesk, restwin, routes, scenewin, servers, skydive, spare, turnwin, windows as system
 
 DATA = ('backupMake', 'backupStop', 'backupRestore', 'restoreConfirm', 'restoreCancel', 'removeInfo', 'removeConfirm')
 CATALOGUE = ('recommend', 'search', 'details', 'source')   # what the page asks about models on Hugging Face
@@ -16,7 +16,7 @@ PROGRAMS = ('serverconnect', 'servermodels', 'useserver', 'serverforget')   # an
 CLOUD = ('token', 'cloudmodels', 'cloudproviders', 'usecloud', 'consent')   # and about cloud models (cloud.py)
 MODEL = {'modelPick': 'import', 'modelCheck': 'doctor', 'modelReport': 'doctorSave'}   # the page's name for what a picked file is for
 ENGINE = ('engine', 'engineSave', 'learn', 'chosen', 'seen')   # what the page says to the built-in engine (enginewin.py)
-READING = (*ENGINE, 'load', 'pref', 'find', 'draft', 'library', 'feedback', 'typing', 'more', 'net', 'agent', 'health')   # after these no message can be gone
+READING = (*ENGINE, 'load', 'askStatus', 'snapshot', 'undrawn', 'beat', 'unsent', 'pref', 'find', 'draft', 'library', 'feedback', 'typing', 'more', 'net', 'agent', 'health')   # after these no message can be gone
 SHOW = 'Show me one file, and I name the others the same way. Your originals stay as they are.'
 WINDOW = 'Choose the window for this, and start it. You agree before anything is pressed or typed.'
 RPC = ('dev', 'agent', 'models', 'health', 'tools', 'hands', 'engine', 'engineSave', 'learn')   # the page waits for an answer with the same id
@@ -86,7 +86,8 @@ class Service:
         flight.meter = self.meter = flight.Meter(lambda v: self.later and self.later(lambda: [dict(net=v)]))
         self.chat.task, self.comp.finished = self.window, self.windowed
         self.typed, self.fresh = {}, False   # text in the message box that has not been saved yet, per chat; whether it came after the last try
-        self.engine = self.answers.engine = enginewin.Side(self, left)
+        self.keeper = self.answers.keeper = replywin.Keeper(self)   # before the engine, which tells it what the page has drawn
+        self.engine = self.answers.engine = enginewin.Side(self, left); self.keeper.left_open()
 
     def act(self, x):
         """Does one checked request and returns what the page is to receive."""
@@ -108,6 +109,11 @@ class Service:
             self.rest.stop()
             self.builtin.leave()
             return self.answers.rest() + self.chat.asleep()
+        if action == 'beat': return []   # the window asks whether anybody is here
+        if action == 'askStatus': return [self.votes(p) for p in self.keeper.status(x['mid'])]
+        if action == 'snapshot': return [self.votes(store.packet())]
+        if action == 'undrawn': self.keeper.feed(x['turn'], 'undrawn', why='render'); return []
+        if action == 'replyDo': return [self.votes(p) for p in self.keeper.press(x)]
         if action == 'net': return [dict(net=self.meter.view())]
         if action == 'agent': return [self.votes(p) for p in (self.boxes(x) if x['op'] in ('restover', 'compover', 'compagain') else self.chat.act(x))]
         if action == 'health' and x['op'] in ('flight', 'folder', 'ready'): return getattr(self, x['op'])(x)
@@ -131,9 +137,15 @@ class Service:
             agreed = self.answers.agreed(x)
             if not agreed: return [] if action == 'cloudNo' else [dict(notice=cloud.CLOSED)]
             x, yes = agreed
-            try: return [self.votes(p) for p in self.question(x, yes)]
+            try:
+                with self.keeper.taking(x): pages = self.question(x, yes)
+                return [self.votes(p) for p in pages + self.keeper.answer(x, pages)]
             except Exception as e: return self.failed(x | dict(action='cloudYes') if x.get('waited') else x, e)   # what was typed goes back into the message box, and what waits goes on waiting
-        if action == 'ask': return [self.votes(p) for p in self.masked(x | dict(q=self.whole(x.get('q'), 1, x.get('replace'))))]
+        if action == 'ask':
+            if (had := self.keeper.known(x)) is not None: return [self.votes(p) for p in had]   # it came before
+            if (said := self.keeper.itself(x)) is not None: return said
+            with self.keeper.taking(x): pages = self.masked(x | dict(q=self.whole(x.get('q'), 1, x.get('replace'))))
+            return [self.votes(p) for p in pages + self.keeper.answer(x, pages)]
         if action in ('knowledge', 'knowledgeAdd'): return self.shelf.act(x, store)
         if action == 'stage': return self.desk.picked(x['paths'])
         if action == 'stageData': return self.desk.part(x)
@@ -144,7 +156,7 @@ class Service:
             waits = store.unwait() if x['room'] == store.current else None
             return [self.votes(store.packet()), dict(unwaited=dict(waits, edit=x.get('edit') is True))] if waits else [dict(notice='That question is being answered already.')]
         if action == 'unsent':   # Return while an answer is written: the text waits in the page, and nothing has read it
-            return [dict(help=True)] if danger.danger(x.get('text')) else []
+            return ([dict(help=True)] if danger.danger(x.get('text')) else []) + self.keeper.asked(x)
         if action == 'typing':
             if x['id'] == store.current: self.typed[x['id']], self.fresh = folder.out(x['text'][:TYPED])[0], True
             return []
@@ -550,7 +562,7 @@ class Service:
         print(f'{x["action"]}: {type(e).__name__} at {pathlib.Path(place.filename).name}:{place.lineno}', file=sys.stderr, flush=True)
         if spare.lost(e) and not spare.sound(spare.FILE): text = self.hurt()
         else: text = system.explain(e, self.store.diskfull(e))
-        if x['action'] == 'ask': return self.answers.back(x, text + ' Your message was not sent.')
+        if x['action'] == 'ask': pages = self.answers.back(x, text + ' Your message was not sent.'); return pages + self.keeper.answer(x, pages)
         if x['action'] in (*MODEL, 'models') and contract.whole(x.get('id')): return [{'dev': {'id': x['id'], 'error': text}}]
         return [dict(promptResult=x.get('request'), promptError=text) if x['action'] == 'promptSave' else dict(notice=text)]
 
@@ -584,6 +596,7 @@ class Service:
             self.desk.close()
             self.answers.close()
             self.chat.close()
+            self.keeper.close()
             self.engine.close()   # after them, because it hears how they ended
             effects.closed(self.ledger)
             self.builtin.close()   # its files are not held any more, and no check of them goes on
