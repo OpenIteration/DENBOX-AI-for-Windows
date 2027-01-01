@@ -135,7 +135,6 @@ static partial class Checks {
     Is(await Run("q.value") == "\"typed before it hangs\"", "the typed text stays", await Run("q.value"));
   }
 
-  [System.Runtime.InteropServices.DllImport("ntdll.dll")] static extern int NtSuspendProcess(nint process);
 
   static void Addresses() {
     Console.WriteLine("addresses");
