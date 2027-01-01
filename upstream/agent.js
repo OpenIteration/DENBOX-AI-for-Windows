@@ -103,7 +103,7 @@ function agentApproval(box,w){
  let boxes=[],answered=false,yes=[],asks=(t,name,diff)=>boxes.push(askedText(a,t,name,diff))
  w=Object.fromEntries(Object.entries(w).map(([k,v])=>[k,typeof v==='string'&&['title','note','yes','always'].includes(k)?clearText(v):v]))
  let a=el(box,'div','','approval');a.setAttribute('role','group');a.setAttribute('aria-label','The agent asks')
- if(w.kind==='command'){el(a,'b','Run this command?');asks(w.command,'The command');el(a,'small','Runs in the project folder with no network. It cannot read the rest of your home folder, except a few folders of programming tools; other disks, shared and temporary folders and some files with keys in the project can be read. Undo does not cover files it changes.')}
+ if(w.kind==='command'){el(a,'b','Run this command?');asks(w.command,'The command');if(w.again)el(a,'small','This command was started before and nobody knows how it ended. Look at the files it works on before you allow it again.','warn');el(a,'small','Runs in the project folder with no network. It cannot read the rest of your home folder, except a few folders of programming tools; other disks, shared and temporary folders and some files with keys in the project can be read. Undo does not cover files it changes.')}
  else if(w.kind==='tool'){el(a,'b','Use this tool?');askedFacts(a,[['Tool',w.tool],['From',w.label],['Sends to',w.where],['It describes itself as',w.about]]);asks(w.sent,'What is sent');if(w.again)el(a,'small','DENBOX sent something to this tool before and got no answer, so it may have been done already. Check there before you allow it again.','warn');el(a,'small','This is everything that will be sent. Undo does not cover what the tool does.')}
  else if(w.kind==='step'){el(a,'b',w.title);askedFacts(a,w.facts||[]);if(w.picture){let i=el(a,'img','','aimed');i.src=w.picture;i.alt='Part of the window, with a red ring around the place that would be pressed'}if(w.sent)asks(w.sent,'What is sent');if(w.note)el(a,'small',w.note);el(a,'small','If you decline without saying what to change, this is not asked again in this task.')}
  else{el(a,'b',w.new?'Create this file?':'Change this file?');askedFacts(a,[['File',w.path]]);asks(w.diff,'The change',true)}
@@ -130,14 +130,14 @@ function agentSay(){
 }
 function drawLive(){agentGuard();agentSay();liveInto($('agentlive'),$('agentlog'));chatLive();agentBar()}
 function liveInto(box,log){
- let v=agentUI.live;if(!box||!v)return;let stick=log.scrollTop+log.clientHeight>=log.scrollHeight-60,open=box.querySelector('.approval');if(open&&v.waiting&&+box.dataset.asked===v.waiting.ask)return
+ let v=agentUI.live;if(!box||!v)return;let mine=log.id==='chat',stick=mine?followLatest:log.scrollTop+log.clientHeight>=log.scrollHeight-60,open=box.querySelector('.approval');if(open&&v.waiting&&+box.dataset.asked===v.waiting.ask)return
  // The keyboard goes with the task only if it was in its question or on its line of status already.
  let end=box.querySelector(':scope>.liveend'),with_=!!end?.contains(document.activeElement);box.dataset.asked=v.waiting?.ask||0
  if(!end){box.replaceChildren();if(v.task&&box.id!=='agentchat')el(box,'div',v.task,'bubble');if(v.folder&&v.folder!==dev.folder?.path)el(box,'p','Working in '+v.folder,'muted');agentSteps(box,v.steps);end=el(box,'div','','liveend')}else agentSteps(box,v.steps)
  // While nothing is asked only the words change: a line that is made anew takes the keyboard and VoiceOver with it each time.
  let line=v.waiting?null:end.querySelector(':scope>.agentnow'),said=line&&end.querySelector(':scope>.agentsaid'),now=v.paused?'Paused':v.status+'…'
  if(line){if(!v.stream)said?.remove();else{if(!said){said=document.createElement('p');said.className='agentsaid';line.before(said)}if(said.textContent!==v.stream)said.textContent=v.stream}if(line.textContent!==now)line.textContent=now;if(stick)log.scrollTop=log.scrollHeight;return}
- end.replaceChildren();if(v.stream&&!v.waiting)el(end,'p',v.stream,'agentsaid');if(v.waiting)agentApproval(end,v.waiting);else el(end,'p',now,'muted agentnow');if(with_){let t=end.lastChild;t.tabIndex=-1;t.focus({preventScroll:true})}icons();if(stick||v.waiting)log.scrollTop=log.scrollHeight
+ end.replaceChildren();if(v.stream&&!v.waiting)el(end,'p',v.stream,'agentsaid');if(v.waiting)agentApproval(end,v.waiting);else el(end,'p',now,'muted agentnow');if(with_){let t=end.lastChild;t.tabIndex=-1;t.focus({preventScroll:true})}icons();if(stick||v.waiting&&!mine)log.scrollTop=log.scrollHeight   // whoever reads further up in the chat stays there (turnBelow in turn.js)
 }
 // ---- a task that is started in a chat: one message only, chosen by the owner each time
 let agentFor=''

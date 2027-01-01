@@ -46,7 +46,7 @@ print('ok   the answers: from the record only, what it does not hold is said, an
 with tempfile.TemporaryDirectory() as home:
     q = C['Quote'](order='c-1', merchant='Harbor Audio', host='harbor.example', recipient='Harbor Audio', lines=(('Sony WH-1000XM5 Wireless Headphones, Black', 1, 26300),), currency='USD', tax=2160, delivery=0, tip=0, total=28460, handover='Delivery', cancel='You can cancel until it ships', recurring='', until=9e9, method='Visa •••• 4242', destination='Home, your saved address', promise='Arrives Thursday, December 31', by='2026-12-31', returns='Free returns within 30 days')
     path = pathlib.Path(home) / 'orders.json'; o = C['Orders'](path)
-    with o.alone(): o.begin('n', q, way='hand', at=AT)
+    with o.alone(): o.begin('n', q, 'button:1', way='hand', at=AT)
     r = o.all()['n']; text = path.read_text(); assert 'Arrives Thursday, December 31' in answer('arrive', '', [dict(r, state='ordered', number='X-1')], False) and 'Harbor Audio' not in text and '4242' not in text and 'saved address' not in text, text
 # in a chat that has an order, a short message is about it unless it names something else. What the rule cannot tell goes to the model as one question; nothing of it goes on with the offers unasked
 import datetime
@@ -65,7 +65,7 @@ ELSE = ['When was the order of Malta founded?', 'How much does a stamp to France
 def way(text, state='unknown', orders=('harbor.example|o1',), between=()):
     all_ = {n: dict(state=state, things=['Sony WH-1000XM5 Wireless Headphones, Black'], total='292.60 USD', host='harbor.example', number='HB-20455' if state == 'captured' else None, way='hand', at=time.time()) for n in orders}
     kept = dict(deal=dict(want=want, orders=list(orders), shops={n: 'Harbor Audio' for n in orders}, terms={n: dict(was=[28460, 'at most $284.60 at Harbor Audio'], limit='under $300.00', mine=True) for n in orders}, offers=[dict(name=n) for n in ('Harbor Audio', 'Riverside Sound')]))
-    got = T['own'](text, all_, [*[None] * len(between), kept], ['Order it', *between][::-1][:2][::-1]); return 'record' if got is not None else 'asked' if 'order' in T['offered'](text, True, kept=kept) else 'other'
+    got = T['own'](text, all_, [*[None] * len(between), kept], ['Order it', *between][::-1][:2][::-1]); return 'record' if got is not None else 'asked' if 'order' in T['hints'](text, True, kept=kept, record=True) else 'other'
 for state in ('captured', 'unknown'):
     got = {t: way(t, state) for t in MINE}; assert 'other' not in got.values() and sum(v == 'record' for v in got.values()) >= 42, {t: v for t, v in got.items() if v != 'record'}
     assert not [t for t in ELSE if way(t, state) == 'record'], [t for t in ELSE if way(t, state) == 'record']
@@ -75,8 +75,8 @@ for t in ('Did it go through?', 'Did it work?', 'What did it cost in the end?', 
 for t in ('How much is it?', 'Is it any good?', 'When would it arrive?', 'Was kostet es?'): assert way(t, orders=()) != 'record', t
 for t in ('How much did I pay?', 'Did my order go through?', 'Wie viel habe ich bezahlt?'): assert 'ordinary chat' in T['outside'](t) or 'normalen Chat' in T['outside'](t), t
 for t, said_ in (('What is 7 times 8?', ()), ('Thanks!', ()), ('Why is the sky blue?', ()), ('How much did I pay?', ('I ordered a pizza for $14 and paid in cash.',))): assert T['outside'](t, said_) == '', t
-model = lambda word: lambda messages, limit, form, images=(): json.dumps({k: word if word in v['enum'] else v['enum'][-1] for k, v in form['properties'].items()})
-assert T['needs']('My bank shows two bookings', model('order'), 'x', kinds={k: T['KINDS'][k] for k in ('answer', 'web', 'order', 'earlier', 'further')}) == 'order' and T['needs']('How long do I boil an egg?', model('other'), 'x', kinds={k: T['KINDS'][k] for k in ('answer', 'order')}) != 'order'
+model = lambda word: lambda messages, limit, form: json.dumps({'is': 'question-' + word, 'of': 'none'}); now = T['INTENT']['situation'](can=['web', 'order', 'earlier', 'further'], hints=['order'])
+assert T['INTENT']['read']('My bank shows two bookings', now, model('order')).way == 'order' and T['INTENT']['read']('How long do I boil an egg?', now, model('answer')).way == 'answer'
 for t in ('The order went through.', 'You did not get the member price.', 'Nothing was ordered.', 'The cost was $279.00 at Harbor Audio.', 'Es hat geklappt.', 'Ihre Bestellung ist bestätigt.'): assert O['CLAIMS'].search(t), t
 for t in ('They are not waterproof.', 'The battery lasts 30 hours.', 'Riverside Sound asks $297.66.', 'Der Akku hält 30 Stunden.'): assert not O['CLAIMS'].search(t), t
 assert [T['DEAL']['colours'](t) for t in ('Ich weiß nicht', 'lieber in Weiß', 'den weißen bitte')] == [[], ['white'], ['white']]
@@ -97,12 +97,13 @@ assert T['BUY']['spoken']('Did I order the kettle?', all_, deal, datetime.dateti
 soon, past_ = ((datetime.date.today() + datetime.timedelta(d)).isoformat() for d in (1, -3)); got = O['answer']('arrive', 'When will it arrive?', [row(promise='Get it tomorrow', by=soon)]); assert 'Get it tomorrow' in got and 'That meant by' in got and 'over' not in got, got
 got = O['answer']('arrive', 'Wann kommt es?', [row(promise='Get it tomorrow', by=past_)], True); assert 'dieser Tag ist vorbei' in got, got
 
-# an ordinary answer of a model in such a chat: what became of the order is not its to say
-kept = dict(deal=dict(orders=['a'], want=dict(thing='Sony WH-1000XM5'), shops=dict(a='Harbor Audio')))
-for q, a, stays, goes in (('And now?', 'Yes, your order went through. The battery lasts 30 hours.', 'The battery lasts 30 hours.', 'went through. The'), ('Was nun?', 'Es hat geklappt. Sie haben 279 $ bezahlt.', 'Aufzeichnung', '279'), ('Hm', 'The total was $279.00 at Harbor Audio.\n- It weighs 250 g.', '- It weighs 250 g.', '$279.00')):
-    got = T['unclaimed'](a, q, kept); assert stays in got and goes not in got and ('my record' in got or 'meine Aufzeichnung' in got), got
-for q, a in (('What did bread cost in 1920?', 'The cost was about 12 cents. You could buy it anywhere.'), ('Write a note to my wife', 'The order went through.'), ('When was the order of Malta founded?', 'The order was founded in 1099 in Jerusalem.'), ('Did the first moon landing work?', 'Yes, it worked.')): assert T['unclaimed'](a, q, kept) == a, a
-assert T['unclaimed']('Your order went through.', 'And now?', None) == T['unclaimed']('Your order went through.', 'And now?', dict(deal=dict(orders=[]))) == 'Your order went through.'
+# an ordinary answer of a model in a chat that has a wish or an order: what became of the order is not its to say (truth.py; without a receipt in the ledger nothing counts as done)
+H = T['TRUTH']; told = lambda a, q: H['release'](a, H['see'](q, wish=True))
+for q, a, stays, goes in (('And now?', 'Yes, your order went through. The battery lasts 30 hours.', 'The battery lasts 30 hours.', 'went through. The'), ('Was nun?', 'Es hat geklappt. Sie haben 279 $ bezahlt.', '', '279')):
+    got = told(a, q); assert stays in got and goes not in got, (q, got)
+for q, a in (('What did bread cost in 1920?', 'The cost was about 12 cents. You could buy it anywhere.'), ('Write a note to my wife', 'The order went through.'), ('Did the first moon landing work?', 'Yes, it worked.')): got = told(a, q); assert got == a, (q, got)
+q, a = 'When was the order of Malta founded?', 'The order was founded in 1099 in Jerusalem.'; assert H['release'](a, H['see'](q)) == a   # in a chat without a wish
+assert 'went through' not in H['release']('Your order went through.', H['see']('And now?')), H['release']('Your order went through.', H['see']('And now?'))
 
 # the German of the way to an order: amounts and days as they are written there; what a shop says stays
 G = O['german']

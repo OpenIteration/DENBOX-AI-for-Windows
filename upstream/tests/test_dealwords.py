@@ -59,7 +59,7 @@ kettles = dict(eins=('Wasserkocher 1,7 l Edelstahl | Küchenhaus', ['Wasserkoche
                drei=('Wasserkocher 1,7 l Edelstahl | Hausrat Nord', ['Wasserkocher 1,7 l Edelstahl', '31,99 €', 'inkl. MwSt. zzgl. Versandkosten', 'Auf Lager', 'In den Warenkorb']))
 (a, st), (b, st2), (c, st3) = talk(town_(kettles), P.WK, 'Warum nicht die anderen?', 'Lass es')
 assert a.startswith('Das beste passende Angebot: **Topfladen** für **36,99\u00a0€**.') and 'Es kommt bis **Mittwoch, 30. Dezember** an.' in a and 'Nicht sicher: Hausrat Nord, **31,99\u00a0€** ohne Versand. Noch nicht bekannt: was der Versand kostet.' in a and '1 ausgelassen: über Ihrer Grenze (1)' in a and len(a.split()) <= 120, a
-assert 'Ausgelassen: Küchenhaus. 39,94\u00a0€ liegt 1,94\u00a0€ über Ihrer Grenze.' in b and c == 'Beendet. Es wurde nichts bestellt oder bezahlt. Ich habe bei keinem Shop etwas geändert.', (b, c)
+assert 'Ausgelassen: Küchenhaus. 39,94\u00a0€ liegt 1,94\u00a0€ über Ihrer Grenze.' in b and c == 'Beendet. Es wurde nichts bestellt oder bezahlt. Ich habe bei keinem Shop etwas geändert. Sagen Sie „weiter“, und ich mache damit weiter.', (b, c)
 for x in ((a, st), (b, st2), (c, st3)): german(*x)
 # the same shops, asked in English; and only one that does not say what delivery costs
 (a, _), = talk(town_(kettles), 'Find me the cheapest Wasserkocher for under 38 euros including shipping'); assert a.startswith('The best one that fits: **Topfladen** for **€36.99**.') and 'Not certain: Hausrat Nord, **€31.99** without delivery. Not known yet: what delivery costs.' in a, a

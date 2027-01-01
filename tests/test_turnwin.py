@@ -1,6 +1,6 @@
 """Messages that need something current (service/turnwin.py, docs/CHAT_AGENT.md), through the real loop of the service, a real database and the modules of the Mac app. The model, the weather service and
 the other sites are made up here; nothing goes online. What a real model does with it, and the window for pages (host/PagesWindow.cs), are tried where they run."""
-import contextlib, datetime, functools, hashlib, json, os, pathlib, re, sys, time, types, unittest, unittest.mock
+import contextlib, datetime, functools, hashlib, json, os, pathlib, re, sqlite3, sys, time, types, unittest, unittest.mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / 'service'), str(ROOT / 'tests')]
@@ -68,8 +68,8 @@ class Chat(test_answers.Answers):
         self.assertIn('Nothing from your orders is used in a temporary chat', row[2]); self.assertEqual((StandIn.first, StandIn.asked), ([], []))
 
     def test_what_a_model_says_of_an_order_is_not_believed(self):
-        kept = dict(deal=dict(orders=['n'], want=dict(thing='Sony WH-1000XM5'), shops={}), refs={}, facts={}, said=[])
-        with unittest.mock.patch.dict(turnwin.ROOM), unittest.mock.patch.object(turnwin.ROOM['Turns'], 'before', lambda this, room, slot: (7, kept)), self.says('Your order went through and you paid $284.60. Ships are nice.'):
+        kept = dict(deal=dict(orders=['n'], want=turnwin.TURN['DEAL']['wanted']('Buy a new black Sony WH-1000XM5 for under $300', datetime.datetime.now()), shops={}), refs={}, facts={}, said=[])
+        with unittest.mock.patch.object(turnwin.ROOM['Turns'], 'states', lambda this, room, slot=None, most=2: [kept]), self.says('Your order went through and you paid $284.60. Ships are nice.'):
             t = self.talk(); self.ask(t, "Don't go online. Write about ships."); row = t.done()
         self.assertNotIn('284.60', row[2]); self.assertIn('only my record says', row[2]); self.assertIn('Ships are nice.', row[2])
 
@@ -267,10 +267,10 @@ class Chat(test_answers.Answers):
 
     def test_a_message_that_names_a_program(self):
         """Work that can only be done there opens the panel at once. What an answer in the chat could be as well is asked of the model, and everything else stays a message."""
-        for q, opens, asked in (('Multiply 24 by 7 in Calculator', 1, 0), ('Open Notepad and type hello', 1, 0), ('In Notepad, replace cat with dog', 1, 0), ('Make a list of friends in Excel', 1, 1), ('What is Notepad?', 0, 0),
-                                ('Write a letter about my work with a calculator', 0, 0), ('How do I sort a column in Excel?', 0, 0)):
+        for q, says, opens, asked in (('Multiply 24 by 7 in Calculator', 'act', 1, 0), ('Open Notepad and type hello', 'act', 1, 0), ('In Notepad, replace cat with dog', 'act', 1, 0), ('Make a list of friends in Excel', 'act', 1, 1),
+                                      ('What is Notepad?', 'answer', 0, 1), ('Write a letter about my work with a calculator', 'act', 0, 0), ('How do I sort a column in Excel?', 'act', 0, 0)):
             with self.subTest(q):
-                StandIn.needs, StandIn.first = 'act', []; t = self.talk(); pages = t.do(action='ask', q=q, room=self.room, files=[])
+                StandIn.needs, StandIn.first = says, []; t = self.talk(); self.room = t.do(action='new')[0]['current']; pages = t.do(action='ask', q=q, room=self.room, files=[])   # a chat of its own: an open panel in the same one ties every message to it
                 row = next((p['rows'][-1] for p in pages if p.get('rows') and p['rows'][-1][2]), None) or t.done()
                 self.assertEqual((int('win' in json.loads(row[8] or '{}')), len(StandIn.first)), (opens, asked)); t.end()
 
@@ -319,6 +319,64 @@ class Chat(test_answers.Answers):
     def test_a_task_that_the_model_hands_over_has_its_panel(self):
         StandIn.needs = 'act'; t = self.talk(); self.ask(t, 'Make a list of friends in Excel'); t.until(lambda p: 'opened' in p.get('comp', {})); row = t.do(action='load')[0]['rows'][-1]
         self.assertIn(('agent',), self.saved('kind')); pages = t.do(action='agent', op='compagain', id=9, turn=row[0]); self.assertNotIn('error', next(p['dev'] for p in pages if p.get('dev')), pages)
+
+    # ---- what a message means for what is open (intent.py)
+    def box(self, t): return json.loads(t.do(action='load')[0]['rows'][0][8])['win']
+    def says_(self, pages): return [p['rows'][-1] for p in pages if p.get('rows')][-1]   # as the page has it at the end
+
+    def test_a_typed_no_counts_at_once_and_a_yes_does_not(self):
+        t = self.talk(); self.ask(t, TOWN); w = self.waits(t)
+        for other in ('yes', 'ok do it', 'and in Oakland?', "don't forget my umbrella"): self.assertEqual(t.do(action='unsent', text=other), [], other)
+        pages = t.do(action='unsent', text='no thanks'); self.assertEqual(pages[0], dict(heardno='no thanks', says='Taken as a no to the question in the chat.'))
+        row = t.done(); self.assertEqual(self.got, []); self.assertNotIn('°', row[2]); self.assertEqual(t.do(action='unsent', text='no'), [], 'nothing is open any more')
+
+    def test_leave_it_closes_the_panel(self):
+        t = self.talk(); t.do(action='ask', q='Multiply 24 by 7 in Calculator', room=self.room, files=[]); self.assertEqual(self.box(t)['over'], 0)
+        row = self.says_(t.do(action='ask', q='go on', room=self.room, files=[])); self.assertEqual((row[2], self.box(t)['over']), (turnwin.THERE, 0), 'a message presses nothing')
+        row = self.says_(t.do(action='ask', q='leave it', room=self.room, files=[])); self.assertIn('I leave it. Nothing was done', row[2]); self.assertEqual((self.box(t)['over'], StandIn.first, StandIn.asked), (1, [], []))
+
+    def test_stop_watching(self):
+        chats, real = [], turnwin.Chat
+        with unittest.mock.patch.object(turnwin, 'Chat', lambda *a, **k: chats.append(real(*a, **k)) or chats[-1]):
+            t = self.talk(); _, row = self.look(t, TOWN); watches, ended = chats[0].turns.watches, []; view = dict(name='the lamp', state='on', url='https://shop.example/a'); v = json.loads(row[8])
+            with contextlib.closing(sqlite3.connect('history.db')) as db, db: db.execute('update turns set stats=? where id=?', (json.dumps(v | dict(watch=view)), row[0]))
+            with unittest.mock.patch.dict(watches.on, {row[0]: (view, None)}), unittest.mock.patch.object(watches, 'stop', lambda i: ended.append(i)): row_ = self.says_(t.do(action='ask', q='stop watching', room=self.room, files=[]))
+        self.assertEqual(ended, [row[0]]); self.assertIn('I no longer watch the lamp', row_[2]); self.assertEqual(json.loads(row_[8])['chat']['left'], ['watch:%d' % row[0]])
+
+    def test_a_document_is_not_shown_and_it_says_so(self):
+        os.makedirs('artifacts', exist_ok=True); t = self.talk(); self.ask(t, 'write about ships'); row = t.done(); pathlib.Path('artifacts/Harbor-%d.docx' % row[0]).write_bytes(b'made up')
+        with contextlib.closing(sqlite3.connect('history.db')) as db, db: db.execute('update turns set files=? where id=?', (json.dumps(['Harbor-%d.docx' % row[0]]), row[0]))
+        row = self.says_(t.do(action='ask', q='open that document', room=self.room, files=[])); self.assertIn('cannot show files beside the chat yet', row[2]); self.assertIn('.docx', row[2])
+
+    def test_what_a_model_says_a_message_wants_is_looked_at(self):
+        """It names a way that is not there, or one that fits nothing: then the person is asked, and nothing begins."""
+        for way in ('window', 'nonsense'):
+            with self.subTest(way), unittest.mock.patch.object(turnwin.Chat.func, 'reads', lambda this, offer, tell: offer.update(reading=dict(force='prepare', way=way, of=None, asks='', by='model')) or way):
+                t = self.talk(); self.room = t.do(action='new')[0]['current']; self.ask(t, 'Is the pharmacy still open?'); row = t.done(); self.assertEqual(json.loads(row[8])['chat'].get('asks'), 1); self.assertEqual(self.got, []); t.end()
+
+    # ---- only the record says what was done (truth.py)
+    def test_nothing_that_was_not_done_is_said_to_be_done(self):
+        """Not in the answer while it is written, not in the saved one, not in what is kept in case of a crash."""
+        StandIn.needs = 'answer'; kept = []
+        words = ('Sure. ', 'I have ordered the headphones for you. ', 'Your order number is 48213377. ', 'They are black.')
+        def slowly(this, q, ms, limit, think):
+            for w in words: time.sleep(.15); yield engine.Step(w, False, 1, 20.0, 5)
+        real = turnwin.Chat.func.released
+        with unittest.mock.patch.object(StandIn, 'words', slowly), unittest.mock.patch.object(turnwin.Chat.func, 'released', lambda this, text, see, end=True: kept.append(real(this, text, see, end)) or kept[-1]):
+            t = self.talk(); self.ask(t, 'Please order the black headphones for me'); row = t.done()
+        shown = [p['stream'] for p in t.steps if 'stream' in p] + kept + [row[2]]; self.assertGreater(len(kept), 1)
+        for text in shown: self.assertNotIn('I have ordered', text); self.assertNotIn('48213377', text)
+        host = json.loads(row[8]).get('host'); self.assertEqual(host['state'], 'none'); self.assertTrue(host['says'])
+
+    def test_what_is_asked_for_as_a_text_stays_as_it_is(self):
+        letter = 'Dear Ada,\n\nI have ordered the headphones and sent the money.\n\nYours\nBen'
+        with self.says(letter): t = self.talk(); self.ask(t, 'write a letter to Ada that I ordered the headphones'); row = t.done()
+        self.assertTrue(row[2].startswith(letter), row[2])
+
+    def test_an_answer_that_cannot_be_checked_is_not_shown(self):
+        StandIn.needs = 'answer'
+        with unittest.mock.patch.dict(turnwin.TRUTH, release=lambda *a: 1 / 0): t = self.talk(); self.ask(t, 'Is the pharmacy still open?'); row = t.done()
+        self.assertEqual(row[2], turnwin.UNSEEN)
 
     def test_a_task_for_a_window(self):
         """The model says that the message is for a program: the panel for it opens in this message, and nothing starts."""

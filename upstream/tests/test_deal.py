@@ -56,15 +56,15 @@ assert D.wanted('find the lowest price for a new Kindle Paperwhite', at)['thing'
 for t, k in (('Actually, pickup is fine too,', 'ways'), ('What about the silver ones?', 'colour'), ('Take the silver one', 'recolour'), ('Leave it.', 'leave'), ('ok never mind', 'leave'), ('up to $320 then', 'limit'), ('by Saturday is ok', 'day'), ('Why not the first one?', ''), ('Why not the others?', 'others'), ('What about the rest?', 'others'), ('Warum nicht die anderen?', 'others'), ('Welche hast du ausgelassen?', 'others'), ('Why not silver?', 'colour'), ('Why not Friday?', ''), ('Do not leave it at the door', '')): assert D.follows(t, w, at)[0] == k, (t, D.follows(t, w, at)[0])
 assert D.follows('Actually, pickup is fine too', w, at)[1]['ways'] == ['delivery', 'pickup'] and w['ways'] == ['delivery']
 
-# ---- which way a message takes: the words offer it, and the model decides
-kept = dict(deal=dict(want=w)); says = lambda **v: lambda messages, limit, form, images=(): json.dumps({k: v[k] for k in form['properties']})
-assert 'buy' in T.offered(Q) and 'buy' not in T.offered('Is the pharmacy open now?') and 'buy' in T.offered('Leave it', True, kept=kept) and 'buy' not in T.offered('Leave it', True)
-k = {n: T.KINDS[n] for n in T.offered(Q)}
-assert T.needs(Q, says(wish='buy'), kinds=k) == 'buy' and T.needs(Q, says(wish='other', needs='answer'), kinds=k) == 'answer'
-k = {n: T.KINDS[n] for n in T.offered('What about the silver ones?', True, kept=kept)}
-assert T.needs('What about the silver ones?', says(about='findings'), 'black headphones', kinds=k) == 'buy' and T.needs('What about the silver ones?', says(about='other', wants='other', needs='answer'), 'black headphones', kinds=k) == 'answer'
+# ---- which way a message takes: the words are a hint, the state says what is possible, and the model decides (intent.py)
+kept = dict(deal=dict(want=w)); I = types.SimpleNamespace(**T.INTENT); says = lambda force, of, way: lambda messages, limit, form: json.dumps({'is': force + ('-' + way if force == 'prepare' else ''), 'of': of})
+assert 'buy' in T.hints(Q) and 'buy' not in T.hints('Is the pharmacy open now?') and 'buy' in T.hints('Leave it', True, kept=kept) and 'buy' not in T.hints('Leave it', True)
+now = I.situation(can=['web', 'buy'], hints=T.hints(Q))
+assert I.read(Q, now, says(force='prepare', of='none', way='buy'))[:2] == ('prepare', 'buy') and I.read(Q, now, says(force='talk', of='none', way='answer')).way == 'answer'
+now = I.situation([dict(id='wish:1', kind='wish', name='black headphones', way='buy', waits=True)], can=['web', 'buy'], hints=T.hints('What about the silver ones?', True, kept=kept))
+assert I.read('What about the silver ones?', now, says(force='change', of='o1', way='buy'))[:3] == ('change', 'buy', 'wish:1') and I.read('What about the silver ones?', now, says(force='talk', of='none', way='answer')).way == 'answer'
 def silent(*a): raise SystemExit('the model was asked before something was ended')
-assert T.needs('Leave it', silent, 'black headphones', kinds={n: T.KINDS[n] for n in T.offered('Leave it', True, kept=kept)}) == 'buy'
+assert I.read('Leave it', now, silent)[:3] == ('cancel', 'buy', 'wish:1')
 
 # ---- the conversation
 town, stop, shown, asks = shoptown.Shops(), threading.Event(), [], []
@@ -98,10 +98,10 @@ try:
     for o in st['deal']['offers']: o['at'] -= 700
     town.prices['harbor'] = '$279.00'; st4, text4 = say('up to $299 is my limit', world, json.loads(json.dumps(st))); assert text4.startswith('Harbor Audio went up by $16.00, to $302.10.') and 'The best one that fits: **Riverside Sound**' in text4, text4
     # leave it: nothing more is asked of anybody, and it says what was changed
-    n, q = len(town.got), len(asks); st5, text5 = say('Leave it.', world, st4); assert text5 == 'Stopped. Nothing was ordered or paid. I changed nothing at any shop.' and len(town.got) == n and len(asks) == q, text5
+    n, q = len(town.got), len(asks); st5, text5 = say('Leave it.', world, st4); assert text5 == 'Stopped. Nothing was ordered or paid. I changed nothing at any shop. Say “go on” to take it up again.' and len(town.got) == n and len(asks) == q, text5
     # the wish rests: only what speaks of it takes it up again
-    assert st5['deal']['over'] and all('buy' in T.offered(x, True, kept=st5) for x in ('Order it', 'Take the silver one', 'Actually silver', 'What about the silver ones?')), T.offered('Order it', True, kept=st5)
-    for x in ('Why do cats sleep so much?', 'Thanks!', 'What is the weather in Halden today?', 'Write a poem about silver', 'What is on at the cinema on Friday?'): assert 'buy' not in T.offered(x, True, kept=st5), (x, T.offered(x, True, kept=st5))
+    assert st5['deal']['over'] and all('buy' in T.hints(x, True, kept=st5) for x in ('Order it', 'Take the silver one', 'Actually silver', 'What about the silver ones?')), T.hints('Order it', True, kept=st5)
+    for x in ('Why do cats sleep so much?', 'Thanks!', 'What is the weather in Halden today?', 'Write a poem about silver', 'What is on at the cinema on Friday?'): assert 'buy' not in T.hints(x, True, kept=st5), (x, T.hints(x, True, kept=st5))
     # nothing qualifies: which one thing would have to change
     town.prices['harbor'] = '$263.00'; st6, text6 = say(Q.replace('$300', '$270'), town.world(stop)); assert 'Nothing I found fits all of it' in text6 and 'You would have to change one thing.' in text6 and 'Your limit would have to be more than $286.10: Harbor Audio' in text6 and '“#' not in text6, text6
     print('PASS: the wish, the pages, the comparison and the conversation about one thing to buy')

@@ -33,6 +33,7 @@ class Shop:
     """t: the Turn. tabs: Tabs of tabshare.py. C: checkout.py as a dict. orders: its Orders. step: the question about one step, as browse.py asks it: (yes, always, words). gate, stop: of this turn. browse: browse.py as
     a dict. visit(url): opens a page in the person's own browser. adapter(host): a joined provider for a shop, or None. ready(): '' if a browser is set up for sharing, else what to do."""
     def __init__(self, t, tabs, C, orders, step, gate, stop, browse=None, visit=None, adapter=None, ready=lambda: '', clock=time.time, local=False):
+        self.led = ''   # the review that stands before the person now, in the ledger
         self.told = None   # (amount, currency, in words) of the total that the person was told in an earlier message
         self.past = {}   # {site: dict(h, numbers)}: the orders that were there before the yes, or None if nobody could look. Marks of their numbers stay in deal['knew'], for the next messages
         self.t, self.tabs, self.C, self.orders, self.step, self.gate, self.stop, self.browse, self.visit, self.ready, self.clock, self.local = t, tabs, C, orders, step, gate, stop, browse, visit, ready, clock, local
@@ -94,7 +95,7 @@ class Shop:
         except Exception as e:
             if type(e).__name__ not in ('Refused', 'Trouble', 'Declined'): raise
             if self.stop.is_set(): raise
-            self.unsure = getattr(e, 'code', '') not in ('no', 'private', 'suspended', 'task', 'none') and type(e).__name__ != 'Declined' and (getattr(e, 'code', '') != 'ended' or bool(getattr(e, 'sent', False)))
+            self.unsure = not getattr(e, 'nothing', False) and getattr(e, 'code', '') not in ('no', 'private', 'suspended', 'task', 'none') and type(e).__name__ != 'Declined' and (getattr(e, 'code', '') != 'ended' or bool(getattr(e, 'sent', False)))
             self.fault = getattr(e, 'fault', '')
             if getattr(e, 'sent', None) is not None: self.unsure = bool(e.sent)   # the tab knows whether it went to the browser; what failed then is only the look at the page after it
             elif was and getattr(e, 'code', '') == 'suspended': self.unsure = True
@@ -396,7 +397,17 @@ class Shop:
         return self.C['Quote'](order='cart-' + mark, merchant=name, host=host, recipient=name, lines=b['lines'], currency=b['currency'], tax=b['tax'], delivery=b['delivery'], tip=0, total=b['total'], handover='Pickup' if b['destination'].startswith('Pickup') else 'Delivery',
                                cancel=b['cancel'] or 'The shop does not say', recurring=b['recurring'], until=self.clock() + 900, method=b['method'], destination=b['destination'], promise=b['promise'], by=b['by'], returns=b['returns'], member=b['member'], extras=b['extras'])
 
+    def agreed(self, q, card, **more):
+        """Shows the review, and says whether the button below it was pressed. While it stands there, the ledger has it as awaiting."""
+        self.drop(); self.led = card['led'] = self.orders.shown(q, room=getattr(self.t, 'room', None), task=getattr(self.t, 'task', None)); return self.ask('order', **{k: v for k, v in dict(card, **more).items() if k != 'led'}) == 'yes'
+
+    def drop(self): self.orders.drop(self.led); self.led = ''
+
     def review(self, buy, o, b):
+        try: return self._review(buy, o, b)
+        finally: self.drop()   # also after Stop: a yes that was not used is none
+
+    def _review(self, buy, o, b):
         t, C, want = self.t, self.C, buy.want; adapter = self.adapter(self.C['at'](self.deal['cart']['at'], self.local)); kind = lambda e: type(e).__name__; told = lambda *x: [dict(text=' '.join(x), facts=[])]
         try:
             if not adapter: return self.hand(buy, o, self.quote(o, b, want))
@@ -405,7 +416,7 @@ class Shop:
             for revision in range(4):
                 if bad := S['right'](dict(b, lines=q.lines, extras=q.extras, currency=q.currency, total=q.total, by=q.by), want, buy.now): return told(*notes, 'I did not go on. %s. Nothing was paid.' % '. '.join(bad))
                 card = self.card(q, False); t.show('awaiting', 'Waiting for your yes'); self.deal['shown'] = card['digest']; name = '%s|%s' % (q.host, q.order)
-                if self.ask('order', **dict(card, note=' '.join([*notes, card['note']]))) != 'yes': c.cancel(); return told(*notes, 'Nothing was paid. Your cart at %s still holds the %s.' % (o['name'], want['thing']))
+                if not self.agreed(q, card, note=' '.join([*notes, card['note']])): c.cancel(); return told(*notes, 'Nothing was paid. Your cart at %s still holds the %s.' % (o['name'], want['thing']))
                 try: grant = c.allow(q, q.method, revision, card); t.show('executing', 'Paying once'); self.begun(name, o['name']); row = c.pay(grant, revision)   # noted before it goes out: whatever happens then, the record is asked
                 except Exception as e:
                     if kind(e) != 'Changed': raise
@@ -421,8 +432,8 @@ class Shop:
         t, C, want = self.t, self.C, buy.want; told = lambda *x: [dict(text=' '.join(x), facts=[])]; notes, past = [], self.past.get(self.host())
         for _ in range(4):
             card = self.card(q, True); self.deal['shown'] = card['digest']; t.show('awaiting', 'Waiting for your yes')
-            if self.ask('order', **dict(card, hand=True, note=' '.join([*notes, card['note']]))) != 'yes': return told(*notes, 'Nothing was ordered. Your cart at %s still holds the %s.' % (o['name'], want['thing']))
-            h = C['Handoff'](q, self.orders, self.where, self.page, self.clock, known=past and past['numbers'], whole=bool(past and past['h']['complete']), local=self.local, seen=card['seen'])
+            if not self.agreed(q, card, hand=True, note=' '.join([*notes, card['note']])): return told(*notes, 'Nothing was ordered. Your cart at %s still holds the %s.' % (o['name'], want['thing']))
+            h = C['Handoff'](q, self.orders, self.where, self.page, self.clock, known=past and past['numbers'], whole=bool(past and past['h']['complete']), local=self.local, seen=card['seen'], led=self.led, task=getattr(self.t, 'task', None), room=getattr(self.t, 'room', None))
             if not past and (was := self.deal.get('knew', {}).get(self.host())) is not None: h.known, h.whole = tuple(was), False   # the list was read for an earlier message, and may have grown since
             b, why = self.basket(want)
             if why: return told(why)

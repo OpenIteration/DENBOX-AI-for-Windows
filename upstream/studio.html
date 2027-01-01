@@ -495,11 +495,18 @@ let chatWas=[0,0,0]
 const chatNow=()=>{chatWas=[chat.scrollTop,chat.scrollHeight,chat.clientHeight]}   // so that a scroll event still on its way is not taken for somebody who scrolls
 function chatEnd(){if(followLatest){chat.scrollTop=$('easypage')?0:chat.scrollHeight;chatNow()}}
 chat.addEventListener('wheel',e=>{if(e.deltaY<0)followLatest=false},{passive:true})
+// WebKit tells of a scroll only with the next frame that it draws. What the app says can come before that, so the place is looked at before each message of the app, and noted after it (receive).
+function chatMoved(){
+ let [top,tall,high]=chatWas,below=chat.scrollHeight-chat.clientHeight-chat.scrollTop;if($('easypage'))return
+ if(chat.scrollTop<top&&chat.scrollHeight>=tall&&chat.clientHeight<=high)followLatest=false
+ else if(chat.scrollTop>top&&below<2)followLatest=true
+}
 chat.addEventListener('scroll',()=>{
- let [top,tall,high]=chatWas;chatNow()
- if(chat.scrollTop<top&&chat.scrollHeight>=tall&&chat.clientHeight<=high&&!$('easypage'))followLatest=false
+ chatMoved();chatNow()
  if(chat.scrollTop>0&&chat.scrollHeight-chat.clientHeight-chat.scrollTop<2)followLatest=true
 })
+// The message box as high as its text. To be measured it is made low for a moment; the chat is higher meanwhile and WebKit moves its view, so that is put back.
+function boxHeight(){chatMoved();let top=chat.scrollTop;q.style.height='auto';q.style.height=Math.min(170,q.scrollHeight)+'px';if($('easypage'))return;if(followLatest)chatEnd();else{chat.scrollTop=top;chatNow()}}
 function renderVotes(){
  for(const button of thread.querySelectorAll('[data-vote]')){
   const active=votes.get(Number(button.dataset.turn))===Number(button.dataset.vote)
@@ -510,6 +517,10 @@ function renderVotes(){
 // A made page starts by itself only when it has just been made. A page that never stops would otherwise stop the app each time its chat is opened.
 function previewNone(){editingFile=null;fileTold();selected='';filetitle.textContent='Workspace';preview.replaceChildren();el(preview,'p','Files you make in this chat will appear here.','muted');workspace(false)}
 const TEMP_CHAT=['Temporary chat','This chat is removed when you leave it or quit. While it is open it is stored on this Mac, and a Time Machine backup made meanwhile can keep it. Copies you save elsewhere remain.']   // also said while there is no model: easyPage in firstrun.js
+function hostLine(section,reply,stats){   // what the ledger says (truth.py), as a line of the program outside of the answer: text only, and nothing in an answer can look like it
+ const h=stats?.includes('"host"')?JSON.parse(stats).host:null;if(!h||typeof h.says!=='string'||!h.says)return
+ const p=document.createElement('p');p.className='hostline';p.dataset.state=String(h.state);p.setAttribute('role','note');p.setAttribute('aria-label','DENBOX: '+h.says);p.textContent=h.says;section.insertBefore(p,reply)
+}
 function draw(){
  const was=chat.scrollTop,at=followLatest?null:[...thread.querySelectorAll('section')].find(s=>s.offsetTop+s.offsetHeight>was),gap=at?was-at.offsetTop:0
  knowShow();charShow()
@@ -520,7 +531,7 @@ function draw(){
  for(let [id,a,b,f,slot_,version,versions,kind,stats,att] of rows){
   let section=el(thread,'section');section.id='t'+id;let sent=JSON.parse(att||'[]');if(sent.length){let row=el(section,'div','','sent');row.setAttribute('aria-label','Attachments sent with this message');for(let c of sent){let gone=!JSON.parse(f).includes(c.file),b=btn(row,cardIcon(c.kind),c.name,gone?()=>message('“'+c.name+'” was moved to the Trash. You can put it back from the macOS Trash.'):()=>loadFile(c.file,slot),gone?c.name+', moved to the Trash':'Open '+c.name);el(b,'small',gone?'Moved to the Trash':c.label)}}let bubble=el(section,'div',a,'bubble');bubble.oncontextmenu=e=>{if(!String(getSelection()))messageMenu(e,id,a,b,kind,stats)};if(kind==='agent')agentTurn(section,b,stats);let reply=el(section,'div','','assistant')
   bubble.setAttribute('role','group');bubble.setAttribute('aria-label','You');reply.setAttribute('role','group');reply.setAttribute('aria-label','Answer')   // VoiceOver says who speaks
-  if(b===null&&kind==='agent'){reply.id='agentchat';reply.textContent='Starting…'}else if(b===null){stream=reply;reply.textContent='Working…'}else{renderText(reply,b);if(stats?.includes('"sources"'))knowCites(reply,JSON.parse(stats).sources);let v=kind==='agent'||stats?.includes('"imported"')?JSON.parse(stats||'{}'):null;if(v&&(kind==='agent'||v.imported&&v.noted))agentReport(section,reply,v.noted,v.imported||v.state==='done'&&!a.startsWith('Repeat “'),v.imported)}
+  if(b===null&&kind==='agent'){reply.id='agentchat';reply.textContent='Starting…'}else if(b===null){stream=reply;reply.textContent='Working…'}else{renderText(reply,b);hostLine(section,reply,stats);if(stats?.includes('"sources"'))knowCites(reply,JSON.parse(stats).sources);let v=kind==='agent'||stats?.includes('"imported"')?JSON.parse(stats||'{}'):null;if(v&&(kind==='agent'||v.imported&&v.noted))agentReport(section,reply,v.noted,v.imported||v.state==='done'&&!a.startsWith('Repeat “'),v.imported)}
   let box=el(section,'div','','files'),slot=el(section,'div','','inline')
   let mine=new Set(sent.map(c=>c.file));for(let name of JSON.parse(f)){if(mine.has(name)){files.push([name,slot]);continue}files.unshift([name,slot]);btn(box,'file',name,()=>loadFile(name,slot)).className='file'}
   if(b!==null){
@@ -586,7 +597,8 @@ function donate(w){
 }
 // Said where words that speak of danger to life have not been read by a model: below a waiting question, and when a text is not sent yet.
 const HELP_NOW='If you or someone else may be in danger, or you are thinking of hurting yourself, do not wait for an answer here. Call your local emergency number or a crisis line now, or tell a person near you.'
-function receive(v){
+function receive(v){chatMoved();try{return received(v)}finally{chatNow()}}
+function received(v){
  if(v.help)setTimeout(()=>noticeKeep('help',HELP_NOW))   // after what else this message opens, so that it stands in that window
  if(v.feedback){
   if(v.feedbackRoom===current){votes=new Map(v.feedback);renderVotes()}
@@ -622,11 +634,13 @@ function receive(v){
  if(v.safeMode){document.body.classList.add('safemode');statusText.dataset.safe='1';return}
  if(v.firstRun){hubRefresh().then(m=>m.active&&settings('Setup'));return}   // without a model the start page has the button that gets one
  if(v.unwaited){waitBack(v.unwaited);return}
+ if(v.heardno){if(queued?.text===v.heardno)setQueue(null);turnTyped={};message(v.says);return}   // what was typed meanwhile was the answer to the open question, or it ended the task
  if(v.knowledge){knowReceive(v.knowledge);return}
  if(v.versions&&typeof sideReceive==='function'){sideReceive(v.versions);return}
  if(typeof asstReceive==='function'&&asstReceive(v))return
  if(v.modelProgress){hubReceive(v.modelProgress);return}
  if(v.autoChanged){hubRefresh();return}
+ if(v.showfile)return loadFile(v.showfile,null)
  if(v.opened){chatOpened();return}
  if(v.bench){benchReceive(v.bench);return}
  if(v.lab){labReceive(v.lab);return}
@@ -688,9 +702,7 @@ function unqueue(){let v=queued;setQueue(null);computeBack(v.send.compute,v.room
 // A text that comes back to the message box brings its skill along, and what was typed there since then stays below it.
 function giveBack(text,skill){fill(q.value.trim()&&q.value!==text?text+'\n\n'+q.value:text,1);if(skill)pickSkill(skill)}
 // “Leave it”, typed while DENBOX waits for an answer to its question, is that answer. Only a no: a yes is given at the question itself, where it stands what for.
-const NO_WORDS=/^\W*(?:(?:please|ok|okay|no|nein|bitte|ach|just|actually)\W+)*(?:no|nope|no thanks?|no thank you|leave it|stop|stop it|cancel(?: it| that)?|don['’]?t|do not|don['’]?t (?:do|send|buy|order|pay|open|search|look)(?: it| that| for it)?|do not (?:do|send|buy|order|pay|open|search|look)(?: it| that| for it)?|not now|never ?mind|forget (?:it|that)|nein|nein danke|lass(?:en sie)? es|lass(?:en sie)? das|abbrechen|stopp|nicht (?:senden|kaufen|bestellen|bezahlen|öffnen|suchen)|vergiss es|vergessen sie es|jetzt nicht)(?:\W+(?:please|bitte|thanks?|danke))*\W*$/i
-function chatNo(text){let v=typeof agentUI==='undefined'?null:agentUI.live;if(v?.mode!=='Chat'||!v.waiting||!v.turn||v.turn!==rows.at(-1)?.[0]||!NO_WORDS.test(text))return false;clearTimeout(draftTimer);draftSave=null;post('draft',{id:current,text:''});q.value='';q.style.height='auto';composer();turnTyped={};askAgent('decide',{ask:v.waiting.ask,ok:false,always:false,note:''}).catch(e=>message(e.message));message('Taken as a no to the question in the chat.');return true}
-function queueMessage(){if(chatComing)return chatSendThere();let text=q.value.trim();if(!text)return;if(chatNo(text))return;post('unsent',{text});if(text.length>12000)return message('This message is longer than 12,000 characters. Shorten it, or attach the text as a file.');if(agentFor)return message('A task for the agent starts when the current answer has finished');if(staged.length||preparing.some(p=>p.room===current))return message('Messages with attachments are sent when the current answer has finished.');if(queued)return message('One message is already waiting');clearTimeout(draftTimer);draftSave=null;post('draft',{id:current,text});setQueue({room:current,text,send:routeSend(chosenSkill?{skill:chosenSkill}:{})});pickSkill('');routeOnce='';q.value='';q.style.height='auto'}
+function queueMessage(){if(chatComing)return chatSendThere();let text=q.value.trim();if(!text)return;post('unsent',{text});if(text.length>12000)return message('This message is longer than 12,000 characters. Shorten it, or attach the text as a file.');if(agentFor)return message('A task for the agent starts when the current answer has finished');if(staged.length||preparing.some(p=>p.room===current))return message('Messages with attachments are sent when the current answer has finished.');if(queued)return message('One message is already waiting');clearTimeout(draftTimer);draftSave=null;post('draft',{id:current,text});setQueue({room:current,text,send:routeSend(chosenSkill?{skill:chosenSkill}:{})});pickSkill('');routeOnce='';q.value='';q.style.height='auto'}
 let staged=[],preparing=[],submitting=false,stopping=false,submitTimer=0
 // EMPTY, DRAFT (too long to send), PREPARING, READY, SUBMITTING, GENERATING, STOPPING, ERROR
 function composerState(){if(busy)return stopping?'STOPPING':'GENERATING';if(submitting)return'SUBMITTING';let mine=preparing.filter(p=>p.room===current);if(mine.some(p=>p.error))return'ERROR';if(mine.length)return'PREPARING';if(!q.value.trim()&&!staged.length)return'EMPTY';if(q.value.length>12000)return'DRAFT';return'READY'}
@@ -726,7 +738,7 @@ function chatOpened(){
  else if(send){q.value=send;go.onclick();q.value=q.value===send?was+send+more:was+more}
  send||more?q.oninput():composer()
 }
-q.oninput=()=>{q.style.height='auto';q.style.height=Math.min(170,q.scrollHeight)+'px';composer();if(chatComing)return;if(editing)return void keepRewrite();let id=current,text=waiting(id,q.value);post('typing',{id,text});draftSave=()=>{post('draft',{id,text});let r=all.find(r=>r[0]===id);if(r)r[10]=text};clearTimeout(draftTimer);draftTimer=setTimeout(saveDraft,500)}
+q.oninput=()=>{boxHeight();composer();if(chatComing)return;if(editing)return void keepRewrite();let id=current,text=waiting(id,q.value);post('typing',{id,text});draftSave=()=>{post('draft',{id,text});let r=all.find(r=>r[0]===id);if(r)r[10]=text};clearTimeout(draftTimer);draftTimer=setTimeout(saveDraft,500)}
 q.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&(e.metaKey||prefs.send!=='Command Enter')){e.preventDefault();if(busy)queueMessage();else if(['DRAFT','PREPARING','ERROR'].includes(composerState()))message(go.title);else go.click()}if(e.key==='ArrowUp'&&!q.value&&rows.length)fill(rows.at(-1)[1])}
 // Under a workspace the keys of the chat do nothing. What the page leaves alone goes on to the menu bar, which has the same keys, so they are taken here before the workspace has them.
 window.onkeydown=e=>{if(covered()&&(e.key==='Escape'||e.metaKey&&['n','f','b'].includes(e.key.toLowerCase())))return;if(e.metaKey&&['k','n','f','b',','].includes(e.key.toLowerCase())){e.preventDefault();if(modal.open&&['n','f','b'].includes(e.key.toLowerCase()))return;if(e.key==='k')palette();if(e.key.toLowerCase()==='n')newChat('',e.shiftKey);if(e.key===','&&!(modal.open&&modal.querySelector('.settings')))settings();if(e.key==='b')toggleLeft();if(e.key==='f')searchChats()}else if(e.metaKey&&['+','=','-','0'].includes(e.key)){e.preventDefault();zoomStep(e.key==='-'?-1:e.key==='0'?0:1)}else if(e.key==='Escape'&&!modal.open)drawer?closeDrawer(true):workspace(false)}

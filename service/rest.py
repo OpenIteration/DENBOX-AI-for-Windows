@@ -2,7 +2,7 @@
 
 rest_core.py decides what every file is called, rest_files.py makes the copies. The model only proposes: which fields an example is made of, which words of a file
 play the part of a field, and what a sentence means. Each answer is checked here against the files before it counts, and none of them starts anything."""
-import copy, json, pathlib, re, runpy, threading, time, types, unicodedata
+import contextlib, copy, json, pathlib, re, runpy, secrets, threading, time, types, unicodedata
 
 _here = lambda n: types.SimpleNamespace(**runpy.run_path(str(pathlib.Path(__file__).with_name(n))))
 C, F = _here('rest_core.py'), _here('rest_files.py')
@@ -403,10 +403,29 @@ class Rest:
 
     def run(self, want, stop=lambda: False, tell=lambda n, of: None, label=''):
         """Makes the approved copies, or brings the folder to a later version. Not on the main thread. want: what approve() gave; {} is Undo."""
-        got = F.shift(self.rec, want, (lambda out: self.rows(want, out)) if want else None, self.columns() if want else (), stop, tell, label or ('undo' if not want else 'run'))
+        entry = self.booked(want)
+        try: got = F.shift(self.rec, want, (lambda out: self.rows(want, out)) if want else None, self.columns() if want else (), stop, tell, label or ('undo' if not want else 'run'))
+        except BaseException: self.settled(entry, None); raise
+        self.settled(entry, want)
         got['at'] = time.strftime('%Y-%m-%dT%H:%M:%S'); got['want'] = want; got['undo'] = not want; self.rec.v['versions'] = [*self.rec.v['versions'][-30:], dict(want=want, corrections=copy.deepcopy(self.b['corrections']), pins=dict(self.b['pins']), result=got)]; self.done = got; self.rec.save()
         if got['held']: self.note = 'A program has %s open, so that part was left. Close it there, then finish or undo.' % (', '.join('“%s”' % x['name'] for x in got['items'].values() if x['state'] == 'held') or '“%s”' % self.rec.v['index']['name'])
         return got
+
+    ledger, room = None, None   # ledger.py, and the chat
+
+    def booked(self, want):
+        """One press for all of these copies is one entry, on the disk before the first of them is made."""
+        if not self.ledger: return None
+        L = self.books = getattr(self, 'books', None) or runpy.run_path(str(pathlib.Path(__file__).with_name('ledger.py'))); v = self.rec.v
+        try: return self.ledger.begin('file', 'Make %d cop%s with new names' % (len(want), 'y' if len(want) == 1 else 'ies') if want else 'Take the copies away again', L['digest'](dict(id=self.rec.id, dest=str(v['dest']), want=want, sources={i: s['sha'] for i, s in v['sources'].items()})), 'button:rest-' + secrets.token_hex(8), room=self.room)
+        except Exception as e: raise Refused(str(e) if type(e).__name__ in ('Refused', 'Unwritten', 'Twice') else 'This could not be written down on this computer, so it was not done.')
+
+    def settled(self, entry, want):
+        """Confirmed only if the folder was read again and holds every copy as agreed, and no other one. A part of it is not that."""
+        if not entry: return
+        with contextlib.suppress(Exception):   # what cannot be written down stays as it is, and is read as unknown
+            there = F.checked(self.rec)[0] if want is not None else {}; names = {i: self.rec.v['now'][i]['name'] for i, s in there.items() if s == 'same'}
+            self.ledger.confirm(entry, self.books['proof']('file', names or 'no copy')) if want is not None and names == want and all(s != 'edited' for s in there.values()) else self.ledger.lose(entry, 'not all of it')
 
     # ----- the page
     def found(self, i):

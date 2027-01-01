@@ -12,7 +12,8 @@ New in 0.4.0; buying and one shared tab are new in 0.5.0. There is one place to 
 | How much did I pay? · What is my order number? | It answers from its own record of the order, not from a model. |
 | What is the score of the Packers game? · What is new today? | It reads scores and news, with the source and the time ([below](#scores-and-news)). |
 | What is 19% of 1,250.50? · Convert 72 °F to Celsius · What day is it? | The calculator and the clock of this PC answer, not a model. English and German. What only looks like a sum (“9/11”) goes to the model. |
-| Leave it | While a question of DENBOX AI stands in the chat: a no to it. |
+| no · leave it · stop | While a question of DENBOX AI stands in the chat or a task is under way: a no to it, at once. A “yes” as a message approves nothing; only the button does. |
+| leave it · stop watching · go on | Ends what is open in the chat, or takes it up again. If more than one thing can be meant, DENBOX AI asks which. |
 | Watch this for 15 minutes and tell me if it drops below $80 | It looks again at the same pages, shows the last look and the end, and tells you once, in any chat. If another program is in front, the button in the taskbar blinks. It never buys. |
 | Fill in the form at https://… for me | A draft in the message, then a last look, then one press. |
 | Multiply 24 by 7 in Calculator | The panel for a task in a window opens in the message ([COMPCONTROL.md](COMPCONTROL.md)). |
@@ -22,6 +23,10 @@ New in 0.4.0; buying and one shared tab are new in 0.5.0. There is one place to 
 Before a search goes out, DENBOX AI asks about words that stand earlier in the chat and neither in your message nor in what the web brought, and about every word that is not yours once something private was in the chat. Usual words, short dates, translations and other spellings are not checked in this way. The same goes for the address of a link, except for the first five results of a search. Known kinds of keys, long random words and what you clearly call a password are not searched for; other languages and unusual wordings can be missed.
 
 This needs the app's own model. With Ollama or LM Studio nothing is looked up, filled in or bought, and an answer about something current says so. If a model says that it looked something up and nobody did, DENBOX AI takes that sentence out and says so.
+
+**What was done is said by the record, not by a model.** Orders, payments, forms, files and steps in other windows are written into a record before they happen, and confirmed only when their effect was seen. If a model writes that something was ordered, sent or saved and the record does not have it, the sentence is left out, also while the answer is being written. A line beside the answer then says what the record knows. A text that you asked for, such as a letter, stays as it is. This goes by words in several languages, so an unusual wording can be missed.
+
+**DENBOX AI on Windows cannot show a file beside the chat yet**, and it reads a window of another program only after you chose it in the panel for a task. It says so when you ask for that.
 
 “Don't go online” in a message is kept before anything goes out, also the look-up of a name. If a message may as well only speak of the internet (“find me a radio without internet”), DENBOX AI asks first, also with **Always**. English and German are understood best, and an unusual wording can be missed: **Never** is the sure way. Temporary chats and legal cases are never looked up. Preferences, Privacy has **Ask first**, **Always** and **Never**.
 
@@ -70,8 +75,10 @@ The **Secure Folder** (Preferences, Privacy) keeps your name, address and phone 
 
 ```
 message box → denbox_service.masked → card numbers out; a task for a window; Do the rest; else
-answers.py   the one thing at work; asks the model of the chat first what the message needs (turnwin.needs)
+answers.py   the one thing at work; asks the model of the chat first what the message wants, if no rule settles it (turnwin.reads)
 turnwin.py   joins the shared modules to this service: its threads, its model, its messages, its key store
+ ├ intent.py, nearwin.py     what the message wants: what is open and possible here, rules, and one short question to the model
+ ├ truth.py, ledgerwin.py    what may be said to be done; the record of each step
  ├ turnroom.py, turn.py      one turn: strict JSON of the model, checked; facts; the answer
  ├ gate.py, evidence.py      one permission for one step; each fact with its words, page and time
  ├ weather.py, watch.py      the weather service; looking again until a time

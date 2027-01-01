@@ -53,6 +53,7 @@ class Rest:
         a = {k: x[k] for k in ('text', 'n', 'name', 'rule', 'app', 'model') if x.get(k) is not None}
         if x.get('item') is not None: a['id'] = x['item']
         if op == 'make':
+            self.desk.x.room = self.store.current   # the record says in which chat it was done
             keys, names = x.get('keys') or [], x.get('names') or []
             if len(keys) != len(names) or len(set(keys)) != len(keys): return [self.no(x, 'That was not understood.')]
             a['names'] = dict(zip(keys, names))

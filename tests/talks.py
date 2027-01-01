@@ -55,11 +55,10 @@ class Talks(test_answers.Answers):
         def stream(this, messages, limit, think=False, **how):
             if 'schema' not in how: raise AssertionError('a model was asked for an answer')
             form = how['schema']; ways = form.get('properties') or {}
-            if not (len(ways) == 1 and 'enum' in next(iter(ways.values()))):
+            if 'is' not in ways:
                 if not me.player: raise AssertionError('a model was asked about a score, a price or an order')
                 text = me.player(json.loads(messages[1]['content']), form)
-            else:   # which way the message takes, and before that sometimes whether it goes on with the answer before
-                me.asked += 1; [(k, v)] = ways.items(); text = json.dumps({k: next((x for x in (me.needs, 'findings' if me.needs in ('further', 'buy') else '') if x in v['enum']), v['enum'][-1])})
+            else: me.asked += 1; text = test_answers.wants(form, me.needs)   # which way the message takes
             yield engine.Step(text, False, 1, 20.0, 5)
         def out(url, *a, **k): raise AssertionError('a request left this computer')
         for thing, name, new in ((turnwin, 'Chat', chat), (test_answers.StandIn, 'stream', stream), (webfetch, 'request', out)):

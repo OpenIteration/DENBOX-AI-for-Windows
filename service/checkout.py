@@ -8,7 +8,7 @@ Every earlier order that is, or can be, for the same thing stands on the card th
 import contextlib, dataclasses, datetime, functools, hashlib, json, os, pathlib, re, runpy, secrets, sys, tempfile, threading, time, unicodedata, urllib.parse
 
 _of = lambda name: runpy.run_path(str(pathlib.Path(__file__).resolve().with_name(name)))
-E, _card = _of('evidence.py'), _of('folder.py')['card']
+E, _card, L = _of('evidence.py'), _of('folder.py')['card'], _of('ledger.py')
 said, moneys = E['said'], E['moneys']
 ADAPTERS = {}      # name: a class with quote(order), pay(quote, method, key), look(key), and if the shop shows its orders record(order). None is in the app
 FRESH = 120        # seconds that a yes is good for
@@ -20,6 +20,8 @@ HAD = ('authorized', 'captured', 'ordered')   # there is an order. ordered: the 
 SAYS = dict(captured='Paid', authorized='The amount is reserved, and not charged yet', declined='The payment was declined. Nothing was charged', cancelled='The payment was cancelled. Nothing was charged',
             pending='The payment is still being worked on', unknown='I couldn’t confirm whether you were charged. I won’t retry', ordered='The shop confirms your order')
 EXTRAS = dict(subscription=('Subscription', 'It starts a subscription: %s.'), membership=('Paid membership', 'It signs you up for a paid membership: %s.'), warranty=('Warranty', 'A warranty is in it: %s.'), recurring=('Comes again', 'It is charged again later: %s.'), fee=('Fee', ''))
+UNREAD = 'The record of earlier orders cannot be read, so nothing is paid: it could be the second time.'
+UNKEPT = 'The order could not be written down on this computer, so nothing was paid.'
 AGAIN = ('subscription', 'membership', 'recurring')   # these must say what they cost later
 ADDRESS = re.compile(r'\d{4}|\b\d+\s?[a-z]?\s+(?:[^\W\d]+\.?\s+){1,4}(?:street|st|road|rd|avenue|ave|lane|ln|drive|dr|boulevard|blvd|way|court|ct|place|pl|square|sq)\b|(?:straße|strasse|str\.|weg|platz|allee|gasse)\s*\d', re.I)
 
@@ -156,13 +158,47 @@ def changes(a, b):
 
 
 class Orders:
-    """orders.json: which order was sent or handed over, for which things, under which key, and what became of it. No card, no address and no name of a person. Written before anything is sent, and never by two at a time, also not by two programs."""
-    def __init__(self, path): self.path, self.lock, self.deep = pathlib.Path(path), threading.RLock(), 0
+    """orders.json: which order was sent or handed over, for which things, and under which key. No card, no address and no name of a person. Written before anything is sent, and never by two at a time, also not by two programs.
+    What became of it is not in here: that says the ledger (ledger.py), under the id in `led`. `how` is only what the shop or the provider called it, and it counts as far as the ledger bears it out."""
+    def __init__(self, path, ledger=None): self.path, self.lock, self.deep = pathlib.Path(path), threading.RLock(), 0; self.ledger = ledger or L['Ledger'](self.path.with_name(self.path.stem.replace('orders', 'ledger') + '.jsonl'))
+
+    def rows(self):
+        try: v = json.loads(self.path.read_text()); assert isinstance(v, dict) and all(isinstance(x, dict) and (x.get('led') or x['state'] in ENDS + OPEN + HAD) for x in v.values()); return v
+        except FileNotFoundError: return {}
+        except Exception: raise No(UNREAD)
 
     def all(self):
-        try: v = json.loads(self.path.read_text()); assert isinstance(v, dict) and all(isinstance(x, dict) and x['state'] in ENDS + OPEN + HAD for x in v.values()); return v
-        except FileNotFoundError: return {}
-        except Exception: raise No('The record of earlier orders cannot be read, so nothing is paid: it could be the second time.')
+        """The orders with their state as the ledger has it. One that never went out is none."""
+        v = self.rows()
+        if any(not x.get('led') for x in v.values()): v = self.adopt()
+        try: led = {r['id']: r for r in self.ledger.all()} if v else {}
+        except L['Refused']: raise No(UNREAD)
+        return {k: dict(x, state=s) for k, x in v.items() if (s := self.state(x, r := led.get(x['led']), led.get((r or {}).get('pair'))))}
+
+    def state(self, row, r, pay=None):
+        """The word for a row that the rest of the program uses. '': nothing went out. r, pay: the order and its payment in the ledger. It is paid only when the payment itself is proven."""
+        how = row.get('how') or ''
+        if not r: return 'unknown'   # its part of the ledger is gone
+        s, word = r['state'], r['word']
+        if s in ('proposed', 'awaiting', 'authorized'): return ''
+        if s == 'confirmed': return 'captured' if pay and pay['state'] == 'confirmed' else 'authorized' if how == 'authorized' else 'ordered'
+        if s in ('failed', 'cancelled'): return how if how in ('declined', 'cancelled') else 'declined' if s == 'failed' else 'cancelled' if r['proof'] else ''
+        if s in L['LIVE'] or how == 'pending': return 'pending'
+        return how if word == 'yes' and how in HAD or word == 'no' and how == 'cancelled' else 'unknown'   # what the person says, and the sentences about it say so
+
+    def adopt(self):
+        """Rows from before the ledger. Only what the shop or a provider had confirmed with a number is proven; the rest is unknown."""
+        with self.alone():
+            v = self.rows()
+            for k, x in v.items():
+                if x.get('led'): continue
+                s = x.pop('state'); hand, proven = x.get('way') == 'hand', s in HAD and x.get('reference') and x.get('word') != 'you'; word = 'yes' if s in HAD and not proven else 'no' if x.get('released') or s == 'cancelled' and hand else ''
+                x.update(how=s, led=self.ledger.adopt('order', self.title(x), x.get('digest') if re.fullmatch('[0-9a-f]{16,64}', str(x.get('digest'))) else L['digest'](k), 'confirmed' if proven else 'failed' if s in ('declined', 'cancelled') and not hand else 'unknown', x.get('room'), x.get('at'), word, self.sum(x), 'confirmed' if proven and s == 'captured' else 'failed' if s in ('declined', 'cancelled') and not hand else '')); self.write(v)
+            return v
+
+    def title(self, x): return '%s at %s' % (', '.join((x.get('things') or ['an order'])[:2])[:110], x.get('host') or 'a shop')
+
+    def sum(self, x): return '%s to %s' % (x.get('total') or 'The payment', x.get('host') or 'a shop')   # the name of the payment
 
     @contextlib.contextmanager
     def alone(self):
@@ -180,10 +216,43 @@ class Orders:
                 finally: self.deep = 0
 
     def put(self, name, **what):
+        """Details of an order. Its state is no detail: end()."""
         with self.alone():
-            v = self.all(); v[name] = dict(v.get(name) or {}, **what); self.write(v); return v[name]
+            v = self.all(); old = v.get(name) or {}
+            if 'state' in what and old: raise ValueError('The ledger says what became of an order.')
+            v[name] = dict(old, **what); self.write(v); return self.all()[name]
+
+    def end(self, name, how, proof=None, word='', **what):
+        """What became of an order that went out. how: one of ENDS, OPEN and HAD. proof: of ledger.proof; without one it stays unknown. word: what the person says, 'yes' or 'no'."""
+        with self.alone():
+            self.put(name, how=how, **what); g = self.ledger; r = self.of(name); pay = r and g.of(r['pair']); both = [x for x in (r, pay) if x]; WENT, LIVE = L['WENT'], L['LIVE']
+            try:
+                if proof and how in HAD:   # that there is an order says nothing about the money
+                    if r and r['state'] in WENT + ('failed',): g.confirm(r['id'], proof)
+                    if pay and how == 'captured' and pay['state'] in WENT + ('failed',): g.confirm(pay['id'], proof)
+                    elif pay and how == 'authorized' and pay['state'] == 'executing': g.submit(pay['id'])   # it is reserved, and will be charged later
+                    elif pay and pay['state'] in LIVE and (how, pay['state']) != ('authorized', 'submitted'): g.lose(pay['id'])
+                elif proof and how in ('declined', 'cancelled'): [g.fail(x['id'], proof) if x['state'] in WENT else g.undo(x['id'], proof) if x['state'] == 'confirmed' else None for x in both]
+                else:
+                    if how == 'pending' and r and r['state'] == 'executing': g.submit(r['id'])
+                    elif r and r['state'] in LIVE and not (how == 'pending' and r['state'] == 'submitted'): g.lose(r['id'])
+                    if word and r and r['state'] in WENT: g.word(r['id'], word)
+            except L['Unwritten'] as e: raise OSError(str(e)) from e
+            return self.all()[name]
+
+    def of(self, name): return self.ledger.of(self.rows()[name]['led'])
+
+    def looks(self, name, on=True):
+        """on: the program looks now for the proof of what became of an order. Otherwise it has looked, and what is still not proven is unknown. A disk that takes nothing changes no answer: then no proof counts either."""
+        with self.alone(), contextlib.suppress(L['Refused']):
+            r = self.of(name)
+            for x in filter(None, (r, r and self.ledger.of(r['pair']))):
+                s = (self.ledger.of(x['id']) or x)['state']   # the payment may have gone the same step with its order
+                if on and s in ('executing', 'submitted', 'unknown'): self.ledger.verify(x['id'])
+                elif not on and s == 'verifying': self.ledger.lose(x['id'])
 
     def write(self, v):
+        v = {k: {a: b for a, b in x.items() if a != 'state' or not x.get('led')} for k, x in v.items()}
         fd, tmp = tempfile.mkstemp(dir=self.path.parent, prefix='.orders-')
         try:
             with open(fd, 'w') as f: json.dump(v, f); f.flush(); os.fsync(f.fileno())
@@ -195,15 +264,29 @@ class Orders:
         except BaseException:
             pathlib.Path(tmp).unlink(missing_ok=True); raise
 
-    def begin(self, name, q, **what):
-        """A new try, written down before anything goes out. An earlier one that was refused keeps its own row: a late word about it can still come. Call it inside alone()."""
+    def shown(self, q, hand=False, room=None, task=None):
+        """The order stands before the person now, exactly as its digest says. Returns the id in the ledger, or '' if that cannot be written: then begin() starts one of its own."""
+        try: led = self.ledger.propose('order', self.title(dict(things=[l[0] for l in q.lines], host=q.host)), q.digest(), room, task, self.sum(dict(total=q.said(q.total), host=q.host))); self.ledger.show(led, q.digest()); return led
+        except L['Refused']: return ''
+
+    def drop(self, led):
+        """The review is gone without a yes that was used."""
+        with contextlib.suppress(L['Refused']):
+            if led and (r := self.ledger.of(led)) and r['state'] in ('proposed', 'awaiting', 'authorized'): self.ledger.cancel(led)
+
+    def begin(self, name, q, receipt, led='', room=None, task=None, **what):
+        """A new try, written down before anything goes out. receipt: the press of the button, “button:…”. led: of shown(). An earlier one that was refused keeps its own row: a late word about it can still come. Call it inside alone()."""
         v = self.all(); old = v.pop(name, None)
         if old: v['%s|%s' % (name, (old.get('key') or secrets.token_hex(4))[:8])] = old
-        v[name] = dict(dict(state='pending', digest=q.digest(), basket=q.basket(), things=[l[0][:160] for l in q.lines], total=q.money(q.total), host=q.host, order=q.order, tax=q.money(q.tax), delivery=q.money(q.delivery), by=q.by,
+        r = self.ledger.of(led) if led else None
+        if not r or r['state'] != 'awaiting' or r['digest'] != q.digest(): led = self.shown(q, room=room, task=task)
+        if not led: raise No(UNKEPT)
+        v[name] = dict(dict(led=led, how='', digest=q.digest(), basket=q.basket(), things=[l[0][:160] for l in q.lines], total=q.money(q.total), host=q.host, order=q.order, tax=q.money(q.tax), delivery=q.money(q.delivery), by=q.by,
                             **{k: '' if ADDRESS.search(re.sub(r'\b20\d\d\b', '', getattr(q, k))) else getattr(q, k)[:160] for k in ('promise', 'returns', 'cancel', 'member')}), **what)   # what the shop said then, for a question about it later (orders.py)
-        try: self.write(v)
-        except OSError: raise No('The order could not be written down on this computer, so nothing was paid.')
-        return v[name]
+        try: self.write(v); self.ledger.authorize(led, receipt, q.digest()); self.ledger.execute(led, q.digest())
+        except (OSError, L['Unwritten']): raise No(UNKEPT)
+        except L['Refused'] as e: raise No(str(e))
+        return self.all()[name]
 
     def before(self, q):
         """Earlier orders that a person has to know of before a yes: [(name, row, 'same' or 'near')], the latest last. Refused ones are not among them; one of which the person only said that it was not sent is."""
@@ -238,7 +321,7 @@ class Orders:
         with self.alone():
             r = self.all().get(name)
             if not r or r['state'] not in OPEN: raise No('There is no open payment like that.')
-            return self.put(name, released=at)
+            return self.end(name, r.get('how') or 'unknown', word='no', released=at)
 
 
 class Checkout:
@@ -264,7 +347,7 @@ class Checkout:
         if _card(method): raise No('DENBOX never takes a card number.')
         if card is not None and (card.get('digest') != q.digest() or card.get('yes') != review(q)['yes']): raise No('Your yes was for another order. Look at this one once more.')
         g = secrets.token_hex(16)
-        with self.lock: self.grants = {g: dict(order=q.order, quote=q, seen=tuple((card or {}).get('seen') or ()), digest=q.digest(), method=method, revision=revision, task=self.task, until=min(self.clock() + FRESH, q.until), end=self.steady() + FRESH)}   # one yes at a time
+        with self.lock: self.grants = {g: dict(order=q.order, quote=q, seen=tuple((card or {}).get('seen') or ()), led=(card or {}).get('led') or '', digest=q.digest(), method=method, revision=revision, task=self.task, until=min(self.clock() + FRESH, q.until), end=self.steady() + FRESH)}   # one yes at a time
         return g
 
     def cancel(self):
@@ -285,11 +368,11 @@ class Checkout:
         with self.orders.alone():
             old = self.orders.all().get(name)
             if old and old['state'] not in ('declined', 'cancelled'): raise No('This order was sent before: %s. It is not sent again.' % re.sub(r'^(?!I )\w', lambda m: m[0].lower(), SAYS[old['state']]))
-            self.orders.free(q, g['seen']); key = secrets.token_hex(16)
+            self.orders.free(q, g['seen']); key = secrets.token_hex(16); led = g['led']
             with self.lock:   # a Stop is either before this line, and nothing goes out, or after it, and hears that it is too late
                 if self.stops != stops: raise No('You stopped it. Nothing was paid.')
                 self.sending += 1
-            try: self.orders.begin(name, q, key=key, at=self.clock(), via=self.via)
+            try: self.orders.begin(name, q, 'button:' + grant, led, key=key, at=self.clock(), via=self.via)
             except BaseException:
                 with self.lock: self.sending -= 1
                 raise
@@ -308,8 +391,8 @@ class Checkout:
             mine = isinstance(r, dict) and r.get('key') == row['key'] and r.get('order', row.get('order')) == row.get('order')
             good = mine and state in ENDS and (state in ('declined', 'cancelled') or r.get('total') == row['total'] and number(r.get('reference')))
             if row['state'] not in OPEN and not (good and (state == 'captured' != row['state'] or (row['state'], state) == ('authorized', 'cancelled'))): return row
-            if good: return self.orders.put(name, state=state, reference=r.get('reference') or '', done=self.clock())
-            return self.orders.put(name, state='pending' if state == 'pending' and mine else 'unknown')
+            if good: return self.orders.end(name, state, L['proof']('provider', json.dumps([r.get(k) for k in ('key', 'order', 'state', 'total', 'reference')], default=str)), reference=r.get('reference') or '', done=self.clock())
+            return self.orders.end(name, 'pending' if state == 'pending' and mine else 'unknown')
 
     def heard(self, r):
         """A word of the provider that comes by itself, once, twice or late. Returns the name of the order, or None if it is about none of ours."""
@@ -328,7 +411,8 @@ class Checkout:
         with self.orders.alone():
             row = self.orders.all()[name]
             if not good: return self.orders.put(name, number='')
-            return self.orders.put(name, number=r['number'], **(dict(state='captured', reference=r['number'], done=self.clock()) if row['state'] in OPEN and r.get('paid') is True else {}))
+            if row['state'] in OPEN + ('ordered',) and r.get('paid') is True: self.orders.looks(name); return self.orders.end(name, 'captured', L['proof']('shop', json.dumps([r['order'], r['total'], r['number'], 'paid'])), number=r['number'], reference=r['number'], done=self.clock())
+            return self.orders.put(name, number=r['number'])
 
     def look(self):
         """After a lost answer or a restart: asks what became of open orders. It never pays."""
@@ -336,6 +420,7 @@ class Checkout:
         for name, row in self.orders.all().items():
             if row.get('way') == 'hand' or row.get('via', '') != self.via: continue
             if row['state'] in OPEN:
+                self.orders.looks(name)
                 try: r = self.adapter.look(row['key'])
                 except Exception: r = None
                 self.take(name, r, row['key']); out[name] = self.shop(name)
@@ -570,7 +655,9 @@ class Handoff:
     known: the numbers of the orders that the shop had before the yes, or None if nobody could look. whole: all of them were read. seen: of the card (Orders.card) that the person said yes to; make this right after the yes, which is good for FRESH seconds.
     maybe: (number, total, paid) of an order on the page that is right in all but one thing: nobody could compare it with the orders from before. Only the person can say that it is the new one: mine().
     States: reviewed, yours, confirmed, unclear, stopped. The record is in Orders, so a second try for the same things is stopped, also after a restart."""
-    def __init__(self, q, orders, where, read, clock=time.time, known=(), log=lambda line: None, local=False, seen=(), steady=steady, whole=True):
+    def __init__(self, q, orders, where, read, clock=time.time, known=(), log=lambda line: None, local=False, seen=(), steady=steady, whole=True, led='', room=None, task=None):
+        self.task = task
+        self.receipt, self.led, self.room = 'button:' + secrets.token_hex(12), led, room   # this is made because the person pressed the button
         self.q, self.orders, self.where, self.read, self.clock, self.log, self.local, self.lock = q, orders, where, read, clock, log, local, threading.RLock()
         self.maybe = None
         self.known, self.whole, self.seen, self.steady, self.end = None if known is None else tuple(map(_mark, known)), bool(whole), tuple(seen), steady, steady() + FRESH
@@ -593,7 +680,7 @@ class Handoff:
             with self.orders.alone():
                 old = self.orders.all().get(self.name)
                 if old and (old['state'] in HAD or old['state'] in OPEN and not old.get('released')): raise No('This order was begun before. ' + told(old))
-                self.orders.free(self.q, self.seen); self.orders.begin(self.name, self.q, way='hand', at=self.clock(), knew=None if self.known is None else list(self.known), whole=self.whole)
+                self.orders.free(self.q, self.seen); self.orders.begin(self.name, self.q, self.receipt, self.led, self.room, self.task, way='hand', at=self.clock(), knew=None if self.known is None else list(self.known), whole=self.whole)
             self.state = 'yours'; self.log('Your turn on the checkout page of %s' % self.q.host); return self.now()
 
     def now(self, note=''):
@@ -605,6 +692,11 @@ class Handoff:
         return dict(state=self.state, title=dict(confirmed='The shop has your order', unclear='I could not confirm your order', stopped='Stopped')[self.state], says=' '.join(filter(None, (told(self.orders.all()[self.name]), note))), yes='Look again' if self.state == 'unclear' else '', no='')
 
     def look(self, done=False):
+        try: return self._look(done)
+        finally:
+            if self.state == 'unclear': self.orders.looks(self.name, False)
+
+    def _look(self, done):
         """Looks whether the shop confirms the order. done: the person has said that they are done. Without that it looks only where a private field is surely not there, and an answer that is not clear changes nothing."""
         with self.lock:
             if self.state not in ('yours', 'unclear'): return self.now()
@@ -622,6 +714,7 @@ class Handoff:
             W = _webforms()
             if page.get('private') or any('private:' in str(c) or W['CARD'].search(str(c)) and not (len(c) > 2 and AWAY.search(str(c[1]))) for c in page.get('controls') or ()): return self.now(closed if done else '')
             pays = [str(c[2]) for c in page.get('controls') or () if len(c) > 2 and re.search(r'\bbutton\b', str(c[1])) and W['PAYS'].search(re.sub(r'\bsubscribe\b(?! and pay)', '', str(c[2]), flags=re.I)) and not re.search(r'\bagain\b', str(c[2]), re.I)]
+            if done: self.orders.looks(self.name)   # they say that they are done, so from here on the proof is looked for
             unfinished = lambda: self.now('The page still has a button that pays, so the order is not finished there. When the shop shows its confirmation, say it once more.' if done else '')
             if any(FINISH.search(n) for n in pays): return unfinished()
             knew = None if self.known is None else {*self.known, *self.orders.numbers(self.name)}   # an order that another window has made meanwhile is not this one
@@ -629,7 +722,7 @@ class Handoff:
             got = confirms(page.get('text') or '', self.q, knew, str(page.get('title') or ''), links, datetime.datetime.fromtimestamp(self.orders.all()[self.name].get('at') or self.clock()), self.whole); mine = self.orders.numbers(self.name); page = None
             if got['number'] and _bare(got['number']) in {_bare(n) for n in mine}: got = dict(kind='', number='', total='', paid=False)
             if got['kind'] == 'yes':
-                self.orders.put(self.name, state='captured' if got['paid'] else 'ordered', number=got['number'], reference=got['number'], done=self.clock()); self.state = 'confirmed'
+                self.orders.looks(self.name); self.orders.end(self.name, 'captured' if got['paid'] else 'ordered', L['proof']('shop', json.dumps([self.q.host, got], default=str)), number=got['number'], reference=got['number'], done=self.clock()); self.state = 'confirmed'
                 self.log('%s confirms the order' % self.q.host); return self.now()
             if not done: return self.now()
             if pays and got['kind'] == '': return unfinished()   # “Buy now” on a page that confirms nothing: it can be the last one before paying
@@ -644,14 +737,14 @@ class Handoff:
         """The person has said that the order in maybe is the one that they placed just now."""
         with self.lock:
             if self.state != 'unclear' or not self.maybe: raise No('There is no order to confirm.')
-            n, _, paid = self.maybe; self.orders.put(self.name, state='captured' if paid else 'ordered', number=n, reference=n, word='you', done=self.clock()); self.state, self.maybe = 'confirmed', None; self.log('The person knows the order at %s' % self.q.host); return self.now()
+            n, _, paid = self.maybe; self.orders.end(self.name, 'captured' if paid else 'ordered', word='yes', number=n, reference=n, done=self.clock()); self.orders.put(self.name, word='you'); self.state, self.maybe = 'confirmed', None; self.log('The person knows the order at %s' % self.q.host); return self.now()
 
     def unclear(self, saw):
-        self.orders.put(self.name, state='unknown', saw=saw); self.state = 'unclear'; self.log('No confirmation of %s' % self.q.host); return self.now()
+        self.orders.end(self.name, 'unknown', saw=saw); self.state = 'unclear'; self.log('No confirmation of %s' % self.q.host); return self.now()
 
     def stop(self, unpaid=False):
         """unpaid: the person has said that they did not pay. Otherwise that stays open, because nobody looked."""
         with self.lock:
-            if self.state in ('yours', 'unclear'): self.orders.put(self.name, state='cancelled' if unpaid else 'unknown', done=self.clock()); self.log('Stopped at %s' % self.q.host); self.state = 'stopped'
+            if self.state in ('yours', 'unclear'): self.orders.end(self.name, 'cancelled' if unpaid else 'unknown', word='no' if unpaid else '', done=self.clock()); self.log('Stopped at %s' % self.q.host); self.state = 'stopped'
             elif self.state == 'reviewed': self.state = 'stopped'; return dict(state='stopped', title='Stopped', says='Nothing was ordered or paid.', yes='', no='')
             return self.now()

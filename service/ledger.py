@@ -5,24 +5,28 @@ Only the program writes here. No model and no page reaches it: what they say is 
     awaiting    it stands before the person exactly as its digest says
     authorized  they pressed the button for just that (the id of that receipt), or the gate allowed it by its rules
     executing   on the disk before anything goes out
+    submitted   it was sent, and there is no answer yet
+    verifying   the program looks for the proof
     confirmed   a proof of a listed kind says that it happened
     failed      a proof says that it did not
     cancelled   it was given up before anything went out
     unknown     something went out, or can have gone out, and nothing proves how it ended. It is never repeated by itself
-A program that ends in the middle leaves `executing` behind. That is read as unknown from that moment on, never as failed. What a person says about it (“it went through”) is kept as their word and changes no state.
+A program that ends in the middle leaves one of these three behind (LIVE). That is read as unknown from that moment on, never as failed, and none of them is ever called done.
+An order and its payment are two actions that name each other (pair). One yes covers both, and they go out together; how each of them ended needs a proof of its own, so “ordered” never means “paid”. What a person says about it (“it went through”) is kept as their word and changes no state.
 The file only grows. Each line carries the checksum of itself and of the line before, so a damaged or missing one is found; it is never read as a success, and what was not ended then is unknown. No card number, password, address or text of a message is in it."""
 import contextlib, hashlib, json, os, pathlib, re, secrets, tempfile, threading, time
 
 KINDS = ('order', 'payment', 'message', 'booking', 'form', 'file', 'app', 'command', 'tool', 'question')   # question: one that was sent to an AI service outside of this computer. command: one shell command of a coding task. tool: one call of a connected tool that can change something
 SMALL = ('app', 'file', 'command', 'tool')   # go with the record of Computer use, and by age
 STEPS = {'': ('proposed',), 'proposed': ('proposed', 'awaiting', 'cancelled'), 'awaiting': ('proposed', 'authorized', 'cancelled'), 'authorized': ('proposed', 'executing', 'cancelled'),
-         'executing': ('confirmed', 'failed', 'unknown'), 'unknown': ('confirmed', 'failed'),
+         'executing': ('submitted', 'verifying', 'confirmed', 'failed', 'unknown'), 'submitted': ('verifying', 'confirmed', 'failed', 'unknown'), 'verifying': ('confirmed', 'failed', 'unknown'), 'unknown': ('verifying', 'confirmed', 'failed'),
          'confirmed': ('cancelled',), 'failed': ('confirmed',), 'cancelled': ()}   # the last two only by a later word of the provider or the shop (undo, _end): it took the order back, or it charged after all
 STATES = tuple(s for s in STEPS if s)
-OPEN, WENT, ENDED = ('proposed', 'awaiting', 'authorized', 'executing', 'unknown'), ('executing', 'unknown'), ('confirmed', 'failed', 'cancelled')
+BEFORE, LIVE, ENDED = ('proposed', 'awaiting', 'authorized'), ('executing', 'submitted', 'verifying'), ('confirmed', 'failed', 'cancelled'); WENT = LIVE + ('unknown',); OPEN = BEFORE + WENT
 # What can prove how something ended, and for what. provider: the answer of the payment or mail service. shop: its confirmation as checkout.confirms reads it. page: the page of a form says that it arrived. file: read back from the disk.
 # control: read back in the app. exit: the program ended by itself or the tool answered; that says nothing about what it did. unsent: the program knows that nothing went out, so it proves only a failure. record: proven in a record from before this file (adopt)
 PROOF = dict(provider=('order', 'payment', 'message', 'booking', 'form', 'question'), shop=('order', 'payment'), page=('booking', 'form', 'message'), file=('file',), control=('app', 'message', 'booking', 'form', 'file'), exit=('command', 'tool'), unsent=KINDS, record=KINDS)
+LOOKED = ('shop', 'page')   # these do not come with the answer to the step itself: somebody has to look for them, so they count only after verify()
 ONCE = ('order', 'payment', 'message', 'booking', 'form', 'question')   # the same one is not sent again while the first is open. A file can be written twice without harm, and for the controls of an app gate.py counts
 RECEIPT = re.compile(r'(?:button|gate|before):[\w.-]{1,80}')   # pressed by the person, allowed by the rules of gate.py, or in a record from before this file
 KEEP = 90 * 86400   # ended steps in apps and with files. Orders, payments, messages, bookings and forms stay
@@ -46,6 +50,9 @@ class Twice(Refused):
 def digest(what):
     """Of exactly what was shown, whatever its shape."""
     return hashlib.sha256(what if isinstance(what, bytes) else (what if isinstance(what, str) else json.dumps(what, sort_keys=True, ensure_ascii=False, default=str)).encode(errors='surrogatepass')).hexdigest()
+
+
+def _pays(of): return digest('the payment of ' + of)   # so a payment belongs to exactly the order that was shown
 
 
 def proof(kind, what, at=None):
@@ -78,7 +85,7 @@ def _lock(f, wait=True):
 
 
 class Ledger:
-    """path: ledger.jsonl. room: the chat, by the number that store.py and turnroom.py use for it (turns.room). An action is a dict(id, kind, name, state, room, digest, at, began, run, receipt, proof, word, why).
+    """path: ledger.jsonl. room: the chat, by the number that store.py and turnroom.py use for it (turns.room). An action is a dict(id, kind, name, state, room, digest, at, began, run, receipt, proof, word, why, pair).
     One line is one step, and a step is there as soon as the call comes back."""
     def __init__(self, path, clock=time.time):
         self.path, self.clock, self.lock, self.deep = pathlib.Path(path), clock, threading.RLock(), 0
@@ -123,7 +130,7 @@ class Ledger:
     def _doubt(self):
         """A line is lost: whatever was not ended can have gone out by now."""
         for r in self.rows.values():
-            if r['state'] in ('awaiting', 'authorized', 'executing'): r['state'] = 'unknown'; r['why'] = 'damaged'
+            if r['state'] in ('awaiting', 'authorized') + LIVE: r['state'] = 'unknown'; r['why'] = 'damaged'
 
     def _take(self, v):
         r = self.rows.get(v.get('id'))
@@ -132,19 +139,19 @@ class Ledger:
         if v.get('what') == 'bad': self.bad += v.get('n') or 1; return
         if v.get('state') not in STATES or not v.get('id'): return
         if v.get('what') == 'state': self.rows[v['id']] = {k: x for k, x in v.items() if k not in ('what', 'prev')}; return   # the file was written anew
-        if r is None: r = self.rows[v['id']] = dict(id=v['id'], kind=v.get('kind'), name='', state='', room=None, task=v.get('task'), digest='', at=0, began=v.get('at'), run='', receipt='', under='', proof=None, word='', why='', went=0, spent=[])
+        if r is None: r = self.rows[v['id']] = dict(id=v['id'], kind=v.get('kind'), name='', state='', room=None, task=v.get('task'), digest='', at=0, began=v.get('at'), run='', receipt='', under='', proof=None, word='', why='', went=0, spent=[], pair='')
         if v['state'] not in STEPS[r['state']] and v.get('why') != 'damaged':   # the steps before it are lost. Without its beginning nobody knows what it is
             self.bad += not self.bad
             if r['state'] in ENDED: return
             if v['state'] not in ENDED: v = dict(v, state='unknown', why='damaged')
         if not r['kind']: v = dict(v, state='unknown', why='damaged')
-        r.update({k: v[k] for k in ('state', 'at', 'name', 'room', 'digest', 'run', 'receipt', 'under', 'proof', 'why') if k in v})
+        r.update({k: v[k] for k in ('state', 'at', 'name', 'room', 'digest', 'run', 'receipt', 'under', 'proof', 'why', 'pair') if k in v})
         if v['state'] == 'executing': r['went'] = v['at']
         if v['state'] == 'proposed' and r['receipt']: r['spent'], r['receipt'] = [*r['spent'], r['receipt']], ''   # a yes that became void is not good again
 
     def _view(self, r):
-        r = dict(r)
-        if r['state'] == 'executing' and (r['id'] in self.over or not self._lives(r['run'])): r['state'], r['why'] = 'unknown', 'ended'   # the program that did it is gone
+        r = dict(r, pair=r.get('pair') or '')
+        if r['state'] in LIVE and (r['id'] in self.over or not self._lives(r['run'])): r['state'], r['why'] = 'unknown', 'ended'   # the program that did it is gone
         return r
 
     def _lives(self, run):
@@ -166,8 +173,8 @@ class Ledger:
         return next((r for r in self.all() if r['receipt'] == receipt), None)
 
     def open(self, room):
-        """What is not ended in this chat, the newest first."""
-        return sorted((r for r in self.all() if r['room'] == room and r['state'] in OPEN), key=lambda r: r['at'], reverse=True)
+        """What is not ended in this chat, the newest first. A payment is not named beside its order: while the order is open that one stands for both, and after it `of(order['pair'])` says what is known of the money."""
+        rows = {r['id']: r for r in self.all()}; return sorted((r for r in rows.values() if r['room'] == room and r['state'] in OPEN and not (r['kind'] == 'payment' and rows.get(r['pair'], r)['state'] in OPEN + ('confirmed',) and r['pair'])), key=lambda r: r['at'], reverse=True)
 
     def last(self, room):
         """The last action of this chat that really began, in any state, or None. “Do the same again” means this one."""
@@ -218,35 +225,49 @@ class Ledger:
             if fd is not None: os.close(fd)
         self._read()
 
-    def _step(self, id, to, **more):
+    def _step(self, id, to, both=False, **more):
+        """both: the payment of an order takes the same step, in the same writing."""
         r = self.rows.get(id)
         if not r: raise Refused('There is no such action.')
-        now = self._view(r)['state']
+        now = self._view(r)['state']; at = round(self.clock(), 3); other = self.rows.get(r.get('pair')) if both and r['kind'] == 'order' else None
         if to not in STEPS[now]: raise Refused('This cannot go from “%s” to “%s”.' % (now, to))
-        lines = [dict(id=id, state='unknown', why='ended', at=round(self.clock(), 3))] if now == 'unknown' and r['state'] == 'executing' else []
-        try: self._write([*lines, dict(id=id, state=to, at=round(self.clock(), 3), **more)])
+        if r['kind'] == 'payment' and r.get('pair') and now in BEFORE: raise Refused('This payment goes together with its order.')
+        lines = []; pays = more.pop('pays', None)
+        for x in filter(None, (r, other)):
+            was = self._view(x)['state']; v = dict(more)
+            if to not in STEPS[was]: continue
+            if x is other: v.pop('name', None); v.update(dict(digest=_pays(v['digest'])) if 'digest' in v else {}, **(dict(name=_name(pays)) if pays else {}))
+            if was == 'unknown' and x['state'] in LIVE: lines.append(dict(id=x['id'], state='unknown', why='ended', at=at))
+            lines.append(dict(v, id=x['id'], state=to, at=at))
+        try: self._write(lines)
         except Unwritten:
-            if now == 'executing': self.over.add(id)
+            if now in LIVE: self.over.update(v['id'] for v in lines)
             raise
         return self._view(self.rows[id])
 
-    def propose(self, kind, name, digest, room=None, task=None):
-        """A new action. name: the thing and where, in words that the person may see again: no address, no text of a message. digest: of the thing itself. task: the run of the agent it belongs to. Returns its id."""
-        with self._alone(): id = secrets.token_hex(8); self._write([self._new(id, kind, name, digest, room, task=task)]); return id
+    def propose(self, kind, name, digest, room=None, task=None, pays=''):
+        """A new action. name: the thing and where, in words that the person may see again: no address, no text of a message. digest: of the thing itself. task: the run of the agent it belongs to. Returns its id.
+        pays: of an order, the name of its payment (“286.10 USD to Fjord Audio”). Then the payment is an action of its own: of(id)['pair'] is its id. It goes with the order until both are out, and ends by itself."""
+        with self._alone(): new = self._news(kind, name, digest, room, task, pays); self._write(new); return new[0]['id']
+
+    def _news(self, kind, name, digest, room, task, pays, at=None):
+        if pays and kind != 'order': raise Refused('Only an order has a payment beside it.')
+        a, b = secrets.token_hex(8), secrets.token_hex(8); new = [self._new(a, kind, name, digest, room, at, task)]
+        return [dict(new[0], pair=b), dict(self._new(b, 'payment', pays, _pays(digest), room, new[0]['at'], task), pair=a)] if pays else new
 
     def _new(self, id, kind, name, digest, room, at=None, task=None):
         if kind not in KINDS: raise Refused('There is no such kind of action.')
         if not _SHA.fullmatch(str(digest)): raise Refused('It is not said exactly enough what this is.')
         return dict(id=id, state='proposed', kind=kind, name=_program(name) if kind == 'command' else _name(name), digest=digest, room=room, task=task, at=round(at or self.clock(), 3))
 
-    def change(self, id, digest, name=None):
-        """The thing is another one now: whatever was agreed to before is void."""
+    def change(self, id, digest, name=None, pays=None):
+        """The thing is another one now: whatever was agreed to before is void. pays: the new name of the payment beside it."""
         if not _SHA.fullmatch(str(digest)): raise Refused('It is not said exactly enough what this is.')
-        with self._alone(): return self._step(id, 'proposed', digest=digest, name=None if name is None else _program(name) if (self.rows.get(id) or {}).get('kind') == 'command' else _name(name))
+        with self._alone(): return self._step(id, 'proposed', True, digest=digest, pays=pays, name=None if name is None else _program(name) if (self.rows.get(id) or {}).get('kind') == 'command' else _name(name))
 
     def show(self, id, digest):
         """It stands before the person now, exactly as the digest says."""
-        with self._alone(): self._same(id, digest); self._alive(); return self._step(id, 'awaiting', run=self.me)
+        with self._alone(): self._same(id, digest); self._alive(); return self._step(id, 'awaiting', True, run=self.me)
 
     def _same(self, id, digest):
         r = self.rows.get(id)
@@ -255,7 +276,7 @@ class Ledger:
     def authorize(self, id, receipt, digest, under=''):
         """receipt: the id of the press of the button (“button:…”) or of the permission in gate.py (“gate:…”). It is good for one action, and only for what stood there. under: the yes to a
         plan that gate.py made this permission from; that one can stand behind several. An order or a payment needs a button of its own."""
-        with self._alone(): self._same(id, digest); self._good(receipt, (self.rows.get(id) or {}).get('kind')); return self._step(id, 'authorized', receipt=receipt, under=str(under)[:90])
+        with self._alone(): self._same(id, digest); self._good(receipt, (self.rows.get(id) or {}).get('kind')); return self._step(id, 'authorized', True, receipt=receipt, under=str(under)[:90])
 
     def _good(self, receipt, kind):
         if not RECEIPT.fullmatch(str(receipt)) or receipt.startswith('before:') or kind in ('order', 'payment') and not receipt.startswith('button:'): raise Refused('There is no permission for this, so it was not done.')
@@ -264,15 +285,24 @@ class Ledger:
     def execute(self, id, digest):
         """On the disk before anything goes out. Only when this has come back may the step begin."""
         with self._alone():
-            self._same(id, digest); r = self.rows.get(id); self._free(r); self._alive(); return self._step(id, 'executing', run=self.me)
+            self._same(id, digest); r = self.rows.get(id); self._free(r); self._alive(); return self._step(id, 'executing', True, run=self.me)
+
+    def submit(self, id):
+        """It was sent, and there is no answer yet. Of an order: also its payment."""
+        with self._alone(): self._alive(); return self._step(id, 'submitted', True, run=self.me)
+
+    def verify(self, id):
+        """The program looks for the proof now, right after the step or later, for one of which nobody knows how it ended. A proof of LOOKED counts only after this. Without a proof: lose(). Of an order: also its payment. It sends nothing."""
+        with self._alone():
+            self._alive(); r = self.rows.get(id); return self._view(r) if r and self._view(r)['state'] == 'verifying' else self._step(id, 'verifying', True, run=self.me)
 
     def _free(self, r):
         if not r or r['kind'] not in ONCE: return
         if self.bad and r['kind'] in ('order', 'payment'): raise Refused('A part of the record of what was done is damaged, so nothing is ordered or paid: it could be the second time.')
-        if x := self._before(r['kind'], r['digest'], r['id']): raise Twice('The same %s was sent before, and it is not known how that ended. It is not sent a second time.' % r['kind'], x)
+        if x := self._before(r['kind'], r['digest'], r['id']) or r.get('pair') and r['kind'] == 'order' and self._before('payment', _pays(r['digest']), r['pair']): raise Twice('The same %s was sent before, and it is not known how that ended. It is not sent a second time.' % r['kind'], x)
 
     def _before(self, kind, digest, but=''):
-        return next((x for x in map(self._view, self.rows.values()) if x['id'] != but and x['kind'] == kind and x['digest'] == digest and x['state'] in WENT and x['word'] != 'no'), None) if kind in ONCE else None
+        return next((x for x in map(self._view, self.rows.values()) if x['id'] != but and x['kind'] == kind and x['digest'] == digest and x['state'] in WENT and x['word'] != 'no' and not (kind == 'payment' and x['pair'] and (self.rows.get(x['pair']) or x)['state'] == 'confirmed')), None) if kind in ONCE else None   # an order that is confirmed can be placed once more, also when nothing says that the first one is paid
 
     def before(self, kind, digest):
         """The same thing that was sent before and of which nobody knows how it ended, or None. While there is one, execute() refuses. It ends with a proof, or with the person's word that it did not arrive."""
@@ -282,11 +312,11 @@ class Ledger:
         if self.mine: return
         f = open(os.open(self.path.with_name('%s.%s.on' % (self.path.name, self.me)), os.O_RDWR | os.O_CREAT, 0o600), 'r+b'); _lock(f); self.mine = f
 
-    def begin(self, kind, name, digest, receipt, room=None, task=None, under=''):
+    def begin(self, kind, name, digest, receipt, room=None, task=None, under='', pays=''):
         """propose, show, authorize and execute in one line of writing, for a step whose permission is there already. Returns its id."""
         with self._alone():
-            id = secrets.token_hex(8); new = self._new(id, kind, name, digest, room, task=task); self._good(receipt, kind); self._free(dict(new)); self._alive(); at = new['at']
-            self._write([new, dict(id=id, state='awaiting', run=self.me, at=at), dict(id=id, state='authorized', receipt=receipt, under=str(under)[:90], at=at), dict(id=id, state='executing', run=self.me, at=at)]); return id
+            new = self._news(kind, name, digest, room, task, pays); self._good(receipt, kind); self._free(dict(new[0])); self._alive(); at = new[0]['at']
+            self._write([*new, *(dict(v, id=x['id'], at=at) for v in (dict(state='awaiting', run=self.me), dict(state='authorized', receipt=receipt, under=str(under)[:90]), dict(state='executing', run=self.me)) for x in new)]); return new[0]['id']
 
     def confirm(self, id, proof, why=''): return self._end(id, 'confirmed', proof, why)
     def fail(self, id, proof, why=''): return self._end(id, 'failed', proof, why)
@@ -296,11 +326,12 @@ class Ledger:
             r = self.rows.get(id)
             if not isinstance(proof, dict) or proof.get('kind') not in PROOF or not _SHA.fullmatch(str(proof.get('digest'))) or not isinstance(proof.get('at'), (int, float)) or proof['kind'] == 'record' or r and r['kind'] not in PROOF[proof['kind']]: raise Refused('Nothing proves how this ended.')
             if to == 'confirmed' and proof['kind'] == 'unsent' or r and self._view(r)['state'] == 'failed' and proof['kind'] not in ('provider', 'shop'): raise Refused('Nothing proves that this was done.')
-            return self._step(id, to, proof={k: proof[k] for k in ('kind', 'digest', 'at')}, why=_name(why)[:60])
+            if r and proof['kind'] in LOOKED and self._view(r)['state'] not in ('verifying', 'failed'): raise Refused('Nobody has looked for this proof.')
+            return self._step(id, to, proof['kind'] == 'unsent', proof={k: proof[k] for k in ('kind', 'digest', 'at')}, why=_name(why)[:60])
 
     def lose(self, id, why=''):
         """It went out, and nothing says how it ended. told: a function of the app that hears of it, after it was written; what it does wrong is not the fault of the step. Those of a run that ended come from wake()."""
-        with self._alone(): r = self._step(id, 'unknown', why=_name(why)[:60])
+        with self._alone(): r = self._step(id, 'unknown', True, why=_name(why)[:60])
         if self.told:
             with contextlib.suppress(Exception): self.told(r)
         return r
@@ -309,22 +340,22 @@ class Ledger:
         """Given up before anything went out. After that moment only a proof ends it."""
         with self._alone():
             if (self.rows.get(id) or {}).get('state') == 'confirmed': raise Refused('This was done already, so it cannot be cancelled here.')
-            return self._step(id, 'cancelled', why=_name(why)[:60])
+            return self._step(id, 'cancelled', True, why=_name(why)[:60])
 
     def undo(self, id, proof):
-        """The provider or the shop itself says that it took back what was confirmed."""
+        """The provider or the shop itself says that it took back what was confirmed. A cancelled order is no word about its money: that has a proof of its own."""
         with self._alone():
             r = self.rows.get(id)
             if not r or r['state'] != 'confirmed' or not isinstance(proof, dict) or proof.get('kind') not in ('provider', 'shop') or r['kind'] not in PROOF[proof['kind']]: raise Refused('Nothing proves that this was taken back.')
             return self._step(id, 'cancelled', proof={k: proof[k] for k in ('kind', 'digest', 'at')}, why='taken back')
 
     def word(self, id, word):
-        """What the person says about how it ended: 'yes' or 'no'. It is kept as their word, and the state stays. After a 'no' the same thing may be ordered again."""
+        """What the person says about how it ended: 'yes' or 'no'. It is kept as their word, and the state stays. Of an order: also about its payment. After a 'no' the same thing may be ordered again."""
         if word not in ('yes', 'no'): raise Refused('That is no answer.')
         with self._alone():
-            r = self.rows.get(id)
+            r = self.rows.get(id); other = self.rows.get(r.get('pair')) if r and r['kind'] == 'order' else None
             if not r or self._view(r)['state'] not in WENT: raise Refused('There is nothing open like that.')
-            self._write([dict(what='word', id=id, word=word, at=round(self.clock(), 3))]); return self._view(self.rows[id])
+            self._write([dict(what='word', id=x['id'], word=word, at=round(self.clock(), 3)) for x in (r, other) if x and self._view(x)['state'] in WENT]); return self._view(self.rows[id])
 
     @contextlib.contextmanager
     def doing(self, id, digest):
@@ -344,18 +375,21 @@ class Ledger:
     def wake(self):
         """At the start: what another run left in the middle is written down as unknown, and a question that nobody answered is over. Returns the unknown ones, so that they can be asked about. Nothing is repeated."""
         with self._alone():
-            gone = [r for r in self.rows.values() if r['state'] in ('awaiting', 'authorized', 'executing') and not self._lives(r['run'])]; left = [r for r in gone if r['state'] == 'executing']
+            gone = [r for r in self.rows.values() if r['state'] in ('awaiting', 'authorized') + LIVE and not self._lives(r['run'])]; left = [r for r in gone if r['state'] in LIVE]
             if gone: self._write([dict(id=r['id'], state='unknown' if r in left else 'cancelled', why='ended', at=round(self.clock(), 3)) for r in gone])
             for p in self.path.parent.glob(self.path.name + '.*.on'):
                 if p.name.split('.')[-2] != self.me and not self._lives(p.name.split('.')[-2]):
                     with contextlib.suppress(OSError): p.unlink()
             return [self._view(r) for r in left]
 
-    def adopt(self, kind, name, digest, state, room=None, at=None, word=''):
-        """A row of a record from before this file. state: 'confirmed' or 'failed' only if that record itself holds the proof; everything else is unknown. Returns its id."""
+    def adopt(self, kind, name, digest, state, room=None, at=None, word='', pays='', paid=''):
+        """A row of a record from before this file. state: 'confirmed' or 'failed' only if that record itself holds the proof; everything else is unknown. pays, paid: of an order, the name and the state of its payment. Returns its id."""
         with self._alone():
-            id = secrets.token_hex(8); new = self._new(id, kind, name, digest, room, at); at = new['at']; went = [new, dict(id=id, state='awaiting', at=at), dict(id=id, state='authorized', receipt='before:' + id, at=at), dict(id=id, state='executing', run='before', at=at)]
-            self._write([*went, dict(id=id, state=state, proof=dict(kind='record', digest=digest[:32], at=at), at=at) if state in ('confirmed', 'failed') else dict(id=id, state='unknown', why='before', at=at), *([dict(what='word', id=id, word=word, at=at)] if word in ('yes', 'no') else [])]); return id
+            new = self._news(kind, name, digest, room, None, pays, at); at = new[0]['at']; lines = list(new)
+            for x, s in zip(new, (state, paid)):
+                id = x['id']; lines += [dict(id=id, state='awaiting', at=at), dict(id=id, state='authorized', receipt='before:' + new[0]['id'], at=at), dict(id=id, state='executing', run='before', at=at),
+                                        dict(id=id, state=s, proof=dict(kind='record', digest=digest[:32], at=at), at=at) if s in ('confirmed', 'failed') else dict(id=id, state='unknown', why='before', at=at), *([dict(what='word', id=id, word=word, at=at)] if word in ('yes', 'no') and s not in ('confirmed', 'failed') else [])]
+            self._write(lines); return new[0]['id']
 
     def forget(self, room):
         """The chat was deleted: the names of its things go. That something was sent, when, and how it ended stays, because the same thing must not be paid twice."""
@@ -369,7 +403,7 @@ class Ledger:
     def wipe(self, kinds=SMALL):
         """The person erases the record of what was done in apps and with files. What is going on right now stays."""
         with self._alone():
-            old = [k for k, r in self.rows.items() if r['kind'] in kinds and r['kind'] not in ONCE and self._view(r)['state'] != 'executing']
+            old = [k for k, r in self.rows.items() if r['kind'] in kinds and r['kind'] not in ONCE and self._view(r)['state'] not in LIVE]
             if old: [self.rows.pop(k) for k in old]; self._again()
 
     def tidy(self):

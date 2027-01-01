@@ -4,7 +4,7 @@ A draft first, on this computer only: the page is read, and every question gets 
 The AI model only says which words belong to which question. A value that stands nowhere is not used, and the question stays open. The person sees the whole draft, changes it, and allows it to be typed:
 from then on the site can read it, because many pages send every letter at once. Then the page is read again, and what really stands in it now is shown once more. Only that version can be sent,
 once. Whether it worked is taken from what the page says afterwards. Consent, signatures, passwords, cards, codes and files are never filled in here, and a button that pays is never pressed."""
-import contextlib, datetime, hashlib, json, pathlib, re, runpy, time, unicodedata, urllib.parse
+import contextlib, datetime, functools, hashlib, json, pathlib, re, runpy, secrets, time, unicodedata, urllib.parse
 
 PAGES = 8      # pages of one form
 LONG = 4000    # characters of one answer: as many as page.js types and gives back
@@ -134,6 +134,7 @@ STEPS = re.compile(r"^\W*(?:(?:yes,? )?(?:confirm|submit|send|finish|complete|bo
 LISTED = re.compile(r"\b(?:join|subscribe|sign ?up|newsletter|abonnieren|anmelden|keep me posted|notify me)\b", re.I)
 NUMBER = re.compile(r"\b(?:confirmation|reference|ref|booking|reservation|order|application|request|registration|ticket|case|bestätigungs|buchungs|bestell|vorgangs)[- ]?(?:number|no\.?|id|code|nummer|nr\.?)?\s*(?:is|:|#|ist)?\s*[:#]?\s*([A-Z0-9][A-Z0-9-]{2,24}[A-Z0-9])\b", re.I)
 UNSURE = 'I couldn’t confirm whether it was sent. I won’t send it again.'
+ARRIVED, MISSED = 'Yes, or I am not sure', 'I looked. It did not arrive'
 UNSURE_PAID = 'I couldn’t confirm whether you were charged. I won’t retry.'
 flat = lambda t: ' '.join(str(t).split())
 named = lambda q: re.sub(r'\s*(?:\*|\(required\)|:)\s*$', '', q['label']) or 'No name'   # that it is needed is said in words beside it
@@ -418,6 +419,9 @@ def unnamed(text, kept):
 TITLES = set('von van de der den del della la le di da du dos das zu zur mr mrs ms dr prof and und the'.split())
 
 
+_ledger = functools.lru_cache(None)(lambda: runpy.run_path(str(pathlib.Path(__file__).resolve().with_name('ledger.py'))))
+
+
 def digest(form, send):
     """What a yes to send stands for: this page, this destination, exactly these answers, this button."""
     return hashlib.sha256(json.dumps([form['at'], send['to'], send['label'], send.get('names'), send.get('gives'), [[key(q), q['value'] if not q['secret'] else bool(q['value'])] for q in form['questions']]], ensure_ascii=False).encode()).hexdigest()
@@ -456,12 +460,17 @@ def thanks(line):
     return next((s for s in re.split(r'(?<=[.!?])\s+', flat(line)) if GOT.search(s) and not WENT.search(s)), '')
 
 
+class Unkept(Exception): pass   # it cannot be written down, so it does not go out
+
+
 class Trouble(Exception): busy = True   # the page did not come; nothing was done
 
 
 class Fill:
-    """turn: turn.py (its model, its questions, its state). hand: browse.py (Browse) in a window of its own. controls(text): the links and buttons in the text of a page. details(): what the person keeps for forms. keep(values): saves it for them, after their tick."""
-    def __init__(self, turn, hand, controls, details=lambda: {}, keep=lambda v: None, clocks=None, keeps=True, receipt=lambda *a: None):
+    """turn: turn.py (its model, its questions, its state). hand: browse.py (Browse) in a window of its own. controls(text): the links and buttons in the text of a page. details(): what the person keeps for forms. ledger, room: of this chat; without a ledger nothing is sent. keep(values): saves it for them, after their tick."""
+    def __init__(self, turn, hand, controls, details=lambda: {}, keep=lambda v: None, clocks=None, keeps=True, receipt=lambda *a: None, ledger=None, room=None):
+        self.task = getattr(turn, 'task', None)   # the run of the agent that this message is
+        self.ledger, self.room, self.parts = ledger, room, []   # what became of every page that was sent (ledger.py). parts: the pages of this form that went out and were not the last
         self.receipt = receipt   # keeps the confirmation, if the Secure Folder is open
         self.t, self.hand, self.controls, self.details, self.keep, self.clocks, self.keeps = turn, hand, controls, details, keep, clocks, keeps
         self.which, self.went = None, 0   # which: the questions of the form that is meant, if the page has several. went: how often something was sent
@@ -650,16 +659,40 @@ class Fill:
             s = ways[0]; pay = pays([s['label'], *(s.get('names') or [])], s['to'], s.get('gives') or [], text) or any(CARD.search(q['label']) or 'cc-' in q['auto'] for q in f['questions'])
             if f['gate'] or f.get('more') or pay or [q for q in own if not q['value'] and (q['required'] or q['secret'])]: return self.yours(f, s, pay, own)
             to = urllib.parse.urlsplit(s['to'] or f['at']).hostname or self.host; onward = bool(ONWARD.search(s['label']))
-            stamp = digest(f, s); self.t.show('awaiting', 'Waiting for you')
+            stamp = digest(f, s)
+            if not self.first(stamp): return dict(state='kept', why='You did not send it again.')
+            led = self.ledger.propose('form', 'Form at %s' % self.host, stamp, self.room, self.task); self.ledger.show(led, stamp); self.t.show('awaiting', 'Waiting for you')
             said = self.t.ask('formsend', title='Go on to the next page?' if onward else 'Send this?', host=to, button=s['label'], fields=[[named(q), '(hidden)' if q['secret'] else 'yes' if q['kind'] == 'tick box' else q['value']] for q in f['questions'] if q['value'] and q['value'] not in ('off', q.get('empty'))],
                               empty=[named(q) for q in f['questions'] if q['required'] and q['value'] in ('', 'off', q.get('empty')) and q['kind'] != 'file picker'], note=('This can already send your answers to %s.' % to if onward else 'It goes to %s once. It cannot be taken back here.' % to) + ('' if f['questions'] else ' The page asks nothing more. It says: “%s”' % flat(re.sub(r'(?m)^(?:#|- )\s*', '', text))[:240]), yes=s['label'][:40])
-            if said == 'change': return dict(state='change')
-            if said != 'yes': return dict(state='kept', why='You did not send it.')
-            r = self.press(s, stamp, onward)
+            if said != 'yes': self.ledger.cancel(led); return dict(state='change') if said == 'change' else dict(state='kept', why='You did not send it.')
+            try: r = self.press(s, stamp, onward, led)
+            except BaseException: self.ends(led, dict(state='unknown')); raise
+            r = self.ends(led, r)
             if r['state'] != 'other': return r
             self.t.remark('The page changed after you had looked at it, so I showed it to you again.')
 
-    def press(self, s, stamp, onward):
+    def first(self, stamp):
+        """Whether this may go out: the same page with the same answers was not sent before, or the person has looked and it did not arrive."""
+        if not self.ledger: raise Unkept('What is sent cannot be written down on this computer, so I did not send it')
+        was = self.ledger.before('form', stamp)
+        if was and self.t.ask('question', title='I sent exactly this to %s before, and I do not know whether it arrived. Look at the page or your email from them. Did it arrive?' % self.host, choices=[ARRIVED, MISSED]) != MISSED: return False
+        if was: self.ledger.word(was['id'], 'no')
+        return True
+
+    def ends(self, led, r):
+        """Writes down what became of the page that was sent, and says it as the ledger has it."""
+        g = self.ledger; now = g.of(led)['state']; page = lambda what: _ledger()['proof']('page', what)
+        try:
+            if now in ('proposed', 'awaiting', 'authorized'): g.cancel(led)
+            elif now in _ledger()['LIVE']:
+                if r['state'] == 'confirmed': [g.verify(x) for x in [led, *self.parts]]; [g.confirm(x, page('%s %s' % (r.get('why'), r.get('number')))) for x in [led, *self.parts]]; self.parts = []
+                elif r['state'] == 'refused': g.verify(led); g.fail(led, page(r.get('why') or 'refused'))
+                else: g.lose(led, 'the form goes on' if r['state'] == 'next' else ''); self.parts += [led] if r['state'] == 'next' else []
+        except Exception as e:
+            if type(e).__name__ not in ('Refused', 'Unwritten'): raise
+        return dict(r, state='unknown') if r['state'] == 'confirmed' and g.of(led)['state'] != 'confirmed' else r
+
+    def press(self, s, stamp, onward, led):
         """Everything that can move the page comes first. The last thing before the button is the comparison with what the person said yes to, and the page compares the button itself once more."""
         h, before = self.hand, self.hand.look().get('text', '')
         try: _, d = h.thing(str(s['ref']), 'button')
@@ -669,19 +702,25 @@ class Fill:
         f = self.read(); s = next((x for x in buttons(f) if x['label'] == s['label'] and x['to'] == s['to'] and x['ref'] == s['ref']), None)
         if not s or digest(f, s) != stamp: return dict(state='other')
         at = f['at']; line = 'Send “%s” on %s' % (self.bare(s['label'])[:80], self.host)
-        self.t.show('acting', 'Going on' if onward else 'Sending'); self.t.st['form'] = dict(self.t.st.get('form') or {}, host=self.host, state='sending', at=time.time())
+        self.t.show('acting', 'Going on' if onward else 'Sending'); was = self.t.st.get('form')
         h.sites = list(dict.fromkeys(h.sites + [urllib.parse.urlsplit(s['to'] or at).hostname or self.host]))   # shown in the question
         h.gate.permit('click', line, h.where(), 'grave', same=stamp, ref=s['ref'])
-        try: self.went += 1; h.do('click', str(s['ref']), d, 'Sent.')
+        self.ledger.authorize(led, 'button:' + secrets.token_hex(12), stamp); self.ledger.execute(led, stamp); h.gate.led = led; self.t.st['form'] = dict(was or {}, host=self.host, state='sending', at=time.time())   # on the disk before it goes out; the gate makes no second entry of it
+        try:
+            self.went += 1; h.do('click', str(s['ref']), d, 'Sent.')
+            with contextlib.suppress(_ledger()['Refused']): self.ledger.submit(led)   # what cannot be written down now is unknown, whatever the page says
         except Exception as e:
             if getattr(e, 'nothing', False):
+                self.ledger.fail(led, _ledger()['proof']('unsent', str(e) or 'nothing'))
                 self.went -= 1; self.t.st['form']['state'] = 'kept'
                 if getattr(e, 'stale', False): return dict(state='other')
                 raise
             return dict(state='unknown')
-        return self.settled(before, f, at)
+        finally: h.gate.led = ''
+        return self.settled(before, f, at, led)
 
-    def settled(self, before, f, at):
+    def settled(self, before, f, at, led):
+        with contextlib.suppress(_ledger()['Refused']): self.ledger.verify(led)
         self.t.show('verifying', 'Checking what the page says'); v = ('unknown', '', '')
         for _ in range(12):   # a page may take its time; nothing is pressed meanwhile
             try: got = self.hand.look(); self.read(); v = outcome(before, got.get('text', ''), self.all_, f, got.get('status') or 0)
@@ -695,13 +734,18 @@ class Fill:
     def yours(self, f, s, pay, own):
         """What only the person does: a password, a card, a code, a file, a check whether somebody is there, or paying. The window is theirs, and DENBOX does not look until they say that they are done."""
         what = 'pay' if pay else 'check this long form and send it' if f.get('more') else 'choose the file' if any(q['kind'] == 'file picker' for q in own) and not any(q['secret'] for q in own) else 'fill in “%s”' % own[0]['label'][:60] if own else 'show the site that somebody is there'
-        h = self.hand; before, at = h.look().get('text', ''), f['at']
+        h = self.hand; before, at = h.look().get('text', ''), f['at']; stamp = digest(f, s)
+        if not self.first(stamp): return dict(state='kept', why='You did not send it again.', paid=pay)
+        led = self.ledger.begin('form', 'Your turn at %s' % self.host, stamp, 'gate:hand-' + secrets.token_hex(8), self.room, self.task)   # from here on it can go out by the person's own hand
         self.t.show('awaiting', 'Your turn in the browser window'); h.w.ask('front', h.stop); h.tell('This window is yours now. DENBOX does not look at it until you say in the chat that you are done.', hand=True)
-        said = self.t.ask('formyours', title='Your turn: %s' % what, host=self.host, note=('Check the total and the shop in the window. DENBOX never presses the button that pays and never sees your card. ' if pay else 'DENBOX does not see or keep it. ') + 'When you are done there, say so here.', yes='I am done', no='I stopped')
+        try: said = self.t.ask('formyours', title='Your turn: %s' % what, host=self.host, note=('Check the total and the shop in the window. DENBOX never presses the button that pays and never sees your card. ' if pay else 'DENBOX does not see or keep it. ') + 'When you are done there, say so here.', yes='I am done', no='I stopped')
+        except BaseException: self.ends(led, dict(state='unknown')); raise
         h.tell('')
-        if said != 'yes': return dict(state='kept', why='You stopped.', paid=pay)
+        if said != 'yes': self.ends(led, dict(state='unknown')); self.ledger.word(led, 'no'); return dict(state='kept', why='You stopped.', paid=pay)
         self.went += 1   # what they did there is not known
-        r = self.settled(before, f, at)
+        try: r = self.settled(before, f, at, led)
+        except BaseException: self.ends(led, dict(state='unknown')); raise
+        r = self.ends(led, r)
         if r['state'] == 'next' and not pay: return dict(state='change')
         if r['state'] in ('refused', 'unknown') and not pay and self.form['questions']: return dict(state='change')
         return dict(r, paid=pay)
@@ -712,7 +756,7 @@ class Fill:
         try: return self.all(address)
         except Exception as e:
             self.t.leave.gate.check(); self.hand.gate.check()
-            if type(e).__name__ not in ('Trouble', 'Declined', 'Refused') or not getattr(self, 'form', None): raise
+            if type(e).__name__ not in ('Trouble', 'Declined', 'Refused', 'Unkept', 'Unwritten', 'Twice') or not getattr(self, 'form', None): raise
             if (self.t.st.get('form') or {}).get('state') == 'sending': return [UNSURE, 'Look at the page or your email from %s before you try again.' % self.host], True
             return self.left(self.bare(str(e).split('. Finish')[0].rstrip('.') + '.'))
 
@@ -741,5 +785,6 @@ class Fill:
         return self.left(r.get('why') or 'It was not sent.')
 
     def left(self, why):
+        [self.ledger.word(x, 'no') for x in self.parts]; self.parts = []   # the person went no further, so the pages before may be sent again
         if self.went: self.t.st['form'] = dict(host=self.host, state='open', at=time.time()); return [why + ' What you allowed to be sent before that is with %s, and the page has not said that it is complete. Look there before you send it again.' % self.host], True
         return [why + (' The site can have seen what was filled in, but the form was not sent.' if self.typed else ' Nothing was sent, and the site has seen none of your answers.')], True

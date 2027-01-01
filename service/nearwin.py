@@ -4,6 +4,7 @@ import json, os, pathlib, re, time
 
 import nearby
 
+NO_WINDOW = 'DENBOX AI on Windows reads a window of another program only after you chose it in the panel for a task.'
 MOST, FRESH = 400, 600   # names from the Start menu; seconds until it is read again
 NOT = re.compile(r'(?i)\b(?:uninstall|deinstall\w*|remove|help|hilfe|readme|liesmich|website|web site|documentation|dokumentation|release notes|manual|support|faq|licen[cs]e)\b')   # links beside a program that are none
 STORE = dict(Calculator='WindowsCalculator', Clock='WindowsAlarms', Photos='Windows.Photos', Paint='Paint', Notepad='WindowsNotepad')   # programs of Windows from its Store, which have no link in the Start menu: by the folder of their data
@@ -67,7 +68,7 @@ def became(acts):
 def situation(store, book, running, message='', act='', live=0, there=None):
     """As nearby.situation() gives it. act: why no task can begin now, or ''. live: the number of the message whose task is going on."""
     room, apps = store.current, known(running, there)
-    now = nearby.situation(store.db, room, apps, next((a['bundle'] for a in running), ''), None, act, act, message, proposed=store.filename, there=lambda name: os.path.isfile(os.path.join('artifacts', os.path.basename(name))))
+    now = nearby.situation(store.db, room, apps, next((a['bundle'] for a in running), ''), None, act, NO_WINDOW, message, proposed=store.filename, there=lambda name: os.path.isfile(os.path.join('artifacts', os.path.basename(name))))
     for turn, box, age in boxes(store.db, room):
         if not box: continue
         id, name = 'win:%d' % turn, nearby.clean(box.get('text') or '')

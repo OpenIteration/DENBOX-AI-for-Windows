@@ -431,10 +431,9 @@ def newer():
                 with room(one=old) as r:
                     st, a = r.ask(first, tell=tell); assert 'Wednesday, June 4, 2025' in a, a
                     st, a = r.ask(q, needs, tell=tell, kept=json.loads(json.dumps(st))); assert ('4. Juni 2025' if 'Gibt' in q else 'June 4, 2025') in a and any(x in a for x in ('newer', 'newest report', 'Neuere', 'neueste Bericht')), (first, needs, q, a)
-    T = types.SimpleNamespace(**runpy.run_path(str(HERE / 'turn.py'))); said = lambda m, limit, form, *_: json.dumps({(k := next(iter(form['properties']))): dict(about='findings', has='enough', wants='other', when='now', wish='other').get(k, 'web')})
-    kinds = {k: T.KINDS[k] for k in ('answer', 'web', 'earlier', 'further')}
-    for q in ('Anything newer?', 'Is there a more recent report?', 'Gibt es etwas Neueres?', 'any update?'): assert T.needs(q, said, 'The ferry was stopped.', kinds=kinds) == 'further', q   # a newer one can only be found by looking
-    assert T.needs('Why was it stopped?', said, 'The ferry was stopped.', kinds=kinds) == 'earlier'
+    T = types.SimpleNamespace(**runpy.run_path(str(HERE / 'turn.py')))
+    for q in ('Anything newer?', 'Is there a more recent report?', 'Gibt es etwas Neueres?', 'any update?'): assert T.again(q, 'earlier') == 'further', q   # a newer one can only be found by looking
+    assert T.again('Why was it stopped?', 'earlier') == 'earlier'
 
 
 def opposed():

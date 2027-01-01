@@ -18,6 +18,7 @@ MODEL = {'modelPick': 'import', 'modelCheck': 'doctor', 'modelReport': 'doctorSa
 READING = ('load', 'pref', 'find', 'draft', 'library', 'feedback', 'typing', 'more', 'net', 'agent', 'health')   # after these no message can be gone
 SHOW = 'Show me one file, and I name the others the same way. Your originals stay as they are.'
 WINDOW = 'Choose the window for this, and start it. You agree before anything is pressed or typed.'
+UNOPENED = 'Closed. Nothing was read or pressed in another window.'
 RPC = ('dev', 'agent', 'models', 'health', 'tools', 'hands')   # the page waits for an answer with the same id
 UNSAYABLE = ValueError, TypeError, RecursionError   # what a page can raise that cannot be written as a line. An error of the pipe is none of them: then the host is gone
 TYPED = 60_000   # characters of a text in the message box that are kept. It cannot be sent before it is shorter, and the page shows how long it is
@@ -80,9 +81,11 @@ class Service:
         self.scenes = scenewin.Scenes(self.store, lambda do: self.later(do), self.answers, self.linked, self.path.with_name('scene_store.py'))
         self.comp = compcontrol.Control(self.store, lambda do: self.later(do), self.answers, self.linked, self.book)
         self.rest = restwin.Rest(self.store, lambda do: self.later(do), self.answers, self.linked, self.comp)
-        self.chat = self.answers.chat = turnwin.Chat(self.store, lambda do: self.later(do), self.answers, self.desk)
+        self.chat = self.answers.chat = turnwin.Chat(self.store, lambda do: self.later(do), self.answers, self.desk, book=self.book, around=self.situation)
+        self.rest.desk.x.ledger = self.book
         flight.meter = self.meter = flight.Meter(lambda v: self.later and self.later(lambda: [dict(net=v)]))
-        self.chat.task, self.comp.finished = self.window, self.windowed
+        self.chat.task, self.chat.rests, self.chat.leave, self.comp.finished = self.window, self.rests, self.unopened, self.windowed
+        self.chat.running, self.comp.released = lambda: self.comp.task if self.comp.task and not self.comp.task.testing else None, lambda turn, task, text: self.chat.released(text, self.chat.ofatask(turn, task))
         self.typed, self.fresh = {}, False   # text in the message box that has not been saved yet, per chat; whether it came after the last try
 
     def act(self, x):
@@ -140,7 +143,7 @@ class Service:
             waits = store.unwait() if x['room'] == store.current else None
             return [self.votes(store.packet()), dict(unwaited=dict(waits, edit=x.get('edit') is True))] if waits else [dict(notice='That question is being answered already.')]
         if action == 'unsent':   # Return while an answer is written: the text waits in the page, and nothing has read it
-            return [dict(help=True)] if danger.danger(x.get('text')) else []
+            return ([dict(help=True)] if danger.danger(x.get('text')) else []) + self.chat.heardno(str(x.get('text') or '')[:12000])   # a “no” counts at once
         if action == 'typing':
             if x['id'] == store.current: self.typed[x['id']], self.fresh = folder.out(x['text'][:TYPED])[0], True
             return []
@@ -196,10 +199,7 @@ class Service:
         if own := self.chat.itself(x['q']):
             text, pages = own
             return note + self.chat.write(self.asked(x['q']), text, dict(mode='Chat', chat=dict(clauses=[dict(text=text, places=[])], places=[], open=[], remarks=[]))) + pages
-        last = self.store.db.execute('select stats from turns where room=? order by slot desc,id desc limit 1', (self.store.current,)).fetchone()
-        if restdesk.wanted(x['q'], bool(last) and not str(last[0] or '').startswith('{"rest"')):   # after an ordinary answer “do the rest” means that answer
-            self.over('rest')
-            return note + self.chat.write(self.asked(x['q']), SHOW, dict(rest=dict(over=0)))
+        if (pages := self.chat.atonce(x['q'], self.asked)) is not None: return note + pages
         return note + self.question(x)
 
     def asked(self, q):
@@ -217,6 +217,16 @@ class Service:
                 v = json.loads(s)
                 if isinstance(v.get(kind), dict) and not v[kind].get('over'): db.execute('update turns set stats=? where id=?', (json.dumps(v | {kind: v[kind] | dict(over=1)}), i))
 
+    def rests(self, turn):
+        """The panel for “do the rest” stands in this message."""
+        self.over('rest')
+        with self.store.db as db: db.execute("update turns set kind='agent' where id=?", (turn,))
+        return self.chat.write(turn, SHOW, dict(rest=dict(over=0)))
+
+    def unopened(self, turn):
+        """Closes the panel of a message in which nothing was started."""
+        return self.windowed(turn, UNOPENED)
+
     def window(self, turn, task):
         """A task in a window of another program: its panel stands in this message (docs/COMPCONTROL.md). Nothing is read or pressed before the person starts it."""
         if self.comp.task: return self.chat.write(turn, linkedwin.BUSY, dict(mode='Computer', win=dict(over=1, text=task)))
@@ -233,7 +243,9 @@ class Service:
     def windowed(self, turn, text):
         """What came of the task stays as the text of its message. The box is closed."""
         v = self.box(turn, 'win')
-        return self.chat.write(turn, text, v | dict(win=v['win'] | dict(over=1))) if v else []
+        if not v: return []
+        host = self.chat.hostline(self.chat.ofatask(turn, v['win'].get('text') or ''), text) if text != UNOPENED else None
+        return self.chat.write(turn, text, v | dict(win=v['win'] | dict(over=1)) | (dict(host=host) if host else {}))
 
     def box(self, turn, kind):
         row = self.store.db.execute("select stats from turns where id=? and kind='agent'", (turn,)).fetchone()
@@ -252,7 +264,7 @@ class Service:
             return say(ok=True) + self.chat.write(turn, self.rest.desk.outcome(), v | dict(rest=dict(over=1)))
         if self.comp.task: return say(error=linkedwin.BUSY)
         if op == 'compagain': return say(ok=True) + self.window(turn, v['win'].get('text') or '')
-        return say(ok=True) + (self.windowed(turn, 'Closed. Nothing was read or pressed in another window.') if not v['win'].get('over') else [])
+        return say(ok=True) + (self.unopened(turn) if not v['win'].get('over') else [])
 
     def flight(self, x):
         """Only the person turns it. It can take some seconds until all is closed, so it is done beside the chats."""

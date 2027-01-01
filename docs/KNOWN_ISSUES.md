@@ -33,6 +33,8 @@ For 0.5.0. This is a preview, not signed, and tried on no real PC. What was trie
 - “Don't go online” is recognized by its wording, best in English and German, and an unusual one can be missed. **Never** in Preferences, Privacy is the sure way. Where a message may only speak of the internet, DENBOX AI asks, and rather too often.
 - Known kinds of keys, long random words and what you clearly call a password or a PIN are not searched for. A password that nothing calls one, a short random one, and a word that the model translated or spelled in another way can still be missed. Some ordinary long numbers, such as an ISBN, are refused too.
 - A small model can misunderstand a message or a page. A page can take minutes on a slow processor. If your message has the address of a page, that page is opened first.
+- Before many messages the model is first asked one short question: what the message wants. Without a graphics card that can take some seconds more. If DENBOX AI cannot tell what you mean, it asks.
+- Sentences of a model that say that something was ordered, sent, saved or opened are left out unless the record of what was done has it. That goes by words in several languages, so an unusual wording can be missed, and now and then a harmless sentence goes, too. The line beside the answer comes from the record.
 
 ## The rest
 

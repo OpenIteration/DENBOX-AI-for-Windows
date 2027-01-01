@@ -18,6 +18,8 @@ class Ledger(ledger.Ledger):
         try: self.wake(); self.keep(rooms); self.tidy()   # what the last run left in the middle is unknown from now on
         except (ledger.Refused, OSError) as e: said(e)    # it says so itself when something is to be done
 
+    def all(self): return super().all() if self.path.exists() else []   # a look makes no file
+
     def forget_all(self, rooms):
         """These chats were deleted."""
         if not self.path.exists(): return

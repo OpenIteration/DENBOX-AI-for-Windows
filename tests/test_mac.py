@@ -18,7 +18,7 @@ class Home(unittest.TestCase):
         cls.home = pathlib.Path(tempfile.mkdtemp()); cls.addClassCleanup(shutil.rmtree, cls.home, True)
         for f in (ROOT / 'service').glob('*.py'): shutil.copy(f, cls.home)
         (cls.home / 'tests').mkdir()
-        for f in (*TESTS.glob('*.py'), *TESTS.glob('*.json')): shutil.copy(f, cls.home / 'tests')
+        for f in (*TESTS.glob('*.py'), *TESTS.glob('*.json'), *TESTS.glob('*.jsonl')): shutil.copy(f, cls.home / 'tests')
         shutil.copytree(ROOT / 'upstream' / 'extension', cls.home / 'extension')
 
     def run_(self, name, *args, **env):
@@ -45,6 +45,10 @@ class Mac(Home):
     def test_words_of_a_wish(self): self.assertIn('PASS', self.run_('test_wishwords'))
     def test_a_watched_page_is_looked_at_again(self): self.assertIn('PASS', self.run_('test_lookagain'))
     def test_what_a_model_says_that_it_did(self): self.assertIn('PASS', self.run_('test_said'))
+    def test_what_became_of_a_step(self): self.assertIn('PASS', self.run_('test_ledger'))
+    def test_what_may_be_said_to_be_done(self): self.assertIn('PASS', self.run_('test_truth')); self.assertIn('PASS', self.run_('test_turntruth'))
+    def test_what_a_message_wants(self): self.assertIn('PASS', self.run_('test_intent'))
+    def test_a_wish_in_other_words(self): self.assertIn('PASS', self.run_('test_wishes'))
     def test_sums_days_and_measures(self): self.assertIn('PASS', self.run_('test_calc'))
     def test_when_the_tab_may_not_be_read_any_more(self): self.assertRegex(self.run_('test_tabagain', DENBOX_TEST_PIPES='1'), r'\nOK')
 

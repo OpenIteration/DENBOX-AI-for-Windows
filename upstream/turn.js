@@ -23,7 +23,8 @@ function turnAsk(end,w){
  const reply=(ok,always,note='')=>{if(done)return;done=true;if(a.closest('#chat'))followLatest=true;if(a.contains(document.activeElement)){a.tabIndex=-1;a.focus({preventScroll:true})}for(let b of a.querySelectorAll('button'))b.disabled=true;askAgent('decide',{ask:w.ask,ok,always,note})}
  if(w.kind==='chatline'){let h=el(a,'b');icon(h,'wifi-off');h.append(' '+w.title);if(w.note)el(a,'small',w.note);let r=el(a,'div','','row');btn(r,'message-square','Answer without the internet',()=>reply(true,false,'offline'));return}
  el(a,'b',w.title);let column=a.closest('main');if(column)column.scrollTop=0   // in a very low window the whole column scrolls (flow.css)
- if(w.kind==='chatweb'){let t=el(a,'div',w.sent,'turnsent');t.setAttribute('aria-label','What is sent');if(w.note)el(a,'small',w.note);let r=el(a,'div','','row');btn(r,'check',w.yes,()=>reply(true,false)).className='primary';btn(r,'x',w.no,()=>reply(false,false));if(w.always){let b=btn(a,'repeat',w.always,()=>reply(true,true));b.className='always'}return}
+ if(w.kind==='chatweb'){let t=el(a,'div',w.sent,'turnsent');t.setAttribute('aria-label','What is sent');if(w.note)el(a,'small',w.note);let own;if(w.wish){let l=el(a,'label','','turnwish');el(l,'small',w.wish.line);own=el(l,'textarea');own.value=w.wish.text;own.maxLength=400;own.rows=Math.min(4,Math.ceil(w.wish.text.length/48)||1);own.setAttribute('aria-label',w.wish.line+' – change it here')}
+  let r=el(a,'div','','row');btn(r,'check',w.yes,()=>own&&own.value.trim()&&own.value.trim()!==w.wish.text?reply(true,false,'change:'+own.value.trim()):reply(true,false)).className='primary';btn(r,'x',w.no,()=>reply(false,false));if(w.always){let b=btn(a,'repeat',w.always,()=>reply(true,true));b.className='always'}return}
  if(w.kind==='chattab')return turnTab(a,w,reply)
  if(w.kind==='chatorder')return turnOrder(a,w,reply)
  if(w.kind==='chatform')return turnForm(a,w,reply)
@@ -86,13 +87,22 @@ function turnOrder(a,w,reply){
 }
 workAround('agentApproval',was=>(box,w)=>/^chat(web|line|ask|form|send|yours|tab|order)$/.test(w.kind)?turnAsk(box,w):was(box,w))
 workAround('agentData',was=>v=>{if(v.tab)return turnShared(v.tab);if(!v.watch)return was(v);let w=v.watch,r=rows.find(r=>r[0]===w.turn);if(r)try{r[8]=JSON.stringify({...JSON.parse(r[8]||'{}'),watch:w})}catch{}let box=document.querySelector('#t'+w.turn+' .turnwatch');if(box)turnWatch(box,w,w.turn);if(v.news)announceText(v.news)})
+// A question that comes while somebody reads further up does not move the view. A notice says that it is there, and leads to it.
+function turnBelow(ask){
+ if(turnUI.below===ask)return;turnUI.below=ask;if(ask)return noticeKeep('asks','DENBOX asks you something at the end of this chat.','Show',()=>jumpEdge(true));if(noticeKept.delete('asks'))noticeRest()
+}
+$('chat').addEventListener('scroll',()=>{if(turnUI.below&&followLatest)turnBelow(0)})
 workAround('chatLive',was=>()=>{
- let v=agentUI.live,box=$('agentchat');if(v?.mode!=='Chat')return was();if(!box||!v.turn||box.parentElement.id!=='t'+v.turn)return
- v={...v,steps:[],stream:'',status:v.status||TURN_PHASE[v.chat?.phase]||'Thinking'};let live=agentUI.live;agentUI.live=v;box.classList.add('turnlive');let asked=box.dataset.asked;try{liveInto(box,$('chat'))}finally{agentUI.live=live}
+ let v=agentUI.live,box=$('agentchat'),ours=box&&v?.turn&&box.parentElement.id==='t'+v.turn;if(!ours)turnUI.seen=0;if(!ours||!v.waiting)turnBelow(0);if(!ours)return
+ let asked=box.dataset.asked,here=followLatest||$('chat').scrollTop===turnUI.led,first=()=>{let old=turnUI.seen===v.waiting.ask;turnUI.seen=v.waiting.ask;if(!here&&!old)turnBelow(v.waiting.ask);return here}
+ if(v.mode!=='Chat'){was();if(v.waiting&&box.dataset.asked!==asked&&first())followLatest=true;return chatEnd()}
+ v={...v,steps:[],stream:'',status:v.status||TURN_PHASE[v.chat?.phase]||'Thinking'};let live=agentUI.live;agentUI.live=v;box.classList.add('turnlive');try{liveInto(box,$('chat'))}finally{agentUI.live=live}
  turnFound(box,v.waiting?.kind==='chatline'?[]:v.chat?.found||[]);turnPlan(box,v.waiting?[]:v.chat?.plan||[]);let says=v.paused?'Paused':v.waiting?'Waiting for you':v.status;$('statusText').textContent=says;if(turnUI.said!==says){turnUI.said=says;announceText(v.waiting?v.waiting.title:says)}
- let card=box.querySelector('.approval');if(card&&box.dataset.asked!==asked&&card.offsetHeight>$('chat').clientHeight-8){followLatest=false;card.scrollIntoView({block:'start'});chatNow()}   // a question that is higher than the chat is read from its beginning
+ let card=box.querySelector('.approval');if(!card||box.dataset.asked===asked)return chatEnd()
+ if(!first())return
+ if(card.offsetHeight>$('chat').clientHeight-8){followLatest=false;card.scrollIntoView({block:'start'});chatNow();turnUI.led=$('chat').scrollTop}else followLatest=true;chatEnd()   // a question that is higher than the chat is read from its beginning. led: where DENBOX put the view itself
 })
-const turnUI={said:'',section:null}
+const turnUI={said:'',section:null,below:0,seen:0,led:-1}
 workAround('guardInto',was=>(box,v)=>{was(box,v);if(v?.mode==='Chat'&&!v.paused){let t=box.querySelector('.grow');if(t)t.textContent='Working on your message'}})
 // ---- the finished answer
 workAround('agentTurn',was=>(section,answer,stats)=>{let info=turnInfo(stats);if(!info)return was(section,answer,stats);section.dataset.chat=stats})

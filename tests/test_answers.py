@@ -10,6 +10,11 @@ import answers, backends, backup, contract, denbox_service, engine, guard, hardw
 SECRET = 'zimtstern'
 
 
+def wants(form, way):
+    """What a model says when it is asked what a message wants (intent.py), for one of the ways there."""
+    can = form['properties']['is']['enum']; return json.dumps({'is': next((x for x in ('prepare-' + way, 'question-' + way, way, 'talk') if x in can)), 'of': 'none'})
+
+
 class StandIn:
     """Speaks as guard.Model does. What it says depends on the last question."""
     asked, how, open, loads, last = [], [], 0, 0, None   # `how`: what else the engine was told, see engine.Model.stream()
@@ -31,7 +36,7 @@ class StandIn:
     def stream(self, messages, limit, think=False, **how):
         q, self.busy = messages[-1]['content'], True
         if 'schema' in how and self.needs is not None:   # what a message needs (turnwin.py) is asked first, and only for some messages
-            StandIn.first.append(messages); yield engine.Step(json.dumps(dict.fromkeys(how['schema']['properties'], self.needs)), False, 1, 20.0, 5); self.busy = False; return
+            StandIn.first.append(messages); form = how['schema']; yield engine.Step(wants(form, self.needs) if 'is' in form['properties'] else json.dumps(dict.fromkeys(form['properties'], self.needs)), False, 1, 20.0, 5); self.busy = False; return
         StandIn.how.append(how)
         self.halt.clear()
         try: yield from self.words(q, messages, limit, think)

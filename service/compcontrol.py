@@ -115,6 +115,7 @@ class Control:
         self.book = book
         self.store, self.later, self.answers, self.linked, self.task, self.closed = store, later, answers_, linked, None, False
         self.turn, self.finished = 0, lambda turn, text: []   # the message whose panel is open, and what writes the result into it
+        self.released = lambda turn, task, text: text   # what a model says about the task, as far as the record bears it (turnwin.py)
 
     # ---- what the page and the host say, on the first thread
 
@@ -467,12 +468,13 @@ class Control:
         met = 'no' if task.stopped or end else result.get('met', 'no')
         if met == 'yes' and any(r['state'] == 'lost' for r in steps): met = 'unclear'   # the model cannot know what Windows does not
         task.state = 'cancelled' if task.stopped else end or ('completed' if met == 'yes' else 'blocked')
-        said = WHY[task.ending] if task.stopped else task.why or result.get('answer') or 'The task ended without a result.'
-        left = [r for r in (result.get('missing', ''), *('%s: %s' % (r['step'], r['result']) for r in doubt)) if r]
+        own = lambda text: self.released(self.turn, task.goal, text) if text else ''
+        said = WHY[task.ending] if task.stopped else task.why or own(result.get('answer')) or 'The task ended without a result.'
+        left = [r for r in (own(result.get('missing', '')), *('%s: %s' % (r['step'], r['result']) for r in doubt)) if r]
         done = ['%s: %s' % (r['step'], r['result']) for r in steps if r['state'] == 'verified']
         # A key of a calculator cannot be checked by itself. When the window shows the result, the list is what each step showed, not a list of doubts.
         head = 'What the window showed after each step' if met == 'yes' and not result.get('missing') and all(r['state'] == 'unknown' for r in doubt) else 'Not certain or not done'
-        page = self.page(task, result=dict(met=met, head=head, said=skydive.aloud(said, 400) or said[:400], evidence=result.get('evidence', '')[:300], checked=done, outstanding=left))
+        page = self.page(task, result=dict(met=met, head=head, said=skydive.aloud(said, 400) or said[:400], evidence=own(result.get('evidence', ''))[:300], checked=done, outstanding=left))
         word = dict(yes='Done.', unclear='It is not certain that this is done.').get(met) or ('Stopped.' if task.stopped else 'Not done.')
         kept = '**%s** %s' % (word, page['comp']['result']['said']) + ''.join('\n- ' + l for l in ['', *left] if l).replace('\n- ', '\n\n%s:\n- ' % head, 1)
         return [page, *self.finished(self.turn, kept)]

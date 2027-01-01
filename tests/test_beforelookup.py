@@ -1,6 +1,6 @@
 """What a lookup of an ordinary message starts with, through the real loop of the service: what is private in the whole chat, what is never searched for, and whether the person wants nothing looked up.
 The model and the search are made up; nothing goes online. The wordings are those of the Mac app (upstream/tests/test_beforelookup.py)."""
-import ast, functools, json, pathlib, sys, threading, unittest, unittest.mock
+import ast, functools, json, pathlib, re, sys, threading, unittest, unittest.mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / 'service'), str(ROOT / 'tests')]
@@ -121,7 +121,9 @@ class Lookups(test_turnwin.Chat):
         (no, speaks, doubt), quick = wordings(), turnwin.TURN['quick']; self.assertGreater(min(map(len, (no, speaks, doubt))), 80)
         self.assertEqual([q for q in no if quick(q) != 'local' or quick(q, after=True) != 'local'], []); self.assertEqual([q for q in speaks + doubt if quick(q) == 'local'], [])
         self.assertEqual([q for q in doubt if not turnwin.TURN['unsure'](q)], [])
-        t = self.talk(); self.chat(t, *TALK); StandIn.first = []; got, w = self.sent(t, 'No web search, who is the pope now?'); self.assertEqual((got, w, StandIn.first), ([], None, []))
+        t = self.talk(); self.chat(t, *TALK); StandIn.first = []; got, w = self.sent(t, 'No web search, who is the pope now?'); self.assertEqual((got, w), ([], None))
+        for ms in StandIn.first:   # the model on this PC may be asked what the message wants, and then no way that leaves the PC stands there
+            can = re.search(r'POSSIBLE NOW: (.*)', ms[-1]['content'])[1].split(', '); self.assertIn('answer', can); self.assertFalse({'web', 'buy', 'form', 'watch', 'further'} & set(can), can)
         self.assertIn('*Nothing was looked up, because your message seems to ask for that. This is only what the model knows.*', self.saved('response')[-1][0])
         self.chat(t, *QUIET); got, w = self.sent(t, 'Can you manage without the internet? Who owns Volvo now?', 'Volvo owner'); self.assertEqual((got, w['kind']), ([], 'chatweb')); self.assertIn('may ask that nothing is looked up', w['note'])
 

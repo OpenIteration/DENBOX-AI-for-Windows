@@ -8,9 +8,9 @@ the window shows, never from what the model says:
   failed     it was sent or tried, and the window shows that it did not work
   canceled   it was not sent
   declined   the owner said no
-The record holds no typed text, only its length. It stays on this Mac.
+The record holds no typed text, only its length. It stays on this Mac. What became of each step stands in the ledger (ledger.py): begun before it is sent, confirmed only when the effect was read back, unknown otherwise.
 """
-import contextlib, datetime, hashlib, json, os, pathlib, posixpath, re, runpy, threading, time, unicodedata, urllib.parse
+import contextlib, datetime, hashlib, json, os, pathlib, posixpath, re, runpy, secrets, threading, time, unicodedata, urllib.parse
 
 P = pathlib.Path
 FOLDER = 'agent-journal'
@@ -151,8 +151,38 @@ def wellformed(mode, call, sees=True, given=None):
     return out
 
 
+ENTRY = dict(confirmed='verified', cancelled='canceled')   # the words of the ledger in those of this file
+BESIDE = dict(write='file', overwrite='file', delete='file', send='message', buy='order', signin='form', connection='form')   # what a step is in the ledger. Everything else is a step in an app or on a page
+SEND = 'send. sending. *senden *schick envoy envia envío invia verzend verstuur skicka sende. *отправ *надісла 送信 发送 發送 보내기 전송 भेज gönder wyślij odeslat إرسال שלח'   # the button beside a message
+SENDING = SEND + ''' submit. post. publish. share. reply. forward. invite. *einreich *veröffentlich posten. teilen. antworten. weiterleiten *einladen publier. partager. répondre. soumettre. transférer. inviter. public. publicar. compartir. compartilhar. responder. reenviar. invitar.
+    inoltra pubblica. condividi. rispondi. plaatsen. delen. beantwoorden. dela. svara. publicera. svar. publiser *опубликова *ответить *поделиться 投稿 返信 共有 提交 发布 回复 게시 답장 paylaş udostępnij'''   # its effect is with somebody else, so no look at the window can show that it arrived
+_books = []
+
+
+MOVES = re.compile(r'(?:shift\+)?(?:tab|escape|up|down|left|right|page up|page down|home|end)')   # keys that only move about in a window. Any other can delete, save or press what is selected
+
+
+def sends(text, only=False):
+    """Whether these words on a control say that something goes to somebody else. only: the button Send itself, not one for sharing, answering or posting."""
+    return bool((SENDS_ if only else SENDS).search(LABELS['words'](text)))
+
+
+def books():
+    """ledger.py, read when a step is written into it for the first time."""
+    if not _books: _books.append(runpy.run_path(str(pathlib.Path(__file__).resolve().with_name('ledger.py'))))
+    return _books[0]
+
+
+def known_as(title, where, op):
+    """A step in words that may be shown again long after: no address, no name of a person's mailbox, and of a long text on a control only its start."""
+    if op == 'open' and '/' in title: title = 'Open a page'   # the site stands in `where`
+    return re.sub(r'\S+@\S+', '…', re.sub(r'“([^”]{40})[^”]+”', '“\\1…”', title if plain(where) in plain(title) else '%s, %s' % (title, where)))
+
+
 class Journal:
-    """One file per task: one line when a step is about to be sent, one when its result is known."""
+    """One file per task: one line when a step is about to be sent, one when its result is known. ledger: what became of a step that stands there too is said there alone (ledger.py)."""
+    ledger = None
+
     def __init__(self, folder=FOLDER, clock=time.time):
         self.folder, self.clock, self.lock = P(folder), clock, threading.Lock()
 
@@ -170,9 +200,9 @@ class Journal:
             finally:
                 os.close(f)
 
-    def steps(self, run):
-        """The steps of a task in order. One without a result was cut short: whether it happened is unknown."""
-        out = {}
+    def steps(self, run, rows=None):
+        """The steps of a task in order. One without a result was cut short: whether it happened is unknown. rows: the ledger, if it was read already."""
+        out, there = {}, {}
         try:
             lines = self.file(run).read_text(errors='replace').splitlines()
         except OSError:
@@ -182,9 +212,19 @@ class Journal:
                 v = json.loads(line)
                 if v['what'] == 'intent':
                     out[v['key']] = dict({k: v.get(k) for k in ('key', 'at', 'op', 'title', 'where', 'risk', 'engine')}, state='unknown', evidence='The task was cut short before the result was known.', took=None)
+                    if v.get('entry'): there[v['key']] = v['entry']
                 elif v['key'] in out:
                     out[v['key']].update({k: v.get(k) for k in ('state', 'evidence', 'took')})
+        if there:
+            rows = self.rows() if rows is None else rows
+            for key, entry in there.items():
+                r = rows.get(entry) or {}; is_ = 'canceled' if r.get('state') == 'failed' and (r.get('proof') or {}).get('kind') == 'unsent' else ENTRY.get(r.get('state'), r.get('state')); is_ = is_ if is_ in ('verified', 'failed', 'canceled') else 'unknown'
+                if out[key]['state'] != is_ and not (is_ == 'canceled' and out[key]['state'] == 'declined'): out[key].update(state=is_, evidence='The record of what was done does not show how this ended.' if is_ == 'unknown' else out[key]['evidence'])
         return list(out.values())
+
+    def rows(self):
+        try: return {r['id']: r for r in self.ledger.all()} if self.ledger else {}
+        except Exception: return {}   # it cannot be read: then nothing in it is proven
 
     def open_end(self, run):
         """The last step, if nothing was written about its result."""
@@ -193,7 +233,8 @@ class Journal:
 
     def all(self):
         runs = sorted((int(p.stem) for p in self.folder.glob('*.jsonl') if p.stem.isdigit()), reverse=True) if self.folder.is_dir() else []
-        return [dict(run=r, steps=s) for r in runs if (s := self.steps(r))]
+        rows = self.rows() if runs else {}
+        return [dict(run=r, steps=s) for r in runs if (s := self.steps(r, rows))]
 
     def forget(self, run):
         with contextlib.suppress(OSError):
@@ -224,12 +265,13 @@ PAUSED = 'The owner paused the task here and may have changed something, so this
 
 class Gate:
     """Guards one task. `stop` is the event that ends it, `hold` the one that pauses it."""
-    def __init__(self, stop, journal=None, run=0, hold=None, actions=ACTIONS, seconds=SECONDS, clock=time.monotonic, engine=''):
+    def __init__(self, stop, journal=None, run=0, hold=None, actions=ACTIONS, seconds=SECONDS, clock=time.monotonic, engine='', ledger=None, room=None):
         self.stop, self.hold = stop, hold or Hold()
         self.at, self.person = self.hold.n, lambda: False   # person(): pauses the task if somebody has just used the app by hand
         self.journal, self.run, self.engine, self.clock = journal, run, engine, clock
         self.actions, self.seconds, self.began, self.waited = actions, seconds, clock(), 0
         self.used, self.n, self.grant, self.receipt, self.tried, self.doubts, self.held = 0, 0, None, None, {}, {}, 0
+        self.ledger, self.room, self.yes, self.plan = ledger, room, None, ''; self.led = ''   # led: the entry of a form of webforms.py that is open right now, and that this step belongs to. yes: what the person pressed last in this step, (the line they saw, its id). plan: the id of their yes to a whole plan
 
     # ---- before a step
     def check(self):
@@ -260,11 +302,17 @@ class Gate:
         finally:
             self.waited += self.clock() - began
 
-    def permit(self, op, title, where, risk='ordinary', same='', often=2, **bound):
+    def pressed(self, line=''):
+        """The person pressed the button for this line just now. Returns the id of that press."""
+        self.yes = (line, 'button:%d-%s' % (self.run, secrets.token_hex(8))); return self.yes[1]
+
+    def permit(self, op, title, where, risk='ordinary', same='', often=2, kind='', **bound):
         """One use, for exactly this step, for a short time. Given only by the rules in browse.py and control.py.
         often: how often in a row it may be sent without a visible effect: twice, or as often as the plan says that the owner agreed to.
-        same: what else tells this step from another one of the same name, such as where a link leads."""
-        self.grant = dict(op=op, bound=bound, until=self.clock() + FRESH, title=title, where=where, risk=risk, same=same, often=max(2, min(int(often), 40)))
+        same: what else tells this step from another one of the same name, such as where a link leads. kind: what it is in the ledger, if the words on the control do not say it, such as Return in an app that sends."""
+        self.grant = dict(op=op, bound=bound, until=self.clock() + FRESH, title=title, where=where, risk=risk, same=same, kind=kind, often=max(2, min(int(often), 40)))
+        line, press = self.yes or ('', ''); self.yes = None   # a press is the receipt of the one step it was shown for. Behind any other step it stands as the yes that this permission comes from
+        self.grant.update(receipt=press if press and line == title else 'gate:%d-%s' % (self.run, secrets.token_hex(8)), under='' if press and line == title else press)
 
     def doubtful(self, title, where):
         """True if the same step was sent before in this task and nobody knows whether it worked."""
@@ -286,15 +334,19 @@ class Gate:
             raise Refused('The same step was already done twice from this same state without getting further. Do something else, or finish and say what is in the way.')
         # Sent twice and never confirmed: a third time could send the same message again, however the window looks and whichever way
         # leads to it (by number, by text in the picture or by place). Moving about in a window and looking something up do no such harm.
-        harmless = op in ('scroll', 'adjust', 'search', 'read') or op == 'key' and values.get('key') != 'return'
+        harmless = op in ('scroll', 'adjust', 'search', 'read') or op == 'key' and values.get('key') != 'return' and not g['kind']
         if not harmless and self.doubts.get(spot, 0) >= g['often']:
             raise Refused('This was already sent twice and nothing shows whether it worked. Doing it again could repeat it, so it was not done. Do not try another way. Finish and say that it is not confirmed.')
         self.n += 1
         key = '%d-%d' % (self.run, self.n)
-        self.note(what='intent', key=key, op=op, title=g['title'], where=g['where'], risk=g['risk'], engine=self.engine, seen=mark(before) if before else '')
+        kind = g['kind'] or BESIDE.get(op) or ('message' if g['risk'] == 'grave' and op not in ('fill', 'open', 'back') and sends(' '.join(re.findall('“([^”]*)”', g['title'])) or g['title']) else 'app')
+        # A page or a search that the person was asked about can do more than show something, or carries private words out.
+        entry = self.enter(kind, g, op, values, before) if self.ledger and not self.led and op != 'scroll' and not (op in ('search', 'read') and g['risk'] != 'asked') and not (op == 'key' and not g['kind'] and MOVES.fullmatch(str(values.get('key')))) else None
+        try: self.note(what='intent', key=key, op=op, title=g['title'], where=g['where'], risk=g['risk'], engine=self.engine, seen=mark(before) if before else '', **(dict(entry=entry) if entry else {}))
+        except BaseException: self.settle(entry, kind, 'canceled', 'The record could not be written.', before); raise
         times = last['times'] + 1 if last and last['before'] == mark(before) else 1
         self.tried[spot] = dict(before=mark(before), times=times, state='unknown')
-        began, state, evidence, moved = self.clock(), 'unknown', 'No answer came, so it is not known whether this happened.', False
+        began, state, evidence, moved, beyond = self.clock(), 'unknown', 'No answer came, so it is not known whether this happened.', False, False
         try:
             if self.stop.is_set():
                 state, evidence = 'canceled', 'Stopped before it was sent.'
@@ -305,6 +357,7 @@ class Gate:
             if judge:
                 state, evidence, *more = judge(answer)
                 moved = state == 'verified' or bool(more)
+                if state == 'verified' and kind not in ('app', 'file') and (entry or kind == 'message'): state, evidence, beyond = 'unknown', evidence + ' That does not show whether it arrived.', True
             return answer
         except Exception as e:
             if getattr(e, 'nothing', False):   # the window was checked and nothing was pressed
@@ -312,16 +365,38 @@ class Gate:
                 self.used -= 1
             raise
         finally:
+            if not self.settle(entry, kind, state, evidence, before) and state in ('verified', 'failed'): state, evidence = 'unknown', evidence + ' This could not be written down.'
             self.tried[spot]['state'] = state
             self.doubts[spot] = self.doubts.get(spot, 0) + (state == 'unknown' and not moved)
-            self.receipt = dict(key=key, title=g['title'], state=state, evidence=evidence, moved=moved, took=round(self.clock() - began, 3))
+            self.receipt = dict(key=key, title=g['title'], state=state, evidence=evidence, moved=moved, took=round(self.clock() - began, 3), **(dict(beyond=True) if beyond else {}))
             with contextlib.suppress(OSError):
                 self.note(what='result', **self.receipt)
+
+    def enter(self, kind, g, op, values, before):
+        """Writes a step into the ledger as begun. If that is refused or cannot be written, the step is not done."""
+        # The numbers of a reading are new each time, so they do not count; the look of the window does: the next message is another one. A task that the person starts again is one too.
+        what = dict(run=self.run, op=op, title=g['title'], where=g['where'], same=g['same'], seen=mark(before) if before else '', **{k: v for k, v in g['bound'].items() if k in ('value', 'choice', 'key', 'path', 'url', 'what', 'mods')})
+        try: return self.ledger.begin(kind, known_as(g['title'], g['where'], op), books()['digest'](what), g['receipt'], room=self.room, task=self.run, under=g['under'])
+        except Exception as e: raise nothing(str(e) if type(e).__name__ in ('Refused', 'Unwritten', 'Twice') else 'This could not be written down on this computer, so it was not done.') from e
+
+    def settle(self, entry, kind, state, evidence, before):
+        """How it ended, with what was read back as the proof. False: that could not be written, and then it is not known."""
+        if not entry: return True
+        with contextlib.suppress(Exception):
+            if state == 'canceled': self.ledger.fail(entry, books()['proof']('unsent', evidence))
+            elif state in ('verified', 'failed') and kind != 'order': getattr(self.ledger, 'confirm' if state == 'verified' else 'fail')(entry, books()['proof']('file' if kind == 'file' else 'control', [evidence, mark(before)]))
+            else: self.ledger.lose(entry, 'not seen'); return state != 'verified'
+            return True
+        with contextlib.suppress(Exception): self.ledger.lose(entry, 'not written')
+        return False
 
     def declined(self, title, where):
         """The owner said no. That belongs in the record too."""
         self.n += 1
         key = '%d-%d' % (self.run, self.n)
+        if self.ledger:
+            with contextlib.suppress(Exception):
+                d = books()['digest'](dict(run=self.run, n=self.n, title=title, where=where)); i = self.ledger.propose('app', known_as(title, where, ''), d, room=self.room, task=self.run); self.ledger.show(i, d); self.ledger.cancel(i, 'declined')
         with contextlib.suppress(OSError):
             self.note(what='intent', key=key, op='ask', title=title, where=where, risk='', engine=self.engine)
             self.note(what='result', key=key, state='declined', evidence='You said no, so nothing was done.', took=0)
@@ -340,7 +415,7 @@ EACH = dict(signin='sign in', send='send or post something', buy='buy something'
             command='run a command outside the sandbox', app='use another app on this Mac', connection='use a connected tool that can change something')
 SECRET = runpy.run_path(str(pathlib.Path(__file__).resolve().with_name('redact.py')))   # what looks like a key or a password: the same for a task, a chat and a report
 LABELS = runpy.run_path(str(pathlib.Path(__file__).resolve().with_name('labels.py')))   # what words say, in many languages: the common rule with browse.py and control.py
-SAFE = re.compile(LABELS['pattern'](LABELS['PASSWORDS']))
+SAFE, SENDS, SENDS_ = (re.compile(LABELS['pattern'](x)) for x in (LABELS['PASSWORDS'], SENDING, SEND))
 ENDS = ' .,;:!?\'"()/-–—‘’“”„…'       # around a word
 BASIC = ENDS + '&%+'                   # signs that say nothing by themselves
 SIGNS = set(' +=$€£¥°')                  # of the symbols, those that people search for
@@ -763,7 +838,7 @@ class Leave:
                 if why:
                     ok, reason = self._ask(kind='step', title=title + '?', where=where, sent=sent, why=why, note=note)
                     if ok:
-                        self.agrees(self.frees(title, sent))
+                        self.gate.pressed(title); self.agrees(self.frees(title, sent))
                         if reason: self.refuses('', note=reason, yes=True)   # “yes, but never …”
                         if op == 'search' and self.once: self.agreed[this[1], where] = sent   # also if the connection is lost now
                     else:

@@ -190,7 +190,7 @@ class Browse:
     def __init__(self, window, stop, ask, public=WEB['public'], local=False):
         self.life, self.pauses, self.words = 0, 0, ''
         self.w, self.stop, self.ask, self.public, self.local = window, stop, ask, public, local
-        self.sites, self.free, self.refused, self.seen, self.folder = [], set(), [], '', tempfile.TemporaryDirectory(prefix='denbox-look-')
+        self.sites, self.free, self.refused, self.seen, self.folder = [], {}, [], '', tempfile.TemporaryDirectory(prefix='denbox-look-')
         self.given = ''   # the part of the window text that the model was given last
         self.task, self.been = '', set()   # the owner's words, and the addresses opened in this task
         self.gate, self.made = GATE['Gate'](stop), []   # made: what was done, by name, so that the owner can have it repeated without the AI model
@@ -296,6 +296,7 @@ class Browse:
                 raise Trouble('The owner already declined this and was not asked again. Go on without it, or finish and say what is missing. Do not try another way to do it.')
         free = (*key[:2], 'only', exact) if exact else key[:2]
         if always and free in self.free:
+            self.gate.yes = ('', self.free[free])   # the yes that this one comes from
             return True
         if self.gate.doubtful(line, self.where()):
             shown['note'] = 'An earlier try may already have worked. Look first. ' + shown.get('note', '')
@@ -307,8 +308,9 @@ class Browse:
             self.refused += [(t, content, note) for t in (key, *leaves)]
             self.gate.declined(line, self.where())
             raise Declined('The owner declined.' + (' They said: ' + note if note else ''))
+        press = self.gate.pressed(line)
         if always and every:
-            self.free.add(free)
+            self.free[free] = press
         return True
 
     def offer(self, level, label, ordinary, kind):

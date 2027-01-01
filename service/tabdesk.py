@@ -14,7 +14,8 @@ class Desk:
     """folder: "shared-tab" in the app's data (not "tab": that name is the link to the part that came with the app, package/launcher.zsh). program, extension: these parts as they came with the app. browsers(): {id: (name, where)}. join(where, program), joined(where, program), part(where): writes, looks for and takes
     back the file (or the entry) that lets this browser start the small program. listener(folder): what waits for that program. told(view): something changed, from any thread. reveal(path): shows a folder.
     adapters: joined providers of payments; empty, and tests bring their own."""
-    def __init__(self, folder, program, extension, browsers, listener=T['Unix'], join=T['install'], joined=T['installed'], part=T['remove'], told=lambda v: None, grounded=lambda: False, reveal=lambda p: None, clock=time.time, local=False, adapter=None, tabs=None):
+    def __init__(self, folder, program, extension, browsers, listener=T['Unix'], join=T['install'], joined=T['installed'], part=T['remove'], told=lambda v: None, grounded=lambda: False, reveal=lambda p: None, clock=time.time, local=False, adapter=None, tabs=None, ledger=None):
+        self.ledger = ledger   # ledger.py, the one of the app: what became of every order
         self.folder, self.program, self.extension, self.browsers, self.join, self.joined, self.part, self.says, self.reveal, self.clock, self.local, self.adapter = P(folder), program, extension, browsers, join, joined, part, told, reveal, clock, local, adapter
         self.at, self.lock, self.why = None, threading.RLock(), ''; self.tabs = tabs or T['Tabs'](T['Door'](listener(self.folder), self.folder), clock=clock, told=self.changed, local=local, grounded=grounded); self.listens = False; self.orders_ = None; self.tabs.may = self.may
 
@@ -82,7 +83,7 @@ class Desk:
 
     # ---- a message about buying
     def orders(self):
-        self.orders_ = self.orders_ or C['Orders'](self.folder / 'orders.json'); self.folder.mkdir(mode=0o700, parents=True, exist_ok=True); return self.orders_
+        self.orders_ = self.orders_ or C['Orders'](self.folder / 'orders.json', self.ledger); self.folder.mkdir(mode=0o700, parents=True, exist_ok=True); return self.orders_
 
     def buyer(self, buy, step, gate, stop, browse, visit):
         """What Turn.buyer wants: makes the part of one message that buys, with this desk's tab and orders."""

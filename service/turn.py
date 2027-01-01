@@ -11,7 +11,8 @@ SKY = _of('weather.py')
 E, ONLINE, LATER = _of('evidence.py'), _of('online.py'), _of('watch.py')
 BUY = _of('buying.py'); DEAL = BUY['D']
 NOW = _of('current.py')   # scores and news
-SAID = _of('said.py')
+SAID = _of('said.py'); TRUTH = _of('truth.py')
+INTENT = _of('intent.py')   # what a message wants
 ROUNDS, REFS, ROOM, FIRST = 9, 24, 7000, 5   # steps of one answer; places on offer at once; characters of one page for the model; pages read at once to compare offers
 FRESH = 600                        # seconds after which a price or a time is looked at again before it is used
 
@@ -182,7 +183,6 @@ NOWS = re.compile(r"\b(?:hoy|ahora|noticias|aujourd['’]hui|maintenant|actualit
 SCREEN = re.compile(r"\b(?:this|that|the) (?:error|window|screen|message|dialog|popup|alert|page|form|laptop|computer|phone|model|device|app|product|listing|site|file|table|chart|warning|button)\b|\bon (?:my|the) screen\b|\bin front of me\b|\bwhat(?:'s| is| am i)? (?:this|looking at)\b|\bwhat does this\b|\b(?:dieser?|diese[ns]?) (?:fehler|fenster|meldung|seite)\b", re.I)
 WATCH = re.compile(r"\b(?:watch|keep an eye on|monitor|let me know (?:when|if)|tell me (?:when|if)|notify me|alert me|remind me if)\b", re.I)
 PAST = re.compile(r"\b(?:tell|let) me (?:know )?(?:when|if)\b.{0,60}\b(?:fell|was|were|did|had|began|ended|happened|died|started|became|got)\b|\bwatch out\b", re.I)   # history, no watch
-ASKS = re.compile(r"\s*(?:would|should|which|why|what|where|when|who|how|is|are|does|did|do you)\b[^.!]*\?\s*$", re.I)   # a question about an offer orders nothing
 IN_TEXT = r'https?://(?:\([^\s<>"“”()\]]*\)|[^\s<>"“”)\]])+'   # a closing bracket belongs to an address if its opening one stands in it: /wiki/Mercury_(planet)
 ADDRESS = re.compile(r'https?://|\b[\w-]+\.[a-z]{2,}/', re.I)
 FORM = re.compile(r"\b(?:fill (?:this|it|that|them|in|out|the)|complete (?:this|the|that) (?:form|application|registration)|sign me up|register me|(?:book|reserve|order) (?:it|this|that|one|me|a|the)|go with|apply for|use my (?:\w+ )?details|(?:before you|don['’]?t|do not|and) (?:send|submit)(?: it)?|formular|ausfüllen|füll\w*)\b", re.I)
@@ -269,7 +269,7 @@ def foreign(text):
 
 
 def quick(text, after=False, files=False):
-    """'plain': answered as always. 'maybe': the model is asked what it needs. 'local': the person wants nothing to leave the computer. after: the answer before it was one of these."""
+    """What the words alone say: 'local': the person wants nothing to leave the computer. 'maybe': something current may be asked for. 'plain': no word speaks for that, which shuts no way (intent.py decides). after: the answer before it was one of these."""
     bare = QUOTED.sub(' ', str(text)[:6000])
     if stays(text): return 'local'
     if POLITE.fullmatch(bare) or SKY['climate'](bare): return 'plain'
@@ -279,12 +279,6 @@ def quick(text, after=False, files=False):
 
 
 def wish(kept): d = (kept or {}).get('deal') or {}; return d.get('want') if not d.get('over') or d.get('left') else None   # after “leave it” the person can still say “order it”
-
-
-AGAIN = re.compile(r"\b(?:take|order|buy|get|prepare|actually|instead|rather|what about|how about)\b", re.I)
-def goes_on(text, kept):
-    """Whether a message can speak of the wish of this chat. After “leave it” the wish rests: then a colour or a day alone is not enough, only words that take it up again."""
-    kind = DEAL['follows'](text, wish(kept), datetime.datetime.now())[0] if wish(kept) else ''; return bool(kind) and (not kept['deal'].get('over') or kind in ('order', 'leave', 'others') or bool(AGAIN.search(text)))
 
 
 def own(text, all_, states=(), said=(), ask=False):
@@ -309,107 +303,32 @@ def outside(text, said=()):
     return O['OUTSIDE'][german(bare)] if O['asks'](bare, [{}]) or O['first'](bare) else ''
 
 
-def unclaimed(answer, text, kept):
-    """An ordinary answer of a model in a chat that has an order: what it says about that order goes, and where the record is asked stands there instead. A text that the person wants written stays as it is."""
-    d = (kept or {}).get('deal') or {}; O = BUY['OWN']
-    if not d.get('orders') or PLAIN.match(text) or QUOTED.search(text): return answer
-    names = set(O['words'](' '.join([(d.get('want') or {}).get('thing', ''), *(d.get('shops') or {}).values()]))); mine = lambda s: O['CLAIMS'].search(s) and (re.search(r'\b(?:you|your|sie|ihre?n?|du|deine?n?|order\w*|bestell\w*)\b', s, re.I) or names & set(O['words'](s)))
-    parts = re.split(r'(?<=[.!?])(?=\s)|(?<=\n)', str(answer))
-    if not any(mine(p) for p in parts): return answer
-    left = [p for p in parts if not mine(p) and not O['CLAIMS'].search(p)]
-    return (''.join(left).strip() + '\n\n' + ('Ob Ihre Bestellung zustande kam und was bezahlt wurde, sagt nur meine Aufzeichnung. Fragen Sie „Hat es geklappt?“, dann sehe ich dort nach.' if german(text) or german(str(answer)) else 'Whether your order went through and what was paid, only my record says. Ask “Did it go through?”, and I look there.')).strip()
+def hints(text, after=False, files=False, kept=None, record=False):
+    """The ways that words of the message speak for. The model gets them as a hint and may choose any other that is possible: what no list knows is not lost. kept: the state of the last wish of this chat. record: there are orders in the record."""
+    bare = QUOTED.sub(' ', str(text)[:6000]); now = datetime.datetime.now(); d = (kept or {}).get('deal') or {}
+    if POLITE.fullmatch(bare) or SKY['climate'](bare) or PLAIN.match(bare) and not re.search(r'https?://', bare): return []
+    return [way for way, on in (('web', bool(LIVE.search(bare) or FATE.search(bare) or foreign(bare) or SKY['about'](bare) or NOW['L']['about'](bare) or NOW['news'](bare))),
+                                ('buy', not files and bool(DEAL['wanted'](bare, now) or wish(kept) and DEAL['follows'](bare, wish(kept), now)[0])), ('order', not files and record and len(text) <= 160 and own(text, {n: dict(state='unknown', things=[(d.get('want') or {}).get('thing', '')]) for n in d.get('orders') or ()}, [kept], ask=True) is True),
+                                ('window', not files and bool(SCREEN.search(bare))), ('form', not files and bool(FORM.search(text)) and bool(after or ADDRESS.search(text))), ('watch', bool(WATCH.search(text)) and not PAST.search(text))) if on]
 
 
-def perhaps_order(text, kept):
-    """Whether only the model can tell if a message is about the order of this chat."""
-    d = (kept or {}).get('deal') or {}; row = dict(state='unknown', things=[(d.get('want') or {}).get('thing', '')])
-    return bool(d.get('orders')) and len(text) <= 160 and own(text, {n: row for n in d['orders']}, [kept], ask=True) is True
+def again(text, way):
+    """Whether a message about earlier findings needs a new look, where the words settle it: another limit, something they have, or where a thing was read is answered from what is known; “anything newer?” is not."""
+    if way not in ('earlier', 'further'): return way
+    if NOW['NEWER'].search(text): return 'further'
+    return 'earlier' if owned(text) or FROM.search(text) or E['limits'](text, datetime.datetime.now()) or E['_BARE'].search(text) else way
 
 
-def offered(text, after=False, files=False, does=True, kept=None):
-    """The ways that the model may choose from for this message. kept: the state of the answer before, which may be about something to buy. Most need words that belong to them; which one it is the model says. does: whether tasks in apps are on."""
-    sees = not files and bool(SCREEN.search(QUOTED.sub(' ', text)))
-    return ['answer', 'web', *(['order'] if after and not files and perhaps_order(text, kept) else []), *(['buy'] if not files and (DEAL['wanted'](QUOTED.sub(' ', text), datetime.datetime.now()) or goes_on(QUOTED.sub(' ', text), kept)) else []), *(['window'] if sees else []), *(['act'] if sees and does else []), *(['form'] if not files and FORM.search(text) and (after or ADDRESS.search(text)) else []), *(['watch'] if WATCH.search(text) else []), *(['earlier', 'further'] if after else [])]
-
-
-KINDS = dict(answer='You can answer it yourself. General knowledge, writing, translating, code, chat, sums, opinions.',
-             web='The answer can have changed since you were trained, or depends on a place, a shop, a price, opening hours, news, a schedule, who holds an office now, a newest version. It has to be looked up now.',
-             window='It speaks of something the owner sees on the screen in an app now, such as “this error”, and nothing is attached.',
-             earlier='It goes on with the earlier findings, and they are enough: another limit, something the owner already has, why, where from.',
-             further='It goes on with the earlier findings and needs something more that has to be looked up now.',
-             act='The owner wants something done in an app or on a page: press, type, fix, fill in, open.',
-             form='The owner wants a form on a web page filled in: to book, reserve, order, register or apply there.',
-             buy='The owner wants a thing found to buy: the cheapest or best offer for it, or an order prepared.',
-             watch='The owner wants to be told later when something changes.',
-             order='It is about the order that the owner has placed: whether it worked, what was paid, when it comes, how to send it back.')
-NEEDS = '''You sort one message of the owner of a computer. You do not answer it. What it needs:
-%s
-Most messages need only "answer". Words such as now, still, today or price do not decide it. What decides: would the right answer be another one if it were asked a year earlier or in another town? Facts of history, sums, advice, recipes, explanations and texts stay the same.
-A word in quotation marks, in an example or in a text to translate or explain asks for nothing.
-%s
-Answer with one JSON object: {"needs": "..."}'''
-SHOWN = (('Why do cats still hunt when they are fed?', 'answer'), ('Is 57 divisible by 3? I need it now', 'answer'), ('How much did a ticket for the Titanic cost?', 'answer'), ('A soup from the leeks I still have, please', 'answer'), ('I have already learned the chords, what now?', 'answer'), ('Is the library on Elm Road open on Sunday?', 'web'), ('Who leads the party now?', 'web'), ('What does the new Kindle cost?', 'web'),
-         ('Make the text in this window bigger', 'act'), ('What does this warning on my screen mean?', 'window'), ('Tell me when the price falls below 50', 'watch'), ('Fill in the form at https://club.example/join with my name', 'form'), ('Book the 6 pm tour on that page for two people', 'form'))
-RELATED = """The owner of a computer got the findings below as an answer and now writes again. You do not answer. Is the new message about these findings, the things compared in them, or the same search? "findings": yes, also if it asks why, where from, what if, for another limit, or for more of the same. "other": no, it wants something else.
-Examples: What if I take the bus instead? -> findings. Why is the second one worse? -> findings. Where does that number come from? -> findings. And at most 30? -> findings. Are there others in the next town? -> findings. Good. Now a birthday poem for my aunt -> other. Thanks! How do I boil an egg? -> other
-Answer with one JSON object: {"about": "..."}"""
-MORE = """The owner of a computer has the findings below and asks something about them. You do not answer. "enough": the findings already hold what is asked, or only a comparison, a sum or a reason is asked for. "more": it asks for other shops or places, or for something about them that the findings do not mention.
-Examples: Why is the second one worse? -> enough. Which is the lightest? -> enough. Where does that number come from? -> enough. Are there others in the next town? -> more. Find one with a longer guarantee -> more. Do they take cards? -> more
-Answer with one JSON object: {"has": "..."}"""
-WANTS = """The owner of a computer has the findings below and writes again. You do not answer. What does the message tell you to do now?
-"form": it picks a place and says to go on there: go with it, order, book, reserve, register, fill in the form, use my details. Also if the owner wants to check it before it is sent.
-"other": it only asks, compares, says what it likes, names a budget, asks for directions, or says what if.
-Examples: Go with the second one, use my details -> form. Go with Hill Road. Take my delivery address and show me before it is sent -> form. Reserve it for me at the first shop -> form. Order it, but show me before you send it -> form. I like the second one -> other. What if I order two? -> other. Could I book that online? -> other. Would you take the first one? -> other. Do not send anything, compare them -> other. Just give me directions -> other
-Answer with one JSON object: {"wants": "..."}"""
-WATCHES = """You sort one message of the owner of a computer. You do not answer it. "later": it says to keep looking at something and to tell the owner when it changes, falls, rises or comes back. "now": anything else, also a question about how something is at the moment, or one about watching films, clocks or people.
-Examples: Tell me when the price falls below 50 -> later. Watch this for ten minutes and tell me if it changes -> later. Let me know as soon as it is in stock again -> later. Keep an eye on that page until six -> later. Has the price dropped? -> now. Tell me if this price is good -> now. What should I watch tonight? -> now
-Answer with one JSON object: {"when": "..."}"""
-BUYS = """You sort one message of the owner of a computer. You do not answer it. "buy": it tells you to find an offer for a thing that the owner wants to buy, to compare prices for it, or to prepare an order. "other": anything else, also a question about how a thing works, a text to write about buying, a story, or an opinion.
-Examples: Find me the cheapest Acme K2 kettle under 40 dollars -> buy. Get me a blue desk lamp by Tuesday for less than $60 -> buy. Where can I buy the Acme K2 for the lowest price? -> buy. Write a letter to the shop where I bought a kettle -> other. Is the Acme K2 a good kettle? -> other. Why did the price of kettles rise? -> other. Tell me a story about a man who wants to buy a horse -> other
-Answer with one JSON object: {"wish": "..."}"""
 NEWEST = re.compile(r"\b(?:latest|newest|most recent|current|neueste[nrs]?|aktuelle[nrs]?)\b[^.?!]{0,40}\b(?:version|release|update|build)\b|\b(?:version|release)\b[^.?!]{0,30}\b(?:latest|newest|current)\b", re.I)
 EARLY = re.compile(r"pre-?releases?\b|(?<![a-z])(?:alpha|beta|nightly)(?![a-z])|\brelease candidate|\brc ?\d|\bpreview \d|\bdevelopment versions?\b|\bvorab", re.I)
 FROM = re.compile(r"\b(?:where (?:did|do|does|is|was).{0,40}\b(?:from|get|find|read|see)|source|how do you know|says who|who says|are you sure|woher)\b", re.I)
-ORDERS = """The owner of a computer has just ordered something in a shop and paid there, or tried to, and now writes one message. You do not answer it. "order": it is about that order or its payment: whether it worked, what it cost, proof of it, when it comes, a worry, a mistake, sending it back or calling it off. Also a remark without a question, also with the name of the thing or the shop. "other": the message is about something else that it names: food, sport, weather, history, another shop, another machine, a text to write; or about what the thing itself can do; or it wants another colour or thing. The purchase before it does not matter then, even if words such as order, pay, deliver or work stand in it.
-Examples: Fingers crossed that this went well -> order. My bank shows two bookings -> order. Do I need to be home for the courier? -> order. Hoffentlich klappt das mit der Lieferung -> order. Mein Konto zeigt noch nichts -> order. Weird, the screen froze when I paid -> order. Did we take the right colour? -> order. Gibt es was Neues zu meinem Einkauf? -> order. Can I trust that shop with my card? -> order. Actually blue -> other. How long does another shop take to deliver a table? -> other. Are they waterproof? -> other. How long do I boil an egg? -> other. Did the experiment in Rome work? -> other. Who won the match? -> other. In what order do I paint the walls? -> other. Do I have to pay for a fishing licence? -> other. Wann wurde die Brücke gebaut? -> other. Hat der Laden an der Ecke offen? -> other. Wie lädt man sie auf? -> other. Such mir eine Lampe -> other
-Answer with one JSON object: {"order": "..."}"""
-HANDED = tuple(k for k in KINDS if k != 'answer')   # what a worker may give back to the app instead of an answer
+HANDED = tuple(k for k in INTENT['WAYS'] if k != 'answer') + ('ask',)   # what a worker may give back to the app instead of an answer
 
 
 def owned(text):
     """What the person says they have already: “I already have the cable” gives “cable”."""
     got = [m[1].lower() for m in re.finditer(r"\b(?:(?:i|we) )?(?:already )?(?:have|own|got) (?:the|a|an|my|that|such a) ([a-z][a-z-]*(?: [a-z][a-z-]*)?)(?=\W|$)", text, re.I) if re.search(r'already|if i', text[max(0, m.start() - 12):m.end()], re.I)]
     return [re.sub(r'^(usb-c |right |same )|( already| and| but| so| at| in)$', '', h) or h for h in got]
-
-
-def needs(text, tell, earlier='', now=None, kinds=KINDS, talk=()):
-    """What the model says a message needs. Anything unreadable counts as a plain message."""
-    def asked(name, of, rules, **data):
-        form = dict(type='object', properties={name: dict(enum=list(of))}, required=[name], additionalProperties=False)
-        try: return strict(tell([dict(role='system', content=rules), dict(role='user', content=json.dumps(dict(**data, message=str(text)[:3000]), ensure_ascii=False))], 30, form), form)[name]
-        except Bad: return None
-    if 'watch' in kinds:
-        if not PAST.search(text) and asked('when', ('later', 'now'), WATCHES) == 'later': return 'watch'
-        kinds = {k: v for k, v in kinds.items() if k != 'watch'}
-    if list(kinds) == ['buy']: return 'buy'   # the program knows it already: own()
-    if 'order' in kinds:
-        if asked('order', ('order', 'other'), ORDERS) == 'order': return 'order'
-        kinds = {k: v for k, v in kinds.items() if k != 'order'}
-    if 'buy' in kinds:
-        if earlier and DEAL['LEAVE'].fullmatch(' '.join(str(text).split())): return 'buy'   # it only ends something
-        if earlier and not DEAL['wanted'](str(text), now or datetime.datetime.now()):
-            if asked('about', ('findings', 'other'), RELATED, findings=earlier[:1500]) == 'findings': return 'buy'
-        elif asked('wish', ('buy', 'other'), BUYS) == 'buy': return 'buy'
-        kinds = {k: v for k, v in kinds.items() if k != 'buy'}
-    if earlier and 'form' in kinds and not ASKS.match(text) and asked('wants', ('form', 'other'), WANTS, findings=earlier[:1500]) == 'form': return 'form'
-    if earlier and 'earlier' in kinds and asked('about', ('findings', 'other'), RELATED, findings=earlier[:1500]) == 'findings':
-        # another limit, something they have, or where a thing was read: what is known is enough, whatever a model thinks
-        if 'further' in kinds and NOW['NEWER'].search(text): return 'further'   # only a new look can tell
-        if 'further' not in kinds or owned(text) or FROM.search(text) or E['limits'](text, now or datetime.datetime.now()) or E['_BARE'].search(text): return 'earlier'
-        return 'further' if asked('has', ('enough', 'more'), MORE, findings=earlier[:1500]) == 'more' else 'earlier'
-    offered = {k: v for k, v in kinds.items() if k not in ('earlier', 'further')}
-    rules = NEEDS % ('\n'.join('"%s": %s' % kv for kv in offered.items()), 'Examples:\n' + '\n'.join('%s -> %s' % x for x in SHOWN if x[1] in offered))
-    return asked('needs', offered, rules, **(dict(conversation=[str(t)[:300] for t in talk][-4:]) if talk else {}), today=(now or datetime.datetime.now()).strftime('%A, %d %B %Y')) or 'answer'
 
 
 # ---- one object, checked
@@ -510,7 +429,9 @@ class Turn:
     """tell(messages, limit, form, images=()) gives the text of the model. leave: gate.py. pages: pages.py. screen: an object with apps() and read(bundle), or None.
     ask(kind, **shown) puts something to the person: ('question') gives their words or None. show(**v) tells the page how far it is. kept: the state of the answer before.
     seen: [(name, text, picture or None)] of what came with the message. line(): whether there is a connection. grounded(): whether flight mode is on. local: nothing may leave the computer."""
-    def __init__(self, text, needs_, tell, leave, pages, ask, show=lambda **v: None, screen=None, kept=None, past=(), seen=(), now=None, line=ONLINE['connected'], grounded=lambda: False, local=False, knew=(), private=lambda t: t, rounds=ROUNDS, sleep=None, filler=None, robots=None):
+    def __init__(self, text, needs_, tell, leave, pages, ask, show=lambda **v: None, screen=None, kept=None, past=(), seen=(), now=None, line=ONLINE['connected'], grounded=lambda: False, local=False, knew=(), private=lambda t: t, rounds=ROUNDS, sleep=None, filler=None, robots=None, reading=None, fields=None):
+        self.fields = fields   # what deal.py understood of a wish in other words, not checked yet
+        self.reading = reading   # what intent.py read in the message, looked at by the host
         self.robots = robots   # robots.py: whether a site lets DENBOX in. Without it no place of sources.py is opened
         self.filler = filler   # makes a webforms.py (Fill) with a browser window of its own
         self.text, self.needs, self.tell, self.leave, self.pages, self.ask, self.show_, self.screen, self.past = str(text), needs_, tell, leave, pages, ask, show, screen, past
@@ -519,8 +440,9 @@ class Turn:
         self.reader = self.onpage = self.buyer = None; self.early, self.plan = [], []   # for buying.py: what reads a page instead of take(), what sees each page at once, what is shown before the end
         self.texts = []   # what the pages of this message say, whole
         self.sleep = sleep or (lambda s: leave.gate.stop.wait(s))
+        self.truth = None   # truth.see() of this chat, from the app. Without it nothing counts as done
         kept = json.loads(json.dumps(kept)) if kept else {}; leave.once = True
-        self.st = dict(v=1, de=german(self.text), said=kept.get('said', []) + [self.text], facts=kept.get('facts', {}), refs=kept.get('refs', {}), limits=kept.get('limits', []), have=kept.get('have', []), done=[], open=[], remarks=[], rev=kept.get('rev', 0) + 1, phase='planning', clauses=[], before=len(kept.get('facts', {})))
+        self.st = dict(v=1, de=german(self.text), said=kept.get('said', []) + [self.text], facts=kept.get('facts', {}), refs=kept.get('refs', {}), limits=kept.get('limits', []), have=kept.get('have', []), done=[], open=[], remarks=[], rev=kept.get('rev', 0) + 1, phase='planning', clauses=[], before=len(kept.get('facts', {})), **(dict(reading=dict(reading)) if reading else {}))
         if kept.get('weather'): self.st['weather'] = kept['weather']
         if kept.get('deal'): self.st['deal'] = kept['deal']
         if kept.get('game'): self.st['game'] = kept['game']
@@ -656,11 +578,15 @@ class Turn:
 
     sky = None   # what stands in for the weather service in tests
 
+    wish = None   # what buying.py understood, for the card that asks: dict(line, text)
+
     def web(self, sent):
         """The person's yes to use the web for this answer, unless they gave it for all of them. Asked once, with what goes out first and to whom."""
         if 'search' in self.leave.covered: return True
         if self.local: return False
-        if self.ask('web', title='Look this up on the web?', sent=sent[0], note=(self.say('Your message may ask that nothing is looked up. ', 'Vielleicht möchten Sie, dass nichts nachgesehen wird. ') if unsure(self.text) else '') + sent[1] + (' It is opened in a separate browser of DENBOX that is signed in nowhere.' if len(sent) < 3 else '')) != 'yes':
+        got = self.ask('web', **(dict(wish=self.wish) if self.wish else {}), title='Look this up on the web?', sent=sent[0], note=(self.say('Your message may ask that nothing is looked up. ', 'Vielleicht möchten Sie, dass nichts nachgesehen wird. ') if unsure(self.text) else '') + sent[1] + (' It is opened in a separate browser of DENBOX that is signed in nowhere.' if len(sent) < 3 else ''))
+        if str(got).startswith('change:') and self.wish: raise DEAL['Changed'](got[7:].strip()[:400])   # read as the person's own words, from the beginning
+        if got != 'yes':
             self.here(); self.local = True; self.st['open'].append(self.say('Nothing was looked up, as you wished', 'Es wurde nichts nachgesehen, wie gewünscht')); return False
         self.leave.went(sent[0])   # they saw these words
         self.leave.covered = frozenset(('search', 'read')); return True
@@ -846,6 +772,7 @@ class Turn:
             self.show('observing', 'Opening ' + self.pages.host(a)); self.open([self.ref('R', a, self.pages.host(a), '')])
         elif kind == 'window': self.looked |= {apps[v['ref']]['bundle']}; self.window(apps[v['ref']])
         elif kind == 'ask':
+            if self.held(v['question']) != v['question']: self.st['done'].append('that question said something that did not happen'); self.idle += 1; return self.idle < 2
             if self.own(v['question']): self.st['done'].append('that is what the owner wants to know from you'); self.idle += 1; return self.idle < 2
             self.asked += 1; self.show('awaiting', 'Waiting for you')
             said = self.ask('question', title=v['question'], choices=self.known(v['choices']))
@@ -960,6 +887,10 @@ class Turn:
 
     def near(self, title): return E['alike'](title, self.asks()) >= .5 or E['alike'](self.text, title) >= .5
 
+    def held(self, text):
+        """Words of the model for the person, only as far as the ledger bears them (truth.py): the sentences that say more are left out."""
+        return TRUTH['release'](text, self.truth or TRUTH['see'](self.text, self.st['said'][:-1], wish=bool(self.st.get('deal'))), True, True)
+
     def written(self):
         """An answer in the words of the model. A sentence that its facts do not carry is not used: it is written once more, and if that does not help, the words of the page stand there."""
         now = self.facts.now()
@@ -972,9 +903,9 @@ class Turn:
             except Bad: break
             good, bad, own = [], [], []
             for c in v['clauses']:
-                on, why = (None, 'something that you did') if (CLAIMS.search(c['text']) or SAID['SOUGHT'].search(c['text'])) else self.carried(c)
+                on, why = (None, 'something that you did') if (self.held(c['text']) != c['text'] or CLAIMS.search(c['text']) or SAID['SOUGHT'].search(c['text'])) else self.carried(c)
                 if not why: good.append(dict(c, facts=on))
-                elif any(f['source'].get('url') for f in now.values()) and not (CLAIMS.search(c['text']) or SAID['SOUGHT'].search(c['text'])) and E['advice'](c['text'], json.dumps(data['facts'], ensure_ascii=False)): own.append(c['text'])
+                elif any(f['source'].get('url') for f in now.values()) and self.held(c['text']) == c['text'] and not (CLAIMS.search(c['text']) or SAID['SOUGHT'].search(c['text'])) and E['advice'](c['text'], json.dumps(data['facts'], ensure_ascii=False)): own.append(c['text'])
                 else: bad.append((c, why))
             once = []
             for c in good:   # nothing is told twice, also not in other words
@@ -983,7 +914,7 @@ class Turn:
             if not again or len(good) >= len(out): out, left, tips, points = good, [c for c, _ in bad], own, v['open']
             if not bad: break
             note = '\nThese sentences could not be used, because something in them does not stand in their facts. Write them with the words of the facts, or leave them out: ' + json.dumps([dict(text=c['text'], not_there=why) for c, why in bad], ensure_ascii=False)
-        self.st['open'] += [o for o in points if self.unsettled(o)]
+        self.st['open'] += [o for o in points if self.unsettled(o) and self.held(o) == o]
         for t in tips[:2]: self.remark(self.say('My own advice, not from a page: ', 'Mein eigener Rat, nicht von einer Seite: ') + t)
         out = [dict(c, text=c['text'] if re.search(r'[.!?…:][”"’)*\]]*\s*$', c['text']) else c['text'].rstrip() + '.') for c in out]   # headlines in a row are no one sentence
         return out + self.quoted(left, {k for c in out for k in c['facts']})
