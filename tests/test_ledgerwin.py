@@ -79,6 +79,11 @@ class Record(Folder):
             b.begin('app', 'step', ledger.digest('s'), 'gate:%d' % n, 100 + n); b.forget(100 + n)
         (self.path.parent / 'stop').write_text(''); self.assertEqual(p.communicate(timeout=90)[0].strip(), 'good'); self.assertEqual(p.returncode, 0)
 
+    def test_a_record_that_cannot_be_read_stops_no_message_and_every_step(self):
+        self.path.mkdir(parents=True); b = self.book(); self.assertEqual((b.open(1), b.last(1)), ([], None))
+        for do in (b.all, lambda: b.before('order', ledger.digest('x')), lambda: ledgerwin.Step(b, 'press', 'Cards', 'button:1', room=1)):
+            with self.assertRaises((ledger.Refused, OSError)): do()
+
     def test_the_folder_can_go(self):
         b = self.book(); b.begin('file', 'x', ledger.digest('x'), 'gate:1'); self.assertEqual(len(list(self.path.parent.glob('*.on'))), 1)
         b.close(); self.assertEqual(list(self.path.parent.glob('*.on')), []); shutil.rmtree(self.path.parent); b.close()

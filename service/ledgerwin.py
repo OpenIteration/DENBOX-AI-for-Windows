@@ -38,6 +38,15 @@ class Ledger(ledger.Ledger):
             if self.there() or int(n): self.expect(int(n), ''.join(head))
         except Exception as e: said(e)
 
+    def open(self, room):
+        """Only tells a message what is under way in its chat (turnroom.py). A record that cannot be read stops no answer: what was done is not known then (truth.py), and no new step begins (before(), begin())."""
+        try: return super().open(room)
+        except ledger.Refused as e: said(e); return []
+
+    def last(self, room):
+        try: return super().last(room)
+        except ledger.Refused as e: said(e); return None
+
     def forget_all(self, rooms):
         """These chats were deleted."""
         if not self.there(): return
