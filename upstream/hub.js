@@ -35,8 +35,11 @@ function updateTransferBar(bar,v){
  }else bar.removeAttribute('value')
  bar.setAttribute('aria-valuetext',progressText(v))
 }
+let hubNew='',hubAdding=false
 function hubReceive(v){hubProgress[v.key]=v;let row=document.querySelector(`[data-model="${CSS.escape(v.key)}"]`);if(row){let s=row.querySelector('.mstate');if(s)s.textContent=progressText(v);updateTransferBar(row.querySelector('progress'),v)}
- if(v.tight||['READY','FAILED','PAUSED','CANCELED'].includes(v.state)&&(!v.testing||v.state==='READY'&&hubState?.first?.key===v.key)){   // the first model answers from its test answer on, while the tests after it still run
+ let known=hubState?.installed?.find(m=>m.key===v.key)
+ if(!row&&!known&&hubNew!==v.key&&['LOADING','SMOKE TEST'].includes(v.state)&&pane?.dataset.page==='Model'&&!hubState?.downloads?.some(d=>d.key===v.key)){hubNew=v.key;PAGES.Model();return firstProgress(v)}   // a folder that was just added stands in the list while it is tested
+ if(v.tight||['READY','FAILED','PAUSED','CANCELED'].includes(v.state)&&(!v.testing||v.state==='READY'&&(hubState?.first?.key===v.key||known&&known.state!=='READY'))){   // a model can be used from its test answer on, while the tests after it still run
   hubRefresh().then(()=>{if(pane?.dataset.page==='Model')PAGES.Model()})}
  firstProgress(v)}
 // The model in the owner's oMLX: tested only when somebody presses this.
@@ -86,7 +89,7 @@ PAGES['Model']=async()=>{
  el(pane,'p','This only changes the estimates below, not your chats. Open an estimate to see its parts.','muted')
  el(pane,'h3','On this Mac');let list=el(pane,'div','','checks')
  if(!v.installed.length)el(list,'p','No models yet.','muted')
- for(let m of v.installed){let r=el(list,'div','','check model');r.dataset.model=m.key;icon(r,m.state==='READY'?'circle-check':m.state==='FAILED'?'circle-x':'loader');let t=el(r,'div');el(t,'b',modelName(m));el(t,'span',' · '+gb(m.size)+' · '+(m.kind==='vision'?'text and pictures':'text')+(m.runtime==='omlx'?' · runs with your oMLX':m.runtime==='llama'?' · GGUF':''));el(t,'small',progressText(hubProgress[m.key]||{state:m.state,message:m.error,check:m.check}),'mstate');drawFit(t,m.key)
+ for(let m of v.installed){let r=el(list,'div','','check model');r.dataset.model=m.key;icon(r,m.state==='READY'?'circle-check':m.state==='FAILED'?'circle-x':'loader');let t=el(r,'div');el(t,'b',modelName(m)).title=m.imported?m.path||'':m.repo||'';el(t,'span',' · '+gb(m.size)+' · '+(m.kind==='vision'?'text and pictures':'text')+(m.runtime==='omlx'?' · runs with your oMLX':m.runtime==='llama'?' · GGUF':''));el(t,'small',progressText(hubProgress[m.key]||{state:m.state,message:m.error,check:m.check}),'mstate');drawFit(t,m.key)
   if(m.commit&&m.installed&&!m.imported)el(t,'small','Revision '+m.commit.slice(0,12)+' of '+m.repo+'. Its files matched the publisher’s checksums on '+dated(m.installed)+'. Licence: '+(m.license||'not stated')+'.').dataset.revision=m.commit
   if(m.unpaired)el(t,'small',m.unpaired).dataset.unpaired=1
   if(m.state==='READY'&&m.tested)el(t,'small',m.tested.text).dataset.tested=m.tested.state
@@ -111,7 +114,7 @@ PAGES['Model']=async()=>{
  if(!hubOpen){el(pane,'h3','Browse Hugging Face');el(pane,'p','Find MLX and GGUF models, and see which are recommended for this Mac. DENBOX AI asks huggingface.co only after you open this. It sends the words you type and nothing about you; like any website, huggingface.co sees your internet address.','muted');btn(el(pane,'div','','row'),'search','Open the catalogue',()=>{hubOpen=true;PAGES.Model().then(()=>pane.querySelector('[aria-label="Search models"]')?.focus())})}
  else browseHub(v,err,act)
  if(v.installed.filter(m=>m.state==='READY'&&['bundled','llama'].includes(m.runtime)).length>1)btn(el(list,'div','','row'),'gauge','Measure two models…',()=>benchOpen())
- let imp=el(pane,'div','','row');btn(imp,'folder-input','Use a model folder already on this Mac',()=>act('import',{}));btn(imp,'stethoscope','Check a model folder…',()=>act('doctor',{}));el(pane,'p','A folder with an MLX model, or a GGUF file, from this Mac. It stays where it is. The engines know many kinds of model, such as Llama, Qwen and Gemma, but this version of DENBOX AI was tried with a small Qwen model only. Yours is tested here before it is used.','muted')
+ let imp=el(pane,'div','','row');{let add=btn(imp,'folder-input',hubAdding?'Adding and testing a model…':'Use a model folder already on this Mac',async()=>{hubAdding=true;add.disabled=true;add.querySelector('span').textContent='Adding and testing a model…';try{await act('import',{})}finally{hubAdding=false;if(pane?.dataset.page==='Model'&&!add.isConnected)PAGES.Model();else{add.disabled=false;add.querySelector('span').textContent='Use a model folder already on this Mac'}}});add.disabled=hubAdding}btn(imp,'stethoscope','Check a model folder…',()=>act('doctor',{}));el(pane,'p','A folder with an MLX model, or a GGUF file, from this Mac. It stays where it is. The engines know many kinds of model, such as Llama, Qwen and Gemma, but this version of DENBOX AI was tried with a small Qwen model only. Yours is tested here before it is used.','muted')
  drawServers(pane,v);drawRoutes(pane)
  el(pane,'h3','Cloud AI (optional)');let cl=el(pane,'section','','linkcard');el(cl,'p','Answers come from a model running at an online provider through Hugging Face Inference Providers, using your own Hugging Face account and access token. Before each answer you see the exact text that would be sent (your message, the earlier messages of the chat, your instructions and notes, text read from your files) and decide. Pictures, spoken words, legal cases, answers from Knowledge and what the agent did are never sent. Usage may be charged to your Hugging Face account according to its plan. DENBOX AI never switches to cloud by itself.','muted');cl.classList.add('cloudcard');let intro=cl.firstChild,cmsg
  const reveal=n=>{let d=n?.closest('dialog');if(!d)return;let r=n.getBoundingClientRect(),b=d.getBoundingClientRect();if(r.bottom>b.bottom-12)d.scrollTop+=r.bottom-b.bottom+24;else if(r.top<b.top+12)d.scrollTop-=b.top-r.top+24}

@@ -4,7 +4,7 @@ It then prints where chats and other data still are, one place on each line, if 
 import os, pathlib, shutil, stat, sys, time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-import builtin, cloud, container, files, guard, servers
+import builtin, cloud, container, files, guard, servers, tabwin
 
 OURS = 'data', 'webview', 'in-use', 'host.log'   # all that DENBOX AI puts into its folder, see host/Paths.cs and host/OneCopy.cs
 
@@ -36,6 +36,11 @@ def engine(root):
     """The copy of the built-in engine that an update could go back to (Kept in enginefile.py). It is a part of the app and nothing of the person's, so it goes also when the chats stay."""
     drop(root / 'data' / builtin.KEPT)
     (root / 'data' / 'system-engine.json').unlink(missing_ok=True)   # what brain.py wrote about its files
+
+
+def browsers(root):
+    """Takes back the entries that let Chrome or Edge start our program. Only those that name a file in this folder; the extension itself is removed in the browser."""
+    tabwin.leave(root / 'data')
 
 
 def keys(root):
@@ -87,7 +92,7 @@ def elsewhere(root):
 def leave(root, delete=False):
     """One step that fails does not stop the others. Returns 0, or KEYS when keys may be left, and 1 when anything else is."""
     bad, still = 0, elsewhere(root) if delete else []
-    for step in (rights, places, engine, *((keys, folder) if delete else ())):
+    for step in (rights, places, engine, browsers, *((keys, folder) if delete else ())):
         try: step(root)
         except Exception as e:
             print(f'{step.__name__}: {type(e).__name__}', file=sys.stderr)

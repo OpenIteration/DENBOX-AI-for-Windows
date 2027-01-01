@@ -50,7 +50,7 @@ SAYS = dict(
     X18=('do_the_rest', 'Name files after one example, as copies, with undo.', 'rename files example receipts copies undo', False),
     X19=('flight', 'Flight mode keeps lookups from the internet.', 'flight mode offline internet', False),
     X20=('secure_folder', 'Card numbers are left out of a message before it is stored.', 'secure folder card number details form private', False))
-NOT = dict(F17='the search ran with made-up answers only, never against huggingface.co', F20='it ran with made-up servers only, never with the real programs', F22='the app that is given out has no cloud models', X08='there is no link to PerfLimiter, only its name', X21='the engine is in no version that is given out yet')
+NOT = dict(F17='the search ran with made-up answers only, never against huggingface.co', F20='it ran with made-up servers only, never with the real programs', F22='the app that is given out has no cloud models', X08='there is no link to PerfLimiter, only its name', X26='the engine is in no version that is given out yet')
 
 
 def gap(row):

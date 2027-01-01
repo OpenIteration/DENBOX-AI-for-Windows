@@ -11,7 +11,8 @@ Shared by all systems, standard library only. No model, no network, no clock. No
 import collections, contextlib, json, math, operator, pathlib, re, runpy, unicodedata
 
 HERE = pathlib.Path(__file__).resolve().parent
-BOOK, TEXT, FORM = HERE / 'engine' / 'abilities.json', HERE / 'engine' / 'instructions.txt', 1
+BOOK, TEXT, FORM = HERE / 'engine' / 'abilities.json', HERE / 'engine' / 'instructions.txt', 2   # FORM: how abilities.py makes the list. 2: the whole registry, 1: only what is needed to find things by words
+FULL = dict(group=str, by=str, state=dict, langs=list, needs=list, before=list, input=dict, output=dict, gives=str, effect=str, acts=list, ledger=list, proof=str, stop=str, mend=str, cost=str, asks=list, nots=list, near=list)   # what a line of form 2 has more
 MOST = 3000                      # tokens of one request, with the instructions
 AROUND, UNREAD = 24, 1100        # tokens that the engine puts around the two messages; tokens kept free for instructions that cannot be read
 FEW, ITEM = 5, 501               # parts for one situation; where the numbers of `context` begin, as in broker.py
@@ -121,23 +122,23 @@ def cause(text):
 class Book:
     """What the app can do. version: that of the app that runs; a book of another version is not used. fault: why nothing is in it, or ''."""
     def __init__(self, path=None, version=None):
-        self.lines, self.gone, self.known, self.also, self.events, self.version, self.fault = {}, {}, frozenset(), {}, {}, '', ''
+        self.lines, self.gone, self.known, self.also, self.events, self.terms, self.version, self.fault = {}, {}, frozenset(), {}, {}, {}, '', ''
         try:
             v = json.loads(pathlib.Path(path or BOOK).read_text(encoding='utf-8'))
-            if v['v'] != FORM: raise ValueError('another form')
+            if v['v'] not in (1, 2): raise ValueError('another form')
             if version is not None and v['app'] != version: self.fault = 'The list of what DENBOX AI can do belongs to version %s, not to %s. It is not used.' % (str(v['app'])[:20], str(version)[:20]); return
-            lines = {r['id']: r for r in v['lines']}; need = dict(id=str, kind=str, name=str, about=str, text=str, words=str, of=list, on=list, net=bool, source=str)
+            lines = {r['id']: r for r in v['lines']}; need = dict(id=str, kind=str, name=str, about=str, text=str, words=str, of=list, on=list, net=bool, source=str, **(FULL if v['v'] == 2 else {}))
             if len(lines) < len(v['lines']) or not all(isinstance(r.get(k), t) for r in lines.values() for k, t in need.items()): raise ValueError('a line')
             also, events, gone = dict(v['also']), {k: words(t) for k, t in v['events'].items()}, {i: name for i, name in v['gone']}
             self._index(lines, frozenset(v['plain']))
         except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError): self.fault = 'The list of what DENBOX AI can do is missing or damaged. The built-in engine works without it.'; return
-        self.lines, self.also, self.events, self.gone, self.version = lines, also, events, gone, v['app']; self.short = {h: stem(h) for h in also}
+        self.terms = {**v.get('needs', {}), **v.get('before', {})}; self.lines, self.also, self.events, self.gone, self.version = lines, also, events, gone, v['app']; self.short = {h: stem(h) for h in also}
 
     def _index(self, lines, extra):
         """Each word of a line with its weight: the name and the words that lead to it count more than the text."""
         self.post, self.long, self.names, far = collections.defaultdict(dict), {}, collections.defaultdict(list), set(extra)
         for i, r in lines.items():
-            for n in {r['id'], r['name'], i.partition('.')[2], i.rpartition('.')[2]}: self.names[n.casefold()].append(i)
+            for n in {r['id'], r['name'], i.partition('.')[2], i.rpartition('.')[2]} if r['kind'] not in ('make', 'way') else {r['id']}: self.names[n.casefold()].append(i)   # “web” and “sound” are no names of a tool
             far.update(w for f in ('name', 'about', 'text', 'words') for w in re.findall('[a-z]+', r[f].lower()))
             if r['kind'] not in GIVEN: continue
             here = collections.Counter()
@@ -155,17 +156,35 @@ class Book:
         r = self.lines[i]; off = {str(x).casefold() for x in now.get('off') or ()}; also = set(now.get('also') or ())
         if off & {i.casefold(), i.partition('.')[2].casefold(), r['name'].casefold()}: return 'switched off'
         if now.get('system', 'mac') not in r['on'] and i not in also and i.partition('.')[2] not in also: return 'not on this system'
-        if r['net'] and now.get('online') is False: return 'no connection'
+        if (r['net'] or 'internet' in r.get('before', ())) and now.get('online') is False: return 'no connection'
+        if set(r.get('acts', ())) & set(now.get('forbids') or ()): return 'forbidden'
+        if any(x in (now.get('lacks') or ()) for x in (*r.get('needs', ()), *r.get('before', ()))): return 'not possible now'
+        for x in now.get('refused') or ():   # an id, or a way: then what it leads to is not possible either, if it does the same
+            if x == i or (w := self.lines.get('way.' + str(x))) and (w is r or i in w['of'] and w.get('effect') == r.get('effect')): return 'not possible now'
         why = [self._shut(f, now, deep + 1) for f in r['of'] if f in self.lines] if not deep else []
         shut = ('switched off',) if r['kind'] == 'engine' else ('switched off', 'not on this system')   # an operation says itself on which systems it is
         return why[0] if why and all(x in shut for x in why) else ''   # a page or an article counts as long as one of the things that it is about is there
 
     def shut(self, name, now):
-        """Why something with this name or id cannot be used: 'removed', 'switched off', 'not on this system', 'no connection' or 'unknown'. '' if it can."""
+        """Why something with this name or id cannot be used: 'removed', 'switched off', 'not on this system', 'no connection', 'forbidden', 'not possible now' or 'unknown'. '' if it can."""
         name = str(name).casefold(); mine = self.names.get(name, []) if self.lines else []
         if mine: why = [self._shut(i, now) for i in mine]; return '' if '' in why else why[0]
         if any(name in (i.casefold(), i.partition('.')[2].casefold(), i.rpartition('.')[2].casefold(), n.casefold()) for i, n in self.gone.items()): return 'removed'
         return 'switched off' if name in {str(x).casefold() for x in now.get('off') or ()} else 'unknown'
+
+    # ----- the registry (form 2 of the list; in form 1 there is nothing to say about permissions and conditions)
+    def ability(self, name, now={}):
+        """All that is known of one ability, by its whole id, with `version` and `now`: '' if it can be used, or why not. None: there is none."""
+        r = self.lines.get(name); return dict(r, version=self.version, now=self._shut(name, now)) if r else None
+
+    def offered(self, now={}, group=None, by=None):
+        """The abilities that can be used here and now, and no others. group: one of the registries, such as 'desktop'. by: who begins it, 'message', 'model', 'engine', 'app' or 'person'."""
+        return [r for i, r in self.lines.items() if (group is None or r.get('group') == group) and (by is None or r.get('by') == by) and not self._shut(i, now)]
+
+    def lacking(self, name, now={}):
+        """The sentences for a person: which permission or condition is missing now for this ability."""
+        r = self.lines.get(name) or {}; lacks = now.get('lacks') or {}; no = now.get('refused') or {}; own = no.get(name) or r.get('kind') == 'way' and no.get(r['name']) if isinstance(no, dict) else ''
+        return [*([own] if own else []), *(isinstance(lacks, dict) and lacks.get(x) or self.terms.get(x, x) for x in (*r.get('needs', ()), *r.get('before', ())) if x in lacks)]
 
     def _told(self, r, now, field):
         s = r[field]
@@ -270,7 +289,8 @@ _OPEN = re.compile(r'\bunknown\b|\bnot known\b|\bnobody knows\b', re.I)   # an o
 
 
 class Context:
-    """now(): dict(system 'mac' | 'windows', online True | False | None, off: names or ids that are switched off, also: ids of features that are there though the book does not know it, version). count(text): tokens, by the engine
+    """now(): dict(system 'mac' | 'windows', online True | False | None, off: names or ids that are switched off, also: ids of features that are there though the book does not know it, version;
+    with form 2 of the book also lacks: {permission or condition that is not there now: a sentence or ''}, refused: {id, or way of intent.py: why it does not work now} as nearby.py says it, forbids: what the person ruled out, in the words of broker.VERBS). count(text): tokens, by the engine
     itself; without it, or if it fails, estimate() counts. memory(event, goal): dict(corrections, procedures, known), as experience.py gives them (fit, ready, known); what comes from there was approved there.
     A step of a procedure with ours=True is a repair of the app itself.
     needed(part, item): whether a private item is needed for this step; without it only an item with needed=True is."""

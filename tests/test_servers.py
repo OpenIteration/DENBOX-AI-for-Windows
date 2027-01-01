@@ -1,6 +1,6 @@
 """service/servers.py against the stand-ins of the Mac app for Ollama and LM Studio (upstream/tests/fakeserver.py), through the real loop of the service.
 Neither program was run for this. Everything stays on 127.0.0.1, on ports that the system gives out."""
-import json, os, pathlib, sqlite3, sys, tempfile, threading, time, unittest, unittest.mock
+import contextlib, json, os, pathlib, sqlite3, sys, tempfile, threading, time, unittest, unittest.mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / 'service'), str(ROOT / 'tests'), str(ROOT / 'upstream/tests')]
@@ -231,6 +231,22 @@ class Servers(unittest.TestCase):
         t.do(action='stop'); self.assertEqual(t.done()[2], 'Stopped before it began.')
         self.assertLess(time.monotonic() - clock, 2); self.assertTrue(closed.wait(2), 'also while it says nothing')
 
+    def test_a_program_that_gives_nothing_is_not_asked_a_second_time(self):
+        """DENBOX AI does not run it, so only a press asks it again. LM Studio and Ollama, without a word and after the first ones."""
+        def kept():
+            with contextlib.closing(sqlite3.connect('history.db')) as db: return db.execute("select v from settings where k like 'reply:%' order by cast(substr(k,7) as integer) desc limit 1").fetchone()[0]
+        for kind, model in (('ollama', 'llama3.2:latest'), ('lmstudio', 'qwen/qwen3-8b')):
+            f, t = self.connected(kind, model); asked = []
+            def talk(h, ask, step):
+                asked.append(ask)
+                if ask == 'half of it': step('Half ')
+                h.close_connection = True; return True
+            f.talk = talk
+            for q in ('nothing', 'half of it'):
+                with self.subTest(kind, q=q):
+                    self.ask(t, q); v = json.loads(kept()); self.assertEqual((v['auto'], v['state']['repairs'], asked.count(q)), (False, 0, 1))
+            t.end()
+
     def test_stop_before_the_question_is_sent(self):
         f, t = self.connected()
         f.mode = 'slow'
@@ -281,6 +297,14 @@ class Servers(unittest.TestCase):
             f.mode = mode; self.assertIsInstance(self.page(t, 'servermodels', kind='ollama'), str, mode)
             self.assertIn('Could not finish', self.ask(t, SECRET)[2])
         self.assertNotIn(SECRET, json.dumps(f.seen)); self.assertEqual(test_answers.StandIn.loads, 0)
+
+    def test_how_an_answer_ended(self):
+        for word in ('stop', 'STOP', 'length', 'eos_token', 'max_tokens'): self.assertEqual(servers.broken(word, True), '', word)
+        self.assertIn('content rules', servers.broken('content_filter', True)); self.assertIn('gave no answer', servers.broken('safety', False)); self.assertIn('because of an error', servers.broken('error', True)); self.assertIn('(odd)', servers.broken('odd', True))
+
+    def test_another_program_cannot_look_anything_up(self):
+        _, t = self.connected(); self.assertIn('Nothing was looked up, because only a model that DENBOX AI runs itself can do that', self.ask(t, 'What is the newest version of Ubuntu right now?')[2])
+        self.assertNotIn('looked up', self.ask(t, 'Write a poem about ships')[2])
 
     def test_a_changed_record_sends_nothing(self):
         f, t = self.connected()

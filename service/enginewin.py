@@ -5,19 +5,17 @@ repairs that go the ways of this service. What Windows does not have is None bel
 Everything but the looks of a repair runs on the first thread of the service. Nothing here runs all the time: a timer lives only while an answer is written, while an event is open, or while a model is loaded."""
 import collections, contextlib, hashlib, json, os, queue, re, shutil, sqlite3, sys, threading, time, types
 
-import backends, builtin, cloud, contract, effects, engine as llama, flight, folder, guard, hardware, macparts, memory, places, routes, servers, turnwin, windows
+import backends, builtin, cloud, contract, engine as llama, flight, folder, guard, hardware, ledger, macparts, memory, places, routes, servers, turnwin, windows
 
 H, L = macparts.load('enginehost.py'), macparts.load('enginelearn.py')
 page, real = types.SimpleNamespace(**macparts.load('enginepage.py')), macparts.its(H, 'enginehost.py')
 OFTEN, WATCH = 20, 2     # seconds between two looks at the PC, and only when something happens; between two looks at an answer that is being written
 FEW, SOON = 3, 600       # after so many failures of the model in so many seconds nothing is asked again by itself
-SHOWN = 'not_shown'      # the rule for a saved answer that the page does not show. replywin.py carries it out for every answer that it knows; its switch counts as before
-LINE = ('cut', 'nothing_came', 'no_room')   # rules whose sentence the line of replywin.py says already, with its buttons
 PAUSE, BUSY = 4, 20      # seconds between two pages that are looked up when nobody waits for them, and before the other try at a site that was too busy
 TRY = 60                 # seconds for the test of a model that was loaded anew
 SHALL = re.compile(r' Shall (?:it|I) [^?]*\?(?: Each step is asked about again\.)?')   # goes when there is no button for it here
-WATCHED = frozenset('''no_sign not_shown wrong_chat unsaved unsaved_damaged typed_unsaved endless_thinking cut nothing_came nothing_by_hand no_room cut_by_hand at_the_limit odd_end odd_letters
-    letters_by_hand left_open same_answer page_refused approval_waits inner_damaged inner_fails engine_down memory_short memory_critical disk_full slow errors database_locked asked_often'''.split())   # the rules whose event has a place in this app; tests/test_engineplaces.py makes each begin there. A model that is quiet is looked after by replywin.py alone, so silent_note, long_reading, stuck and stuck_away are not here
+WATCHED = frozenset('''no_sign unsaved unsaved_damaged typed_unsaved wrong_chat at_the_limit odd_end odd_letters letters_by_hand left_open same_answer page_refused approval_waits inner_damaged inner_fails
+    engine_down memory_short memory_critical disk_full slow errors database_locked asked_often'''.split()) | H['OWNED']   # the rules whose event has a place in this app; tests/test_engineplaces.py makes each begin there. Those of OWNED are carried out and counted by replywin.py
 HELLO = [dict(role='user', content='Say hello in one short sentence.')]
 
 
@@ -86,14 +84,15 @@ class App:
         s, self.side, self.put = side.s, side, {}; none = lambda *a, **k: None; go = types.SimpleNamespace
         def cleared(): s.answers.loaded.drop()
         self.live = dict(db=lambda: s.store.db, store=lambda: s.store, job=lambda: s.answers.job, unsaved=lambda: s.answers.unsaved, agent=lambda: s.chat.agent, measuring=lambda: s.fetch.testing, warm=lambda: side.warm if s.answers.loaded.held else None,
-                         learn=lambda: side.learn, set_aside=lambda: s.set_aside)
-        self.fixed = dict(VERSION=windows.VERSION, stopped=Stopped(), stayed=side.away, talk=None, AppHelper=go(callAfter=side.after, callLater=side.later), quitting=side.over, breaker=Breaker(), drawings=side.drawings, onmain=side.onmain, inview=side.inview, history=side.again, send=side.emit,
+                         learn=lambda: side.learn, set_aside=lambda: s.set_aside, lives=lambda: s.keeper, ledger=lambda: s.book)
+        self.fixed = dict(VERSION=windows.VERSION, LEDGER=vars(ledger), stopped=Stopped(), stayed=side.away, talk=None, AppHelper=go(callAfter=side.after, callLater=side.later), quitting=side.over, breaker=Breaker(), drawings=side.drawings, onmain=side.onmain, inview=side.inview, history=side.again, send=side.emit,
                           flights=go(refused=flight.refused), health=go(events=lambda n: [], record=none, bundle=lambda: []), browse=turnwin.BROWSE, link=go(mb=none), thismac=dict(clone=os.link), dev=go(unsaved=0), typed={}, powermode=lambda: ('',), costly=lambda: hardware.known(hardware.metered),
                           background=None, delegate=go(act=lambda x: side.emits(lambda: s.question(x))), boot=dict(safe=False, abnormal=False), halfbackup=False, keepanswers=lambda again=True: side.emits(lambda: s.answers.save(first=False)), putanswer=side.write, quell=side.quell, cool=cleared, restarted=cleared,
                           routes=routes, know=go(connect=lambda: go(close=none), search=side.search), perf=go(sense=side.sense), hub=go(active=side.active, registry=dict, installed=dict, trouble=lambda: '', UNKNOWN='?', ENGINE=dict(own=lambda runtime: runtime == 'llama', need=side.need)), view=go(evaluateJavaScript_completionHandler_=side.ask))
 
     def __getitem__(self, k): return self.put[k] if k in self.put else self.live[k]() if k in self.live else self.fixed[k]
     def __setitem__(self, k, v): self.put[k] = v
+    def __contains__(self, k): return k in self.put or k in self.live or k in self.fixed
     def get(self, k, other=None):
         try: return self[k]
         except KeyError: return other
@@ -111,7 +110,7 @@ class Side:
         self.learn._main = self.onmain   # the first thread of the service is not always the first one of the program
         remove = store.remove_turns
         def removed(turns): remove(turns); self.s.keeper.gone(turns); self.over.is_set() or self.learn.lost(turns)   # what was remembered from a message goes with it. While the app closes only temporary chats go, and of them nothing is remembered
-        def gone(rooms): effects.forget(service.ledger, rooms); self.learn.gone(rooms)
+        def gone(rooms): service.book.forget_all(rooms); self.learn.gone(rooms)   # the record of what was done stays, without the names of what was done in them
         store.gone, store.remove_turns = gone, removed; self.page.drawn = self.drawn; self.care.page(self.page, page.Wrong); self.learn.page(self.page, Problem)
         self.learn.gone([r for r, in store.db.execute('select id from rooms')], only=True)
 
@@ -256,6 +255,10 @@ class Side:
 
     def step(self, v, job): self.care.step(v, job, job.turn)
 
+    def ours(self, turn):
+        """Whether DENBOX AI runs the model of this answer itself. LM Studio, Ollama and the cloud are none of these, and none of them is asked a second time without a press."""
+        return turn not in self.away
+
     def ended(self, job, text):
         """The model is through with an answer. Gives the text to keep and how it ended, which is 'ours' when a repair ended it."""
         t = self.of(job)
@@ -372,24 +375,14 @@ class Care(H['Care']):
 
     def __init__(self, side, left):
         self.side, self.s = side, side.s; super().__init__(side.app, left or dict(answers=[], tasks=[])); d = self.desk; d.all = {i: r for i, r in d.all.items() if i in WATCHED}; d._index()   # the page lists what is really watched here
-        weigh = d._weigh
-        self.desk._weigh = lambda r, e, now: r['id'] == SHOWN and self.s.keeper.tracks(e['turn']) or weigh(r, e, now)   # whether such an answer is shown again is decided in replies.py, and not a second time here
-
-    def booked(self, rule, turn, mended):
-        """What replywin.py did for an answer, so that the counts of the rule and “How this answer was made” know it."""
-        d = self.desk; t = self.turns.get(turn)
-        with d.lock:
-            c = d.counts.setdefault(rule, dict(fired=0, mended=0, failed=0, last=0)); d.dirty = True
-            if mended: c['mended'] += 1; d._put(d.all[rule], dict(origin='turn:%d' % turn, room=t.room if t else None, turn=turn, seen={}), 'mended', '')
-            else: c['fired'] += 1; c['last'] = int(d.clock())
     def onmain(self, f): return self.side.onmain(f)
     def service(self, do): pass
     def row(self, turn): r = super().row(turn); return r and (self.s.words.show(r[0]), *r[1:])
 
     def told(self, v):
         try:
-            if v['state'] in H['SAID'].get(v['rule'], ()) or v['rule'] in LINE and v['turn'] is not None and self.s.keeper.tracks(v['turn']): return
-            g, text = self.g, v['say'].replace('macOS', 'Windows') + (' (%d more like this)' % v['more'] if v['more'] else ''); room = v['room']
+            if v['state'] in H['SAID'].get(v['rule'], ()): return
+            g, text = self.g, v['say'].replace('macOS', 'Windows').replace('this Mac', 'this PC') + (' (%d more like this)' % v['more'] if v['more'] else ''); room = v['room']
             if room is not None and room != g['store'].current and (title := g['db'].execute('select title from rooms where id=? and trashed=0', (room,)).fetchone()): text = '“%s”: %s' % (title[0], text)
             q = self.desk.questions.get(v['ask']) if v['ask'] else None; does = [[n, o] for n, o in enumerate(v['options']) if q and q[2][n]]
             if not does: text = SHALL.sub('', text)   # no question without a button for it
@@ -497,8 +490,8 @@ class Mind(H['Mind']):
             if not at['ok'] and at['kind'] != 'absent': self.care.say('model.damaged', 'engine', ours=True, inner=True, whole=at['kind'] == 'fails')
             if not at['ok']: self.brain, self.at = None, at; return
             self.passed = tuple(n for n in at['manifest']['models'][0]['passed'] if n in WATCHED)   # the rules of this app in which this model has shown that it helps. For any other it is not asked
-            now = lambda: dict(system='windows', online=self.care.online(), off=self.off(), also=[]); book = self.X.Book(self.list(at)); book.known |= ordinary(); context = self.X.Context(book, now, memory=self.remembers)
-            self.book = self.X.Context(self.helps(at), now, memory=self.remembers); self.brain, self.at = self.s.builtin.brain('.', build=context.build, pace=self.room), at
+            now = lambda: dict(system='windows', online=self.care.online(), off=self.off(), also=[], lacks=self.lacks(), **self.ruled()); book = self.X.Book(self.list(at)); book.known |= ordinary(); context = self.X.Context(book, now)   # what was remembered is not given to the model, as on the Mac: it did not help it
+            self.book = self.X.Context(self.helps(at), now); self.brain, self.at = self.s.builtin.brain('.', build=context.build, pace=self.room), at
 
     def off(self): got = super().off(); return got + ['feature.browse'] * ('feature.web_page' in got)   # one more name for it in the list of this app
 

@@ -160,7 +160,7 @@ begin
     if SuppressibleMsgBox('DENBOX AI is open again. Close its window, then go on.', mbError, MB_RETRYCANCEL, IDCANCEL) <> IDRETRY then Abort;
   Cleared := True;
   if not Older() then Exit;
-  Old := 'runtime|runtimes|service|contracts|licences|upstream|web|engine|';
+  Old := 'runtime|runtimes|tab|service|contracts|licences|upstream|web|engine|';
   while Old <> '' do begin
     I := Pos('|', Old);
     DelTree(ExpandConstant('{app}\') + Copy(Old, 1, I - 1), True, True, True);

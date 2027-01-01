@@ -7,6 +7,7 @@ import os, pathlib, re, shutil, signal, subprocess, sys, tempfile, threading, ti
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 LIMIT = 420   # seconds for one file: the longest ones start the service some hundred times, and GitHub's machines differ by a third
+LONGER = dict(test_backup=600, test_spare=600, test_spare_torn=600, test_mac_pages=1500, test_mac_orders=900)   # and for those that need half of it or more: the same machine of GitHub is twice as slow on some days
 # How a file is run: nothing waits until the disk has really written, because the made-up histories are written thousands of times. So these tests do not show what is left after a power
 # cut. A program that a test starts, such as the service that is ended by force, writes as always.
 START = """import os, sqlite3, unittest
@@ -19,12 +20,13 @@ def connect(*a, **k):
 sqlite3.connect, os.fsync = connect, lambda f: None
 unittest.main(module=None)"""
 # How many tests each file has at least. The ones that take longest come first, so that no long one is left for the end.
-FILES = dict(test_rest=7, test_backup=24, test_removal=12, test_door_long=14, test_door=25, test_door_kept=12, test_spare_torn=10, test_spare=20, test_answers=32, test_prompt=8, test_danger=10, test_download=40, test_late=6, test_chats=26, test_servers=22, test_attach=28, test_places=32, test_engine=6, test_cloud=35, test_knowledge=40, test_page=20,
-             test_shared=9, test_service=13, test_backends=9, test_guard=17, test_parts=23, test_vault=3, test_health=9, test_doctor=12, test_engines=3, test_upstream=10, test_linked=13, test_scene=14, test_package=39, test_memory=7, test_hub=9, test_online=8,
-             test_engine_build=7, test_parity=11, test_perflimiter=4, test_pick=5, test_checks=8, test_builtin=41, test_builtin_files=6,
-             test_files=46, test_container=8, test_hardware=7, test_companion=19, test_compcontrol=36, test_turnwin=31, test_enginewin=34, test_engineplaces=14, test_ledger=7, test_beforelookup=6, test_replies=52)
+FILES = dict(test_rest=10, test_backup=24, test_removal=13, test_door_long=14, test_door=25, test_door_kept=12, test_spare_torn=10, test_spare=20, test_answers=32, test_prompt=8, test_danger=10, test_download=40, test_late=6, test_chats=26,
+             test_servers=25, test_attach=28, test_places=32, test_engine=6, test_cloud=38, test_knowledge=40, test_page=20, test_shared=9, test_service=13, test_backends=9, test_guard=17, test_parts=25, test_vault=3, test_health=9, test_doctor=12,
+             test_engines=3, test_upstream=10, test_linked=13, test_scene=14, test_package=40, test_memory=7, test_hub=9, test_online=8, test_engine_build=7, test_parity=11, test_perflimiter=4, test_pick=5, test_checks=8, test_files=46, test_container=8,
+             test_hardware=7, test_companion=19, test_compcontrol=43, test_turnwin=63, test_tabwin=24, test_mac=22, test_mac_pages=4, test_mac_orders=1, test_talks=2, test_beforelookup=8, test_ledgerwin=16, test_builtin=41, test_builtin_files=6,
+             test_enginewin=36, test_engineplaces=18, test_replies=59)
 # These run by themselves, when the others have ended.
-ALONE = dict(test_files='the container of the reader, its limit for memory, and readers that get only a few seconds', test_container='a container, and programs that are ended',
+ALONE = dict(test_mac_pages='a window for pages that has only some seconds to load each', test_mac_orders='many such windows at once', test_talks='the same window', test_files='the container of the reader, its limit for memory, and readers that get only a few seconds', test_container='a container, and programs that are ended',
              test_hardware='compares the free memory with what Windows says a moment later', test_companion='there is one pipe for each person, and its answers are timed')
 
 
@@ -75,7 +77,7 @@ def main(files=FILES, alone=ALONE, tests=ROOT / 'tests', lanes=4, limit=LIMIT, p
             with lock:
                 if not names: return
                 name = names.pop(0)
-            try: wrong, count, seconds, text = run(name, files.get(name, 1), tests, room, limit)
+            try: wrong, count, seconds, text = run(name, files.get(name, 1), tests, room, LONGER.get(name, limit))
             except Exception as e: wrong, count, seconds, text = f'could not be run: {type(e).__name__} {e}', 0, 0, ''
             with lock:
                 results[name] = wrong, count, seconds

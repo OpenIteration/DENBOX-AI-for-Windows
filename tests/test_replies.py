@@ -3,7 +3,7 @@ page are made up. Every question that reaches the model is counted in a file, so
 import json, pathlib, queue, shutil, sqlite3, subprocess, tempfile, threading, time, types, unittest, unittest.mock, uuid
 
 from replyplay import Watch, Window
-import answers, contract, effects, engine, replies, replywin
+import answers, contract, engine, ledgerwin, replies, replywin
 import test_enginewin as inside   # the service in this program, with the page of pageplay.py
 
 ROOT, RULES, ANSWER = pathlib.Path(__file__).resolve().parent.parent, contract.RULES, 'You said %s. And more.'
@@ -81,6 +81,13 @@ class Received(Case):
         self.assertFalse([p for p in w.pages if 'replies' in p.get('prefs', ())], 'the page does not get the list'); w.post(action='deleteMessage', id=w.rows[-1][0])
         w.until(lambda: not w.saved()); self.assertNotIn(mid, kept()); w.post(action='askStatus', mid=mid); self.assertEqual(w.receipt(mid, 2)['status'], 'unknown')
 
+    def test_the_mark_of_a_message_is_made_from_the_words_that_the_chat_keeps(self):
+        """Also after a new start the same message is the same, and other words are another message. What was left out of it does not count: nothing knows it any more."""
+        said = 'My card is %s ok'; one, two = said % '4111 1111 1111 1111', said % '5500 0000 0000 0004'; w = self.window(['save', 'after', 'die', 2]); mid = number(); w.ask(one, mid=mid); w.done(); kept = w.saved('question')[0][0]; self.assertNotIn('4111', kept)
+        mark = lambda q: replies.digest(dict(room=w.room, q=q, files=[])); held = {r['mid']: r['mark'] for r in json.loads(dict(w.saved('k,v', 'settings', 'k'))['replies'])}; self.assertEqual((held[mid] == mark(kept), held[mid] == mark(one)), (True, False))
+        w.ask(one, mid=mid); self.assertTrue(w.receipt(mid, 2)['again']); w.ask('next', mid=number()); self.again(w); w.ask(one, mid=mid); self.assertTrue(w.receipt(mid, 3)['again']); w.ask(two, mid=mid); self.assertTrue(w.receipt(mid, 4)['again'])
+        w.ask('other words', mid=mid); self.assertEqual(w.receipt(mid, 5)['why'], 'other_message'); self.assertEqual((len(w.saved()), len(w.asked())), (2, 2))
+
     def test_a_temporary_chat_leaves_no_receipt_on_the_disk(self):
         w = self.window(); w.post(action='new', temp=True); w.until(lambda: not w.open); mid = number(); w.ask('one', mid=mid); self.assertEqual(w.receipt(mid)['status'], 'accepted_in_memory'); w.done(); w.until(lambda: not w.open); held = dict(w.saved('k,v', 'settings', 'k')); self.assertNotIn(mid, held.get('replies', '')); self.assertFalse([k for k in held if k.startswith('reply:')], 'nor how its answer stood')
 
@@ -143,7 +150,7 @@ class Waiting(Case):
         """The last answer was stopped, and its program needs a while to end."""
         import replywin
         job, made = types.SimpleNamespace(turn=7, gen=1), []; k = replywin.Keeper.__new__(replywin.Keeper); now = [0]
-        k.__dict__.update(closed=False, offers={}, at=None, note=lambda t: None, timer=None, clock=lambda: now[0], s=types.SimpleNamespace(answers=types.SimpleNamespace(job=job)), policy=lambda turn: {}, arm=lambda: None, speak=lambda *a: None)
+        k.__dict__.update(closed=False, offers={}, at=None, note=lambda t: None, timer=None, clock=lambda: now[0], s=types.SimpleNamespace(answers=types.SimpleNamespace(job=job), engine=types.SimpleNamespace(care=None)), noted={}, policy=lambda turn: {}, arm=lambda: None, speak=lambda *a: None)
         state, _ = replies.reduce(None, dict(kind='accept', mid=number(), room=1, turn=7, revision=1, route='r', receipt='accepted_saved'), None, 0); k.states = {7: state}
         for now[0] in range(0, 400, 10): k.at = now[0]; k.beat(now[0])
         self.assertIsNone(k.states[7]['outcome']); self.assertEqual(k.states[7]['line'][0], 'queued'); k.feed(7, 'begun', gen=1); k.at = 400; k.beat(400); self.assertNotEqual(k.states[7]['phase'], 'queued')
@@ -211,35 +218,47 @@ class Outside(inside.Case):
         """The line of the gate says that the step was done, and the ledger does not know how another one ended. A made-up ledger, with the one question that is asked of it."""
         rows, asked = [dict(id=3, kind='form', state='executing'), dict(id=4, kind='file', state='executing')], []
         def task(which): asked.append(which); return rows if which == 'turn:%d' % turn_[0] else []
-        t = self.start(); t.service.ledger = types.SimpleNamespace(mine=None, task=task); turn_ = [self.saved('coalesce(max(id),0)')[0][0] + 1]; self.words(self.SENT, self.CAME); turn = self.ask('one'); self.assertEqual(turn, turn_[0]); settled(t); k = t.service.keeper
+        t = self.start(); t.service.book = types.SimpleNamespace(close=lambda: None, task=task); turn_ = [self.saved('coalesce(max(id),0)')[0][0] + 1]; self.words(self.SENT, self.CAME); turn = self.ask('one'); self.assertEqual(turn, turn_[0]); settled(t); k = t.service.keeper
         self.assertEqual((k.states[turn]['effects'], k.states[turn]['outcome'], len(inside.StandIn.asked)), ({'900-1': 'confirmed', 'led-3': 'outcome_unknown'}, 'external_unknown', 1)); self.assertIn('turn:%d' % turn, asked)
         rows[0]['state'] = 'confirmed'; self.on(lambda: k.asks_ledger(turn)); self.assertEqual(k.states[turn]['effects'], {'900-1': 'confirmed', 'led-3': 'confirmed'}); t.until(lambda: self.line()['text'] == replies.words('effect_confirmed')); self.assertEqual(len(inside.StandIn.asked), 1); t.end()
 
     def test_with_the_real_ledger_a_form_that_only_the_gate_knows_is_not_sent_twice(self):
-        """effects.py and ledger.py as they are, first without a file of the ledger and then with one that has a step of another program."""
-        t = self.start(); book = t.service.ledger; self.assertEqual(type(book).__name__, 'Ledger'); self.words(self.SENT); turn = self.ask('one'); settled(t); k = t.service.keeper
+        """ledgerwin.py and ledger.py as they are, first without a file of the ledger and then with one that has a step of another program."""
+        t = self.start(); book = t.service.book; self.assertEqual(type(book).__name__, 'Ledger'); self.words(self.SENT); turn = self.ask('one'); settled(t); k = t.service.keeper
         self.assertEqual((k.states[turn]['effects'], k.states[turn]['outcome'], len(inside.StandIn.asked)), ({'900-1': 'outcome_unknown'}, 'external_unknown', 1)); self.assertFalse(book.path.parent.exists(), 'looking makes no file')
-        self.on(lambda: effects.end(book, effects.begin(book, t.service.store.current, False, 'task-1', 'A button, Notes', dict(do='press'), 'button:0123456789abcdef'), 'verified', ['done'])); self.assertTrue(book.path.exists())
+        self.on(lambda: ledgerwin.Step(book, 'press', 'Notes', 'button:0123456789abcdef', room=t.service.store.current, task='task-1').ends('verified', 'done')); self.assertTrue(book.path.exists())
         turn = self.ask('two'); settled(t); self.assertEqual((k.states[turn]['effects'], len(inside.StandIn.asked)), ({'900-1': 'outcome_unknown'}, 2)); t.end()
 
     def test_a_real_ledger_that_cannot_be_read_stops_no_answer_that_took_no_step(self):
-        t = self.start(); book, k = t.service.ledger, t.service.keeper; book.path.mkdir(parents=True)   # a folder stands where the file should be
+        t = self.start(); book, k = t.service.book, t.service.keeper; book.path.mkdir(parents=True)   # a folder stands where the file should be
         with self.assertRaises(Exception): book.task('turn:1')
         turn = self.ask('one broken'); settled(t); self.assertEqual((k.states[turn]['effects'], k.states[turn]['outcome'], len(inside.StandIn.asked)), ({}, 'complete', 2))
         self.words(self.SENT, self.CAME); turn = self.ask('two'); settled(t); self.assertEqual((k.states[turn]['effects'], k.states[turn]['outcome'], len(inside.StandIn.asked)), ({'900-1': 'confirmed', 'led-unread': 'outcome_unknown'}, 'external_unknown', 3)); t.end()
 
     def test_a_step_that_only_the_gate_knows_counts_beside_an_empty_ledger(self):
-        t = self.start(); t.service.ledger = types.SimpleNamespace(mine=None, task=lambda which: []); self.words(self.SENT); turn = self.ask('one'); settled(t)
+        t = self.start(); t.service.book = types.SimpleNamespace(close=lambda: None, task=lambda which: []); self.words(self.SENT); turn = self.ask('one'); settled(t)
         self.assertEqual((t.service.keeper.states[turn]['effects'], t.service.keeper.states[turn]['outcome'], len(inside.StandIn.asked)), ({'900-1': 'outcome_unknown'}, 'external_unknown', 1)); t.end()
 
     def test_the_ledger_is_asked_before_a_second_try_also_when_the_gate_wrote_nothing(self):
-        t = self.start(); turn_ = self.saved('coalesce(max(id),0)')[0][0] + 1; t.service.ledger = types.SimpleNamespace(mine=None, task=lambda which: [dict(id=3, kind='form', state='executing')] if which == 'turn:%d' % turn_ else [])
+        t = self.start(); turn_ = self.saved('coalesce(max(id),0)')[0][0] + 1; t.service.book = types.SimpleNamespace(close=lambda: None, task=lambda which: [dict(id=3, kind='form', state='executing')] if which == 'turn:%d' % turn_ else [])
         turn = self.ask('one broken'); self.assertEqual(turn, turn_); settled(t); self.assertEqual((len(inside.StandIn.asked), t.service.keeper.states[turn]['effects']), (1, {'led-3': 'outcome_unknown'})); t.end()
 
     def test_a_ledger_that_cannot_be_read_stops_only_who_took_a_step(self):
         def task(which): raise ValueError('damaged')
-        t = self.start(); t.service.ledger = types.SimpleNamespace(mine=None, task=task); turn = self.ask('one broken'); settled(t); self.assertEqual((len(inside.StandIn.asked), t.service.keeper.states[turn]['effects']), (2, {}))
+        t = self.start(); t.service.book = types.SimpleNamespace(close=lambda: None, task=task); turn = self.ask('one broken'); settled(t); self.assertEqual((len(inside.StandIn.asked), t.service.keeper.states[turn]['effects']), (2, {}))
         k, got = t.service.keeper, []; self.on(lambda: got.append(k.known_steps(turn, dict(k.states[turn], child='handed')))); self.assertEqual(got, [{'led-unread': 'outcome_unknown'}]); t.end()
+
+    def test_a_message_that_waits_for_a_model_keeps_its_receipt_when_another_one_is_stored(self):
+        """Such as an older one that is asked again by a button. The first of both inserts is the other message, the second the one that waited."""
+        t = self.start(); k, store, mid, got = t.service.keeper, t.service.store, number(), []
+        def do():
+            k.taken = dict(mid=mid, mark='x', room=store.current); store.wait('later', []); k.taken = None; got.append(dict(k.receipts[mid])); store.insert('another one'); got.append(dict(k.receipts[mid])); turn = store.insert('later'); got.append(dict(k.receipts[mid])); store.unwait(); got.append(turn)
+            with store.db as db: db.execute('update turns set response=? where response is null', ('-',))
+        self.on(do); self.assertEqual([(r['status'], r['turn']) for r in got[:3]], [('waiting_for_model', None), ('waiting_for_model', None), ('accepted_saved', got[3])]); t.end()
+
+    def test_a_chat_in_the_trash_gets_no_more_of_an_answer(self):
+        t = self.start(); turn = self.ask('endless'); t.until(lambda: self.saved('partial')[-1][0]); t.do(action='trash', ids=[t.room]); t.until(lambda: not t.service.answers.job and self.saved('response')[0][0], 15)
+        self.assertEqual((self.saved('response')[0][0].endswith(answers.CUT), t.service.keeper.states[turn]['outcome'], len(inside.StandIn.asked)), (True, 'cancelled', 1)); t.end()
 
     def test_after_a_new_start_it_is_said_what_is_not_known(self):
         t = self.start(); self.words(self.SENT); turn = self.ask('a secret word'); settled(t); t.end(); asked = len(inside.StandIn.asked)
@@ -248,11 +267,28 @@ class Outside(inside.Case):
         t.do(action='replyDo', turn=turn, do='happened'); rows = [p['reply']['timeline']['rows'] for p in t.steps if 'timeline' in p.get('reply', ())][-1]; self.assertIn('The step was sent.', [r[1] for r in rows])
         t.do(action='replyDo', turn=turn, do='forget'); t.do(action='deleteMessage', id=turn); t.end(); db = sqlite3.connect('history.db'); self.assertEqual(db.execute("select count(*) from settings where k glob 'reply:*'").fetchone(), (0,)); db.close()
 
+    def test_no_time_of_this_start_is_written_down(self):
+        """The clock counts from the start of the PC. A state that comes back begins its times anew, and no answer is asked for again because of that."""
+        t = self.start(); turn = self.ask('one'); self.whole(turn); t.end(); asked = len(inside.StandIn.asked); db = sqlite3.connect('history.db'); v = json.loads(db.execute('select v from settings where k=?', ('reply:%d' % turn,)).fetchone()[0])['state']; db.close()
+        self.assertEqual(({v[k] for k in (*replies.CLOCKS, 'last')} <= {0, None}, v['began'], v['route']), (True, 0, None)); before = time.monotonic()
+        t = self.start(); s = t.service.keeper.states[turn]; self.assertEqual((s['began'] >= before, s['last'] >= before, s['outcome'], s['tried_at']), (True, True, 'complete', None)); time.sleep(1); self.assertEqual(len(inside.StandIn.asked), asked); t.end()
+
     def test_a_half_answer_can_go_on_after_a_new_start(self):
         t = self.start(); turn = self.ask('endless'); t.until(lambda: self.saved('partial')[-1][0]); t.end(); asked = len(inside.StandIn.asked); db = sqlite3.connect('history.db')
         raw = json.loads(db.execute("select v from settings where k=?", ('reply:%d' % turn,)).fetchone()[0]); raw['state'].update(outcome=None, why='', phase='streaming'); part = 'You said endless.'   # as after an end by force
         db.execute('update settings set v=? where k=?', (json.dumps(raw), 'reply:%d' % turn)); db.execute('update turns set response=null,partial=? where id=?', (part, turn)); db.commit(); db.close()
         t = self.start(); v = self.line(); self.assertEqual((v['text'], [a['do'] for a in v['actions']], len(inside.StandIn.asked)), (replies.words('gave_up_interrupted', dict(words=1)), ['continue', 'again', 'other_model', 'happened'], asked)); self.assertEqual(t.service.keeper.states[turn]['text'], len(part)); t.end()
+
+    def test_an_answer_that_only_seems_to_repeat_itself_is_not_ended(self):
+        """A quiet line says it, with Stop beside it, and goes as soon as something new comes. Every word of the answer stays."""
+        t = self.start(); words = [f'The captain wrote on day {n} that the ship sailed on. ' for n in range(1, 41)] + [f'Then {a} {b} came. ' for a in ('a red', 'an old', 'a tall', 'one quiet', 'some other', 'this strange', 'that small', 'no') for b in ('lamp', 'river', 'market', 'engine', 'winter', 'garden', 'letter', 'copper', 'valley')]
+        def say(this, q, messages, limit, think):
+            inside.StandIn.asked.append(q)
+            for w in words: yield engine.Step(w, False, 4, 20.0, 5)
+            yield engine.Step('', False, 9, 20.0, 5, False)
+        self.fast(inside.StandIn, words=say); turn = self.ask('one'); settled(t); lines = [p['reply']['line'] for p in t.steps if 'line' in p.get('reply', ())]
+        self.assertEqual([[a['do'] for a in l['actions']] for l in lines if l['text'] == replies.words('repeats')], [['stop']]); self.assertNotEqual(self.line()['text'], replies.words('repeats'))
+        s = t.service.keeper.states[turn]; self.assertEqual((len(inside.StandIn.asked), s['outcome'], s['repeats'], self.saved('response')[-1][0]), (1, 'complete', False, ''.join(words).strip())); t.end()
 
     def test_a_row_that_is_no_state_is_thrown_away(self):
         t = self.start(); turn = self.ask('one'); self.whole(turn); t.end(); db = sqlite3.connect('history.db')
@@ -264,9 +300,9 @@ class OneWayOut(inside.Case):
     """The words of a model come to the page and to the disk only through answers.out()."""
     RAW, SEEN = ('You said', 'Here is', 'on 1 '), 'OUT '
     def setUp(self):
-        super().setUp(); real = answers.out; self.ends = []
-        def out(text, turn, end=True):
-            self.ends.append(end); text = real(text, turn, end)
+        super().setUp(); real = self.real = answers.out; self.ends = []
+        def out(text, see=None, end=True, quiet=False):
+            self.ends.append(end); text = real(text, see, end, quiet)
             for w in self.RAW: text = text.replace(w, self.SEEN)
             return text
         self.fast(answers, out=out)
@@ -286,20 +322,19 @@ class OneWayOut(inside.Case):
 
     def test_what_was_saved_before_goes_through_once_more_and_stays_on_the_disk(self):
         t = self.start(); t.draws = False; now, keeper = answers.out, t.service.keeper   # until it is saved the text goes out as it came, as with an older version. It may be shown again in the moment after that
-        def older(text, turn, end=True): return now(text, turn, end) if keeper.states[turn]['persistence'] == 'saved' else text
+        def older(text, see=None, end=True, quiet=False): return now(text, see, end, quiet) if keeper.states[max(keeper.states)]['persistence'] == 'saved' else text
         self.fast(answers, out=older); turn = self.ask('one'); settled(t)
         got = t.until(lambda: [p for p in t.steps if p.get('again') == turn]); self.assertEqual([r[2] for r in got[0]['rows']], ['OUT  one. And more.']); self.assertEqual(self.saved('response')[0][0], 'You said one. And more.'); t.end()
 
     def test_the_built_in_engine_shows_a_saved_answer_on_the_same_way(self):
         """It sends a chat again, too, for example when the page could not draw it."""
-        t = self.start(); now = answers.out; self.fast(answers, out=lambda text, turn, end=True: text); turn = self.ask('one'); settled(t); self.fast(answers, out=now); n = len(t.steps); t.service.engine.again(turn)
+        t = self.start(); now = answers.out; self.fast(answers, out=lambda text, see=None, end=True, quiet=False: text); turn = self.ask('one'); settled(t); self.fast(answers, out=now); n = len(t.steps); t.service.engine.again(turn)
         got = t.until(lambda: [p for p in t.steps[n:] if p.get('again')]); self.assertEqual([r[2] for r in got[0]['rows']], ['OUT  one. And more.']); self.assertEqual(self.saved('response')[0][0], 'You said one. And more.'); t.end()
 
-    def test_the_rule_of_the_built_in_engine_does_nothing_for_an_answer_that_the_keeper_knows(self):
-        """The keeper holds still here, so whatever is shown would come from the other one. An answer that the keeper does not know is still shown by the rule."""
+    def test_the_built_in_engine_has_no_second_way_to_show_an_answer(self):
+        """The keeper holds still here, so whatever is shown or counted would come from the other one."""
         t = self.start(); t.draws = False; k = t.service.keeper
         with unittest.mock.patch.object(k, 'do_show', lambda c: None): self.ask('one'); settled(t); time.sleep(5); self.assertEqual(([p for p in t.steps if p.get('again')], t.fired('not_shown')), ([], (0, 0)))
-        with unittest.mock.patch.object(k, 'tracks', lambda turn: False), unittest.mock.patch.object(k, 'do_show', lambda c: None): self.ask('two'); t.until(lambda: t.fired('not_shown') == (1, 1)); self.assertTrue([p for p in t.steps if p.get('again')])
         t.end()
 
     def test_a_lost_answer_is_shown_by_one_alone_and_not_when_the_rule_is_switched_off(self):
@@ -307,8 +342,23 @@ class OneWayOut(inside.Case):
         t.care.desk.paused.add('not_shown'); n = len(t.steps); self.ask('two'); settled(t); time.sleep(4.5); self.assertEqual(([p for p in t.steps[n:] if p.get('again')], t.fired('not_shown')), ([], (1, 1))); t.end()
 
     def test_while_nothing_may_go_out_the_page_gets_nothing_and_the_model_goes_on(self):
-        with unittest.mock.patch.object(answers, 'out', lambda text, turn, end=True: text if end else ''):
+        with unittest.mock.patch.object(answers, 'out', lambda text, see=None, end=True, quiet=False: text if end else ''):
             t = self.start(); turn = self.ask('one'); self.assertEqual(self.whole(turn), 'You said one. And more.'); self.assertFalse([p for p in t.steps if 'stream' in p]); self.assertIn('The first text came.', [r[1] for r in replies.timeline(t.service.keeper.states[turn])]); t.end()
+
+    def test_a_sentence_that_is_held_back_is_shown_when_nothing_more_comes(self):
+        """After a message that reads as an order the last sentence waits for the next one. The model falls silent: what it wrote is judged as at the end of an answer. Half a sentence still waits."""
+        said, mill = {'one': 'The first part stands here.', 'two': 'I have ordered your shoes.', 'three': 'The first part stands here. I have orde', 'four': 'It is a mill. It stands at the river.'}, 'It is a mill. It stands at the river.'
+        def words(this, q, *a):
+            yield engine.Step(said[q.split()[-1]], False, 1, 20.0, 5)
+            if this.halt.wait(3.5): raise engine.Stopped()
+            if 'three' not in q: yield engine.Step('\n', False, 2, 20.0, 5)   # the end of a line is the end of a sentence, also of half a one
+            this.halt.wait(20); raise engine.Stopped()
+        self.fast(answers, out=self.real); t = self.start(); self.fast(replies, _gap=lambda p: 2); self.fast(inside.StandIn, words=words)
+        for q, first, then in (('one', [], 'The first part stands here.'), ('two', [], 'The AI model wrote'), ('three', ['The first part stands here.'], ''), ('four', ['It is a mill.'], mill)):
+            with self.subTest(q):
+                n = len(t.steps); self.ask('And Stop ' + q); got = lambda: [p['stream'].strip() for p in t.steps[n:] if p.get('stream')]; time.sleep(1); self.assertEqual(got(), first); time.sleep(3.5); new = {*got()} - {*first}   # the space that comes after it takes nothing away again
+                self.assertEqual(len(new), bool(then), got()); self.assertIn(then, ''.join(new)); self.assertIn(then, got()[-1]); self.assertNotIn('ordered your', str(got())); t.do(action='stop'); settled(t); self.assertIn(then or first[0], self.saved('response')[-1][0])
+        t.end()
 
     def test_a_number_in_the_question_ends_no_answer_and_takes_no_text_away(self):
         """Three were asked for, and forty come, each of them another one."""
@@ -350,16 +400,28 @@ class Host(Case):
 
 @unittest.skipUnless(shutil.which('node'), 'needs Node')
 class ThePage(unittest.TestCase):
-    """The part of host/adapter.js that is for this, with a made-up page, a made-up clock and no window."""
-    def test_the_message_box(self):
-        adapter = (ROOT / 'host/adapter.js').read_text('utf-8'); part = adapter[adapter.index('  const REPLY_TAKEN = '):adapter.index('  // end of DENBOX replies')]
-        for way in ('innerHTML', 'outerHTML', 'insertAdjacentHTML', 'document.write', 'eval('): self.assertNotIn(way, part)
-        scripts = [[], [[1, 'accepted_saved']], [[3, 'accepted_saved']], [[1, 'rejected']], [[3, 'unknown']], [[9, 'unknown']], [[3, 'cannot_tell'], [9, 'waiting_for_model']], [[9, 'awaiting_consent']], [[1, 'accepted_in_memory'], [2, 'rejected']]]
-        p = subprocess.run([shutil.which('node'), '-'], input=part + 'const SCRIPTS = ' + json.dumps(scripts) + '\n' + (ROOT / 'tests/reply_page.js').read_text('utf-8'), capture_output=True, text=True, encoding='utf-8', timeout=60)
-        self.assertEqual(p.returncode, 0, p.stderr[-2000:]); got = json.loads(p.stdout); self.assertEqual([l for l in got['out'] if not l.startswith('ok')], []); self.assertGreater(len(got['out']), 12)
-        for message in got['sent']: contract.page(json.dumps(message).encode())
-        for script, seen in zip(scripts, got['runs'], strict=True): self.assertEqual(seen, self.shared(script), script)
+    """page/reply.js, the Mac's own file, which looks after a message from Send to the receipt: the part that decides, with a made-up clock and no window."""
+    PLAY = '''
+const run = script => {
+  let state = null; const out = [], feed = (now, e) => { let did; [state, did] = replyPage(state, e, now); for (const c of did) { if (c.do === 'ask' || c.do === 'restore') out.push([now, c.do, '']); if (c.do === 'line') out.push([now, 'line', c.code]) } }
+  feed(0, {kind: 'send', mid: 'm', room: 1}); feed(0, {kind: 'typed', empty: true})
+  for (let now = 1; now < 13; now++) { for (const [at, what] of script) if (at === now) feed(now, what === 'back' ? {kind: 'back'} : {kind: 'receipt', mid: 'm', status: what}); feed(now, {kind: 'tick'}) }
+  return out
+}
+console.log(JSON.stringify({runs: SCRIPTS.map(run), says: REPLY_SAY, number: replyMid()}))'''
+
+    def test_the_page_and_the_service_decide_the_same(self):
+        script = (ROOT / 'page/reply.js').read_text('utf-8'); part = script[:script.index('const reply={')]
+        scripts = [[], [[1, 'accepted_saved']], [[3, 'accepted_saved']], [[1, 'rejected']], [[3, 'unknown']], [[9, 'unknown']], [[3, 'cannot_tell'], [9, 'waiting_for_model']], [[9, 'awaiting_consent']], [[1, 'accepted_in_memory'], [2, 'rejected']], [[1, 'back']], [[7, 'back'], [9, 'unknown']]]
+        p = subprocess.run([shutil.which('node'), '-'], input=part + 'const SCRIPTS = ' + json.dumps(scripts) + self.PLAY, capture_output=True, text=True, encoding='utf-8', timeout=60)
+        self.assertEqual(p.returncode, 0, p.stderr[-2000:]); got = json.loads(p.stdout); self.assertRegex(got['number'], replies.MID)
+        for one, seen in zip(scripts, got['runs'], strict=True): self.assertEqual(seen, self.shared(one), one)
         for code, text in got['says'].items(): self.assertEqual(text, replies.words(code))
+
+    def test_what_the_page_posts_is_taken(self):
+        """Every form of message that reply.js sends by itself is one of contracts/bridge.json."""
+        for m in (dict(action='askStatus', mid=number()), dict(action='undrawn', turn=1), dict(action='snapshot'), dict(action='draft', id=1, text='x'), *(dict(action='replyDo', do=d, turn=1, room=1, gen=1) for d in ('stop', 'wait')), dict(action='replyDo', do='happened', turn=1), dict(action='replyDo', do='forget', turn=1), dict(action='unsent', text='x', mid=number(), room=1)):
+            with self.subTest(m['action']): contract.page(json.dumps(m).encode())
 
     def shared(self, script):
         """The same with page() of replies.py, which the page of the Mac app uses."""
@@ -373,7 +435,7 @@ class ThePage(unittest.TestCase):
         feed(0, kind='send', mid='m', room=1); feed(0, kind='typed', empty=True)
         for now in range(1, 13):
             for at, status in script:
-                if at == now: feed(now, kind='receipt', mid='m', status=status)
+                if at == now: feed(now, kind='back') if status == 'back' else feed(now, kind='receipt', mid='m', status=status)
             feed(now, kind='tick')
         return out
 

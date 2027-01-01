@@ -49,14 +49,14 @@ def parts(text):
 def calls():
     """(file, action, fields) for each post('action', {...}). fields is None when they are put together elsewhere."""
     for file in FILES:
-        text = file.read_text('utf-8')
-        for m in re.finditer(r"\bpost\(", text):
+        text = re.sub(r'(?m)^ *// .*$', '', file.read_text('utf-8'))   # without lines that only explain
+        for m in re.finditer(r"\b(?:post|toApp)\(", text):
             if text[:m.start()].endswith('function '): continue
             args = parts(text[m.end():closing(text, m.end() - 1) - 1])
             action, fields = args[0], []
             if len(args) > 1:
                 fields = parts(args[1][1:-1]) if args[1].startswith('{') else None
-                if fields is not None: fields = None if any(f.startswith('...') for f in fields) else [re.match(r'\w+', f)[0] for f in fields]
+                if fields is not None: fields = None if any(re.match(r'\.\.\.(?!\()', f) for f in fields) else [n for f in fields for n in (re.findall(r'[{,](\w+):', f) if f[0] == '.' else [re.match(r'\w+', f)[0]])]   # `...(a?{b:1}:{c:1})`: either of them
             yield file.name, action, fields
 
 
@@ -134,7 +134,7 @@ class Page(unittest.TestCase):
             self.assertEqual(text.count("post('agent',{op,id,args})"), file.name == 'agent.js'); self.assertEqual(text.count("post('agent'"), file.name == 'agent.js')
             if file.name != 'turn.js': continue
             for m in re.finditer(r"\b(?:askAgent|agentTry)\('(\w+)'(?:,\{([^}]*)\})?\)", text): ops.add(m[1]); self.assertLessEqual({'ref' if f.split(':')[0] == 'id' else f.split(':')[0] for f in (m[2] or '').split(',') if f}, known, m[0])
-        self.assertEqual(ops, {'decide', 'turnshow', 'turnopen', 'turnweb', 'watchstop'})
+        self.assertEqual(ops, {'decide', 'turnshow', 'turnopen', 'turnweb', 'watchstop', 'tabset', 'tabvisit'})
         adapter = (ROOT / 'host/adapter.js').read_text('utf-8'); taken = re.search(r"for \(const k of \[([^\]]*)\]\) if \(args", adapter)[1]
         self.assertEqual({k.strip(" '") for k in taken.split(',')} | {'op', 'id', 'ref'}, known); self.assertIn("m.ref = args.id", adapter)
 
@@ -176,7 +176,7 @@ class Page(unittest.TestCase):
         icon = (UP / 'Harbor.iconset/icon_128x128.png').read_bytes()
         self.assertEqual([base64.b64decode(v) for v in re.findall(r'data:image/png;base64,([^"]+)', page[page.index('<img id=logo '):][:200000].split('>')[0])], [icon])
         self.assertEqual((icon[:8], icon[16:24]), (b'\x89PNG\r\n\x1a\n', bytes([0, 0, 0, 128] * 2)))
-        self.assertEqual(sorted(set(re.findall(r'[^.!?{}\'"]{0,40}(?:no AI model yet|sends nothing)', re.sub(r'(?m)^// .*$', '', page)))), [' Choosing one sends nothing', ' DENBOX sends nothing', ' The engine sends nothing', 'There is no AI model yet'], 'two are about the services of the built-in engine; another is about the local API, which Windows does not show; the second is shown above the message box, and only while there is none')
+        self.assertEqual(sorted(set(re.findall(r'[^.!?{}\'"]{0,40}(?:no AI model yet|sends nothing)', re.sub(r'(?m)^// .*$', '', page)))), [' Choosing one sends nothing', ' DENBOX sends nothing', 'There is no AI model yet'], 'the first is about the services of the built-in engine; the second is about the local API, which Windows does not show; the last is shown above the message box, and only while there is none')
 
     def test_words_about_models_are_still_true(self):
         """A model or a provider that comes in must bring its own words for privacy in the same change."""
@@ -230,6 +230,7 @@ class Page(unittest.TestCase):
                      'DENBOX does not start and says that files are missing': 'windows-start',
                      'the model download does not work on my company network': 'windows-download',
                      'it says that WebView2 is missing': 'windows-part',
+                     'how do I share a tab of my browser with my orders and member price?': 'windows-tab',
                      'does it want access to my microphone?': 'permissions'}
             script = pathlib.Path(folder) / 'ask.js'
             script.write_text('\n'.join(['const HELP=' + articles + ',HELP_FAR=null', helps[helps.index('const HELP_SKIP'):helps.index('\nfunction helpOpen')],

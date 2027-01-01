@@ -181,6 +181,14 @@ def private(room):
     finally: db.close()
 
 
+def broken(end, said):
+    """Why an answer that ended with this word is no whole one, as the Mac app says it, or ''. NAME stands for who answered. Half an answer is never given as a whole one."""
+    v, word = shared(), end.lower()
+    if word in v['WHOLE'] | v['FULL']: return ''
+    if v['RULES'].search(end): return 'NAME stopped this answer because of its content rules.' if said else 'NAME gave no answer because of its content rules. The same question will probably end the same way.'
+    return 'NAME ended this answer before it was finished%s.' % (', because of an error' if word in ('error', 'unknown', 'other', 'null') else ' (%s)' % v['plain'](end, 40))
+
+
 class Model:
     """A model in the other program, with the calls of guard.Model that an answer uses."""
     UNREAD = 'The answer of the other program could not be read.'
@@ -238,17 +246,18 @@ class Model:
 
     def steps(self, messages, limit, think):
         link, steps, limit = self.begun(messages, limit, think)
-        split, n, size, end, last, clock = shared()['Inline'](), 0, 0, None, {}, None
+        split, n, size, end, last, clock, said = shared()['Inline'](), 0, 0, None, {}, None, False
         try:
             for thought, text, end, last in steps:
                 more, text = split(text, end is not None)   # some models leave their reasoning in the text
                 for part, thinking in ((thought + more, True), (text, False)):
                     if not part: continue
-                    n, size, clock = n + 1, size + len(part), clock or time.monotonic()
+                    n, size, clock, said = n + 1, size + len(part), clock or time.monotonic(), said or not thinking
                     yield engine.Step(part, thinking, max(n, last.get('tokens') or 0), last.get('speed') or (n / max(.01, time.monotonic() - clock) if n > 1 else 0.0), last.get('read') or 0)
                 if end is None and (n > limit + 64 or size > limit * 40 + 10000): end = 'length'   # it does not keep to the length it was given
                 if end: break
             if end is None: raise link.fail(shared()['LOST'])
+            if why := broken(end, said): raise link.fail(why)
         except shared()['ServerError'] as e: raise Trouble(here(e)) from None
         finally: steps.close()
-        yield engine.Step('', False, last.get('tokens') or n, last.get('speed') or 0.0, last.get('read') or 0, end == 'length')
+        yield engine.Step('', False, last.get('tokens') or n, last.get('speed') or 0.0, last.get('read') or 0, end.lower() in shared()['FULL'])

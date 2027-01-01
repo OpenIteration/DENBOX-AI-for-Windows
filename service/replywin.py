@@ -8,13 +8,20 @@ Two things that are easily taken for one: a receipt says what became of a messag
 let the step out (follow), and from the ledger of the app where there is one (known_steps). Either of them is enough for nothing to be tried again. It is only read here, and nothing that a model writes is asked about it. Neither number is ever used for the other."""
 import collections, contextlib, hashlib, json, queue, re, sqlite3, sys, threading, time
 
-import answers, enginewin, replies as R
+import answers, enginewin, folder, ledgerwin, replies as R
 
 KEPT, KEY = 30, 'replies'   # so many receipts are remembered, in this row of the settings. A receipt has no words, only a mark of them
 SWITCH = 'replies.repair'   # 'Off', as in the Mac app: nothing is asked again by itself. What is said, Stop and showing a saved answer stay
 SETTLE = 6                  # seconds between two looks at the processor time of the model
 STATE, STATES = 'reply:', 50   # a row of the settings for each of the last answers: how it stands, without a word of the chat
 DONE = dict(verified='confirmed', confirmed='confirmed', canceled='rejected', cancelled='rejected', declined='rejected', failed='rejected')   # what the gate says of a step. Everything else is not known
+# The rules of the built-in engine that are carried out here, as replyhost.py of the Mac app has them: why a try ended -> the rule where words were there, and where none were.
+OWNED = dict(stalled=('stuck', 'stuck'), exit=('cut', 'nothing_came'), broke=('cut', 'nothing_came'), late=('cut', 'nothing_came'), empty=('nothing_came',) * 2, reasoning=('endless_thinking',) * 2, memory=('no_room',) * 2, context_full=('no_room',) * 2, loop=('repeats', 'repeats_at_once'))
+SHOWN = 'not_shown'
+NOTES = dict(quiet='silent_note', quiet_still='silent_note', quiet_moving='silent_note', reading='long_reading', reading_part='long_reading')   # a sentence of the line -> its rule, whose switch turns this sentence off and not the looking after
+HAND = ('stuck_away', 'cut_by_hand', 'nothing_by_hand')   # the person is asked instead of a second try
+BOOKED = frozenset((*(r for pair in OWNED.values() for r in pair), SHOWN, *NOTES.values(), *HAND))   # OWNED of enginehost.py is the same
+WHOLE = re.compile(r'.*(?:(?<![.!?…।])[.!?…।]+["”’»*_)\]]*(?=\s|\Z)|[。！？][”」』）]*)', re.S)   # up to the end of the last whole sentence, as in replyhost.py
 FAULTS = ('exit', 'broke', 'late', 'memory', 'stalled')   # what counts for the breaker
 
 
@@ -26,6 +33,16 @@ def sound(s):
     except (KeyError, TypeError): return False
 
 
+def resting(s):
+    """A state as it is written down. Its times count from the start of this PC and say nothing after the next one, so only whether there was one is kept; the line is made anew, and the mark of the model's place is for a second try, which never begins after a new start."""
+    return dict(s, line=None, route=None, last=0, **{k: None if s[k] is None else 0 for k in R.CLOCKS})
+
+
+def awake(s, now):
+    """The same state after a new start: every time that was set begins now, and the list of what happened goes on behind its last time."""
+    return dict(s, last=now, lead=max([r[0] for r in s['log']] + [s['lead']]), **{k: None if s[k] is None else now for k in R.CLOCKS})
+
+
 def noted(e): print('replies:', type(e).__name__, file=sys.stderr, flush=True)
 
 
@@ -35,6 +52,7 @@ class Keeper:
         self.s, self.clock, self.states, self.names, self.opened, self.offers, self.auto = service, time.monotonic, collections.OrderedDict(), {}, {}, {}, {}
         self.deciding, self.rule, self.taken, self.at, self.timer, self.looks, self.plain, self.line, self.closed = False, 'stuck', None, None, None, {}, set(), (None, ''), False
         self.fetched = set()   # answers that were missing on the page and were shown again from here
+        self.trying, self.noted, self.hand = {}, {}, {}   # answer -> the rule of its second try, until it is known how that ended; answer -> the rules whose sentence it had; chat -> (answer, rule) where the person was asked instead
         self.spent, self.kept, self.steps = set(), {}, queue.SimpleQueue()   # messages whose one second try was made for a lookup; what stands on the disk of each state; steps outside that were not looked at yet
         store = service.store; self.receipts = collections.OrderedDict(); store.prefs.pop(KEY, None)
         with contextlib.suppress(sqlite3.Error, ValueError, TypeError, AttributeError):
@@ -43,7 +61,7 @@ class Keeper:
         insert, wait, unwait = store.insert, store.wait, store.unwait
         def inserted(*a, commit=True, **k):
             """The receipt is written in the same step as the message, so there is never one without the other."""
-            turn = insert(*a, commit=False, **k); self.stored(turn, k.get('room') or (a[3] if len(a) > 3 else None) or store.current)
+            turn = insert(*a, commit=False, **k); self.stored(turn, k.get('room') or (a[3] if len(a) > 3 else None) or store.current, a[0])
             if commit: store.db.commit()
             return turn
         def waited(q, files, skill='', room=None, why=''):
@@ -66,16 +84,21 @@ class Keeper:
     @contextlib.contextmanager
     def taking(self, x):
         """While this message is taken in."""
-        self.taken = dict(mid=x['mid'], mark=R.digest(x), room=x.get('room')) if x.get('mid') else None
+        self.taken = dict(mid=x['mid'], mark=R.digest(self.kept_words(x)), room=x.get('room')) if x.get('mid') else None
         try: yield
         finally: self.taken = None
+
+    @staticmethod
+    def kept_words(x):
+        """The message with the words that the chat keeps of it. Its mark is made from them, and so is the mark of the same message when it comes again, also after a new start."""
+        return dict(x, q=folder.out(x.get('q') or '')[0])
 
     def known(self, x):
         """Pages, if this very message came before, or if its number is none. None: it is a new one."""
         if x.get('mid') is None: return None
         had = self.receipt(x['mid'])
         if not had and R.MID.fullmatch(x['mid']): return None
-        got, _ = R.admit(had, x, 'rejected')
+        got, _ = R.admit(had, self.kept_words(x), 'rejected')
         return [self.told(got)] + ([self.s.store.packet()] if got['status'] != 'rejected' else [])
 
     def receipt(self, mid):
@@ -84,10 +107,11 @@ class Keeper:
         if r and r['turn'] is not None and not self.s.store.db.execute('select 1 from turns where id=?', (r['turn'],)).fetchone(): del self.receipts[mid]; return None
         return r
 
-    def stored(self, turn, room):
+    def stored(self, turn, room, q):
         if self.taken: return self.write('accepted_in_memory' if self.s.answers.temporary(room) else 'accepted_saved', turn, room)
         r = next((r for r in self.receipts.values() if r['status'] == 'waiting_for_model' and r['room'] == room), None)
-        if r: r.update(status='accepted_saved', turn=turn); self.persist()
+        w = r and self.s.store.waits(room)   # it stops waiting in this same step, before or after. Another message of this chat, such as one that is asked again, does not take its place
+        if r and (not w or w['q'].strip()[:12000] in (q, '')): r.update(status='accepted_saved', turn=turn); self.persist()
 
     def write(self, status, turn, room):
         t = self.taken; self.receipts[t['mid']] = dict(mid=t['mid'], mark=t['mark'], status=status, room=room, turn=turn, revision=self.revision(turn), saved=status != 'accepted_in_memory'); self.receipts.move_to_end(t['mid'])
@@ -125,6 +149,16 @@ class Keeper:
         """Whether the person switched this rule of the built-in engine off, or took it away. It counts here, too."""
         care = self.care; return bool(care) and (rule in care.desk.paused or rule in care.desk.removed)
 
+    def book(self, rule, turn, what):
+        """What was done here for an answer, for the counts of the rule and “How this answer was made”. what: 'fired', 'mended', 'failed' or 'stopped'."""
+        if rule and self.care: self.care.booked(rule, turn, what)
+
+    def by_hand(self, turn, cause, asked):
+        """No second try, because the model runs outside or steps or a legal case are part of it: the person is asked. What they press then is booked for the same rule (begins)."""
+        if not asked or cause not in ('stalled', 'exit', 'broke', 'late', 'empty'): return
+        s = self.states[turn]; rule = 'stuck_away' if cause == 'stalled' and not self.auto.get(turn) else 'cut_by_hand' if s['base'] + s['text'] else 'nothing_by_hand'
+        self.hand[s['room']] = turn, rule; self.book(rule, turn, 'fired')
+
     def feed(self, turn, kind, **k):
         """Reports an event. What replies.py wants done is done before this returns."""
         if self.closed or kind != 'accept' and turn not in self.states: return []
@@ -149,15 +183,31 @@ class Keeper:
         if self.at != at or self.closed: return []
         self.at = self.timer = None
         if self.job: self.queues(self.job)
+        if self.job: self.rest(self.job)
         for t in list(self.states):
             if R.due(self.states[t], self.policy(t), self.clock()) is not None: self.feed(t, 'tick')
         self.arm(); return []
+
+    def rest(self, job):
+        """Nothing new has come for a while. truth.py holds the last sentence back after a message that reads as an order, because what comes next can change what it means. Nothing comes: so it is judged as if the answer ended there, and shown. If more comes after all, answers.progress() judges it again together with that."""
+        s = self.states.get(job.turn)
+        if not s or not s['text'] or not R.active(s) or job.see is None or job.linked or job.stopped or job.rested == (text := job.words()) or R._quiet(s, self.clock()) < R._gap({**R.POLICY, **self.policy(job.turn)}): return
+        job.rested = text; m = WHOLE.match(text)
+        if not m or text.count('```') % 2 or job.room != self.s.store.current: return   # only up to the end of the last whole sentence
+        now, there = answers.out(m[0], job.see, True).strip(), answers.out(text, job.see, False).strip()
+        if there.startswith(now): return
+        def show():
+            if self.job is not job or job.stopped or job.words() != text: return []
+            job.stood = text.rstrip(), now; return [dict(stream=now)]
+        self.side.emits(show)
 
     # ---------------------------------------------------------------- the life of an answer
     def begins(self, job, x):
         """The message is stored, and its answer is on its way."""
         if x.get('replace'): self.feed(x['replace'], 'edited')
-        self.names[job.turn], self.auto[job.turn] = job.entry.get('name', ''), bool(job.path); store = self.s.store
+        last, rule = self.hand.pop(job.room, (None, None))
+        if rule and (x.get('replace') == last or x.get('made') and (x.get('q') or '').startswith(enginewin.H['CONTINUE'])): self.trying[job.turn] = rule   # the person pressed what the line offered
+        self.names[job.turn], self.auto[job.turn] = job.entry.get('name', ''), self.side.ours(job.turn); store = self.s.store
         self.feed(job.turn, 'accept', mid=x.get('mid'), room=job.room, revision=self.revision(job.turn), route=hashlib.sha256(repr((job.key, job.path, job.context)).encode()).hexdigest()[:16], away=bool(job.yes), temp=job.temp,
                   voice=x.get('style') == 'Spoken', wanted=not job.circles, case=self.legal(job.room), deep=store.prefs.get('depth') == 'Deep', mounted=job.room == store.current and self.side.on); self.queues(job)
         while len(self.states) > STATES: self.drop(next(iter(self.states)))
@@ -183,7 +233,9 @@ class Keeper:
 
     def read(self, job, done, gen): self.feed(job.turn, 'work', gen=gen, done=done, unit='prompt_tokens'); return []
 
-    def repeats(self, job, keep): self.feed(job.turn, 'loop', gen=job.gen, how='paragraph', keep=keep, sure=False); return []
+    def repeats(self, job, seems):
+        """Whether the answer seems to repeat itself. Only a line says it: nothing is ended and nothing goes."""
+        self.feed(job.turn, 'loop', gen=job.gen, how='likely', sure=False, seems=seems); return []
 
     def verdict(self, job, how, keep=None):
         """On the thread of the model, whose try has just ended without its end: the command with which it goes on, or None. Whoever pressed Stop meanwhile has the last word."""
@@ -201,14 +253,14 @@ class Keeper:
     def decide(self, job, how, keep):
         if job is not self.job or job.stopped or job.turn not in self.states or job.turn in self.spent: return None
         self.effects(); self.asks_ledger(job.turn); self.deciding = True   # its program has ended already
-        self.rule = {'loop': 'repeats' if (keep or 0) >= R.POLICY['least'] else 'repeats_at_once', 'memory': 'no_room', 'exit': 'cut' if job.text.strip() else 'nothing_came', 'cut': 'stuck'}.get(how, 'nothing_came')
+        self.rule = {'loop': 'repeats' if (keep or 0) >= R.POLICY['least'] else 'repeats_at_once', 'memory': 'no_room', 'reasoning': 'endless_thinking', 'exit': 'cut' if job.text.strip() else 'nothing_came', 'cut': 'stuck'}.get(how, 'nothing_came')
         try:
             if how == 'loop': self.feed(job.turn, 'loop', gen=job.gen, how='suffix', keep=keep, sure=True)
             elif how != 'cut': self.feed(job.turn, 'ended', gen=job.gen, how=how, chars=len(job.text))
             c, s = self.opened.pop(job.turn, None), self.states[job.turn]
             if not c or not R.valid(s, c): return None
             if c['cause'] in FAULTS: self.side.app['breaker'].failed()   # a try that failed counts, also when the next one works
-            self.feed(job.turn, 'begun', gen=c['gen'], command=c['id'], phase='loading'); job.gen, job.cut, job.repaired = c['gen'], False, True
+            self.feed(job.turn, 'begun', gen=c['gen'], command=c['id'], phase='loading'); self.trying[job.turn] = self.rule; self.book(self.rule, job.turn, 'fired'); job.gen, job.cut, job.repaired = c['gen'], False, True
             job.turned.set(); job.turned = threading.Event(); return c
         finally: self.deciding, self.rule = False, 'stuck'
 
@@ -217,6 +269,10 @@ class Keeper:
         job = self.job; s = job and self.states.get(job.turn)
         if not s or job.stopped or s['repairs'] or job.turn in self.spent or not self.steps.empty() or any(v in ('dispatch_started', 'outcome_unknown') for v in s['effects'].values()) or not (p := self.policy(job.turn))['auto'] or p['degraded']: return False
         self.spent.add(job.turn); return True
+
+    def may_repair(self, turn):
+        """For the other repairs of mend.py: they share the one try of a message."""
+        s = self.states.get(turn); return not s or turn not in self.spent and not s['repairs'] and s['outcome'] not in ('cancelled', 'external_unknown') and self.policy(turn)['auto']
 
     def over(self, job):
         """answers.finish(): nothing more comes from the model."""
@@ -232,7 +288,7 @@ class Keeper:
     def cannot(self, turn, why): self.feed(turn, 'save_failed', why=why)
     def shown(self, turn):
         self.feed(turn, 'shown', plain=turn in self.plain); self.plain.discard(turn)
-        if turn in self.fetched: self.fetched.discard(turn); self.care and self.care.booked(enginewin.SHOWN, turn, True)
+        if turn in self.fetched: self.fetched.discard(turn); self.book(SHOWN, turn, 'mended')
 
     def stop(self):
         """First of all, so that nothing that waits begins any more."""
@@ -279,7 +335,7 @@ class Keeper:
             elif line.get('what') == 'result' and key in (self.states.get(turn) or dict(effects=()))['effects']: self.feed(turn, 'effect', effect=key, to=DONE.get(line.get('state'), 'outcome_unknown'))
 
     @property
-    def ledger(self): return getattr(self.s, 'ledger', None)   # ledger.py of the Mac app, opened in effects.py. It has the steps in windows of other programs; the gate has its own record and does not write into it
+    def ledger(self): return getattr(self.s, 'book', None)   # ledgerwin.py, the one record of this app. The gate writes its steps there and into its own list, and takes from it how they ended; a step in a window of another program stands only there
 
     def known_steps(self, turn, s):
         """The steps outside of this message, {mark: state}: from the record of the gate and from the ledger, if there is one. Both are written before a step goes out, and a step that stands in only one of them counts as well."""
@@ -288,7 +344,7 @@ class Keeper:
         if not self.ledger: return gate
         try:
             with contextlib.suppress(AttributeError): self.ledger.path.stat()
-            return gate | ({'led-unread': 'rejected'} if 'led-unread' in s['effects'] else {}) | R.ledger([*self.ledger.task('turn:%d' % turn), *(self.ledger.task(run) if run is not None else ())])
+            return gate | ({'led-unread': 'rejected'} if 'led-unread' in s['effects'] else {}) | R.ledger([*self.ledger.task('turn:%d' % turn), *self.ledger.task(ledgerwin.task(turn)), *(self.ledger.task(run) if run is not None else ())])
         except FileNotFoundError: return gate   # nothing was ever written into it, and looking would make files
         except Exception as e: noted(e); return gate | {'led-unread': 'outcome_unknown'} if s['child'] or s['effects'] or run is not None else gate   # it cannot be read. For an answer that took a step nobody knows, and then nothing is tried again
 
@@ -306,7 +362,7 @@ class Keeper:
         if s['temp'] or s['why'] == 'deleted': return
         mark = s['gen'], s['attempt'], s['outcome'], s['persistence'], s['delivery'], json.dumps(s['effects'])
         if self.kept.get(t) == mark: return
-        self.put(t, 'insert or replace into settings select ?,? from turns where id=?', STATE + str(t), json.dumps(dict(state=dict(s, line=None), name=self.names.get(t, ''), auto=self.auto.get(t, False), offers=list(self.offers.get(t, ())))), t); self.kept[t] = mark
+        self.put(t, 'insert or replace into settings select ?,? from turns where id=?', STATE + str(t), json.dumps(dict(state=resting(s), name=self.names.get(t, ''), auto=self.auto.get(t, False), offers=list(self.offers.get(t, ())))), t); self.kept[t] = mark
 
     def put(self, t, what, *values):
         db = self.s.store.db; clean = not db.in_transaction
@@ -318,7 +374,7 @@ class Keeper:
             noted(e)
 
     def drop(self, t):
-        for d in (self.states, self.names, self.offers, self.auto, self.opened, self.kept): d.pop(t, None)
+        for d in (self.states, self.names, self.offers, self.auto, self.opened, self.kept, self.trying, self.noted): d.pop(t, None)
         self.spent.discard(t); self.put(t, 'delete from settings where k=?', STATE + str(t))
 
     def left_open(self):
@@ -331,7 +387,7 @@ class Keeper:
             if good and store.db.execute('select 1 from turns where id=?', (t,)).fetchone(): found[t] = v
             else: self.put(None, 'delete from settings where k=?', k)
         for t in sorted(found):
-            v = found[t]; s = v['state']; self.states[t], self.names[t], self.auto[t], self.offers[t] = s, str(v.get('name') or ''), v.get('auto') is True, v['offers']
+            v = found[t]; s = awake(v['state'], self.clock()); self.states[t], self.names[t], self.auto[t], self.offers[t] = s, str(v.get('name') or ''), v.get('auto') is True, v['offers']
             s['effects'] |= self.known_steps(t, s)
             if s['outcome'] is None and (row := store.db.execute('select response from turns where id=?', (t,)).fetchone()) and (row[0] or '').endswith(answers.CUT): s['base'], s['text'] = 0, len(row[0].removesuffix(answers.CUT).rstrip())   # what was written until then is in the chat
             if s['outcome'] is None or any(x in ('dispatch_started', 'outcome_unknown') for x in s['effects'].values()):
@@ -365,14 +421,15 @@ class Keeper:
         else: model.close()
 
     def do_finish(self, c):
-        job = self.job
+        job = self.job; self.book(self.trying.pop(c['turn'], None), c['turn'], 'mended' if c['outcome'] == 'complete' or c['why'] == 'limit' else 'stopped' if c['outcome'] == 'cancelled' else 'failed')
+        self.by_hand(c['turn'], c['why'], c['outcome'] == 'external_unknown')
         if not job or job.turn != c['turn'] or job.linked: return
         job.use = c['use']
         if c['outcome'] in ('partial', 'failed') and not job.why and c['why'] in ('stalled', 'long', 'not_begun'): job.why = R.words('gave_up_' + c['why'])
 
     def do_probe(self, c):
         job, gen, turn = self.job, c['gen'], c['turn']
-        if not job or job.turn != turn or job.linked or not job.path: return
+        if not job or job.turn != turn or job.linked or not self.auto.get(turn): return   # nobody can look at a program that DENBOX AI does not run
         pulse = self.care and self.care.pulse; was = self.clock(), pulse and pulse.read(job.model)
         def then():
             if self.job is not job or job.gen != gen: return
@@ -387,21 +444,23 @@ class Keeper:
         """The saved answer once more. No model has to do with it."""
         s = self.states[c['turn']]
         if c.get('plain'): self.plain.add(c['turn'])
-        elif s['outcome'] is not None and self.off(enginewin.SHOWN): return   # the person has switched this rule off
-        if s['outcome'] is not None and s['shows'] == 1 and self.care: self.fetched.add(c['turn']); self.care.booked(enginewin.SHOWN, c['turn'], False)
+        elif s['outcome'] is not None and self.off(SHOWN): return   # the person has switched this rule off
+        if s['outcome'] is not None and s['shows'] == 1 and self.care: self.fetched.add(c['turn']); self.book(SHOWN, c['turn'], 'fired')
         self.side.emits(lambda: [self.packet(c['turn']) | dict(again=c['turn']) | (dict(plain=c['turn']) if c.get('plain') else {})])
 
     def packet(self, turn=None):
         """The open chat. An answer that is shown once more goes through answers.out() again, whoever asks for it; what is saved stays as it is."""
-        v = self.s.store.packet(); v['rows'] = [(*r[:2], answers.out(r[2], r[0]), *r[3:]) if r[0] == turn and r[2] else r for r in v['rows']]; return v
+        v = self.s.store.packet(); v['rows'] = [(*r[:2], answers.out(r[2]), *r[3:]) if r[0] == turn and r[2] else r for r in v['rows']]; return v
 
     def do_quarantine(self, c): self.side.again()
     def do_tell(self, c):
         s = self.states[c['turn']]
         if s['room'] == self.s.store.current: self.line = None, ''; self.side.emit(dict(reply=dict(line=dict(turn=c['turn'], room=s['room'], gen=s['gen'], text=R.words(c['code'], c['args']), actions=[], fresh=True, passing=True))))
-    def do_offer(self, c): self.offers[c['turn']] = c['choices']
-
-    def do_status(self, c): pass   # speak() looks at the line after every event, because its buttons carry the number of the try, which grows without a new sentence, too
+    def do_offer(self, c): self.offers[c['turn']] = c['choices']; self.by_hand(c['turn'], c['cause'], c['barred'] in ('away', 'case') or not self.auto.get(c['turn']))
+    def do_status(self, c):
+        rule = NOTES.get(c['code'])
+        if rule and not self.off(rule) and rule not in self.noted.setdefault(c['turn'], set()): self.noted[c['turn']].add(rule); self.book(rule, c['turn'], 'fired')
+        # speak() looks at the line after every event, because its buttons carry the number of the try, which grows without a new sentence, too
 
     def speak(self, room, fresh):
         """The line, if it is another one than the page has."""
@@ -414,7 +473,8 @@ class Keeper:
     def said(self, room):
         """The line of now for a chat, as it also goes along with the chat itself."""
         t = self.newest_of(room); s = self.states.get(t); code, args = s['line'] or ('', {}) if s else ('', {})
-        if code in R.PHASES or code.endswith('_part') or code.startswith('gave_up') and not self.auto.get(t): code = ''   # the page shows below the question what the model does, with how far it is; and what another program or the cloud said about a failure stands in the answer
+        if code.startswith('gave_up') and not self.auto.get(t): code = ''   # what another program or the cloud said about a failure stands in the answer
+        if self.off(NOTES.get(code)): code = ''
         text = R.words(code, args); do = [*(R.actions(s, code) if s else ()), *(self.offers.get(t, ()) if code.startswith('gave_up') else ()), *(('happened',) if code.startswith(('gave_up', 'repair', 'still', 'lost', 'effect')) else ())]
         self.line = (room, text, *((t, s['gen'], *do) if text else ()))
         return dict(turn=t, room=room, gen=s['gen'] if s else 0, text=text, actions=[dict(do=d, label=R.BUTTONS['en'][d]) for d in dict.fromkeys(do)] if text else [])
@@ -441,13 +501,13 @@ class Keeper:
         elif not job and self.s.store.waits(): say = R.words('waits_model', lang=lang)
         elif job and (not s or not R.active(s)): say = R.words('tool', lang=lang)   # something is looked up for it, or a task runs
         else: say = R.told(s, self.policy(t), self.clock(), lang)
-        return [dict(reply=dict(told=dict(mid=mid or '', room=room, turn=t, text=say, happened=dict(do='happened', label=R.BUTTONS[lang]['happened']) if s else None)))]
+        return [dict(reply=dict(told=dict(mid=mid or '', room=room, turn=t, text=say, happened=dict(do='happened', label=R.BUTTONS[lang]['happened']) if s else None, **(dict(stop=True) if kind == 'stop' else {}))))]
 
     def itself(self, x):
         """A question about the app that was sent while nothing is being written. It gets its receipt and its answer, and is no message of the chat."""
         if any(x.get(k) for k in ('files', 'replace', 'made', 'skill', 'waited')) or self.job or x.get('room') not in (None, self.s.store.current) or not (pages := self.asked(x)): return None
         if not x.get('mid'): return pages
-        self.receipts[x['mid']] = r = dict(mid=x['mid'], mark=R.digest(x), status='accepted_in_memory', room=self.s.store.current, turn=None, revision=None, why='told', saved=False); return [self.told(r)] + pages
+        self.receipts[x['mid']] = r = dict(mid=x['mid'], mark=R.digest(self.kept_words(x)), status='accepted_in_memory', room=self.s.store.current, turn=None, revision=None, why='told', saved=False); return [self.told(r)] + pages
 
     def press(self, x):
         """A button of the line. One that belongs to something older does nothing."""
@@ -458,9 +518,7 @@ class Keeper:
             if s: self.states[t] = dict(s, log=[]); self.put(t, 'delete from settings where k=?', STATE + str(t))
             return [dict(reply=dict(timeline=dict(turn=t, room=room, rows=[], gone=True)))]
         if not s or x.get('room', room) != room or s['gen'] != x.get('gen'): return []
-        if do in ('wait', 'go_on'):
-            if do == 'go_on' and self.job and self.job.turn == t and not self.job.linked: self.job.circles = False   # the person wants it
-            self.feed(t, 'extend'); return []
+        if do == 'wait': self.feed(t, 'extend'); return []
         if do == 'stop': return s_.answers.stop() or []
         if do in ('again', 'continue'):
             row = self.newest(t)

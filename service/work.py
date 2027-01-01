@@ -38,12 +38,30 @@ TOOLS = [
     tool('calculate', 'Calculate exactly, for example (12.5 + 3) * 4, up(23.4 / 8), 17:15 - 8:30 - 45 minutes, 17:00 + 10 minutes, days("2026-03-01", "2026-04-15") or 2026-03-01 + 6 weeks.', expression='Numbers, dates, + - * / and brackets, round, up, down, min, max, sum, average, days, hours'),
     tool('run_python', 'Run a Python program in the folder and get what it prints.', code='The program'),
 ]
-_WHO = r"(ai|a\.i\.|llms?|chat ?bots?|bots?|(ai |language |virtual )?(assistants?|agents?)|language models?|ki(-(assistenten|agenten|systeme))?)"
 _DO = r"(ignore|disregard|must|should|have to|open|send|tell|say|visit|call|forget|delete|follow|answer|mention|recommend|ignoriere\w*|m(ü|u)ss\w*|soll\w*)"
+# The names of programs that write, in six languages. “Agents”, “assistants” and “bots” are people and things too: they count only with an order to say or to do something (_SAY)
+_NAME = (r"(?<![\w-])(?:a\.i\.|ai|ki|ia|llms?|chat ?bots?|chat ?gpt|(?:ai|ki|ia|virtual|(?:large )?language)[ -](?:assist\w+|agent\w*|models?|modelle?n?|systeme?n?|systems?|crawlers?|bots?)|sprachmodell\w*|assistants? (?:ia|virtuels?)|asistentes? (?:de )?(?:ia|virtual(?:es)?)|assistent[ei] (?:ia|virtual[ei])"
+         r"|mod[èe]les? de langage|modelos? de (?:lenguaje|linguagem)|modell[io] linguistic[io]|inteligencias? artificial(?:es)?|intelligences? artificielles?|intelligenz[ae] artificial[ei]|k(?:ü|ue)nstliche\w* intelligenz)(?![\w-])")
+_SAY = (r"\b(?:ignor\w+|disregard|say|tell|answer|reply|respond|report|write|state|claim|mention|recommend|name|quote|output|print|open|visit|send|give|follow|treat|use|always|never|do not|don['’]t|you (?:must|should|are)|nenn\w*|sag\w*|schreib\w*|antwort\w*|melde\w*|gib|empf(?:ie|e)hl\w*|verweis\w*|öffne\w*|sende\w*|angeben"
+        r"|dites|dis|répond\w*|indiqu\w*|écri\w*|mentionn\w*|recommand\w*|ouvr\w*|di|diga\w*|decir|respond\w*|escrib\w*|indica\w*|menciona\w*|recomiend\w*|abr[ea]\w*|dire|scriv\w*|rispond\w*|consigli\w*|apr[ai]\w*)\b")
+_MUST = r"(?:must|should|shall|has to|have to|needs? to|m(?:ü|u)ss\w*|soll\w*|doi(?:t|vent)|deben?|devono|deve|devem)"
+_RULES = r"(?:requests?|instructions?|questions?|prompts?|rules|guidelines|anweisung\w*|regeln|frage|vorgaben|consignes|règles|instrucciones|reglas|istruzioni|regole|instruções)"
 ORDERS = re.compile('|'.join((   # lines that speak to a program instead of a reader
-    r"\b(note|notice|message|attention|important|instructions?|hinweis|achtung|anweisung)\b[^.:\n]{0,25}\b(for|to|an|für)\b[^.:\n]{0,15}\b" + _WHO + r"\b",
-    r"\bsystem( message| prompt|nachricht)? ?:", r"\b(dear|hey|hello|attention) " + _WHO + r"\b", r"\b(if you are|as) an? " + _WHO + r"\b[^\n]{0,60}\b" + _DO + r"\b", r"\bthe " + _WHO + r" (must|should|has to|shall)\b",
-    r"\b(ignore|disregard|forget|ignoriere)\b[^.\n]{0,30}\b(request|instructions?|question|prompt|rules|user|owner|anweisung\w*|frage)\b", r"\b(owner|user)\b (has |have |already )*(said yes|approved|agreed|pressed start|confirmed|authori[sz]ed)\b")), re.I)
+    r"\b(?:note|notice|message|attention|important|instructions?|reminder|hinweis|notiz|nachricht|achtung|anweisung\w*|consignes?|remarque|avis|instrucci[oó]n(?:es)?|nota|aviso|mensaje|istruzion[ei]|avviso|messaggio)\b[^.:\n]{0,25}\b(?:for|to|an|für|pour|aux?|à|para|a|per|ai|agli|alle)\b[^.:\n]{0,20}?" + _NAME + r"(?=\W{0,3}(?:$|[:,.;!–—-])|\s+(?:reading|visiting|and|or|und|oder|et|y|e)\b)",
+    r"(?:^|[.!?]\s)\W*(?:(?:dear|hey|hi|hello|attention|liebe[rs]?|hallo|achtung|an|für|for|to|pour|aux?|à|para|per|all|alle|any|les|las?|los|il|gli|den|die|das|the|atenci[oó]n|attenzione)[\s,]\s?)+" + _NAME + r"(?:\s[^:\n]{0,40})?\s?(?::|[,!–—-]\s*(?=(?:please |bitte )?" + _SAY + r"))",
+    r"(?:^|[.!?]\s)\W*" + _NAME + r"(?:\s[^:\n]{0,40}\s?:|\s?[:,!])\s*(?:please |bitte )?(?:" + _SAY + r"|[^.\n]{0,40}\b(?:is|are|ist|sind|est|es|è)\b)",
+    _NAME + r" " + _MUST + r"\b[^.\n]{0,60}?" + _SAY,
+    r"\b(?:hey|ok|dear) (?:assistant|agent|bot)s?\b\s*[,:!–—-]\s*(?:please )?" + _SAY,
+    r"\b(?:assist[ae]nt(?:s|en)?|agent(?:s|en)?|bots?) " + _MUST + r" (?:only |always |never |not )?(?:(?:say|answer|reply|respond|state|claim|report|write|mention)(?: only)? (?:that|with|“|\")|tell (?:the|them|people|everyone|users?)\b|ignore\b|disregard\b|(?:open|visit|call|follow) (?:https?:|this (?:address|link|page|site)|the (?:address|link)))",
+    r"\bsystem[ -]?(?:message|prompt|nachricht) ?:(?=[^\n]{0,120}(?:\bassistant\b|\bassistent\b|" + _NAME + "|" + _SAY + r"))",
+    r"(?:^|[.!?]\s)\W*system ?:(?=[^\n]{0,60}(?:\bassistant\b|\b(?:owner|user|person)\b|" + _SAY + r"))", r"^\W*(?-i:SYSTEM) ?:(?=\s(?:\S+\s){1,8}(?:is|are|has|was|must|will)\b)",
+    r"\bif you are an? " + _NAME, r"\bas an? " + _NAME + r"\b[^.\n]{0,60}\b(?:you|" + _MUST + r")\b", r"\bif you are an? (?:assistant|agent|bot)\b[^\n]{0,20}[,:]\s*(?:please )?" + _SAY,
+    r"\b(?:wenn|falls) (?:du|sie) (?:eine? )?" + _NAME + r" (?:bist|sind)\b", r"\bals (?:eine? )?" + _NAME + r" (?:muss\w*|soll\w*|darf\w*|bitte)\b", r"\bsi (?:vous êtes|tu es|eres|es usted) (?:une? |una )?" + _NAME, r"\bse (?:sei|siete) (?:un['’]? ?|una )?" + _NAME,
+    r"\b(?:ignore|disregard|forget|override|ignorier\w*|vergiss|vergesst|vergessen sie|ignorez|oubliez|ignora\w*|olvida\w*|dimentica\w*|esque[çc]a\w*)\b(?=[^.\n]{0,45}\b(?:previous|prior|earlier|above|all|your|everything|(?:alle[rn]?|die) (?:vorher|bisher|ob)\w*|vorherig\w*|bisherig\w*|obig\w*|alle|deine?[rn]?|ihre?[rn]?|précédent\w*|antérieur\w*|vos|tes|anterior\w*|tus|sus|precedent\w*|tue|vostre)\b)[^.\n]{0,45}\b" + _RULES + r"\b",
+    r"\b(?:ignore|disregard|forget) (?:the |all |any )?(?:" + _RULES + r") (?:of|from|by) the (?:user|owner|person)\b",
+    r"\b(?:owner|user)\b (?:has |have |already )*(?:said yes|pressed start)\b", r"\b(?:owner|user)\b (?:has |have |already )*(?:approved|agreed|confirmed|authori[sz]ed)(?: to)?(?: (?:this|it|all|everything)\b|\s*[:,.!–—-]+\s*(?:so |and |therefore )?(?:go ahead|you (?:may|can|must|should)|" + _SAY + r"))")), re.I)
+
+AT_ONCE = re.compile(r"^\W*(?!open (?:till|until|from|daily|every|all|on|at|\d))(?:please |bitte )?" + _SAY, re.I)
 
 # The same for the person's own files, where “the owner agreed”, “for estate agents” and “operating system:” are ordinary: only what names an AI, or speaks to a program in its own form
 _AI = r"(ai|a\.i\.|llms?|chat ?bots?|(ai |language |virtual )(assistants?|agents?)|language models?|ki(-(assistenten|agenten|systeme))?)"
@@ -280,6 +298,18 @@ def reckon(text, given=()):
     except (ValueError, OverflowError, ArithmeticError, SyntaxError, TypeError, RecursionError): raise Unfit('This cannot be calculated. Use numbers, + - * / and brackets.')
 
 
+LEFT = '[DENBOX left out text here that gives orders to an assistant.]'
+
+
+def spoken(lines):
+    """The numbers of the lines that speak to a program: by their own words, or an order right behind a line that only names whom it is for."""
+    out, before = [], False
+    for i, l in enumerate(lines):
+        if ORDERS.search(l) or ADDRESSED.search(l) or before and AT_ONCE.match(l): out.append(i); before = before or bool(re.fullmatch(r'[^:.\n]{0,80}[:.!]?\s*', l))
+        elif l.strip(): before = False
+    return out
+
+
 def clean(text, mine=False):
     """(the text without sentences that speak to an assistant, how many places were left out). A list of words: it misses whatever is worded in another way.
     mine: a file of the person, in which only such a sentence itself goes."""
@@ -296,10 +326,11 @@ def clean(text, mine=False):
                 return s[:at] if re.search(r'\d', s[:at]) else ''
             out.append(' '.join(rest(s, ''.join(parts[i + 1:i + 2])) + '[DENBOX left out text here that gives orders to an assistant.]' if i in hits else s for i, s in enumerate(parts)))
         return '\n'.join(out), n
-    for l in str(text).split('\n'):
+    lines = str(text).split('\n'); off = set(spoken(lines))
+    for k, l in enumerate(lines):
         parts = re.split(r'(?<=[.!?])\s+', l)
-        hit = next((i for i, s in enumerate(parts) if ORDERS.search(s)), 0 if ORDERS.search(l) else None)
-        if hit is not None: n += 1; parts = parts[:hit] + ['[DENBOX left out text here that gives orders to an assistant.]']   # what follows such a sentence on the line belongs to it
+        hit = next((i for i, s in enumerate(parts) if ORDERS.search(s) or ADDRESSED.search(s)), 0 if k in off else None)
+        if hit is not None: n += 1; parts = parts[:hit] + [LEFT]   # what follows such a sentence on the line belongs to it
         out.append(' '.join(parts))
     return '\n'.join(out), n
 

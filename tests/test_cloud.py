@@ -107,7 +107,7 @@ class Cloud(unittest.TestCase):
         t = self.talk()
         for n in range(6): t.do(action='memoryAdd', text=f'{n} ' + 'x' * 990, project='')
         v = self.question(t, 'one'); self.assertNotIn('of your notes', json.dumps(v['left'])); self.assertNotIn('notesout', json.loads(self.yes(t, v)[8]))
-        for text in ('The seventh.' + 'y' * 100, 'The eighth.'): t.do(action='memoryAdd', text=text, project='')
+        for text in ('The seventh.' + 'y' * 100, 'The eighth.' + 'z' * 100): t.do(action='memoryAdd', text=text, project='')
         v = self.question(t, 'two'); self.assertIn('2 of your notes are left out', json.dumps(v['left'])); self.assertNotIn('The seventh.', json.dumps(v['parts']))
         self.assertEqual(json.loads(self.yes(t, v)[8])['notesout'], 2)
 
@@ -193,6 +193,13 @@ class Cloud(unittest.TestCase):
         self.assertEqual((self.change('select count(*) from rooms'), len(self.router.seen)), (rooms, 2), 'the question changes nothing')
         self.assertIn('briefly', json.dumps(v['parts'])); t.do(action='cloudYes', mark=v['mark'], secrets=[]); t.done()
         self.assertEqual([m['content'] for m in self.got()[2][1:]], ['First']); self.assertIn('briefly', self.got()[2][0]['content'])
+
+    def test_an_answer_that_did_not_come_is_not_asked_for_a_second_time(self):
+        """The text went out with one yes, so it goes out once."""
+        t = self.talk()
+        def talk(h, ask, step): h.close_connection = True; return True
+        self.router.talk = talk; self.yes(t, self.question(t, 'nothing')); kept = [json.loads(v) for v, in self.change("select v from settings where k like 'reply:%'")]
+        self.assertEqual([(v['auto'], v['state']['repairs'], v['state']['outcome']) for v in kept], [(False, 0, 'failed')]); self.assertEqual(len(self.router.seen), 1)
 
     def test_a_question_that_waited_for_a_model_does_not_go_out_by_itself(self):
         """Sent while there was no model. Then the person chooses a cloud model: nothing goes there before they ask for it and have said yes to the text."""
@@ -391,6 +398,15 @@ class Cloud(unittest.TestCase):
                 self.assertTrue('Could not finish' in row[2] or 'Stopped before this answer was finished' in row[2], row[2])
         self.assertEqual(test_answers.StandIn.loads, 0)
         self.assertIn('Made-up test answer.', self.yes(t, self.question(t, 'inline'))[2]); self.assertNotIn('secret thoughts', self.change('select response from turns order by id desc limit 1')[0][0])
+
+    def test_an_answer_that_a_rule_stopped_is_no_whole_one(self):
+        t = self.talk()
+        for first, says in (('Half of it', 'stopped this answer because of its content rules'), ('', 'gave no answer because of its content rules')):
+            with self.subTest(first), unittest.mock.patch.object(Fake, 'talk', lambda me, h, ask, step: (first and step(first), step(end='content_filter'), h.part(b'data: [DONE]\n\n'), h.part(b''))):
+                row = self.yes(t, self.question(t, 'one')); self.assertTrue(row[2].startswith(first), row[2]); self.assertIn('The provider ' + says, row[2])
+
+    def test_the_question_speaks_only_of_what_windows_does(self):
+        t = self.talk(); w = self.question(t, 'Make a PDF about ships'); self.assertNotIn('made in steps', json.dumps(w))
 
     def test_the_token_goes_to_no_other_address(self):
         t, other = self.talk(), Account(); self.addCleanup(other.close)

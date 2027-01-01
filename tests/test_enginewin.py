@@ -57,7 +57,7 @@ class Repairs(Case):
     def test_a_circle_keeps_what_was_said_and_the_model_is_asked_once_more(self):
         """answers.py itself ends such an answer; the engine only knows of it. The second one goes round, too, and that is the end."""
         t = self.start(); turn = self.ask('endless circles'); t.until(lambda: not t.service.answers.job, 60); t.quiet(); text = self.whole(turn)
-        self.assertIn('You said endless circles.', text); self.assertEqual((len(StandIn.asked), t.fired('repeats'), t.fired('repeats_at_once')), (2, (0, 0), (0, 0)))
+        self.assertIn('You said endless circles.', text); self.assertEqual((len(StandIn.asked), t.fired('repeats'), t.fired('repeats_at_once')), (2, (0, 0), (1, 0)))
         self.assertIn('Ended an answer that repeated itself', str(t.care.made(turn, t.room))); t.end()
 
     def test_a_chat_that_the_page_cannot_draw_is_sent_again(self):
@@ -129,11 +129,11 @@ class Temporary(Case):
 
 class Pointing(Case):
     """What the engine decided is made up here. It does nothing by itself: a button, or a text with its source, and a press begins the repair."""
-    passed = tuple(r['id'] for r in json.loads((ROOT / 'service/triggers.json').read_text('utf-8'))['rules'] if r['wants_model'] and r['id'] in enginewin.WATCHED); asks = 1   # as if it had shown for each that it helps
+    passed = tuple(r['id'] for r in json.loads((ROOT / 'service/triggers.json').read_text('utf-8'))['rules'] if r['wants_model'] and r['id'] in enginewin.WATCHED); asks, points = 1, False   # as if it had shown for each that it helps. points: see enginehost.Mind
     def after(self, **decided):
         """Five times the same error, and this decision about it."""
         t = self.start(); t.until(lambda: t.care.mind); m = t.care.mind; self.whole(self.ask('one')); t.quiet(); self.assertIsNotNone(t.service.answers.loaded.held); now = lambda: dict(system='windows', online=False, off=[], also=[])
-        m.at = dict(ok=True, kept=False, items=dict(abilities=ROOT / 'engine/abilities.json')); m.book = m.X.Context(m.helps(m.at), now, memory=m.remembers); m.passed = self.passed; m.proven, m.settle, self.told = lambda: True, lambda: None, []
+        m.at = dict(ok=True, kept=False, items=dict(abilities=ROOT / 'engine/abilities.json')); m.book = m.X.Context(m.helps(m.at), now); m.passed, m.points = self.passed, self.points; m.proven, m.settle, self.told = lambda: True, lambda: None, []
         def solve(event, goal, limits, broker, stop, **more): self.told.append(dict(event=event, goal=goal, offered=sorted(m.repairs(event)), helps=m.context(event, goal), **more)); return dict(dict(state='left', proven=None, trace=[], used={}, refs=[], does=[]), **decided)
         m.brain = types.SimpleNamespace(solve=solve, state=lambda: dict(state='resting', checking=False), known={'4b': dict(sha256='1' * 64, engine='made up', quant='')}, bad={}, leave=lambda: None, tick=lambda: False, close=lambda: None); real = t.service.store.manage
         def broken(x):
@@ -147,8 +147,14 @@ class Pointing(Case):
         t = self.after(state='ask', does=['free_engine', 'reload_page', 'erase']); v = t.says[-1]; self.assertEqual((v['options'], v['offer']), ([[0, 'Let go of the unused model']], True)); self.assertEqual(self.told[0]['offered'], ['free_engine'])
         self.assertIsNotNone(t.service.answers.loaded.held, 'nothing happened by itself'); t.press(0); t.until(lambda: t.fired('errors')[1]); self.assertIsNone(t.service.answers.loaded.held); t.until(lambda: t.says[-1] != v); self.assertIn('I let go of an AI model that nobody used', [s for s in t.says if s][-1]['text']); t.end()
 
+    TEXT = dict(state='evidence', refs=[dict(n=1, text='Without free space DENBOX cannot save chats.', **{'from': 'the help, “The disk is full”'})], say='My own words')
+    def test_a_text_that_it_points_to_does_not_count(self):
+        """Not in this version, for no rule, as on the Mac. What the rule itself offers stands there."""
+        t = self.after(**self.TEXT); v = t.says[-1]; self.assertNotIn('Without free space', v['text']); self.assertNotIn('My own words', v['text']); self.assertEqual(v['options'], [[0, 'Let go of the unused model']]); self.assertEqual(t.care.desk.left['pointed'], 1); t.end()
+
     def test_a_text_is_shown_with_its_source_and_nothing_else_of_the_engine(self):
-        t = self.after(state='evidence', refs=[dict(n=1, text='Without free space DENBOX cannot save chats.', **{'from': 'the help, “The disk is full”'})], say='My own words'); v = t.says[-1]
+        """What would be shown if it counted. Nothing in the app switches it on."""
+        self.points = True; t = self.after(**self.TEXT); v = t.says[-1]
         self.assertIn('This may help. From the help, “The disk is full”: “Without free space DENBOX cannot save chats.”', v['text']); self.assertNotIn('My own words', v['text']); self.assertEqual(v['options'], [[0, 'Let go of the unused model']], 'what the rule itself offers stands below it'); t.end()
 
     def test_an_engine_that_has_not_shown_that_it_helps_is_not_asked(self):
@@ -159,8 +165,8 @@ class Pointing(Case):
         self.asks = 1; t = self.after(state='ask', does=['free_engine']); t.press(0); t.until(lambda: t.fired('errors')[1]); ways = lambda: t.engine_does('view')['ok']['procedures']; t.until(ways); t.quiet()
         self.assertEqual([(w['name'], w['worked'], w['on']) for w in ways()], [('The same error comes back', 1, True)]); job = types.SimpleNamespace(rule=t.care.desk.all['errors']); known = lambda can: t.care.mind.known(job, can)
         self.assertEqual(known({'free_engine'})[1][0], ('Let go of the unused model', 'free_engine')); self.assertIsNone(known(set()), 'only what can be done now')
-        m = t.care.mind; m.repairing, m.offered = job, [dict(name='free_engine')]; e = dict(id='e-1', kind='app.error', origin='app', revision=0, room=None, turn=None, seen={}); own = [r for r in m.context(e, 'x') if r.get('own')]   # and the engine reads of it, when it is asked
-        self.assertEqual([(r['kind'], r['from'], 'Let go of the unused model' in r['text']) for r in own], [('procedure', 'what worked here before; it is no permission', True)]); m.repairing = None; self.assertEqual([r for r in m.context(e, 'x') if r.get('own')], [])
+        m = t.care.mind; m.repairing, m.offered = job, [dict(name='free_engine')]; e = dict(id='e-1', kind='app.error', origin='app', revision=0, room=None, turn=None, seen={})   # the engine is not told of it: it did not help it
+        self.assertEqual([r for r in m.context(e, 'x') if r.get('own') or 'Let go of the unused model' in r['text']], []); m.repairing = None
         t.engine_does('procedure', id=ways()[0]['id'], do='off'); self.assertIsNone(known({'free_engine'})); t.engine_does('procedure', id=ways()[0]['id'], do='forget'); self.assertEqual(ways(), []); t.end()
 
     def test_a_sentence_without_a_repair_has_one_button(self):

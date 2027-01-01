@@ -60,7 +60,15 @@ static partial class Checks {
       Is(await Wait(240, () => True($"!!{button}")), name + ": it asks before anything goes out", await Text("thread.innerText.slice(-600)"));
       Shot(name + ", the question");
       await Run($"{button}?.click()");
-      await Wait(seconds, () => True($"{Answer}!==''&&!document.getElementById('agentchat')&&!([...thread.querySelectorAll('button')].some(b=>b.checkVisibility()&&b.textContent.trim()==='Look it up'))"));
+      await Task.Delay(1000);
+      await Wait(seconds, async () => {
+        if (await True($"!!{button}")) {   // a search after a page that was named shows its words, and asks once more
+          Console.WriteLine($"  info  {name}, after {began.Elapsed.TotalSeconds:0} s it asks again: {(await Text("thread.innerText.slice(-400)")).Replace("\n", " | ")}");
+          await Run($"{button}?.click()"); await Task.Delay(1000);
+          return false;
+        }
+        return await True($"{Answer}!==''&&!document.getElementById('agentchat')");
+      });
       await Task.Delay(500);
       Shot(name);
       var said = await Text(Answer);

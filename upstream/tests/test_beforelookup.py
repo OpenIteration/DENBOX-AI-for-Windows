@@ -284,7 +284,7 @@ for q in ("What is the newest iPhone?", 'Is the pharmacy still open?', 'Wann sch
 def first(q, how=True):
     """The question before the first search of this message, or None if none is put."""
     chat(*TALK[1:]); turns.always = how; asked, was = [], turns.asked if hasattr(turns, 'asked') else []; leave = leave_of(q, dict(starts(q)[0], text=q)); turns.always = True
-    t = T['Turn'].__new__(T['Turn']); t.leave, t.local, t.text, t.st = leave, False, q, dict(open=[]); t.ask = lambda kind, **shown: asked.append(shown) or None; went = t.web(('the words', 'They go to a search.')); return asked[0] if asked else None, went
+    t = T['Turn'].__new__(T['Turn']); t.leave, t.local, t.text, t.st = leave, False, q, dict(open=[], de=False); t.ask = lambda kind, **shown: asked.append(shown) or None; went = t.web(('the words', 'They go to a search.')); return asked[0] if asked else None, went
 for q in ('Can you manage without the internet? Who owns Volvo now?', 'Mein Bruder wohnt ohne Internet. Ist die Straße heute offen?'): r, went = first(q); check(r and 'may ask that nothing is looked up' in r['note'] and not went, 'with “Always” too', q, r)
 r, went = first('Who owns Volvo now?'); check(r is None and went, 'with “Always” an ordinary question goes on', r); r, went = first('Who owns Volvo now?', False); check(r and 'may ask' not in r['note'] and not went, 'and is asked about without it', r)
 # speaking of the internet is no such order: it is not treated as one, and what needs a look may have one

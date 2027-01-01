@@ -277,6 +277,9 @@ Step 'an installer without all of its pieces' {
 }
 Step 'uninstalling by hand, with the usual answers' {
   Need-App; Need-Chats; $had = Draft
+  # Two entries for browsers as if they had been allowed: ours in Chrome, and one of another copy in Edge. No browser is started.
+  $ours, $theirs_ = 'Google\Chrome', 'Microsoft\Edge' | ForEach-Object { "Registry::HKEY_USERS\$sid\Software\$_\NativeMessagingHosts\local.denbox.tab" }
+  $null = New-Item $ours -Force -Value "$data\data\shared-tab\local.denbox.tab.json"; $null = New-Item $theirs_ -Force -Value 'C:\elsewhere\local.denbox.tab.json'
   $null = Start-AsThem $uninstall
   Get-Window 'DENBOX AI' 'completely remove' 'uninstall-1'; $null = [Win]::Press($window, 'Yes')
   Get-Window 'Uninstall' 'downloaded models' 'uninstall-2'   # our own questions carry the title that Inno Setup gives them
@@ -285,6 +288,8 @@ Step 'uninstalling by hand, with the usual answers' {
   Is (Wait-For { !(Test-Path $app) } 30) 'the app is gone' "$(Get-ChildItem $app -Recurse -Name -ErrorAction SilentlyContinue)"
   Is ($had -and (Draft) -eq $had) 'the chats stay' (Draft)
   Is (!(Test-Path $entry)) 'the entry in the Start menu is gone'
+  Is (!(Test-Path $ours)) 'so is the entry that lets Chrome start our program'
+  Is (Test-Path $theirs_) 'and that of another copy stays'
 }
 Step 'the ZIP, in a folder with spaces and umlauts' {
   Need-Chats; $had = Draft; $zip = "$folder\Für Zuhause ä ö ü 模型"

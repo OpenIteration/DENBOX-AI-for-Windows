@@ -35,9 +35,9 @@ RESTS = 'The built-in engine ended by itself several times, so it stays off for 
 
 
 class Refusal:
-    """No decision. kind: not_here, busy, memory, broken, format, stopped or late. says: words for a person. took['unread']: nothing was learned about the engine, because its file could not be read or no program could be started now."""
+    """No decision. kind: not_here, busy, memory, broken, format, stopped, late or closed (it wanted something that is never open to it here). says: words for a person. took['unread']: nothing was learned about the engine, because its file could not be read or no program could be started now."""
     SAYS = dict(not_here='The built-in engine is not in this copy of DENBOX AI.', busy='The built-in engine is busy with something else.', memory='There is not enough free memory for the built-in engine now.', broken='The built-in engine does not work now.',
-                format='The built-in engine gave no usable decision.', stopped='Stopped.', late='The built-in engine was not ready in time.')
+                format='The built-in engine gave no usable decision.', stopped='Stopped.', late='The built-in engine was not ready in time.', closed='The built-in engine pointed to a text. That does not count in this version.')
     def __init__(self, kind, says='', **took): self.kind, self.says, self.took = kind, says or self.SAYS[kind], took
     def __bool__(self): return False
     def __repr__(self): return 'Refusal(%s)' % self.kind
@@ -413,7 +413,9 @@ class Brain:
                 try:
                     if v.get('cut'): raise Bad('It was too long.')
                     d = Decision(read(v['said'], request)); d.took = dict(took, seconds=round(self.clock() - began, 3), tries=tries); d.request = request; return d
-                except Bad as e: talk = talk[:2] + [dict(role='assistant', content=v['said'].encode('utf-8', 'replace').decode()[:600]), dict(role='user', content='That cannot be used: %s Send it once more in the right form, with numbers of this request.' % e)]
+                except Bad as e:
+                    if 'return_evidence' not in request.get('may', KINDS) and re.search(r'"do"\s*:\s*"return_evidence"', str(v.get('said'))): raise _No(Refusal('closed'))   # no matter of form: it is not asked again
+                    talk = talk[:2] + [dict(role='assistant', content=v['said'].encode('utf-8', 'replace').decode()[:600]), dict(role='user', content='That cannot be used: %s Send it once more in the right form, with numbers of this request.' % e)]
             return Refusal('format', **took, tries=tries)
         except _No as e: e.args[0].took = dict(e.args[0].took, **took, seconds=round(self.clock() - began, 3), tries=tries); return e.args[0]
         finally: self.used = self.clock(); self.one.release()
@@ -433,20 +435,22 @@ class Brain:
             self._drop(); raise e
 
     # ----- one event
-    def solve(self, event, goal, limits, broker, stop=None, told=lambda **v: None, known=(), deep=False, may=OWN, here=()):
+    def solve(self, event, goal, limits, broker, stop=None, told=lambda **v: None, known=(), deep=False, may=OWN, here=(), task=''):
         """Looks, decides, does and proves, for one event: at most STEPS decisions and SECONDS seconds, without the time in which the person was asked something. limits: words of the person that always count: all of them, whole, or the work ends with state 'refused' and kind 'long'.
         known: observations that are there already. deep: this kind of work is known to need the stronger engine (said by the app, never by a text). Returns dict(state, proven, trace, used, …). state:
         may: the kinds of decision that are left to the engine; what is not among them the host does by its rules. known: also dict(text, from) for words of others. here: the same, gathered by the app for this very event, so also what is private.
+        task: what the person asked, in their words, if the goal does not say it. What the engine points to is held against it (standing.py): a source about another edition, or one that is out of date, does not count, and where that is not clear the person decides.
         'complete' (the host saw it) · 'evidence' (refs: what the engine points to) · 'ask' (question, options, and `does`: for each option the repair or workflow that a press begins, or '') · 'stop' (reason) · 'unknown' (something may have happened outside) · 'refused' (kind) · 'spent'.
         proven: whether the host itself saw that what was done last worked. The words of the engine never set it."""
         if not self.whole.acquire(blocking=False): return dict(state='refused', kind='busy', say=Refusal.SAYS['busy'], proven=False, trace=[], used=dict(decisions=0, seconds=0, levels=[]))
-        try: return Case(self, event, str(goal), [str(l) for l in limits], broker, stop or threading.Event(), told, deep, may).go(known, here)
+        try: return Case(self, event, str(goal), [str(l) for l in limits], broker, stop or threading.Event(), told, deep, may, task).go(known, here)
         finally: self.whole.release()
 
 
 class Case:
     """The work on one event. broker: broker.py, or anything with the same functions."""
-    def __init__(self, brain, event, goal, limits, broker, stop, told, deep, may=OWN):
+    def __init__(self, brain, event, goal, limits, broker, stop, told, deep, may=OWN, task=''):
+        self.task, self.seen = str(task or goal), []   # seen: everything that was seen for this event, also what is no longer in the request
         self.may = tuple(may); callable(getattr(broker, 'bound', None)) and broker.bound(limits)   # the host holds every step against them, not only the engine
         self.x, self.event, self.goal, self.limits, self.b, self.stop, self.told = brain, event, goal, limits, broker, stop, told
         self.began, self.waited, self.level, self.proven, self.deeper = brain.clock(), 0, '8b' if deep else '4b', False, False
@@ -471,7 +475,12 @@ class Case:
             if x.get('private'):
                 v = x.get('value', x.get('text')); self.held.append(v if isinstance(v, str) else json.dumps(v, ensure_ascii=False))
                 if asked: x['needed'] = True
-            setattr(self, kind, [*getattr(self, kind), x][-(12 if kind == 'facts' else 8):])
+            self.seen = [*self.seen, x][-60:]; setattr(self, kind, [*getattr(self, kind), x][-(12 if kind == 'facts' else 8):])
+
+    def counts(self, x):
+        """'' if this source may stand for an answer, or why not. Without the check nothing counts."""
+        try: return runpy.run_path(str(HERE / 'standing.py'))['judge'](self.task, x, self.seen)
+        except Exception: return 'not clear'
 
     def stronger(self):
         """Whether the 8B is there, fits now, and has not had its turn for this event."""
@@ -545,7 +554,9 @@ class Case:
             if help_()['state'] == 'seen': return None
             if self.stop.is_set(): return self.end('stop', reason='person')
         if do == 'stop': self.note(do, name, 'ended', d.took); return self.end('unknown' if d['reason'] == 'unknown_outcome' else 'stop', reason=d['reason'], say=d['say'])
-        if do == 'return_evidence': self.note(do, name, 'given', d.took); return self.end('evidence', refs=[{k: v for k, v in x.items() if k != 'needed'} for x in (*self.facts, *self.others) if x['n'] in d['refs']], say=d['say'])
+        if do == 'return_evidence':
+            had = [x for x in (*self.facts, *self.others) if x['n'] is not None and x['n'] in d['refs']]; why = [self.counts(x) for x in had]; good = [{k: v for k, v in x.items() if k != 'needed'} for x, no in zip(had, why) if not no]
+            self.note(do, name, 'given' if good else 'not accepted: ' + next(iter(why), 'not clear'), d.took); return self.end('evidence', refs=good, say=d['say'] if len(good) == len(had) else '') if good else self.end('stop', reason='person')
         if do == 'request_deep' and self.stronger(): self.note(do, name, 'the stronger engine goes on', d.took); self.level = '8b'; return None
         sign = json.dumps([do, name, {k: v for k, v in d.items() if k in ('args', 'item', 'workflow', 'question')}], sort_keys=True, ensure_ascii=False)
         if sign in self.stuck:   # the same again, though nothing has changed: it is not done a second time

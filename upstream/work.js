@@ -88,7 +88,7 @@ SETTINGS_INDEX.Privacy+=' web search service key internet tavily brave searxng'
 async function workSearch(box,v){
  if(!v){try{v=await askAgent('searching')}catch(e){return void el(box,'p',e.message,'toolerror')}if(!box.isConnected)return}
  const had=box.contains(document.activeElement),back=keepFocus(box);box.replaceChildren();const head=el(box,'h3','Web search')
- let few=v.standard.join(' and ');el(box,'p',v.kind?'Tasks that DENBOX does alone search with '+v.name+', then with '+few+'.':'Tasks that DENBOX does alone search '+few+'. These need no key, but do not know shops, prices, opening hours and news. For those, add one search service of your own.')
+ let few=v.standard.join(' and ');el(box,'p',v.kind?'Tasks that DENBOX does alone search with '+v.name+', then with '+few+'.':'Tasks that DENBOX does alone search '+few+'. These need no key, but do not know shops, prices, opening hours and news. For those, add one search service of your own.');if(v.chat)el(box,'p','A message in a chat that needs something current also asks DuckDuckGo, whose page DENBOX opens in its own browser. DuckDuckGo has not agreed to that and may stop it.')
  const say=el(box,'p','','toolerror');say.hidden=true;say.setAttribute('role','alert')
  const go=async(op,args={},done)=>{say.hidden=true;try{let r=await askAgent(op,args);if(done){await workSearch(box,r);message(done)}}catch(e){say.textContent=e.message;say.hidden=false}}
  if(v.kind){let s=v.offers.find(o=>o.kind===v.kind);el(box,'small',s.told);let r=el(box,'div','','row');btn(r,'search','Try it',()=>{message('Asking '+v.name+'…');go('searchtry')},'Sends one search about the opening hours of a public library');btn(r,'x','Remove',()=>go('searchdrop',{},v.name+' is no longer used, and its key is gone.'))}

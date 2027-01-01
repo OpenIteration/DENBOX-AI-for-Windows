@@ -27,7 +27,9 @@ OUTCOMES = ('mended', 'not_needed', 'told', 'asked', 'later', 'failed', 'not_off
 GROUPS = dict(A='Answers', B='Harder steps', C='Tasks and tools', D='What you correct', E='The internet', F='The whole app')
 EFFECTS = ('none', 'local', 'outside')
 NEED = ('id', 'group', 'title', 'on', 'when', 'never_when', 'reads', 'may', 'proof', 'most', 'wait', 'then', 'shown', 'wants_model', 'effect')
-NOT_NOW = 'That could not be done at this moment, and nothing was changed. Try it again when no answer is being written.'
+NOT_NOW = 'That could not be done at this moment. Try it again when no answer is being written.'
+THEIR_WORD = 'I take your word for it. I cannot check it, and I repeat nothing by myself.'   # not “it is known now”: what a person says proves nothing
+KNOWN_NOW = 'It is known by now what became of it, so this button is not needed any more.'
 REPAIR = 'repair'                       # {repair} in a sentence: what the repair did, in the words of `did` in triggers.json
 MORE = dict(settle=0, unless=(), many=None, life=LIFE, seconds=60, anew=DAY, yields=False, asks_model=False, wakes=())
 
@@ -38,23 +40,29 @@ def mark(text):
 
 
 # ------------------------------------------------------------------ what can be seen in a text. It is only looked at; what comes out are numbers and words
+SHEET = re.compile(r"_{3}|\.{5}|…{2}|\[[ xX]?\]|[☐□☑✓]|\|[^\n]*\||(?m:^[^\s,;\t][^\n,;\t]*(?:[,;\t][^\s,;\t][^\n,;\t]*){2,}$)")   # as in said.py
+
+
 def loops(text):
     """How many characters are worth keeping if the end of an answer says the same thing over and over, otherwise None. The same words at least four times without anything between them, 240 characters or more.
-    Not in code and not in a table, where equal lines are usual. Cheap enough for once a second: only the last 4,000 characters are looked at."""
+    Not in code and not in a table, where equal lines are usual, nor in a numbered list: a plan for eight weeks can say the same eight times. Cheap enough for once a second: only the last 4,000 characters are looked at."""
     if text.count('```') % 2: return None
-    end = re.sub(r'(?m)^(\s*)\d+([.)])', lambda m: m[1] + '#' * (len(m[0]) - len(m[1]) - 1) + m[2], text[-4000:])[::-1]   # “1. … 2. …” with the same words is the same
+    end = text[-4000:][::-1]
     far, k, best = [0] * len(end), 0, None
     for n in range(1, len(end)):   # the longest beginning of the reversed text that comes back again and again
         while k and end[n] != end[k]: k = far[k - 1]
         k += end[n] == end[k]; far[n] = k; unit = n + 1 - k
         if n + 1 >= max(240, 4 * unit): best = n + 1, unit
-    if not best or '|' in end[:best[1]] or sum(c.isalpha() for c in end[:best[1]]) * 3 < best[1]: return None
+    if not best or '|' in end[:best[1]] or SHEET.search(end[:2 * best[1]][::-1]) or sum(c.isalpha() for c in end[:best[1]]) * 3 < best[1]: return None
     return len(text) - best[0] + best[1]
+
+
+WANTS = re.compile(r"\b(?:repeat\w*|again and again|over and over|times|twice|copies|lines|rows|song|lyrics|chorus|poem|refrain|mantra|chant|pattern|filler|placeholder|lorem|fill(?:ed|s)?|wiederhol\w*|lied\w*|gedicht\w*|zeilen|füll\w*|r[ée]p[èée]t\w*|fois|chanson|po[èe]me|rempli\w*|repet\w*|repit\w*|veces|canci[óo]n|poema|llena\w*|rellena\w*|ripet\w*|volte|riemp\w*|vezes|preench\w*|herhaal\w*|keer|gånger|razy|kez|kere|baar|dohra\w*)\b|(?:\d|\b(?:zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn|zwanzig|dreißig|fünfzig|hundert|tausend|viele|mehrere|paar|hundred|many|several|ten|twenty|fifty))\s*(?:x|×|mal|times)\b|повтор|заполн|(?:\d|сто|десять|двадцать|пятьдесят|много|тысячу)\s*раз|बार|दोहरा|भर दो|[\d一二三四五六七八九十百千两]\s*[遍次回]|重复|重複|繰り返|반복|\d\s*번", re.I)   # the same as WANTED in said.py; tests/test_replies.py holds them together
 
 
 def wants_repeats(question):
     """Whether the person asked for something in which words come again. In doubt yes: then nobody cuts it."""
-    return bool(re.search(r'\b(?:repeat\w*|again and again|over and over|times|twice|copies|lines|rows|song|lyrics|chorus|poem|refrain|mantra|chant|pattern|filler|placeholder|lorem|wiederhol\w*|mal|lied\w*|gedicht\w*|zeilen|r[ée]p[èée]t\w*|fois|chanson|po[èe]me|repet\w*|repit\w*|veces|canci[óo]n|poema)\b|\d+\s*(?:x|×|mal|times)\b', question, re.I))
+    return bool(WANTS.search(question))
 
 
 def starts_over(old, new):
@@ -210,6 +218,7 @@ class Desk:
         self.lock, self.disk, self.here = threading.RLock(), threading.Lock(), threading.local()
         self.waits, self.running, self.questions = collections.OrderedDict(), {}, collections.OrderedDict()   # (rule, origin) → [due, event, until, tried again]; number → Job; number → (event, rule, choices)
         self.last, self.ids, self.revs, self.lines = (collections.OrderedDict() for _ in range(4))   # (kind, origin) → event; id → event; origin → [revision, closed]; origin → the event it comes from
+        self.found = collections.OrderedDict()   # origins of which somebody found out what became of them. That a step is not in `open` says less: that list can be full
         self.well = collections.OrderedDict()   # (rule, origin) that was said to be right again
         self.crowds, self.begun, self.spoke, self.held = collections.OrderedDict(), {}, {}, {}   # for many; starts of a rule; when a rule spoke; what it says after that
         self.hour, self.lately, self.out = collections.deque(maxlen=HOURLY), collections.deque(maxlen=50), []
@@ -511,7 +520,10 @@ class Desk:
                 due, e, until, _ = w; r = self.all[key[0]]
                 if due > now: break
                 if len(self.running) >= SLOTS: break
-                if now > until: del self.waits[key]; self.left['late'] += 1; continue
+                if now > until:
+                    del self.waits[key]; self.left['late'] += 1; tried = self._tried(key[0], e, now)
+                    if r['yields'] and now - until < 3600 and not tried[2] and (say := not tried[0] and r['then'].get('untried') or r['then']['say']): tried[1:] = now, True; self._put(r, e, 'asks' if r['then']['offer'] else 'failed', say, r['then']['offer'])   # another answer was being written the whole time: too late to repair it by itself, but not left unsaid
+                    continue
                 if r['yields'] and busy or any(j.event['origin'] == e['origin'] for j in self.running.values()): continue   # one writer for one thing
                 if e['origin'] in self.open and r['effect'] != 'none' or r['effect'] == 'outside' and len(self.open) >= OPEN: del self.waits[key]; self.left['open'] += 1; continue
                 if self._did(r, e): del self.waits[key]; self.left['done'] += 1; continue
@@ -558,8 +570,9 @@ class Desk:
             if not alive or outcome == 'stopped': return True
             if job.person and i in self.spoke: self.spoke[i] = now - GATHER   # who pressed a button hears it at once
             self.well.pop(key, None)
-            if outcome == 'mended': c['mended'] += 1; self._keep(self.well, key, bool(r['shown'])); self._put(r, e, 'mended', r['shown'], more=(job.more or ('',))[0], by=by)
-            elif outcome == 'told': offer, more = self._adds(job); self._put(r, e, 'asks' if offer else 'told', r['then']['say'] if r['wants_model'] else r['shown'] or r['then']['say'], offer, more, by)   # `shown` is then for what the engine put right
+            if outcome == 'mended': c['mended'] += 1; self._keep(self.well, key, bool(r['shown'])); self._put(r, e, 'mended', THEIR_WORD if by == 'settled' else r['shown'], more=(job.more or ('',))[0], by=by)
+            elif outcome == 'told' and t[2] and r['then']['offer'] and not job.more and not job.person: pass   # this very question was put already
+            elif outcome == 'told': offer, more = self._adds(job); t[2] = t[2] or bool(offer); self._put(r, e, 'asks' if offer else 'told', r['then']['say'] if r['wants_model'] else r['shown'] or r['then']['say'], offer, more, by)   # `shown` is then for what the engine put right
             elif outcome == 'not_needed' and job.person: self._put(r, e, 'told', 'That is done already, so nothing was changed.', by=by)   # who pressed a button hears how it went
             elif outcome == 'asked' and not t[2]: t[2] = True; self._put(r, e, 'asks', r['then']['say'] or r['shown'], r['then']['offer'], by=by)   # `shown` is then what is said when the pressed button helped
             elif outcome in ('later', 'failed'):
@@ -582,7 +595,8 @@ class Desk:
 
     def _fail(self, c, t, r, e, by, job):
         c['failed'] += 1; say = r['then']['say'] if job.tried else r['then'].get('untried') or r['then']['say']
-        if job.person and not job.tried: self._put(r, e, 'asks' if r['then']['offer'] else 'failed', NOT_NOW, r['then']['offer'], by=by)   # nothing happened, so the button stays
+        if job.person and not job.tried and e['origin'] in self.found and e['origin'] not in self.open: self._put(r, e, 'told', KNOWN_NOW, by=by)   # somebody found out while the button was at work
+        elif job.person and not job.tried: self._put(r, e, 'asks' if r['then']['offer'] else 'failed', by == 'settled' and (job.more or ('',))[0] or NOT_NOW, r['then']['offer'], by=by)   # nothing happened, so the button stays
         elif job.person: self._put(r, e, 'failed', (re.sub(r'[^.:!?]*\?.*', '', say).strip() + ' That did not work.').strip() if '?' in say else say, by=by)   # who pressed a button hears how it went, and is not asked the same again
         elif not t[2]: t[2] = True; offer, more = self._adds(job); self._put(r, e, 'asks' if offer else 'failed', say, offer, more, by)
 
@@ -642,6 +656,7 @@ class Desk:
             if any(j.event['origin'] == origin and j.rule['effect'] == 'outside' for j in self.running.values()): return False
             got = self._settled(origin) if origin in self.open else None
             if got and happened is False: self.done.pop('%s|%s' % (got['rule'], origin), None)
+            if got: self._keep(self.found, origin, True)
             self.dirty = self.dirty or bool(got)
         if got: self.save()
         return bool(got)

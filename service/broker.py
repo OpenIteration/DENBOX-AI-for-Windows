@@ -116,6 +116,71 @@ class Effects:
         with self.lock: return [dict(key=s['key'], op=s['op'], at=s['at']) for s in self.rows().values() if s['state'] == 'unknown' and s['key'] not in self.owed]
 
 
+class Booked:
+    """The same questions, answered by the ledger of the app (ledger.py): where there is one, it alone says what became of a step, and nothing is kept here beside it.
+    A step is found by its key, a sum over what it is and where it goes; a second try has the same one. How it ended is believed only as far as the ledger takes it."""
+    FORM = ('send_form',)
+    def __init__(self, ledger, clock=time.time): self.led, self.clock, self.ids = ledger, clock, {}; self.P = _of('ledger.py')
+
+    @property
+    def sound(self):
+        try: return not self.led.damaged()
+        except Exception: return False
+
+    def _last(self, key):
+        """The newest line of this key, and the one that took it back after that."""
+        r = back = None; other = sign('back', key)
+        for x in self.led.all():   # the oldest first
+            if x['digest'] == key: r, back = x, None
+            elif x['digest'] == other: back = x
+        return r, back
+
+    def state(self, key):
+        """In the words of Effects. 'unknown' also while it cannot be read. What the person says changes only one thing: after their “no” it may be asked for again."""
+        try: r, back = self._last(key)
+        except Exception: return 'unknown'
+        if not r: return None
+        if r['state'] == 'confirmed': return 'verified' if not back or back['state'] in ('failed', 'cancelled') else 'undone' if back['state'] == 'confirmed' else 'unknown'
+        if r['state'] in ('failed', 'cancelled'): return 'canceled' if r['state'] == 'cancelled' or (r.get('proof') or {}).get('kind') == 'unsent' else 'failed'
+        return 'failed' if r['word'] == 'no' else 'unknown'
+
+    def begin(self, key, op, effect):
+        """Directly before the step. Raises if the ledger does not take it: then it must not be done. What reaches outside had a yes of the person just now. A line from here is never an order or a payment."""
+        try: self.ids[key] = self.led.begin('form' if op in self.FORM else 'app', op.replace('_', ' '), key, '%s:engine-%s' % ('button' if effect == 'outside' else 'gate', os.urandom(8).hex()))
+        except Exception as e: raise No('support', str(e) if type(e).__name__ in ('Refused', 'Unwritten', 'Twice', 'Doubt') else 'The disk took no note of it, so it was not done.') from e
+
+    def end(self, key, state):
+        """False if nothing is known for certain: the ledger did not take it, or this is no proof there. That a form was not seen does not prove that it was not sent."""
+        proof = self.P['proof']
+        try:
+            i = self.ids.pop(key, None) or self._last(key)[0]['id']   # one from before, of which somebody has found out more
+            form = self.led.of(i)['kind'] == 'form'
+            if state == 'verified': self.led.confirm(i, proof('control', key))
+            elif state in ('canceled', 'declined'): self.led.fail(i, proof('unsent', state))
+            elif state == 'failed' and not form: self.led.fail(i, proof('control', key))
+            else: self.led.lose(i, 'not seen'); return False
+            return True
+        except Exception: return False
+
+    @contextlib.contextmanager
+    def back(self, key, op):
+        """Taking it back is a step too, with a line of its own."""
+        i = self.led.begin('app', 'taken back: ' + op.replace('_', ' '), sign('back', key), 'button:engine-' + os.urandom(8).hex())
+        try: yield
+        except BaseException: self.led.lose(i, 'broke off'); raise
+        self.led.confirm(i, self.P['proof']('control', 'taken back'))
+
+    def settle(self, key, happened):
+        """What the person says, kept as their word."""
+        self.led.word(self._last(key)[0]['id'], 'yes' if happened is True else 'no'); return True
+
+    def unknown(self):
+        out = {}
+        for r in self.led.all():
+            if str(r['receipt']).partition(':')[2].startswith('engine-'): out[r['digest']] = r
+        return [dict(key=k, op=r['name'], at=r['at']) for k, r in out.items() if self.state(k) == 'unknown']
+
+
 # ---------- what the person has forbidden
 # acts: what a step does, in the words of the limits. A step says what it does itself (Operation.acts); the engine is never asked.
 VERBS = dict(delete=r"delet\w*|eras\w*|remov\w*|trash\w*|wip\w*|clear(?:ed|ing)?|throw\w* away|(?:weg|aus|ver)?lösch\w*|(?:weg|aus)?gelöscht\w*|entfern\w*|weg(?:zu)?werf\w*|weggeworfen|(?:wirf|werft|werfen|schmei(?:ß|ss)\w*)\b.{0,60}?\bweg\b|(?:throw|toss|chuck)\w*\b.{0,60}?\b(?:away|out)\b|(?:get|gets|getting) rid of|destroy\w*|zerstör\w*|vernicht\w*", change=r"chang\w*|edit\w*|modif\w*|overwrit\w*|renam\w*|mov(?:e|ed|ing)\b|alter\w*|(?:ab|um|ver)?(?:zu)?änder\w*|(?:ab|um)?geändert\w*|überschreib\w*|verschieb\w*|umbenenn\w*",
@@ -445,7 +510,7 @@ def reason(e, line=lambda: None):
 class Broker:
     """One for the app. offer(), checks() and the other lists number what counts for one event now; the numbers of an earlier list are void. Runs in the thread of whoever calls it."""
     def __init__(self, folder, host, system='mac', clock=time.time):
-        self.h, self.system, self.clock = host, system, clock; self.effects = Effects(folder, clock); R = _of('toolindex.py'); self.receipts = R['Receipts']() if R else None
+        self.h, self.system, self.clock = host, system, clock; led = getattr(host, 'ledger', None); self.effects = Booked(led, clock) if led is not None else Effects(folder, clock); R = _of('toolindex.py'); self.receipts = R['Receipts']() if R else None
         self.ops, self.tests, self.lock, self.busy, self.always = OPERATIONS(), CHECKS(), threading.Lock(), set(), []
         self.given, self.looks, self.mends, self.flows, self.items = {}, {}, {}, {}, {}; self.event, self.goal, self.found, self.kept, self.last = None, '', [], None, (None, 'Nothing was done yet.')
 
@@ -587,6 +652,7 @@ class Broker:
         """Permission, one line on the disk, the step, its proof. The same thing is never sent a second time while nobody knows what became of the first."""
         e = self.event; key = self._key(op.name, e, op.key(self, e, args)); fx = self.effects
         if not fx.sound: raise No('support', 'The record of what was done before cannot be read, so nothing is done that could happen twice.')
+        if isinstance(fx, Booked) and 'pay' in self._acts(op, e, args): raise No('permission', 'Nothing is ordered or paid from here.')   # that has a way of its own (checkout.py)
         with self.lock:   # one writer for one target
             if key in self.busy: raise No('busy', 'This is being done already.')
             self.busy.add(key)
@@ -598,7 +664,8 @@ class Broker:
             if was not in ('unknown', 'verified') and state != 'failed' and op.once and self._ran(op, e, args): return result('unknown', 'before', 'This was carried out already, and nobody has seen its result. It was not done again.', dict(what=op.name.replace('_', ' '), value='It was carried out already. It was not done again.', age_s=0))
             if was == 'unknown':   # look, do not repeat
                 if state not in ('verified', 'failed'): return result('unknown', 'before', 'This was started before, and nobody knows whether it happened. It was not done again.', dict(what=op.name.replace('_', ' '), value='It may have happened already. It was not done again.', age_s=0))
-                fx.end(key, state); was = state
+                if not fx.end(key, state) and isinstance(fx, Booked): return result('unknown', 'before', 'This was started before, and nothing proves how it ended. It was not done again.', dict(what=op.name.replace('_', ' '), value='It may have happened already. It was not done again.', age_s=0))
+                was = state
                 if state == 'verified': return result('done', 'before', says, dict(what=op.name.replace('_', ' '), value='It had worked the first time. ' + says, age_s=0))
             if was == 'verified' and op.once and (op.effect == 'outside' or op.proof(self, e, args, None)[0] != 'failed'):   # something here that is gone again may be made again
                 return result('done', 'before', 'It was done before.', dict(what=op.name.replace('_', ' '), value='It was done before, so it was not done again.', age_s=0))
@@ -619,7 +686,8 @@ class Broker:
             else:
                 try: state, says = op.proof(self, e, args, got)
                 except Exception: state, says = 'unknown', 'It could not be looked at afterwards.'
-            if state != 'unknown': fx.end(key, state)
+            if isinstance(fx, Booked): state, says = (state, says) if fx.end(key, state) else ('unknown', says if state == 'unknown' else 'It could not be written down how it ended.' if state == 'verified' else 'Nobody saw whether it happened.')
+            elif state != 'unknown': fx.end(key, state)
             if state == 'verified': self.kept = got if op.name == 'keep_correction' else self.kept; self.undone = (op, e, key)
             back = dict(verified=('done', ''), failed=('failed', reason(trouble) if trouble is not None else 'result'), unknown=('unknown', ''), declined=('refused', 'permission'), canceled=('refused', 'support')).get(state, ('unknown', ''))
             return result(*back, says, dict(what=op.name.replace('_', ' '), value=dict(done='It worked. ', failed='It did not work. ', unknown='Nobody knows whether it happened. ', refused='It was not done. ')[back[0]] + says, age_s=0), waited=waited)
@@ -632,11 +700,15 @@ class Broker:
         """Takes back the last thing that was done here, for the person: its words, or '' if there is no way back."""
         op, e, key = self.undone or (None, None, None)
         if not op or not op.undo: return ''
-        op.undo[1](self, e); self.effects.end(key, 'undone'); self.undone = None; return op.undo[0]
+        if isinstance(self.effects, Booked):
+            with self.effects.back(key, op.name): op.undo[1](self, e)
+        else: op.undo[1](self, e); self.effects.end(key, 'undone')
+        self.undone = None; return op.undo[0]
 
     def settle(self, key, happened):
         """The person looked and says whether it happened. Only that, or a proof, ends what is unknown. False: there is nothing to end. 'later': it counts, and the disk takes the note at the next chance."""
         if self.effects.state(key) != 'unknown': return False
+        if isinstance(self.effects, Booked): return self.effects.settle(key, happened)
         return self.effects.end(key, 'verified' if happened is True else 'failed') or 'later'
 
     # ----- repairs, workflows, research, help from outside

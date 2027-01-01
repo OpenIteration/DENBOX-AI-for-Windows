@@ -32,6 +32,7 @@ Repairs (False: nothing was done; NotDone(why) says the same, and with 'busy' th
   think(job, repairs)       optional, for rules with wants_model: the built-in engine looks at it. repairs: what Mender.offer() gave; it does none of them: it puts what it points to, or the ones it would let the person press, into job.more (events.Job). Returns an outcome, or None for the one that stands"""
 import collections, threading, time
 
+CALM = 5                              # seconds that a repair waits for what another one has to bring
 OVER, WAIT = 'over', 'wait'            # what a look can say besides True, False and None: it does not matter any more; not yet
 Repair = collections.namedtuple('Repair', 'can do proof outside twice')   # can(event), do(event, job), proof: a name in PROOFS, outside: something outside this app can change, twice: doing it twice does no harm
 
@@ -241,8 +242,8 @@ class Mender:
         if got == 'later': job.tried = False; return 'later'
         if got == 'there': job.tried = False; return 'not_needed'
         if got is False: job.tried = False; return 'failed' if job.alive() else 'stopped'
-        seen = self.until(own, job, got, was if isinstance(was, tuple) else ('', 0))
-        if seen is True and goal: seen = self.until(goal, job, got, ('', 0)); seen = seen if seen in (True, OVER) else False
+        calm = lambda proof: (lambda: self.idle(job)) if proof == 'model_ready' else None; seen = self.until(own, job, got, was if isinstance(was, tuple) else ('', 0), calm(r.proof))
+        if seen is True and goal: seen = self.until(goal, job, got, ('', 0), calm(job.rule['proof'])); seen = seen if seen in (True, OVER) else False
         if seen is True:
             if _turn(got) and (more := [say for name, say in AFTER.items() if callable(f := getattr(self.host, name, None)) and f(e['turn'], got) is True]): job.more = (' '.join(more), [])
             return 'mended'
@@ -253,16 +254,22 @@ class Mender:
         try: return f(self.host, e, got, was)
         except Exception: return None
 
-    def until(self, f, job, got, was):
-        """Looks until it is decided, more and more seldom, for as long as the rule allows."""
-        end, pause = self.clock() + job.rule['seconds'], .1
+    def until(self, f, job, got, was, idle=None):
+        """Looks until it is decided, more and more seldom, for as long as the rule allows. idle: whether nobody works on it. Then five seconds are enough, and the next repair has its turn."""
+        end, pause = self.clock() + job.rule['seconds'], .1; soon = end - job.rule['seconds'] + CALM
         while True:
             v = self.look(f, job.event, got, was)
             if v in (True, False, OVER) or not job.alive(): return v
+            if idle and self.clock() >= soon and idle(): return False
             if self.clock() >= end:
                 if v != WAIT or not self.writes(got): return v
                 end += pause; job.began += pause   # the answer that was begun is still being written: a slow one is no failure, and Stop is the person's
             job.sleep(pause); pause = min(pause * 1.5, 2)
+
+    def idle(self, job):
+        """Whether a model that is waited for cannot become ready by itself, because nobody tests it now."""
+        try: return self.host.model_state(job.event['origin']) == 'none'
+        except Exception: return False
 
     def writes(self, got):
         try: return _turn(got) and self.host.answer_state(got) == 'running'

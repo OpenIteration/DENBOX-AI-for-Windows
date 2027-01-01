@@ -952,7 +952,7 @@ class Experience:
         for r in self.shelf['procedures'].rows():
             if r['state'] != 'in use' or not r['on'] or r['kind'] != kind or not standing(places, r['scope'], r['place']) or r['words'] and not any(hit(w, text, there) for w in r['words']) or self._differs(r, now): continue
             n = sum(r['tally'].values()); out.append((SCOPES.index(r['scope']), -(r['tally']['ok'] + 1) / (n + 2), -r['made'], r['id'], dict({k: copy.deepcopy(r[k]) for k in ('id', 'title', 'steps', 'success', 'failure', 'other')}, share=(r['tally']['ok'], n),
-                why='It was proven on %d variations with DENBOX %s%s.' % (sum(x['ok'] for x in r['runs']), r['versions']['app'], ' and worked %d of %d times since' % (r['tally']['ok'], n) if n else ''))))
+                why='It worked %d of %d times with DENBOX %s.' % (r['tally']['ok'], n, r['versions']['app']) if r.get('way') else 'It was proven on %d variations with DENBOX %s%s.' % (sum(x['ok'] for x in r['runs']), r['versions']['app'], ' and worked %d of %d times since' % (r['tally']['ok'], n) if n else ''))))
         return [x[-1] for x in sorted(out, key=lambda x: x[:4])]
 
     def went(self, i, outcome):

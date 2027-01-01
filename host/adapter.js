@@ -109,65 +109,11 @@
     early = null
     q.oninput()
   }
-  // DENBOX replies: from Send to the receipt, and the line about an answer (docs/REPLIES.md). It stands here only until the page of the Mac app does the same by itself.
-  // One entry for each message without a receipt. The steps and times are those of page() in service/replies.py; tests/test_replies.py compares the two.
-  const REPLY_TAKEN = ['accepted_saved', 'accepted_in_memory', 'waiting_for_model', 'awaiting_consent'], REPLY_ASK = 2000, REPLY_OFFER = 8000
-  const REPLY_SAYS = {checking: 'I’m checking whether your message arrived. Your draft is still here.', unknown: 'I can’t confirm that your message arrived. Your text is still here.', not_arrived: 'Your message did not arrive. Your text is still here.'}
-  const replyDesk = ({post, say, back, later}) => {
-    const open = new Map()
-    const look = mid => {
-      const m = open.get(mid)
-      if (!m) return
-      if (m.step === 'sending') { m.step = 'checking'; post({action: 'askStatus', mid}); say('checking', mid); later(() => look(mid), REPLY_OFFER - REPLY_ASK) }
-      else if (m.step === 'checking') { m.step = 'offering'; post({action: 'askStatus', mid}); say('unknown', mid) }
-    }
-    return {
-      sent(mid, message) { open.set(mid, {...message, step: 'sending'}); later(() => look(mid), REPLY_ASK) },
-      receipt({mid, status}) {
-        const m = open.get(mid)
-        if (!m || status === 'cannot_tell') return   // the text stays, and it is asked again
-        open.delete(mid)
-        if (REPLY_TAKEN.includes(status)) return say('', mid)
-        say(status === 'unknown' ? 'not_arrived' : '', mid)
-        if (!m.given) back(m)
-      },
-      given(room) { const m = [...open.values()].find(m => !m.given && (room == null || m.room === undefined || m.room === room)); if (m) m.given = true },   // the service gave the text back itself, and its receipt comes next
-      take(mid) { const m = open.get(mid); if (m) { open.delete(mid); say('', mid); if (!m.given) back(m) } },   // the person takes the text back
-      lost() { for (const [mid, m] of open) if (m.step !== 'offering') { m.step = 'checking'; post({action: 'askStatus', mid}); say('checking', mid) } },   // the service was started again
-      waits: () => open.size
-    }
-  }
-  const replyNumber = () => 'm' + [...crypto.getRandomValues(new Uint8Array(16))].map(n => n.toString(16).padStart(2, '0')).join('')
-  // The line stands above the message box, not in the chat: it is in no copy, no question to a model and nothing that is read aloud with an answer.
-  const replyLine = ({place, post, press, make}) => {
-    let own = null, now = null, told = null
-    const draw = fresh => {
-      const v = own || told || now
-      place.hidden = !v?.text
-      place.setAttribute('aria-live', fresh ? 'polite' : 'off')   // a number that grew is not read aloud again
-      if (!v?.text) return place.replaceChildren()
-      if (place.firstChild?.nodeName !== 'SPAN' || place.dataset.of !== v.of) { place.replaceChildren(); make(place, 'span', v.text); for (const a of v.actions || []) make(place, 'button', a.label).onclick = () => press(v, a.do); place.dataset.of = v.of }
-      else if (place.firstChild.textContent !== v.text) place.firstChild.textContent = v.text   // the buttons stay, so that nobody clicks beside one
-    }
-    const mark = v => [v.turn, v.gen, ...(v.actions || []).map(a => a.do)].join()
-    return {
-      own(text, actions = []) { own = text ? {text, actions, of: 'own' + actions.map(a => a.do)} : null; draw(true) },
-      line(v) { now = v.text ? {...v, of: mark(v)} : null; told = null; draw(v.fresh) },
-      told(v) { told = {...v, actions: [...(v.happened ? [v.happened] : []), {do: 'shut', label: 'OK'}], of: 'told' + v.text}; draw(true) },
-      passed(v) { if (now?.text === v.text) { now = null; draw(false) } },
-      shut() { told = null; draw(false) },
-      now: () => now
-    }
-  }
-  // end of DENBOX replies
-  let desk = null, unsentNow = null   // unsentNow: the number of the message that waits in the page
   const postMessage = text => {
     if (text.startsWith('{"action":"new"') && !opening++) before = q.value
     if (opening && /^{"action":"(typing|draft)"/.test(text)) return
     if (text === '{"action":"more"}' && jump) text = JSON.stringify({action: 'more', turn: jump})   // up to this message at once, not 36 at a time
     if (opening && text.startsWith('{"action":"ask"')) { const m = JSON.parse(text); early = {...m, q: written(m.q), files: [], replace: undefined, edit: undefined}; return }
-    if (desk && text.startsWith('{"action":"ask"')) { const m = JSON.parse(text); if (!m.mid) { m.mid = replyNumber(); text = JSON.stringify(m) } desk.sent(m.mid, m) }
-    if (desk && text.startsWith('{"action":"unsent"')) { const m = JSON.parse(text); if (!m.mid) { m.mid = replyNumber(); if (typeof current === 'number') m.room = current; text = JSON.stringify(m) } unsentNow = m.mid }
     if (text.startsWith('{"action":"pref"')) { const m = JSON.parse(text); chosen.set(m.key, [String(m.value).slice(0, 120), Date.now() + 10000]) }
     if (text.startsWith('{"action":"characterReset"')) { const own = JSON.parse(text).character + '.'; for (const key of chosen.keys()) if (key.startsWith(own)) chosen.delete(key) }
     if (text.startsWith('{"action":"stageData"')) { sending.push({...JSON.parse(text), at: 0}); if (sending.length === 1) sendPart(); return }
@@ -184,7 +130,7 @@
     // The agent's questions and the Secure Folder have their fields in an object of their own; the bridge takes only plain ones.
     if (text.startsWith('{"action":"agent"')) {
       const {op, id, args} = JSON.parse(text), m = {action: 'agent', op, id}
-      for (const k of ['ask', 'ok', 'always', 'note', 'on', 'run', 'turn', 'n', 'to']) if (args?.[k] !== undefined && args[k] !== null) m[k] = args[k]
+      for (const k of ['ask', 'ok', 'always', 'note', 'on', 'run', 'turn', 'n', 'to', 'do', 'browser']) if (args?.[k] !== undefined && args[k] !== null) m[k] = args[k]
       if (typeof args?.id === 'string') m.ref = args.id
       text = JSON.stringify(m)
     }
@@ -224,7 +170,7 @@
   const style = new CSSStyleSheet()
   // Models for messages with documents and for coding cannot be chosen, because Windows has neither yet.
   // Legal cases do not exist here yet, so none is offered: neither in the list on the left nor among the commands, see below. The service refuses them, too.
-  style.replaceSync('.shortcut:has(> kbd:empty), [onclick="newCase()"], #codebutton, #agentuse, #talkbutton, #support, header [title="Workspace"], [title="Read aloud or stop"], [title="Open as a new file in Code"], #library [title="Save a copy"], #library [title="Move to Trash"], .perms > h3, .perms .perm, .websearch, .routes label:has(select:is([aria-label^="Messages with documents"], [aria-label^="Coding and agent tasks"])) { display: none } kbd { font-family: inherit }')
+  style.replaceSync('#replyset, .shortcut:has(> kbd:empty), [onclick="newCase()"], #codebutton, #agentuse, #talkbutton, #support, header [title="Workspace"], [title="Read aloud or stop"], [title="Open as a new file in Code"], #library [title="Save a copy"], #library [title="Move to Trash"], .perms > h3, .perms .perm, .websearch, .routes label:has(select:is([aria-label^="Messages with documents"], [aria-label^="Coding and agent tasks"])) { display: none } kbd { font-family: inherit }')
   // Nothing in an answer is drawn over what stands beside it, so no formula covers a question of the app. And a message from the person has the direction of its own script.
   style.insertRule('.assistant { clip-path: inset(-4px) }')
   style.insertRule('.bubble, #heading, #rooms button span { unicode-bidi: plaintext }')
@@ -332,7 +278,12 @@
         {text: '“Not enough free disk space”: the message says how much is needed, with 2 GB in reserve. A download that starts by itself also leaves 6 GB free.'},
         {text: '“could not confirm that the site that answered is really Hugging Face”: check the date and the time of this PC. A protection program, or a network that wants a sign-in first, can also cause this.'},
         {text: '“The proxy server that is set in Windows did not let DENBOX AI through”: a proxy that wants a sign-in, or one that a setup script chooses, is not supported.'},
-        {text: 'A download that stopped goes on where it ended: choose [[Go on]] above the message box, or [[Resume]] on the page Model.'}], see: ['download-stopped', 'disk-full']}
+        {text: 'A download that stopped goes on where it ended: choose [[Go on]] above the message box, or [[Resume]] on the page Model.'}], see: ['download-stopped', 'disk-full']},
+    {id: 'windows-tab', topic: 'Working with DENBOX', title: 'Share one tab of your browser to buy something', words: 'share shop store orders member price cart extension chrome edge buy order pay checkout purchase developer mode load unpacked',
+      text: ['Ask for something to buy in an ordinary message, with the most you want to pay and the day it has to be there. DENBOX AI compares offers by their whole price. To look at your own orders, your member price and your cart it needs one tab of your own browser, and only if you share it.',
+        'It is off until you allow Chrome or Edge in Preferences, Privacy. You press the DENBOX button in your browser each time, and [[Stop sharing]] ends it. Your other tabs, passwords, cookies and cards are never seen. DENBOX AI does not pay: you do that yourself on the page of the shop.'],
+      steps: [{text: 'In Preferences, Privacy, press [[Allow Google Chrome]] or [[Allow Microsoft Edge]].'}, {text: 'In that browser open [[chrome://extensions]] or [[edge://extensions]], switch on [[Developer mode]], press [[Load unpacked]], and choose the folder that [[Show the folder]] opens.'},
+        {text: 'Pin DENBOX Tab, so that its button stands beside the address bar.'}, {text: '[[Take back]] on the same page ends it. Then remove the extension in the browser, too.'}], see: ['privacy', 'look-up']}
   ]
   // Articles of the Mac app that would send a person on Windows to places that are not there.
   const OURS = {
@@ -359,7 +310,7 @@
       'Showing the page of a cited PDF. The file opens in your own program. Files in chats that came from the Mac app are kept and listed, but they cannot be opened, saved elsewhere or deleted one by one here.',
       'Looking at pictures. Only text in them is read.',
       'The workspace for code, the coding agent, and tasks that DENBOX does alone. In another program a task works in one window that you choose.',
-      'Opening links that a model wrote into an answer. The address of a link stands behind its words. The sources of something that was looked up do open, in your own browser.',
+      'Opening links that a model wrote into an answer. The address of a link stands behind its words. The sources of something that was looked up do open, in your own browser, and so does the page of a shop when you press its button.',
       'Settings for the engine of one answer, one model in several roles, Model Lab, and the local API for other programs.',
       'Models in MLX format, and model files other than the three that Preferences, Model, names.',
       'Scheduled tasks, skills, plugins and connected tools.',
@@ -419,65 +370,23 @@
     }
     window.queueMessage = () => q.value.trim().length > 12000 ? message('This message is longer than 12,000 characters. Shorten it, or attach the text as a file.') : wait()
   }
-  // Joins the two parts above to the page.
-  let replyHeard = null, plainOnly = 0   // plainOnly: the answer that could not be drawn, and is shown as it was written
+  // From Send to the receipt, and the line about an answer: the page does that itself (reply.js, docs/REPLIES.md). Here is what only this app has.
+  let replyHeard = null
   const replies = () => {
-    const place = Object.assign(document.createElement('div'), {id: 'replyLine', className: 'muted', hidden: true})
-    place.setAttribute('role', 'status')
-    queueBar.before(place)
-    const send = m => postMessage(JSON.stringify(m)), missing = new Set()
-    const textOf = turn => rows.find(r => r[0] === turn)?.[2] ?? document.querySelector('#t' + turn + '>.assistant')?.textContent ?? ''
-    const line = replyLine({place, post: send, make: (at, tag, text) => el(at, tag, text), press: (v, what) => {
-      if (what === 'shut') return line.shut()
-      if (what === 'take') return desk.take(v.actions[0].mid)
-      if (what === 'other_model') return document.getElementById('modelChip')?.click()
-      if (what === 'copy') return send({action: 'copy', text: textOf(v.turn)})
-      send({action: 'replyDo', turn: v.turn, room: v.room, gen: v.gen, do: what})
-    }})
-    desk = replyDesk({
-      post: send, later: (f, ms) => setTimeout(f, ms),
-      say: (code, mid) => line.own(REPLY_SAYS[code] || '', code === 'unknown' ? [{do: 'take', label: 'Put the text back', mid}] : []),
-      back: m => {
-        submitting = false; composer()
-        if (!m.q?.trim() || m.made || m.replace && !m.edit) return   // Continue and Regenerate: no text of the person
-        if (m.room === undefined || m.room === current) return giveBack(m.q, m.skill)
-        const at = all.find(r => r[0] === m.room)
-        if (at) { at[10] = at[10] && at[10] !== m.q ? m.q + '\n\n' + at[10] : m.q; send({action: 'draft', id: m.room, text: at[10]}) }
-        message('Your message did not arrive. Its text was kept in its chat.')
-      }
-    })
-    const answered = mid => { if (queued && mid && mid === unsentNow) { setQueue(null); send({action: 'draft', id: current, text: q.value}) } }   // such a question does not wait for the model
-    const happened = v => {
-      answered(v.mid)
-      if (v.gone) { modal.close(); return message('This list was deleted.') }
-      modalStart('What happened?')
-      const list = el(modal, 'ul')
-      for (const [at, text] of v.rows) el(list, 'li', at === null ? text : `${at} s: ${text}`)
+    const missing = new Set(), send = m => postMessage(JSON.stringify(m))
+    workAround('replyStory', was => v => {
+      was(v)
+      if (v.gone) return
       const choice = el(modal, 'label', '', 'consentline'), tick = el(choice, 'input'), says = el(choice, 'span')
       tick.type = 'checkbox'; tick.checked = v.auto !== false
       el(says, 'b', 'Try once more when an answer stops or repeats itself')
       el(says, 'small', 'With the same model, once for each message. When this is off, DENBOX still says what is going on, and Stop still works.').style.display = 'block'
-      tick.onchange = () => send({action: 'replyDo', turn: v.turn, room: v.room, gen: v.gen, do: tick.checked ? 'auto_on' : 'auto_off'})
-      if (v.can_forget) command('trash-2', 'Delete this list', () => send({action: 'replyDo', turn: v.turn, room: v.room, gen: v.gen, do: 'forget'}))
-      icons()
-    }
-    replyHeard = r => {
-      if (r.receipt) return desk.receipt(r.receipt)
-      if (r.timeline) return happened(r.timeline)
-      if (r.told) {
-        answered(r.told.mid)
-        return r.told.room === current && line.told(r.told)
-      }
-      if (!r.line || r.line.room !== current) return
-      line.line(r.line)
-      if (r.line.passing) setTimeout(() => line.passed(r.line), 12000)
-      if (r.line.turn && r.line.text && !missing.has(r.line.turn) && !rows.some(x => x[0] === r.line.turn)) { missing.add(r.line.turn); send({action: 'snapshot'}) }   // the page lost the packet with this message
-    }
-    workAround('renderText', was => (node, text) => {
-      const turn = +node.closest?.('section')?.id.slice(1) || 0
-      if (plainOnly && turn === plainOnly) { node.textContent = text; return }
-      try { return was(node, text) } catch (e) { node.textContent = text; if (turn) send({action: 'undrawn', turn}) }   // one answer that cannot be drawn does not take the others along
+      tick.onchange = () => send({action: 'replyDo', turn: v.turn, room: v.room, do: tick.checked ? 'auto_on' : 'auto_off'})
     })
+    replyHeard = line => {
+      if (line?.room !== current || !line.turn || !line.text || missing.has(line.turn) || rows.some(x => x[0] === line.turn)) return
+      missing.add(line.turn); send({action: 'snapshot'})   // the page lost the packet with this message
+    }
   }
   document.addEventListener('DOMContentLoaded', () => {
     asWritten()
@@ -510,7 +419,7 @@
         icons()
       })
     }
-    if (!/\.reply\b/.test(String(take))) replies()
+    replies()
     document.addEventListener('visibilitychange', () => seen({}))
     seen({})
     window.receive = v => { if (v.ownEngine) return ownEngine(v.ownEngine)
@@ -518,13 +427,9 @@
       if ('engineSays' in v) return engineSays(v.engineSays)
       if ('inSight' in v) { inSight = v.inSight; seen({}); if (inSight) { drawnSoon(); unseen.splice(0).forEach(postMessage) } return }
       if (v.prefs) keep(v.prefs)
-      if (v.keep !== undefined) desk?.given(v.retryRoom)
-      plainOnly = v.plain || 0
       try { opening ? opened(v, take) : take(v) } catch (e) { if ('rows' in v) seen({...chatNow(), refused: true}); throw e }
-      finally { plainOnly = 0 }
-      if (v.reply) replyHeard?.(v.reply)
-      if (v.line) replyHeard?.({line: {...v.line, fresh: false}})   // it comes with the chat
-      if (v.stay === 'restart') { ownEngine({}); desk?.lost() }   // the service was started again, and nothing of it goes on
+      replyHeard(v.reply?.line)
+      if (v.stay === 'restart') { ownEngine({}); replyStep({kind: 'back'}) }   // the service was started again, and nothing of it goes on
       if (v.stay === 'restart' && chatComing) { chatComing.count = 1; chatOpened() }   // the service was started again: the answer to `opened` will not come
       if (v.notice && !v.stay) { clearTimeout(timer); timer = setTimeout(noticeRest, Math.max(2300, Math.min(15000, v.notice.length * 60))) }   // time enough to read it
     }
@@ -630,6 +535,7 @@
     const send = (op, more = {}) => say({action: 'compControl', op, ...more})
     const look = () => send('open', {model: once})
     const start = button('Start', () => { if (going()) return; waits = true; clear(); draw(); send('start', {task: task.value, model: once, target: where.value}) }, {className: 'primary'})
+    const sure = button('Start it as written', () => { if (going()) return; waits = true; clear(); draw(); send('start', {task: task.value, model: once, target: where.value, sure: true}) })   // the task has a “not” in it that DENBOX AI could not place
     const test = button('Test this model', () => { if (going()) return; waits = true; clear(); draw(); send('test', {model: once}) }, {title: 'Twelve made-up tasks. Nothing on this PC is read or pressed. It can take some minutes.'})
     const pause = button('Pause', () => send(state === 'paused' ? 'resume' : 'pause', {session}))
     const over = button('Take over', () => send('takeover', {session}), {title: 'Pauses and brings the window to the front for you'})
@@ -641,11 +547,11 @@
     const form = made('div', {id: 'compform'}, made('label', {htmlFor: 'comptask', textContent: 'What is to be done'}), task,
       made('label', {htmlFor: 'compwindow', textContent: 'Window'}), made('div', {className: 'row'}, where, again), made('label', {htmlFor: 'compmodel', textContent: 'Model'}), made('div', {className: 'row'}, model, about),
       made('small', {className: 'muted', textContent: 'Input: typing. A task cannot be spoken on Windows yet. Browsers, terminals, and programs for passwords, money or the system are not listed.'}))
-    const panel = made('section', {id: 'comppanel', hidden: true}, head, form, now, why, ask, steps, result, made('div', {className: 'row', id: 'compacts'}, start, test, plain, pause, over, stop), keys)
+    const panel = made('section', {id: 'comppanel', hidden: true}, head, form, now, why, ask, steps, result, made('div', {className: 'row', id: 'compacts'}, start, sure, test, plain, pause, over, stop), keys)
     panel.setAttribute('role', 'region')
     panel.setAttribute('aria-labelledby', 'comptitle')
     panel.addEventListener('keydown', e => { if (e.key === 'Escape' && !going()) { e.stopPropagation(); hub.over(turn) } })
-    task.oninput = () => draw()
+    task.oninput = () => { view.sure = false; draw() }
     where.onchange = () => draw()
     model.onchange = () => { once = model.value; look() }
     const clear = () => { why.hidden = steps.hidden = result.hidden = ask.hidden = now.hidden = true; asked = 0 }
@@ -676,6 +582,7 @@
       close.hidden = on
       start.hidden = on
       start.disabled = !task.value.trim() || !where.value || !!view.why
+      sure.hidden = on || !view.sure
       test.hidden = on || !view.test
       plain.hidden = on
       pause.hidden = over.hidden = !session || testing
@@ -721,7 +628,7 @@
         if (v.trouble) tell(v.trouble)
         return draw()
       }
-      if (v.refused !== undefined) { waits = false; tell(v.refused); if (v.test) view.test = true; return draw() }
+      if (v.refused !== undefined) { waits = false; tell(v.refused); if (v.test) view.test = true; view.sure = !!v.sure; return draw() }
       if (v.stopKeys !== undefined) { keys.textContent = v.stopKeys && 'Stop from anywhere: ' + v.stopKeys; keys.hidden = !v.stopKeys; session = v.session; waits = false; return draw() }
       if (v.open) {
         view = v

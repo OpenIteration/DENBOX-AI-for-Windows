@@ -46,6 +46,7 @@ static partial class Checks {
     Copies(Path.Combine(folder, "copies"));
     LongLines();
     PageProgram(Path.Combine(folder, "pages"));
+    Tab(Path.GetFullPath(a[0]), Path.Combine(folder, "tab"));   // before Trips(), after which Windows' .NET puts a mark before the first words for a program
     Trips(cases.RootElement.GetProperty("trips"), paths, log);
     Flood(new Paths(Path.GetFullPath(a[0]), Path.Combine(folder, "flood")));
     Killed(a[0], Path.Combine(folder, "killed"));
@@ -312,6 +313,8 @@ static partial class Checks {
       if (pages.Length == 0) continue;
       Is(got.TryTake(out var back, 20000) && back.Length == pages.Length && back.Zip(pages, JsonElement.DeepEquals).All(same => same), name + ": the answer");
     }
+    using (var near = JsonDocument.Parse(contract.Added(contract.Page("{\"action\":\"ask\",\"q\":\"x\"}").Body, "apps", ["notepad", "Notepad", ""]).GetRawText()))
+      Is(near.RootElement.GetProperty("q").GetString() == "x" && near.RootElement.GetProperty("apps").EnumerateArray().Select(x => x.GetString()).SequenceEqual(new[] { "notepad", "Notepad", "" }), "a question takes along which programs are open");
     var id = service.Id;
     var clock = Stopwatch.StartNew();
     service.Dispose();
@@ -936,6 +939,14 @@ static partial class Checks {
       window.Opened = path => folder = path;
       await Press("Show the data folder");
       Is(await Until(() => Task.FromResult(folder != "")) && Directory.Exists(folder) && File.Exists(Path.Combine(folder, "history.db")), "the folder with the chats is what would be shown", Path.GetFileName(folder.TrimEnd('\\')));
+      var extension = Path.Combine(folder, "shared-tab", "extension");
+      folder = "";
+      window.OpenExtension();
+      Is(folder == "" && await Says("The folder with the extension is not there."), "without an allowed browser there is no folder with the extension to show");
+      Directory.CreateDirectory(extension);
+      window.OpenExtension();
+      Is(folder == extension + "\\", "and with one it is that folder", Path.GetFileName(folder.TrimEnd('\\')));
+      Directory.Delete(Path.GetDirectoryName(extension)!, true);
       window.Opened = null;
       await Run("settings('Voice')");
       Is(await Shows("DENBOX AI cannot do this on Windows yet.") && await Run("pane.querySelectorAll('button:enabled,select:enabled').length") == "0", "a page of the Mac app that Windows has nothing for says so, and nothing on it can be pressed");

@@ -37,9 +37,13 @@ static partial class Checks {
         else Is(!File.Exists(Path.Combine(other.Data, "download.json")) && Models(other).Length == 0, "nothing is downloaded before");
         await Run(again ? $"{Button}.click()" : Send);
         Is(await Wait(120, async () => await Run($"{Last}>5e6&&!!{Cancel}") == "true"), again ? "the button begins it" : "THE MESSAGE BEGINS IT, WITHOUT A PRESS", await Text("setupLine.textContent"));
+        // The machine is fast: the whole file can arrive while the picture is saved. So the service stands still until Cancel is pressed.
+        var service = Process.GetProcessesByName("python").Single(p => p.MainModule!.FileName.StartsWith(app, StringComparison.OrdinalIgnoreCase));
+        NtSuspendProcess(service.Handle);
         if (!again) Photo(window.Handle, Path.Combine(pictures, "getting the model.png"));
-        await Run($"{Cancel}?.click()");
-        Is(await Wait(20, async () => await Run($"!hubState.first&&!!{Button}") == "true" && Models(other).Length == 0), "Cancel ends it, and nothing of the file is left", string.Join(", ", Models(other).Select(Path.GetFileName)));
+        var pressed = await Text($"(b=>{{let s=steps.at(-1)||{{}};b?.click();return (b?'pressed at ':'no button at ')+s.state+' '+s.done}})({Cancel})");
+        NtResumeProcess(service.Handle);
+        Is(await Wait(20, async () => await Run($"!hubState.first&&!!{Button}") == "true" && Models(other).Length == 0), "Cancel ends it, and nothing of the file is left", pressed + " " + string.Join(", ", Models(other).Select(Path.GetFileName)));
         await Quiet("nothing starts again by itself, and the question still stands there");
         if (!again) Photo(window.Handle, Path.Combine(pictures, "canceled.png"));
       });

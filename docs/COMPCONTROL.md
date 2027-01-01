@@ -10,7 +10,7 @@ project's own `docs/COMPCONTROL.md`; those results say nothing about Windows.
 1. Write the task and name the program. If DENBOX AI is not sure that you want something done there, the model of the chat is asked. “Computer use: …” before the task always opens the panel. Nothing starts by itself. When the task has ended, the message says how.
 2. Choose the **window**. Another **model** can be taken for this one task; the usual one stays as it is.
 3. If the model was not tested, choose **Test this model**: twelve made-up tasks, all of which have to be right. Nothing on the PC is read or pressed by it.
-4. **Start.** DENBOX AI reads the window and shows the steps. One yes covers the plain ones in that list, in their order and once each. Sending, deleting, saving, buying, links, controls without a name or with a name that is there twice, and fields that already hold text ask by themselves, always. DENBOX AI knows such steps by their names: a button with a name it does not know, such as “Convert”, counts as plain, so read the list. The yes ends when a step fails, when you pause, and when anything else is done in between.
+4. **Start.** If the task itself says no, such as “don’t send it”, or it is not clear what its “don’t” covers, nothing starts: write it in other words, or press **Start it as written**. DENBOX AI reads the window and shows the steps. One yes covers the plain ones in that list, in their order and once each. Sending, deleting, saving, buying, links, controls without a name or with a name that is there twice, and fields that already hold text ask by themselves, always. DENBOX AI knows such steps by their names: a button with a name it does not know, such as “Convert”, counts as plain, so read the list. The yes ends when a step fails, when you pause, and when anything else is done in between.
 5. **Pause**, **Take over** (pauses and brings the window to the front for you) and **Stop** stay in sight. Ctrl+Alt+F10 stops it while the other program is in front; it is taken only during a task, and when another program has it, the panel names no keys.
 6. At the end: what the model says, what was checked in the window, and what is not certain.
 
@@ -36,7 +36,7 @@ with Qwen3 4B, which needs a PC with about 12 GB of memory. A model that passes 
 Locking the PC, sleep, closing the window, a new page and the end of the service all end the task. The record of the steps stays in the panel and names controls, never what was typed; nothing of the window is saved, and nothing of it gets into a chat.
 
 **Never available:** a mouse or keyboard that is imitated, a shell or script, starting programs, DENBOX AI itself, programs that run as administrator, the secure screen of Windows, browsers, terminals, tools for code, File Explorer and the Start menu,
-settings and system tools, remote control, passwords, finance, other AI apps, and fields for passwords. A program is known by its file name and by what the file says about itself, so an unknown one of these kinds can still be in the list.
+settings and system tools, remote control, passwords, finance, other AI apps, and fields for passwords, codes and cards. Where a window asks for a card, none of its fields is read or filled in. A button that shows other words than its name says is written with both, and is always asked about by itself (new in 0.5.0, not run on Windows yet). A program is known by its file name and by what the file says about itself, so an unknown one of these kinds can still be in the list.
 
 ## What comes from MiniSkydive
 
@@ -58,6 +58,7 @@ settings and system tools, remote control, passwords, finance, other AI apps, an
 | Speaking a task, and hearing the result | DENBOX AI for Windows has no microphone and no voice yet. The words that open the panel are understood only when they are written |
 | Pointing at something that only a picture shows | It needs a model that can see, and none of the three can; and nothing here takes a picture of a window. The checks for such places are in `service/skydive.py`, unused |
 | Pausing when you use the other program yourself | Windows tells this only to programs that watch every key and click, and this app does not. What you change is still noticed: the control or its content is no longer the same, and nothing is done |
+| Pages that WebView2 draws inside a program | They belong to another process, so they are not read. The panel then says that there is more in the window than is shown |
 | Dragging, drawing, shortcuts, and controls that a program does not describe to screen readers | No way without imitating the mouse and the keyboard |
 
 ## Files
@@ -68,6 +69,7 @@ settings and system tools, remote control, passwords, finance, other AI apps, an
 | `service/orders.py` | whether a message is such a task, by its words and the names of the open programs |
 | `host/CompControl.cs` | the session on the side of the host: answers of the person, what a yes covers, Stop, lock, sleep |
 | `host/DesktopTarget.cs` | which windows can be chosen, reading, one step, looking again |
+| `service/ledger.py`, `service/ledgerwin.py` | the record on the disk of what became of each step. A step stands in it before the host gets it. If it cannot be written down, the step is not done. What the window did not show, and what was under way when the app ended, is unknown there and never “done” |
 | `service/compcontrol.py` | the session in the service: model, states, questions, record, result |
 | `service/skydive.py`, `service/labels.py` | the command language, and which names always ask |
 | `service/comptest.py` | the test of twelve tasks |

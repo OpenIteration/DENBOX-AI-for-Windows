@@ -5,9 +5,14 @@ import contextlib, json, os, pathlib, shutil, sqlite3, sys, tempfile, threading,
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'service'))
 import nokeys
-import answers, backends, backup, contract, denbox_service, engine, guard, hardware, loaded, memory, places
+import answers, backends, backup, contract, denbox_service, engine, guard, hardware, loaded, memory, places, turnwin
 
 SECRET = 'zimtstern'
+
+
+def wants(form, way):
+    """What a model says when it is asked what a message wants (intent.py), for one of the ways there."""
+    can = form['properties']['is']['enum']; return json.dumps({'is': next((x for x in ('prepare-' + way, 'question-' + way, way, 'talk') if x in can)), 'of': 'none'})
 
 
 class StandIn:
@@ -31,7 +36,7 @@ class StandIn:
     def stream(self, messages, limit, think=False, **how):
         q, self.busy = messages[-1]['content'], True
         if 'schema' in how and self.needs is not None:   # what a message needs (turnwin.py) is asked first, and only for some messages
-            StandIn.first.append(messages); yield engine.Step(json.dumps(dict(needs=self.needs)), False, 1, 20.0, 5); self.busy = False; return
+            StandIn.first.append(messages); form = how['schema']; yield engine.Step(wants(form, self.needs) if 'is' in form['properties'] else json.dumps(dict.fromkeys(form['properties'], self.needs)), False, 1, 20.0, 5); self.busy = False; return
         StandIn.how.append(how)
         self.halt.clear()
         try: yield from self.words(q, messages, limit, think)
@@ -118,7 +123,8 @@ class Answers(unittest.TestCase):
         @contextlib.contextmanager
         def still(path):
             with open(path, 'rb') as f: yield f
-        for module, new in ((guard, dict(Model=StandIn, take_back=lambda: None, here=lambda: 'this PC')), (places, dict(still=still, ready=lambda path: path)), (hardware, dict(memory=lambda: dict(total=16 << 30, free=8 << 30, commit_free=9 << 30))),
+        for module, new in ((turnwin, dict(SLIGHT=0)),   # the made-up file is a few bytes long and stands for a model of a usual size
+                            (guard, dict(Model=StandIn, take_back=lambda: None, here=lambda: 'this PC')), (places, dict(still=still, ready=lambda path: path)), (hardware, dict(memory=lambda: dict(total=16 << 30, free=8 << 30, commit_free=9 << 30))),
                             (backends, dict(chosen=lambda *_: dict(runtime='llama-cpu', path=str(self.model), name=backends.MODELS[0]['name']), known=lambda f, stopped=None: True))):
             p = unittest.mock.patch.multiple(module, **new); p.start(); self.addCleanup(p.stop)
 
@@ -147,7 +153,7 @@ class Answers(unittest.TestCase):
         def raw(p):
             try: return p.read_bytes()
             except PermissionError:   # SQLite locks its index of the -wal file on Windows. It holds numbers of pages, no text
-                if not p.name.endswith('-shm') and not (p.name.endswith('.on') and not p.stat().st_size): raise   # the other: an empty file that says that its program is running (ledger.py)
+                if not p.name.endswith(('-shm', '.lock')) and not (p.name.endswith('.on') and not p.stat().st_size): raise   # the others: the lock of the record of what was done, and an empty file that says that its program is running (ledger.py)
                 return b''
         return [p.name for p in self.home.rglob('*') if p.is_file() and any(f in raw(p) for f in forms)]
 

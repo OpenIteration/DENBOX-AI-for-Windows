@@ -1,13 +1,15 @@
 """What the rules of a site (its robots.txt) allow a program to open, by RFC 9309. DENBOX asks them before it searches (searchpage.py), before it goes to a place of its own list (sources.py), and where
 pages.py is told to.
 
-The rules are read from the site at most once a day, the way webpage.py reads a page: https, public addresses, no cookies. Where the rules cannot be read, the answer is no; where a site has none, it is yes.
+The rules are read from the site at most once a day, the way webpage.py reads a page: https, public addresses, no cookies. Where the site answers but its rules cannot be read, the answer is no; where a site has none, it is yes.
+Where nothing came back at all, there is no answer: the error goes on to the caller as it is, and nothing of it is kept, so that a connection that was gone for a moment closes no site.
 Such rules are a wish of the site and no contract: what its terms say was read by a person for the few places that DENBOX chooses itself, see sources.py."""
 import pathlib, re, runpy, threading, time, urllib.parse
 PAGE = runpy.run_path(str(pathlib.Path(__file__).resolve().with_name('webpage.py')))
 AGENT = 'DENBOX-AI'
 FOR_A_PERSON = ('ChatGPT-User', 'Claude-User', 'Perplexity-User')   # programs that open a page because a person asked: a site that shuts these out means DENBOX as well
-DAY, SOON, MOST = 86400, 600, 512 * 1024   # seconds that rules are good for, seconds after which a site that did not answer is asked again, and how much of the file counts
+DAY, SOON, MOST = 86400, 600, 512 * 1024   # seconds that rules are good for, seconds after which a site that answered with an error is asked again, and how much of the file counts
+GONE = re.compile(r'could not be (?:reached|found)|too long to answer|no internet connection|switched off in Preferences|flight mode', re.I)   # words of webpage.py: nothing came back from the site
 
 
 def plain(path):
@@ -53,7 +55,7 @@ def allowed(all_, url, agent=AGENT):
 
 
 class Robots:
-    """may(address): whether DENBOX may open it now. fetch, resolve and clock can be made up for tests."""
+    """may(address): whether DENBOX may open it now. Raises the error of webpage.py if the site could not be reached at all. fetch, resolve and clock can be made up for tests."""
     def __init__(self, fetch=None, resolve=None, clock=time.time):
         self.fetch, self.resolve, self.clock, self.had, self.lock = fetch or PAGE['request'], resolve, clock, {}, threading.Lock()
 
@@ -71,7 +73,9 @@ class Robots:
         with self.lock: v = self.had.get(host)
         if v and self.clock() < v[1]: return v[0]
         try: got = self._get(host)
-        except PAGE['Refused']: got = None
+        except PAGE['Refused'] as e:
+            if GONE.search(str(e)): raise   # not a word of the site
+            got = None
         with self.lock: self.had[host] = (got, self.clock() + (DAY if got is not None else SOON))
         return got
 

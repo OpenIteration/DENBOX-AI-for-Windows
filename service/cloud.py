@@ -28,7 +28,8 @@ Trouble, here = servers.Trouble, servers.here
 # ---- the shared part
 
 class Secure(servers.Line, http.client.HTTPSConnection):
-    """A connection that Stop can end from another thread, as for a program on this PC."""
+    """A connection that Stop can end from another thread, as for a program on this PC. It has to come about soon; the answer on it may take minutes."""
+    def connect(self): most, self.timeout = self.timeout, min(self.timeout or 30, 30); super().connect(); self.sock.settimeout(most)
 
 
 class ByHTTPS(urllib.request.HTTPSHandler):
@@ -160,7 +161,7 @@ def question(entry, q, past, files, block, stay, **own):
     out, names = shared().out, [f['name'] for f in files]
     messages = [dict(role='system', content=ABOUT + out.extras(**own)), *out.history(past), dict(role='user', content=out.last(q, block))]
     v = out.preview(entry, q, past, block, [dict(name=n) for n in names], **own)
-    v['left'] = [here(t) for t in v['left']]   # only our own words: what is sent is shown as it is
+    v['left'] = [here(t) for t in v['left'] if not t.startswith('A file is made in steps')]   # only our own words: what is sent is shown as it is
     if stay: v['left'].insert(0, 'These stay on this PC: ' + here(out.stays(stay)))
     if names and block == NOT_SENT % ', '.join(names):
         v['left'].insert(0, 'The text of your files is not sent, only their names. You can look at it here first and then decide.')
@@ -203,10 +204,11 @@ class Model(servers.Model):
         if self.ended.is_set(): raise Trouble('Stopped.')
         try: r = shared().request(self.entry['model'], messages, limit, self.vary, key)
         except shared().CloudError as e: raise Trouble(here(e)) from None
-        split, n, size, clock, end = servers.shared()['Inline'](), 0, 0, None, ''
+        split, n, size, clock, end, said = servers.shared()['Inline'](), 0, 0, None, '', False
         with r:
             while not end:
                 try: raw = r.readline(MOST)
+                except TimeoutError: raise Trouble(shared().inside['STUCK']) from None
                 except (OSError, http.client.HTTPException): raise Trouble(UNFINISHED) from None
                 if not raw: raise Trouble(UNFINISHED)
                 if not raw.startswith(b'data:'): continue
@@ -221,7 +223,8 @@ class Model(servers.Model):
                 rate = lambda: n / max(.01, time.monotonic() - clock) if n > 1 else 0.0
                 for part, thinking in (((delta.get('reasoning_content') or delta.get('reasoning') or '') + more, True), (text, False)):
                     if not part: continue
-                    n, size, clock = n + 1, size + len(part), clock or time.monotonic()
+                    n, size, clock, said = n + 1, size + len(part), clock or time.monotonic(), said or not thinking
                     yield engine.Step(part, thinking, n, rate(), 0)
                 if not end and (n > limit + 64 or size > limit * 40 + 10000): end = 'length'   # it does not keep to the length it was given
-        yield engine.Step('', False, n, rate(), 0, end == 'length')
+        if why := servers.broken(end, said): raise Trouble(why.replace('NAME', 'The provider'))
+        yield engine.Step('', False, n, rate(), 0, end.lower() in servers.shared()['FULL'])

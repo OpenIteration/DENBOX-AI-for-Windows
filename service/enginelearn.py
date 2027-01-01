@@ -682,7 +682,7 @@ class Learn:
         except Refused: return []
 
     def helped(self, kind, now, words='', room=None):
-        """For the engine, when it is asked about a trouble of this kind: dict(procedures: the ways that worked before, with how often; known: what was looked up and answers these words), as enginectx.Context takes it. It is something to read. What may
+        """Not used by the app in this version: read by the engine, it did not lead to better decisions (docs/ENGINE.md). For the engine, when it is asked about a trouble of this kind: dict(procedures: the ways that worked before, with how often; known: what was looked up and answers these words), as enginectx.Context takes it. It is something to read. What may
         be done now is decided without it. Empty for a temporary chat, one of a legal case or in the Trash, like the notes."""
         r = None if room is None else self._main(lambda: self._room(room=room)); places = dict(chat=str(room), project=r['project']) if r else None
         if room is not None and self._shut(r): return {}

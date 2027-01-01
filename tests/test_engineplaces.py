@@ -4,12 +4,16 @@ import contextlib, io, json, pathlib, sqlite3, time, types, unittest, unittest.m
 
 import test_enginewin as base
 from test_answers import StandIn
-import engine, enginewin, replywin
+import engine, enginewin, replies, replywin
 
 SEEN = set()
 
 
 class Places(base.Case):
+    def test_both_lists_of_these_rules_say_the_same(self):
+        """What replywin.py carries out is what the engine leaves to it. An answer of a model that runs elsewhere, and its sentences, count here too."""
+        self.assertEqual(replywin.BOOKED, enginewin.H['OWNED'])
+
     def comes(self, *rules, sooner=0):
         """These rules begin. sooner: their pause is so many seconds shorter."""
         t, end = self.t, time.monotonic() + 25; d = t.care.desk
@@ -59,27 +63,53 @@ class Places(base.Case):
     def test_a_model_outside_the_pc(self):
         t = self.start(); real = enginewin.Side.begins
         def outside(side, job): side.away.append(job.turn); real(side, job)
-        def asks(keeper, job, x): begins(keeper, job, x); keeper.auto[job.turn] = False   # as for a model that DENBOX AI does not run itself
-        begins = replywin.Keeper.begins; self.fast(replywin.Keeper, begins=asks)
-        self.fast(enginewin.Side, begins=outside); gone = engine.EngineError(engine.BROKEN); self.plays('Half of it. ', gone); self.whole_ask('one'); self.comes('cut_by_hand'); self.new(); self.plays(gone); self.whole_ask('two'); self.comes('nothing_by_hand')
-        self.new(); self.plays(None); self.ask('three'); self.silent(300, 'stuck_away')
+        self.fast(enginewin.Side, begins=outside); gone = engine.EngineError(engine.BROKEN); self.plays('Half of it. ', gone); self.whole_ask('one'); self.comes('cut_by_hand'); self.new(); self.plays(gone); self.whole_ask('two'); self.comes('nothing_by_hand'); self.assertEqual(len(StandIn.asked), 2, 'nothing was asked a second time')
+        self.new(); self.plays(None); self.ask('three'); self.silent(1900, 'stuck_away'); self.assertEqual(len(StandIn.asked), 3)
         near = dict(why='', model=dict(runtime='ollama')); self.assertEqual(t.care.whose(1), 'far')
         with unittest.mock.patch.object(enginewin.routes, 'decide', lambda *a: near): self.assertEqual(t.care.whose(t.rows[-1][0]), 'near')   # Ollama and LM Studio, which servers.py asks only on this PC
         t.do(action='stop'); t.end()
 
-    def silent(self, seconds, rule, spent=None, stage=None):
-        """So long nothing comes from the model. tests/test_replies.py has what happens then."""
+    def seconds(self, n): time.sleep(n)
+
+    def silent(self, seconds, rule, spent=None, stage=None, wait=True):
         t = self.t; job = t.until(lambda: t.service.answers.job); t.until(lambda: job.turn in t.care.turns); n = [0.0]
         def used(this): n[0] += 0 if spent is None else spent; return n[0]
         StandIn.spent = used; self.addCleanup(lambda: StandIn.__dict__.get('spent') and delattr(StandIn, 'spent'))
+        k = t.service.keeper; t.until(lambda: k.states.get(job.turn, {}).get('attempt'))
         def moved():
-            now = time.monotonic(); turn = t.care.turns[job.turn]; job.heard = now - seconds; turn.pulse = (now - 30, (n[0], 0.0, 0), None); turn.stage = stage or turn.stage or 'writing'
-        t.care.onmain(moved); time.sleep(2 * enginewin.WATCH + 1); self.assertEqual((t.fired(rule), rule in enginewin.WATCHED), ((0, 0), False), 'the replies look after it, so the engine does not and does not say so')
+            """replywin.py measures the silence, and its clock is what is moved here. Its next beat looks at the model, and some seconds later once more."""
+            s = k.states[job.turn]; k.states[job.turn] = dict(s, **{c: s[c] - seconds for c in replies.CLOCKS if s[c] is not None}); turn = t.care.turns[job.turn]; turn.stage = stage or turn.stage or 'writing'; k.feed(job.turn, 'tick')
+        t.care.onmain(moved); wait and self.comes(rule); return job
 
     def test_silence(self):
         t = self.start(); self.plays('A word. ', None); self.ask('one'); t.until(lambda: t.service.answers.job and t.service.answers.job.text); self.silent(100, 'silent_note'); t.do(action='stop'); t.until(lambda: not t.service.answers.job)
-        self.new(); self.ask('two'); self.silent(70, 'long_reading', 5, 'reading'); t.do(action='stop'); t.until(lambda: not t.service.answers.job)
-        self.new(); self.ask('three'); t.until(lambda: t.service.answers.job and t.service.answers.job.text); self.silent(300, 'stuck'); t.halted = t.do(action='stop'); t.end()
+        self.new(); self.plays(None); self.ask('two'); self.silent(70, 'long_reading', 5, 'reading'); t.do(action='stop'); t.until(lambda: not t.service.answers.job)
+        self.new(); self.plays('A word. ', None); self.ask('three'); t.until(lambda: t.service.answers.job and t.service.answers.job.text); self.silent(300, 'stuck'); t.until(lambda: len(StandIn.asked) == 4); t.do(action='stop'); t.until(lambda: not t.service.answers.job); self.assertEqual((len(StandIn.asked), t.fired('stuck')[0]), (4, 1)); t.end()
+
+    def test_an_answer_that_goes_round(self):
+        """With enough words before the circle it goes on from there, otherwise it is asked anew."""
+        self.start(); before = 'Bread needs flour, water, salt and a little time. The flour can be wheat or rye, as you like it. The dough rests in a bowl under a cloth until it has grown, and then it goes into the oven for most of an hour. '
+        self.plays(before, *['It is done when it sounds hollow. '] * 60); self.whole_ask('one'); self.comes('repeats')
+        self.new(); self.t.service.engine.app['breaker'].worked(); self.plays(*['on and on and '] * 200); self.whole_ask('two'); self.comes('repeats_at_once'); self.t.end()
+
+    def test_a_rule_that_is_switched_off_says_nothing_and_does_nothing(self):
+        """Each by its own switch. With the one for a model that hangs the answer is ended all the same, but not asked again."""
+        t = self.start(); k = t.service.keeper; self.plays('A word. ', None); t.care.desk.paused.add('silent_note'); turn = self.ask('one'); t.until(lambda: t.service.answers.job and t.service.answers.job.text); self.silent(70, 'silent_note', wait=False); self.seconds(8)
+        self.assertEqual((k.states[turn]['line'][0], k.said(t.room)['text'], t.fired('silent_note')[0]), ('quiet_still', '', 0)); t.do(action='stop'); t.until(lambda: not t.service.answers.job)
+        t.care.desk.paused.add('stuck'); self.new(); turn = self.ask('two'); t.until(lambda: t.service.answers.job and t.service.answers.job.text); self.silent(300, 'stuck', wait=False); t.until(lambda: not t.service.answers.job); self.assertEqual((len(StandIn.asked), k.states[turn]['why'], t.fired('stuck')[0]), (2, 'stalled', 0)); t.end()
+
+    def test_a_second_try_that_works_is_counted_for_its_rule(self):
+        t = self.start(); gone = engine.EngineError(engine.BROKEN)
+        for first, rule in ((['Bread needs flour. ', gone], 'cut'), ([gone], 'nothing_came')):
+            left = [first, ['And water.']]; self.plays(); self.new()
+            def said(this, q, messages, limit, think):
+                StandIn.asked.append(1)
+                for w in left.pop(0):
+                    if isinstance(w, Exception): raise w
+                    yield engine.Step(w, False, 1, 20.0, 5)
+                yield engine.Step('', False, 9, 20.0, 5, False)
+            self.fast(StandIn, words=said); self.whole(self.ask('two')); self.assertEqual(tuple(t.fired(rule)[:2]), (1, 1), rule)
+        t.end()
 
     def test_no_sign_at_all(self):
         t = self.start(); self.fast(enginewin.Side, step=lambda *a: None); self.plays(None); self.ask('one'); self.comes('no_sign', sooner=60); t.do(action='stop'); t.end()

@@ -1,6 +1,6 @@
 """Help from outside for the built-in engine (docs/ENGINE_OUTSIDE.md): one question to an AI service of the person, and looking something up on the public web. Shared by all systems.
 
-Two permissions, each off until the person switches it on, and none stands for the other: `research` (public pages), `outside` (an AI service). What comes back is
+The permissions are each off until the person switches it on, and none stands for another: `research` (public pages), `outside` (an AI service), and for replyonline.py `answer` (another model answers one message) and `openrouter` (this service may be used for that). What comes back is
 a text from outside: a proposal that goes through the same checks as any other, never a permission, an order or a proof.
 
 To an AI service goes one request for one yes, and only the bytes that stood on the card. It goes to the one service, model and company of the setting: nothing else is asked instead, and nothing is sent
@@ -20,7 +20,8 @@ def _of(name, kept={}):
 
 FLIGHT, ONLINE = _of('flight.py')['shared'](), _of('online.py')
 FILE = 'specialist.json'
-PERMITS = dict(research='Look up public questions on the web', outside='Ask an AI service outside this computer, one question for each yes')
+PERMITS = dict(research='Look up public questions on the web', outside='Ask an AI service outside this computer, one question for each yes',
+               answer='Let another model answer one message, with a yes for each', openrouter='Use OpenRouter for a reply that did not come')   # the last two: replyonline.py. openrouter allows nothing by itself: it is the list of services that may be used there at all
 HF = 'https://router.huggingface.co/v1'          # the address of cloud.py
 ASKS, FACTS, EACH, ALL = 600, 8, 300, 2400       # letters of a question, notes, letters of one note, letters of all notes
 ROOM = 2000                                      # tokens of one answer, what the model thinks included: they are paid too
@@ -28,7 +29,8 @@ CONNECT, SECONDS, REPLY = 10, 150, 2 << 20       # seconds to connect and for a 
 CARD, FRESH, DAILY, REST = 600, 60, 20, 600      # seconds a card can be answered, seconds a yes is good for, requests in 24 hours, seconds before a text that may have arrived can go out again
 DAY = 86400
 LASTS = dict(score=600, price=3600, stock=3600, weather=3 * 3600, news=6 * 3600, hours=DAY, software=14 * DAY, manual=30 * DAY, fact=180 * DAY)   # how long such a thing is good at most, as in experience.py
-MARKS = dict(research='research', outside='outside', free_only='paid')   # a small file `specialist.<word>` for each permission: without it that one is off, whatever specialist.json says
+MARKS = dict(research='research', outside='outside', free_only='paid', answer='answer', openrouter='openrouter')   # a small file `specialist.<word>` for each permission: without it that one is off, whatever specialist.json says
+NEWER = 'answer', 'openrouter'                    # permissions that a file from before does not know: they are off, and the file is not damaged
 PENDING, WAITS = 10, 3 * DAY                     # questions that wait for a connection, and for how long at most
 
 
@@ -132,7 +134,7 @@ class Book:
         except FileNotFoundError: self._agree(); return
         except OSError: raw = b''
         try:
-            v = json.loads(raw); v = dict(prices={}) | v; v['permits'].pop('training', None); ok = v['v'] == 1 and set(v) == set(self.v) and set(v['permits']) == set(PERMITS) and all(type(x) is bool for x in (*v['permits'].values(), v['free_only'])) and (v['service'] is None or isinstance(v['service'], dict) and all(isinstance(v['service'].get(k), str) for k in SERVICE))
+            v = json.loads(raw); v = dict(prices={}) | v; v['permits'].pop('training', None); v['permits'] = dict.fromkeys(NEWER, False) | v['permits']; ok = v['v'] == 1 and set(v) == set(self.v) and set(v['permits']) == set(PERMITS) and all(type(x) is bool for x in (*v['permits'].values(), v['free_only'])) and (v['service'] is None or isinstance(v['service'], dict) and all(isinstance(v['service'].get(k), str) for k in SERVICE))
             ok = ok and isinstance(v['wait'], dict) and all(isinstance(w, list) and len(w) == 2 and all(type(x) in (int, float) for x in w) for w in v['wait'].values()) and all(isinstance(r, dict) and set(r) == {'mark', 'at', 'to', 'state'} for r in v['sent']) and all(isinstance(r, dict) and set(r) == ROW for r in v['pending'])
             ok = ok and isinstance(v['prices'], dict) and all(isinstance(p, dict) and type(p.get('at')) in (int, float) and (p.get('state') in ('free', 'unknown') or p.get('state') == 'paid' and all(_amount(p.get(k)) is not None for k in ('input', 'output', 'request'))) for p in v['prices'].values())
         except (ValueError, KeyError, TypeError, AttributeError, RecursionError): ok = False
@@ -266,7 +268,7 @@ ROW = {'id', 'question', 'kind', 'version', 'about', 'origin', 'revision', 'at',
 # ---------- one connection
 class Line:
     """One exchange with one host: no redirect is followed, no proxy asked, and the certificate counts. `sent` says whether the request may have gone out."""
-    def __init__(self, way, address, here=False): self.way, self.address, self.here = way, address, here; self.sent, self.over, self.go_, self.lock = False, '', None, threading.Lock()
+    def __init__(self, way, address, here=False, most=REPLY): self.way, self.address, self.here, self.most = way, address, here, most; self.sent, self.over, self.go_, self.lock = False, '', None, threading.Lock()
 
     def ask(self, method, path, body=None, headers=None, seconds=SECONDS, stop=None, last=lambda: None):
         """(code, headers, bytes). last: looks once more, with the connection open and nothing sent, whether it may go; it raises if not. Raises Refused if nothing went out, Lost if something may have."""
@@ -303,7 +305,7 @@ class Line:
                 if self.over or self.go_.cut: raise ConnectionAbortedError
                 self.sent = True
             c.request(method, u.path + path, body, dict({'Accept': 'application/json', 'User-Agent': 'DENBOX-AI/1.0'}, **headers)); r = c.getresponse(); raw = b''
-            while len(raw) <= REPLY and (part := r.read1(65536)): raw += part
+            while len(raw) <= self.most and (part := r.read1(65536)): raw += part
             if r.length: raise http.client.IncompleteRead(raw)
             if self.go_.cut: raise ConnectionAbortedError
             return r.status, {k.lower(): v for k, v in r.getheaders()}, raw
@@ -341,7 +343,11 @@ class Specialist:
     ask(card, event, stop) → the mark of the card if the person said yes to it, else None; it is the only yes there is. env: for a developer only, never given by the app: LLM_BASE_URL, LLM_API_KEY, LLM_MODEL."""
     def __init__(self, book, keys, names=lambda: (), stays=lambda origin: '', ask=lambda card, event, stop: None, env=None, seconds=SECONDS):
         self.book, self.keys, self.names, self.stays, self.ask, self.env, self.seconds, self.clock = book, keys, names, stays, ask, env or {}, seconds, book.clock
-        self.lock, self.cards, self.running = threading.RLock(), {}, {}; book.hooks.append(lambda name, on: self.revoke() if name == 'outside' and not on else None)
+        self.lock, self.cards, self.running = threading.RLock(), {}, {}; book.hooks.append(self.turned)
+
+    def turned(self, name, on):
+        """A switch was turned."""
+        return self.revoke() if name == 'outside' and not on else None
 
     # ---- the setting
     def setup(self, kind, model, address='', company=''):
@@ -440,9 +446,9 @@ class Specialist:
         return bool(r['prices']) and not (was['state'] == 'unknown' and 'at' in was)
 
     # ---- the card
-    def _open(self, r, origin):
+    def _open(self, r, origin, permit='outside'):
         """The reasons that need no connection."""
-        if not self.book.may('outside'): raise Refused('permission', NOT + 'AI services outside are switched off.')
+        if not self.book.may(permit): raise Refused('permission', NOT + 'AI services outside are switched off.')
         try: why = self.stays(origin)
         except Exception: why = 'It could not be checked whether this chat has to stay on this computer.'
         if why: raise Refused('permission', NOT + why)
