@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<meta name="color-scheme" content="light dark">
+<title>Share this tab with DENBOX AI</title>
+<link rel="stylesheet" href="popup.css">
+</head>
+<body>
+<main>
+<h1 id="head">DENBOX AI</h1>
+<div role="status" aria-live="polite">
+<p id="says">Looking for DENBOX AI…</p>
+<p id="note" hidden></p>
+</div>
+<dl id="facts" hidden>
+<div><dt>Site</dt><dd id="site"></dd></div>
+<div><dt>What for</dt><dd id="purpose"></dd></div>
+<div><dt>DENBOX AI may</dt><dd id="access"></dd></div>
+<div><dt>Until</dt><dd id="until"></dd></div>
+</dl>
+<p id="never" hidden>It cannot see your other tabs, passwords or cookies. While a page asks for a password, a code or a card, it reads nothing.</p>
+<p id="buttons" hidden><button id="share" class="first" type="button">Share this tab</button> <button id="notnow" type="button">Not now</button><button id="stop" class="first" type="button">Stop sharing</button></p>
+</main>
+<script src="popup.js"></script>
+</body>
+</html>

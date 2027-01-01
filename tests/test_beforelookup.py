@@ -1,6 +1,6 @@
 """What a lookup of an ordinary message starts with, through the real loop of the service: what is private in the whole chat, what is never searched for, and whether the person wants nothing looked up.
 The model and the search are made up; nothing goes online. The wordings are those of the Mac app (upstream/tests/test_beforelookup.py)."""
-import ast, functools, json, pathlib, sys, threading, unittest, unittest.mock
+import ast, functools, json, pathlib, re, sys, threading, unittest, unittest.mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / 'service'), str(ROOT / 'tests')]
@@ -31,7 +31,7 @@ def wordings():
 
 class Web:
     """The search: it writes down what reaches it."""
-    where, general, last, got = 'Made-up search', True, [], []
+    where, general, last, got, services, missing, companies = 'Made-up search', True, [], [], [], {}, []
     def search(self, words): Web.got.append(words); return []
     def clean(self, address): return ''
 
@@ -73,6 +73,16 @@ class Lookups(test_turnwin.Chat):
         if w: self.decide(t, w, ok=False)
         t.done(); self.assertEqual(Web.got, got, 'and nothing after a no'); return got, w
 
+    def test_look_it_up_is_an_order(self):
+        """The model says that it can answer the question by itself. “Look it up” does not leave that to the model."""
+        StandIn.needs = 'answer'; t = self.talk(); self.chat(t); q = 'Is the pharmacy still open?'
+        self.ask(t, q); t.done(); self.assertEqual(Web.got, []); self.assertEqual(self.sent(t, 'look it up', 'pharmacy opening hours'), (['pharmacy opening hours'], None))
+
+    def test_an_answer_that_says_it_looked_is_looked_up(self):
+        StandIn.needs = 'answer'; t = self.talk(); self.chat(t)
+        with unittest.mock.patch.object(StandIn, 'words', lambda this, q, ms, limit, think: iter([engine.Step('I searched the web and found that it is open until nine.', False, 1, 20.0, 5)])):
+            self.assertEqual(self.sent(t, 'Is the pharmacy still open?', 'pharmacy opening hours'), (['pharmacy opening hours'], None))
+
     def test_what_came_from_files_counts_in_the_whole_chat(self):
         t = self.talk()
         for name, first in BEFORE.items():
@@ -111,7 +121,9 @@ class Lookups(test_turnwin.Chat):
         (no, speaks, doubt), quick = wordings(), turnwin.TURN['quick']; self.assertGreater(min(map(len, (no, speaks, doubt))), 80)
         self.assertEqual([q for q in no if quick(q) != 'local' or quick(q, after=True) != 'local'], []); self.assertEqual([q for q in speaks + doubt if quick(q) == 'local'], [])
         self.assertEqual([q for q in doubt if not turnwin.TURN['unsure'](q)], [])
-        t = self.talk(); self.chat(t, *TALK); StandIn.first = []; got, w = self.sent(t, 'No web search, who is the pope now?'); self.assertEqual((got, w, StandIn.first), ([], None, []))
+        t = self.talk(); self.chat(t, *TALK); StandIn.first = []; got, w = self.sent(t, 'No web search, who is the pope now?'); self.assertEqual((got, w), ([], None))
+        for ms in StandIn.first:   # the model on this PC may be asked what the message wants, and then no way that leaves the PC stands there
+            can = re.search(r'POSSIBLE NOW: (.*)', ms[-1]['content'])[1].split(', '); self.assertIn('answer', can); self.assertFalse({'web', 'buy', 'form', 'watch', 'further'} & set(can), can)
         self.assertIn('*Nothing was looked up, because your message seems to ask for that. This is only what the model knows.*', self.saved('response')[-1][0])
         self.chat(t, *QUIET); got, w = self.sent(t, 'Can you manage without the internet? Who owns Volvo now?', 'Volvo owner'); self.assertEqual((got, w['kind']), ([], 'chatweb')); self.assertIn('may ask that nothing is looked up', w['note'])
 

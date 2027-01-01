@@ -12,7 +12,9 @@ INSTEAD = '\n\n*Another model answered: '   # begins the remark below an answer 
 REMARK = '\n\n*About the attached files. '   # begins the remark about what was not read of them: said by DENBOX AI to the person, and no model gets it
 PARTLY = '\n\n*An earlier message of this chat, or the text of an earlier file, was too long to be repeated whole. The model had only a part of it for this answer.*'   # also only for the person
 NOTHING_MADE = '\n\n*No file or app was made, opened or sent with this answer.*'   # below an answer that says otherwise (said.py knows both this and the Mac's words for it)
-ATHOME = '\n\n*Nothing was looked up, because your message seems to ask for that. This is only what the model knows.*'
+NOBODY_LOOKED = '\n\n*Nothing was looked up, because '
+ATHOME = dict(local=NOBODY_LOOKED + 'your message seems to ask for that. This is only what the model knows.*',
+              unable=NOBODY_LOOKED + 'only a model that DENBOX AI runs itself can do that. This is only what the model knows.*')
 CUT = '*Stopped before this answer was finished.*'   # the page offers Continue below it; store.py writes the same after a crash
 ABOUT = ('You are DENBOX AI, %s Answer directly. While you write this you cannot reach the internet, files or other programs, and you have done nothing but write: do not say that you made, opened, '
          'saved, sent, fetched or checked something, and do not promise to do it. Figures that stand in an earlier answer were true when that was written, not now. Of files you know only the text that '
@@ -69,7 +71,7 @@ def ends(text, most):
 
 def bare(answer):
     """An earlier answer without what DENBOX AI has written below it."""
-    for mark in (INSTEAD, REMARK, PARTLY, GONE, ATHOME): answer = answer.split(mark)[0]
+    for mark in (INSTEAD, REMARK, PARTLY, GONE, NOBODY_LOOKED): answer = answer.split(mark)[0]
     return UNFINISHED.sub('', answer)
 
 
@@ -115,6 +117,7 @@ class Job:
         self.text, self.why, self.stats, self.whole, self.told, self.saved = '', '', {}, False, False, 0
         self.sent = 0   # when the model was asked, until its first word
         self.half = ''   # the first half of a character whose second half comes with the next words
+        self.see = None   # what truth.py goes by while it is written
         self.docs, self.about, self.found, self.lost, self.own = None, '', [], {}, False   # documents of Knowledge to answer from and what they are searched for; the passages; what was left out; nobody asked the model
         self.kept, self.part, self.read = None, False, ''   # (the earlier message with files, their records); whether the model got an earlier message only in part; the text of files that it got
         self.left = 0   # earlier messages that do not go along at all, because there are too many
@@ -247,9 +250,10 @@ class Answers:
             if bool(went) and docs is None and not went[3] and went[0] == store.current and went[2] == messages[0]['content'] and turns[-1:] == went[1][-1:] and self.there_still(went[1]): job.how['goes_on'] = True
             turns.append(turn)
         if away: job.files, job.notes, job.stats['away'], job.given = [], yes['notes'], 1, yes['text']   # its files are read already. `away`: store.py knows by it that such a model was asked
-        if self.chat and docs is None and not x.get('made') and not x.get('skill') and x.get('style') != 'Spoken' and not away: job.offer = self.chat.lookup(q, turn, ALL if slot is None else slot, entry, context, records, store.past(slot), x.get('plain'))
+        if self.chat and docs is None and not x.get('made') and not x.get('skill') and x.get('style') != 'Spoken' and not away: job.offer = self.chat.lookup(q, turn, ALL if slot is None else slot, entry, context, records, x.get('plain'))
         if docs is not None and q.startswith(knowledge.AGAIN) and len(messages) > 2: job.about = messages[-3]['content'][:12000]   # what the answer that goes on was looked up for
         think = store.prefs.get('depth') == 'Deep'
+        job.see = self.chat and self.chat.truthsee(turn)   # what the record holds now: by that each piece of the answer is looked at
         self.loaded.do(lambda: self.run(job, messages, think))
         less, self.context = said and context < self.context, context   # said once, not with every question
         return [store.packet()] + ([dict(notice=said)] if less else [])
@@ -414,6 +418,7 @@ class Answers:
         circles = not spoken.WANTED.search(messages[-1]['content']); asked = messages[-1]['content']
         try:
             if job.offer and job.offer.get('say'): raise Said(job.offer['say'])
+            if job.offer and job.offer.get('reading'): job.handed = self.chat.handed(job.offer); raise Handed()   # settled without a model
             if job.files: status('Reading the attached files…')
             get = lambda records: [(r['name'], self.desk.again(r, pathlib.Path('artifacts'), job.reader)) for r in records]
             read, keep = get(job.files), None   # before the model takes its memory
@@ -464,9 +469,9 @@ class Answers:
                 if new: job.stats['load'] = round(time.monotonic() - clock, 1)
                 status('Reading your message…' if job.path else 'Waiting for the provider…' if job.yes else 'Waiting for the other program…')
                 try:
-                    if job.offer and job.offer['kinds'] and not job.handed:
+                    if job.offer and job.offer.get('situation') and not job.handed:
                         status('Reading your message…')
-                        job.handed = self.chat.needs(job.offer, lambda ms, n, form: ''.join(s.text for s in job.model.stream(ms, n, False, schema=form) if not s.thought and not s.total))
+                        job.handed = self.chat.reads(job.offer, lambda ms, n, form: ''.join(s.text for s in job.model.stream(ms, n, False, schema=form) if not s.thought and not s.total))
                         if job.stopped: raise engine.Stopped()
                         if job.handed != 'answer': raise Handed()
                         new = True   # the engine has just read something else
@@ -500,7 +505,7 @@ class Answers:
             given = '\n\n'.join(([text] if read and not keep else [job.given] if job.given else []) + ([knowledge.mac.block(job.found)] if job.found else []))
             if given and not job.temp: self.later(lambda: self.extract(job, given))
             if job.circle is not None: job.text = spoken.ended(job.text, job.circle)
-            if job.offer and not job.offer.get('closed') and not job.offer['files'] and self.chat.missed(asked, job.text): job.handed = 'web'; raise Handed()   # it says that it cannot look, and the app can
+            if job.offer and not job.offer.get('closed') and not job.offer['files'] and self.chat.missed(asked, job.text): job.handed, job.offer['reading'] = 'web', None; raise Handed()   # it says that it cannot look, and the app can
             if job.text.strip(): job.whole = True
             else: job.why = 'The model gave no answer. Ask again, or in other words.' if not job.stats.get('cut') else 'The model used up its room for thinking. Ask a narrower question, or use Quick mode.'
         except Handed: pass
@@ -564,26 +569,33 @@ class Answers:
         """Shows the answer so far, and saves it every second, so that a crash leaves what was there. Of a temporary chat nothing is saved."""
         job.told = False
         if job is not self.job: return []
+        text = self.chat.released(job.text, job.see, False) if job.see else job.text
+        if not text: return []
         if not job.temp and time.monotonic() - job.saved > 1:
             job.saved = time.monotonic()
             try:
-                with self.store.db as db: db.execute('update turns set partial=? where id=? and response is null', (job.text, job.turn))
+                with self.store.db as db: db.execute('update turns set partial=? where id=? and response is null', (text, job.turn))
             except sqlite3.Error as e: print('half an answer:', type(e).__name__, file=sys.stderr, flush=True)
-        return self.page(job, dict(stream=job.text))
+        return self.page(job, dict(stream=text))
 
     def finish(self, job):
         if job is not self.job: return []
         if job.linked: return job.linked.ended(job)   # a project, a batch, a task in a window, or a message that is looked up
+        see = self.chat.truthsee(job.turn) if job.see else None   # as the record is now
         self.job = None
         if job.handed not in ('', 'answer') and not job.stopped and not job.why and self.there(job):
-            if (pages := self.chat.go_on(job, job.handed)) is not None: return pages
+            if (pages := self.chat.go_on(job)) is not None: return pages
+        look, text, made, host = job.offer or {}, job.text.strip(), False, None
         if self.chat: self.chat.offers.pop(job.turn, None)
-        text = job.text.strip()
+        if text and not job.own and job.docs is None: text = spoken.unsought(text, job.about, bool(job.files or job.kept))   # nothing was looked up for it, whatever the model says
+        if text and not job.own and job.whole: made = bool(spoken.honest(text, any(f not in ('', '[]', None) for _, _, f in self.store.past(ALL, 8, job.room))))
+        if text and not job.own and see:   # only the record says what was done
+            own, host = self.chat.ofprogram(see), self.chat.hostline(see, text)
+            text, made = own or self.chat.released(text, see), made and not own
         if text and not job.own and job.whole:
-            files_ = any(f not in ('', '[]', None) for _, _, f in self.store.past(ALL, 8, job.room))
-            if spoken.honest(text, files_): text += NOTHING_MADE
+            if made: text += NOTHING_MADE
             if job.circle is not None: text += spoken.AGAIN
-            if job.offer and job.offer.get('athome'): text += ATHOME
+            if look.get('athome') and not spoken.OWN.search(text): text += ATHOME[look['athome']]
         if text and job.found:
             text, kept = knowledge.finished(text, job.found, job.lost, job.read)
             job.stats |= kept
@@ -593,6 +605,7 @@ class Answers:
         if text and job.gone and not job.own: text += GONE + ', '.join(f'“{n}”' for n in job.gone) + '. Attach again what you still need.*'
         if not job.whole: text = '\n\n'.join([text] + ([f'*{job.why}*'] if job.why else []) + [CUT]) if text else f'Could not finish: {job.why}' if job.why else 'Stopped before it began.'
         job.stats.pop('at', None)
+        if host: job.stats['host'] = host
         if job.pace and abs(job.pace - (was := self.pace(job.entry))) > was / 5:
             try: self.store.setting('pace', f'{guard.here()[:16]}|{job.pace:.1f}|{job.entry.get("name", "")[:60]}')
             except sqlite3.Error: pass   # only the hint about the time is missing then

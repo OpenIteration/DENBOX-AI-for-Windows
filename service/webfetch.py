@@ -6,7 +6,7 @@ import flight, offline, online
 
 FLIGHT = flight.shared()
 SENT, OPEN, SECONDS = 4_000_000, 8_000_000, 25   # bytes as they are sent, and unpacked: a packed page grows; how long all of it may take
-LARGE, SLOW, UNSURE, GONE = 'That page is too large to read.', 'The site took too long to answer.', 'The site has no valid security certificate, so it was not opened.', 'The site could not be reached.'
+LARGE, SLOW, UNSURE, GONE, ODD = 'That page is too large to read.', 'The site took too long to answer.', 'The site has no valid security certificate, so it was not opened.', 'The site could not be reached.', 'The site answered in a way that cannot be read.'
 AGENT = 'Mozilla/5.0 (compatible; personal reader)'
 
 
@@ -22,14 +22,14 @@ class Pinned(http.client.HTTPSConnection):
 def unpacked(how, raw):
     """The body as it was before it was packed, or Refused. Nothing larger than OPEN is ever held."""
     for one in reversed([h.strip().lower() for h in how.split(',') if h.strip() and h.strip().lower() != 'identity']):
-        if one not in ('gzip', 'x-gzip', 'deflate'): raise Refused(GONE)
+        if one not in ('gzip', 'x-gzip', 'deflate'): raise Refused(ODD)
         for bits in (47,) if 'gzip' in one else (15, -15):   # some send the second kind of deflate, without its frame
             z = zlib.decompressobj(bits)
             try: raw_, over = z.decompress(raw, OPEN + 1), z.unconsumed_tail
             except zlib.error: continue
             if len(raw_) > OPEN or over: raise Refused(LARGE)
             raw = raw_; break
-        else: raise Refused(GONE)
+        else: raise Refused(ODD)
     return raw
 
 

@@ -143,7 +143,7 @@ class Remove(test_backup.Data):
     def setUp(self):
         super().setUp()
         self.fill()
-        for name in ('my own.txt', '../my own too.txt', 'history.txt', 'Backups/before-restore-x/history.db', 'checkpoints/1/turn.json', 'agent-journal/1.jsonl', 'secure/folder.bin', 'history.damaged-20260101-000000.db', 'history.before-v2.db', download.file(backends.MODELS[0]), download.part(backends.MODELS[0]), 'download.json'):
+        for name in ('my own.txt', '../my own too.txt', 'history.txt', 'Backups/before-restore-x/history.db', 'checkpoints/1/turn.json', 'agent-journal/1.jsonl', 'ledger/ledger.jsonl', 'secure/folder.bin', 'shared-tab/orders.json', 'history.damaged-20260101-000000.db', 'history.before-v2.db', download.file(backends.MODELS[0]), download.part(backends.MODELS[0]), 'download.json'):
             pathlib.Path(name).parent.mkdir(parents=True, exist_ok=True)
             pathlib.Path(name).write_text('x')
         self.start()
@@ -154,9 +154,20 @@ class Remove(test_backup.Data):
         for record, chats in ((dict(runtime='llama-cpu', path=os.path.abspath(download.file(backends.MODELS[0]))), False), (dict(runtime='llama-cpu', path='C:\\mine.gguf'), True), (dict(runtime='cloud', model='a/b:c'), True), (dict(runtime='ollama', model='x'), True), ('x', True)):
             with self.subTest(record): pathlib.Path('active-model.json').write_text(json.dumps(record)); self.assertEqual(there('chats'), chats)
 
+    def test_the_way_of_a_browser_goes_with_the_chats(self):
+        """Its entry names a file in the folder that is moved. An entry of another copy of DENBOX AI stays."""
+        import registry, tabwin
+        real = tabwin.Browsers
+        key = lambda name: 'Software\\' + name + '\\NativeMessagingHosts\\local.denbox.tab'
+        with registry.made() as reg, unittest.mock.patch.object(tabwin, 'Browsers', lambda folder, _=None: real(folder, reg)):
+            registry.told(reg, reg.HKEY_CURRENT_USER, key('Google\\Chrome'), str(pathlib.Path('shared-tab/local.denbox.tab.json').resolve())); registry.told(reg, reg.HKEY_CURRENT_USER, key('Microsoft\\Edge'), 'C:\\elsewhere\\local.denbox.tab.json')
+            self.act('removeConfirm', groups=['logs']); self.assertIsNotNone(registry.read(reg, reg.HKEY_CURRENT_USER, key('Google\\Chrome')))
+            self.act('removeConfirm', groups=['chats']); self.act('load')
+            self.assertEqual([registry.read(reg, reg.HKEY_CURRENT_USER, key(n)) for n in ('Google\\Chrome', 'Microsoft\\Edge')], [None, 'C:\\elsewhere\\local.denbox.tab.json']); self.assertFalse(os.path.exists('shared-tab'))
+
     def test_only_what_was_chosen(self):
         """Each choice alone, and all together, on the same data. What belongs to nobody's choice always stays."""
-        groups = {'chats': ('artifacts/big.bin', 'cases/cases.db', 'history.damaged-20260101-000000.db', 'active-model.json', 'checkpoints/1/turn.json', 'agent-journal/1.jsonl'), 'secure': ('secure/folder.bin',), 'backups': ('Backups/before-restore-x/history.db',), 'models': (download.file(backends.MODELS[0]), download.part(backends.MODELS[0]), 'download.json'), 'logs': ('../host.log',)}
+        groups = {'chats': ('artifacts/big.bin', 'cases/cases.db', 'history.damaged-20260101-000000.db', 'active-model.json', 'checkpoints/1/turn.json', 'agent-journal/1.jsonl', 'ledger/ledger.jsonl', 'shared-tab/orders.json'), 'secure': ('secure/folder.bin',), 'backups': ('Backups/before-restore-x/history.db',), 'models': (download.file(backends.MODELS[0]), download.part(backends.MODELS[0]), 'download.json'), 'logs': ('../host.log',)}
         others = ('my own.txt', '../my own too.txt', 'history.txt', 'models/registry.json', 'plugins/beispiel/denbox-plugin.json')
         shown = {g['group']: g for g in self.act('removeInfo')[0]['removeInfo']}
         self.assertEqual({g: bool(v['items']) and v['bytes'] > 0 for g, v in shown.items()}, dict.fromkeys(groups, True))

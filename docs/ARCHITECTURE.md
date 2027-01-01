@@ -32,7 +32,11 @@ These are design reasons, not measurements. Start time and memory are measured b
   other, and the person is told that the parts do not belong together.
 - **Cancelling.** A new search cancels the older ones, waiting or at work, and each still gets its one answer. Only actions listed
   under `latest` in the contract can be cancelled. They only read, so stopping one in the middle loses nothing.
-- **No door from outside.** The service has no port and no pipe name. Only the host holds the two ends.
+- **No door from outside, but for one that the person opens.** The service has no port, and what the host and the service say to each other has no name that another program could use: only the host
+  holds the two ends. After the person has allowed Chrome or Edge in Preferences, Privacy, and only then, the service has one named pipe for `DENBOX Tab.exe`, which the browser starts
+  (`service/tabwin.py`, `tab/Program.cs`). It is open to this person only, to no program in a sandbox and to no other computer; its name is new at each start; both sides show that they know the secret of this start;
+  and through it comes only what an extension says about the one tab that the person shared. It opens no file, starts nothing and gives no yes. It is no wall against another program that runs as the same person,
+  which could read the chats anyway. [CHAT_AGENT.md](CHAT_AGENT.md) has the rest.
 - **One page.** The page comes from the app's own folder as `https://app.denbox.example`, a name no real site can have. The
   host refuses every other address, new windows, downloads, permissions and requests over http and https. It checks the sender of each
   message, so a page in a frame cannot use the bridge. The page's content security policy is the first barrier, not the only one. For WebSocket it is the only one, because the host

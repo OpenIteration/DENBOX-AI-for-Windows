@@ -68,6 +68,8 @@ PROJECTORS = {'qwen2vl': {'qwen2vl_merger', 'qwen2.5vl_merger'}, 'gemma3': {'gem
 # What each code means for the owner, and what to do. The text is fixed here; findings only add names and numbers.
 ACTIONS = {
     'WEIGHTS_MISPLACED': 'Choose the folder that holds model.safetensors (or model-00001-of-…) directly. Adapter-only folders and weights in subfolders are not loaded.',
+    'FOLDER_ABOVE': 'Choose the folder with the model itself. Nothing has to be downloaded again.',
+    'NOT_ALLOWED': 'Select it in Finder, choose Get Info, and allow yourself to read it under Sharing & Permissions. Then press Check again.',
     'FOLDER_UNREADABLE': 'Choose the model folder itself (the one holding config.json), and check that it can be opened in Finder.',
     'FORMAT_UNKNOWN': 'Choose a folder with an MLX model in safetensors format, or a GGUF file. Hugging Face lists many MLX models under mlx-community.',
     'UNSAFE_FORMAT': 'Use a safetensors version of this model. Pickle files can run code when loaded, so DENBOX AI never loads them.',
@@ -572,6 +574,8 @@ def inspect(folder, supported=None, memory_gb=None, free=None, room=None):
     names, wrong = _links(folder, names, one)
     if wrong: findings.extend(wrong); return finish()   # said first and alone: nothing behind a link is opened, and what is missing cannot be told yet
     facts['files'] = len(names)
+    shut = [n for n in names if n.lower().endswith(('.safetensors', '.gguf', '.json')) and not os.access(folder / n, os.R_OK)] if os.access(folder, os.R_OK | os.X_OK) else [folder.name]
+    if shut: findings.append(_f('NOT_ALLOWED', 'blocker', 'macOS does not let DENBOX AI read %s.' % ', '.join(_safe(n, 60) for n in shut[:3]))); return finish()   # nothing is known about it, so nothing is called damaged
     half = sorted(n for n in names if n.lower().endswith(UNFINISHED))
     if half: findings.append(_f('DOWNLOAD_UNFINISHED', 'note', 'A download seems not to be finished: %s.' % ', '.join(_safe(n, 60) for n in half[:3])))
     top = {n for n in names if '/' not in n}
@@ -606,6 +610,12 @@ def inspect(folder, supported=None, memory_gb=None, free=None, room=None):
                             why='See the problems below.' if blocked else 'Files check out; a real test answer is made when you use the model.')
         if not facts['license']: findings.append(_f('LICENSE_UNKNOWN', 'note', 'No license is stated in the files.'))
         return finish()
+
+    inner = sorted({str(pathlib.PurePosixPath(n).parent) for n in st if '/' in n and str(pathlib.PurePosixPath(n).parent) + '/config.json' in names} | {str(pathlib.PurePosixPath(n).parent) for n in gg if '/' in n})
+    if inner and 'config.json' not in top and not any('/' not in n for n in st + gg):   # one folder too high: said alone, because everything that seems to be missing here is there
+        say = ', '.join('“%s”' % _safe(n, 60) for n in inner[:5]) + (' and %d more' % (len(inner) - 5) if len(inner) > 5 else '')
+        findings.append(_f('FOLDER_ABOVE', 'blocker', 'The model is in the folder %s inside this one. Choose that folder.' % say if len(inner) == 1 else 'This folder holds several models, in the folders %s. Choose one of them.' % say))
+        caps['text'] = dict(status='unsupported', why='The model is one folder further down.' if len(inner) == 1 else 'This is not the folder of one model.'); return finish()
 
     if not st:
         facts['format'] = 'pickle' if pk else None

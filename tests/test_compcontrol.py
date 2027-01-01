@@ -1,14 +1,14 @@
 """DENBOX CompControl without a window and without a model: the shared core (service/skydive.py, service/labels.py), the ability test, and whole sessions through the real
 loop of the service. A stand-in reads what a model reads, and a stand-in for the host has made-up windows. What a real model or a real program does is only tried where one
 runs; a pass here says nothing about that."""
-import hashlib, json, os, pathlib, re, shutil, subprocess, sys, threading, time, types, unittest, unittest.mock
+import hashlib, json, os, pathlib, queue, re, shutil, subprocess, sys, threading, time, types, unittest, unittest.mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'service'))
 import nokeys
 import test_answers
 from test_answers import StandIn
-import backends, compcontrol, comptest, contract, denbox_service, engine, labels, skydive as K
+import backends, compcontrol, comptest, contract, denbox_service, engine, labels, ledger, skydive as K
 
 COPIES = {   # byte for byte from the Mac app: {file: (sha256, the commit there that last changed it)}. A fault in one is mended there first and then copied
     'skydive.py': ('81ec1cad0f319e55b419c4a0dbd5af5df6afa2d6483f5dd2a89cb2dff04b30cd', '906322c6f186d8dc0168880a9c25ce718750386a'),
@@ -115,6 +115,25 @@ class Core(unittest.TestCase):
         text = compcontrol.safe('## Window: A\n[1 text field "PIN code" = "4711"]\n[2 text field "Number" = "4111 1111 1111 1111"]\n[3 text field "Title" = "x"]\n4111')
         self.assertNotIn('4711', text); self.assertNotIn('1111 1111', text)
         self.assertEqual([c['private'] for c in K.window(compcontrol.HEAD + text)['controls']], [True, True, False])
+        for name in ('Enter the 6 digits', '6-digit code', 'Type the digits', 'MM/YY', 'MM / JJJJ', 'Expiry date', 'Name on card', 'Cardholder'):
+            with self.subTest(name): self.assertNotIn('4812', compcontrol.safe('## Window: A\n[1 text field "%s" = "4812"]' % name))
+        for name in ('Zip code', 'Date of birth (DD/MM/YYYY)', 'DD MM YYYY', 'Decimal digits', 'Error text'):
+            with self.subTest(name): self.assertIn('4812', compcontrol.safe('## Window: A\n[1 text field "%s" = "4812"]' % name))
+
+    def test_a_card_makes_its_whole_window_private(self):
+        text = compcontrol.safe('## Window: Pay\n[1 text field "Name" = "Ada Example"]\n[2 text field "Card number"]\n## Window: Notes\n[3 text field "Title" = "x"]')
+        self.assertNotIn('Ada Example', text)
+        self.assertEqual([c['private'] for c in K.window(compcontrol.HEAD + text)['controls']], [True, True, False])
+
+    def test_what_a_yes_to_a_plan_never_covers(self):
+        """A button that shows other words than its name says, and one that signs up. Each is asked about by itself."""
+        def fine(label):
+            seen = compcontrol.Seen('## Window: A\n[1 button "%s"]' % label)
+            return compcontrol.Control.fine(None, types.SimpleNamespace(seen=seen), seen.controls[1], None)
+        for label in ('Buy now with 1-Click (named: Add to cart)', 'Multiply (named: Add)', 'Become a member', 'Get Plus', 'Try it free', 'Place your order'):
+            with self.subTest(label): self.assertFalse(fine(label))
+        for label in ('7', 'Multiply by', 'Bold'):
+            with self.subTest(label): self.assertTrue(fine(label))
 
 
 class Model(StandIn):
@@ -210,6 +229,7 @@ Card of Bo
 class Service(unittest.TestCase):
     """A service of its own with the stand-in for the model, as in test_answers.py."""
     talk, ask, until = test_answers.Answers.talk, test_answers.Answers.ask, test_answers.Answers.until
+    saved = test_answers.Answers.saved
     def setUp(self):
         test_answers.Answers.setUp(self)
         StandIn.asked, Model.schemas, Model.brain, Model.wait = [], [], Able(), None
@@ -409,6 +429,13 @@ class Sessions(Service):
         end = c.drive(self.begin(c, 'Press “Bold”'))
         self.assertEqual((c.did, end['state']), ([], 'blocked'))
 
+    def test_a_task_that_says_no_is_asked_about(self):
+        """Nothing begins, no model sees it, and only the button of the panel starts it as it was written."""
+        t = self.talk()
+        for task in ("Don't press “Delete”", 'Nicht senden', 'Press “Bold”? No, rather not'):
+            with self.subTest(task): said = self.refused(t, task=task); self.assertIn('It has not started', said['refused']); self.assertTrue(said['sure']); self.assertEqual(t.do(action='compControl', op='open')[0]['comp'].get('session'), None)
+        c = Calculator(); t = self.begin(c, "Don't press anything but 24 times 7", sure=True); t.do(action='compStop', session=c.session); c.drive(t)
+
     def test_what_a_start_needs(self):
         t = self.talk()
         self.assertIn('what is to be done', self.refused(t, task='  ')['refused'])
@@ -445,6 +472,45 @@ class Sessions(Service):
         t.until(lambda p: 'compStep' in p)
         t.end()   # closing in the middle of a task does not hang
         self.assertEqual(StandIn.open, 0)
+
+    # ---- the record of what was done
+
+    def acts(self, t):
+        """The record as another program reads it: what stands on the disk."""
+        return ledger.Ledger(self.home / 'ledger/ledger.jsonl').all()
+
+    def test_each_step_is_in_the_record_before_it_is_done(self):
+        t, c = self.talk(), Cards(); seen = []
+        c.before = lambda s: s['do'] in ('read', 'scroll') or seen.append(self.acts(t)[-1]['state'])
+        self.assertEqual(c.drive(self.begin(c, 'Press “Bold”, press “Zoom in”, and press “Delete all”', t))['state'], 'completed'); did, c = c.did, Cards(); c.session = 's2'
+        c.before = lambda s: s['do'] in ('read', 'scroll') or seen.append(self.acts(t)[-1]['state']); self.assertEqual(c.drive(self.begin(c, 'Type “Zimt” into the Title of the card of Bo', t))['state'], 'completed')
+        rows = self.acts(t); self.assertEqual((len(did + c.did), seen), (4, ['executing'] * 4))
+        self.assertEqual([(r['kind'], r['name'], r['state'], r['receipt'].split(':')[0], bool(r['under'])) for r in rows], [*[('app', 'Press something in “Cards.exe”', 'confirmed', 'gate', True)] * 2, ('app', 'Press something in “Cards.exe”', 'confirmed', 'button', False), ('app', 'Type something into “Cards.exe”', 'confirmed', 'button', False)], 'the plan covers the first two')
+        self.assertEqual(rows[0]['under'], rows[1]['under']); self.assertEqual(len({rows[0]['under'], *(r['receipt'] for r in rows)}), 5)
+        raw = (self.home / 'ledger/ledger.jsonl').read_text('utf-8'); [self.assertNotIn(w, raw) for w in ('Zimt', 'Bold', 'Delete', 'Title')]
+        t.do(action='trash', ids=[self.room]); t.do(action='purge', ids=[self.room]); self.assertEqual({r['name'] for r in self.acts(t)}, {''}, 'the names go with the chat')
+
+    def test_what_nobody_saw_is_unknown(self):
+        t, c = self.talk(), Calculator(); c.drive(self.begin(c, '24 times 7', t)); self.assertEqual({r['state'] for r in self.acts(t)}, {'unknown'}, 'one key of a calculator proves nothing')
+        c = Cards(); c.session, c.before = 's2', lambda s: s['do'] == 'press' and t.do(action='compStop', session='s2'); self.begin(c, 'Press “Bold”', t); c.drive(t); self.assertEqual(self.acts(t)[-1]['state'], 'unknown', 'it was stopped after the host had got it')
+
+    def test_what_cannot_be_written_down_is_not_done(self):
+        t, c = self.talk(), Cards(); self.put(ledger.Ledger, 'begin', unittest.mock.Mock(side_effect=ledger.Unwritten('This could not be written down on this computer, so it was not done.')))
+        end = c.drive(self.begin(c, 'Press “Bold”', t)); self.assertEqual(c.did, []); self.assertNotEqual(end['state'], 'completed'); self.assertIn('could not be written down', str(end['steps']))
+
+    def test_what_is_known_when_a_message_comes(self):
+        """The programs that the host names, and the tasks of this chat with what the record says about them."""
+        opened, ours = denbox_service.Service.open, []
+        self.put(denbox_service.Service, 'open', lambda s: (ours.append(s), opened(s))[1])
+        def look(q=''):   # on the thread of the service, as whoever sorts a message will ask
+            got = queue.SimpleQueue(); ours[-1].later(lambda: got.put(ours[-1].situation(q)) or []); return got.get(timeout=30)
+        t = self.talk(); asks = lambda q, **more: t.do(action='ask', q=q, room=self.room, files=[], **more)
+        asks('Computer use, press “Bold”', apps=['cards', 'Cards', '', 'chrome', 'Google Chrome', 'Browsers are not available.', 'notepad', 'Notepad', ''])
+        v = look(); self.assertEqual([(x['kind'], x['name'], x['waits']) for x in v['open']], [('task', 'press “Bold”', True)]); self.assertEqual([(x['id'], x['note']) for x in v['shown']], [('app:exe:cards', 'in front'), ('app:exe:notepad', 'open')], 'never one that is not used'); self.assertIsNone(v['last'])
+        self.assertEqual((look('Write hello in Notepad')['shown'][0]['id'], look('Write hello in Notepda')['shown'][0]['id']), ('app:exe:notepad',) * 2, 'what the message names comes first, also misspelt')
+        c = Cards(); self.begin(c, 'press “Bold”', t); self.assertFalse(look()['open'][0]['waits']); self.assertIn('act', look()['refused']); c.drive(t)
+        v = look(); self.assertEqual((v['open'], v['last']['kind'], v['last']['name'], v['last']['state']), ([], 'task', 'press “Bold”', 'confirmed')); self.assertEqual(v['ids'][v['last']['id']]['kind'], 'win')
+        self.assertNotIn('apps', str(self.saved('*')))
 
     def test_words_in_the_message_box(self):
         t = self.talk()

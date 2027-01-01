@@ -5,7 +5,7 @@ import ctypes, errno, gc, os, pathlib, runpy, sqlite3, sys, tempfile, traceback
 
 import door, spare
 
-VERSION = '0.4.1'   # as in Common.props
+VERSION = '0.5.0'   # as in Common.props
 NOT_YET = 'This is not available on Windows yet.'
 FULL = 'The disk is full, so that was not saved. Free some space and try again.'
 BACK = 'Your chats could not be read, so they were taken from the copy of %s. Anything newer is missing.'

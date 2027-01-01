@@ -4,7 +4,7 @@ import contextlib, json, os, pathlib, sqlite3, sys, time, unittest, unittest.moc
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / 'service'), str(ROOT / 'tests')]
-import answers, attach, engine, files, guard, test_answers
+import answers, attach, engine, files, guard, test_answers, turnwin
 from test_answers import StandIn, said, told
 
 LONG = 'All of this is made up and says nothing about anybody. ' * 20   # about 250 tokens
@@ -40,7 +40,9 @@ class Prompt(test_answers.Answers):
         self.assertTrue(all('older' not in s for s in stats[:n])); self.assertEqual(stats[n]['older'], n - answers.EARLIER)
 
     def test_what_the_engine_keeps(self):
-        t = self.talk(); self.asks(t, 'one', 'two', 'three')
+        t = self.talk(); self.asks(t, 'one', 'two'); self.assertEqual(StandIn.how, [{}, {}], 'the model was asked what the message wants, so the engine has just read something else')
+        StandIn.how.clear(); p = unittest.mock.patch.object(turnwin, 'SLIGHT', 1 << 60); p.start(); self.addCleanup(p.stop)   # from here on it is not asked that
+        self.room = t.do(action='new')[0]['current']; self.asks(t, 'one', 'two', 'three')
         self.assertEqual(StandIn.how, [{}, dict(goes_on=True), dict(goes_on=True)])
         t.do(action='memoryAdd', text='A note', project=''); self.asks(t, 'four'); self.assertEqual(StandIn.how[-1], {}, 'the first words are others')
         other = t.do(action='new')[0]['current']; here, self.room = self.room, other; self.asks(t, 'five'); self.assertEqual(StandIn.how[-1], {}, 'another chat')

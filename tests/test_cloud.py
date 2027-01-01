@@ -383,6 +383,15 @@ class Cloud(unittest.TestCase):
         self.assertEqual(test_answers.StandIn.loads, 0)
         self.assertIn('Made-up test answer.', self.yes(t, self.question(t, 'inline'))[2]); self.assertNotIn('secret thoughts', self.change('select response from turns order by id desc limit 1')[0][0])
 
+    def test_an_answer_that_a_rule_stopped_is_no_whole_one(self):
+        t = self.talk()
+        for first, says in (('Half of it', 'stopped this answer because of its content rules'), ('', 'gave no answer because of its content rules')):
+            with self.subTest(first), unittest.mock.patch.object(Fake, 'talk', lambda me, h, ask, step: (first and step(first), step(end='content_filter'), h.part(b'data: [DONE]\n\n'), h.part(b''))):
+                row = self.yes(t, self.question(t, 'one')); self.assertTrue(row[2].startswith(first), row[2]); self.assertIn('The provider ' + says, row[2])
+
+    def test_the_question_speaks_only_of_what_windows_does(self):
+        t = self.talk(); w = self.question(t, 'Make a PDF about ships'); self.assertNotIn('made in steps', json.dumps(w))
+
     def test_the_token_goes_to_no_other_address(self):
         t, other = self.talk(), Account(); self.addCleanup(other.close)
         self.router.mode = 'redirect ' + other.at; self.assertIn('Could not finish', self.yes(t, self.question(t, 'one'))[2])

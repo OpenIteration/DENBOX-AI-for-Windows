@@ -32,6 +32,9 @@ sealed class MainWindow : Form {
   readonly CompControl comp;   // a task in the window of another program
   readonly RestWindow rest;    // what “Do the rest” shows in another program
   internal static Func<ITarget> Windows = () => new DesktopTarget();   // the tests put made-up ones here
+  internal static Func<string[]> Near = DesktopTarget.Open;   // and here which programs are open
+  string[] near = [];   // the programs that had a window when ours came to the front the last time: whoever opens another one leaves ours for it
+  int looks;
   internal string Limiter = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "PerfLimiter", "PerfLimiter.exe");   // where its installer puts it
   internal Action<string>? Linked;   // and here which address
   internal Action<string>? Opened;   // the tests hear here what would be opened, and then nothing is
@@ -54,13 +57,17 @@ sealed class MainWindow : Form {
 
   Service Connect() {
     var made = new Service(paths, contract, log);
-    made.Pages += pages => OnWindow(() => { if (made == service) foreach (var p in pages) if (Heard(p) && p.TryGetProperty("openFile", out var file)) OpenCopy(file.GetString()); else if (p.TryGetProperty("openLink", out var link)) OpenLink(link.GetString()); else if (!comp.FromService(p) && !rest.FromService(p)) ToPage(p.GetRawText(), p.TryGetProperty("rooms", out _)); });
+    made.Pages += pages => OnWindow(() => { if (made == service) foreach (var p in pages) if (Heard(p) && p.TryGetProperty("openFile", out var file)) OpenCopy(file.GetString()); else if (p.TryGetProperty("openLink", out var link)) OpenLink(link.GetString()); else if (p.TryGetProperty("tabFolder", out _)) OpenExtension(); else if (!comp.FromService(p) && !rest.FromService(p)) ToPage(p.GetRawText(), p.TryGetProperty("rooms", out _)); });
     made.Ended += why => OnWindow(() => { if (made == service) Ended(why); });
     return made;
   }
 
-  /// Notes whether a backup is being written. Always true, so that it can stand in a condition.
+  /// Notes whether a backup is being written, and calls from the taskbar when something that the person waits for has happened while another program is in front. Always true, so that it can stand in a condition.
   bool Heard(JsonElement page) {
+    if (page.TryGetProperty("agent", out var a) && a.ValueKind == JsonValueKind.Object && a.TryGetProperty("news", out var news) && news.ValueKind == JsonValueKind.String && news.GetString() != "" && ActiveForm == null) {
+      var call = new Flash { Size = (uint)Marshal.SizeOf<Flash>(), Window = Handle, How = 2, Times = 3 };   // FLASHW_TRAY: only the button in the taskbar
+      FlashWindowEx(ref call);
+    }
     if (page.TryGetProperty("working", out var w)) BackupRuns = w.ValueKind == JsonValueKind.Object && w.TryGetProperty("saving", out var s) && s.ValueKind == JsonValueKind.True;
     return true;
   }
@@ -233,7 +240,7 @@ sealed class MainWindow : Form {
       var (action, by, body) = contract.Page(text);
       // Written in full: a window has its own property named Owner.
       if (action is "compControl" or "compPlan" or "compStop") comp.FromPage(action, body);
-      else if (by == Denbox.Owner.Service) service.Send(action, body);
+      else if (by == Denbox.Owner.Service) service.Send(action, action == "ask" && near.Length > 0 ? contract.Added(body, "apps", near) : body);
       else if (by == Denbox.Owner.Picked) BeginInvoke(() => Pick(action, body));   // afterwards: WebView2 allows no waiting window inside its events
       else if (action == "copy") Copy(body.GetProperty("text").GetString()!);
       else if (action == "perflimiter") BeginInvoke(() => PerfLimiter(body.GetProperty("show").ValueEquals("app")));
@@ -359,10 +366,19 @@ sealed class MainWindow : Form {
   }
 
   /// Shows the folder with the chats in File Explorer. The page asks for it, but never says which folder.
-  void OpenData() {
-    var folder = paths.Data + Path.DirectorySeparatorChar;   // with the sign at its end it can only be a folder
+  void OpenData() => ShowFolder(paths.Data);
+
+  void ShowFolder(string place) {
+    var folder = place + Path.DirectorySeparatorChar;   // with the sign at its end it can only be a folder
     try { Opened?.Invoke(folder); if (Opened == null) { var start = new ProcessStartInfo(folder) { UseShellExecute = true }; Process.Start(start)?.Dispose(); } }
-    catch (Exception x) when (x is Win32Exception or FileNotFoundException) { Notice("Windows did not open the folder. It is " + paths.Data); }
+    catch (Exception x) when (x is Win32Exception or FileNotFoundException) { Notice("Windows did not open the folder. It is " + place); }
+  }
+
+  /// Shows the folder with the extension for Chrome and Edge, which the person chooses there (docs/BROWSER-TAB.md). The service asks for it after a press, and never says which folder.
+  internal void OpenExtension() {
+    var folder = Path.Combine(paths.Data, "shared-tab", "extension");
+    if (!Directory.Exists(folder) || new[] { folder, Path.Combine(paths.Data, "shared-tab") }.Any(f => new DirectoryInfo(f).Attributes.HasFlag(FileAttributes.ReparsePoint))) { Notice("The folder with the extension is not there. Allow the browser again in Preferences, Privacy."); return; }
+    ShowFolder(folder);
   }
 
   /// Opens PerfLimiter as a click on its icon does, or the page to get it, after the person has pressed the button for that. PerfLimiter is a separate app.
@@ -429,6 +445,17 @@ sealed class MainWindow : Form {
     return "";
   }
 
+  /// Looks beside the window which programs are open, so that no question waits for it.
+  protected override void OnActivated(EventArgs e) {
+    base.OnActivated(e);
+    var mine = ++looks;
+    _ = Task.Run(() => {
+      string[] found;
+      try { found = Near(); } catch (Win32Exception) { found = []; }
+      OnWindow(() => { if (mine == looks) near = found; });
+    });
+  }
+
   protected override void OnHandleCreated(EventArgs e) {
     base.OnHandleCreated(e);
     WTSRegisterSessionNotification(Handle, 0);   // Windows then says when the PC is locked
@@ -441,6 +468,8 @@ sealed class MainWindow : Form {
 
   [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr window, int id, uint with, uint key);
   [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr window, int id);
+  [StructLayout(LayoutKind.Sequential)] struct Flash { public uint Size; public IntPtr Window; public uint How, Times, Pause; }
+  [DllImport("user32.dll")] static extern bool FlashWindowEx(ref Flash call);
   [DllImport("wtsapi32.dll")] static extern bool WTSRegisterSessionNotification(IntPtr window, int which);
   [DllImport("wtsapi32.dll")] static extern bool WTSUnRegisterSessionNotification(IntPtr window);
 

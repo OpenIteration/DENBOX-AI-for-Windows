@@ -2,12 +2,12 @@
 
 rest_core.py decides what every file is called, rest_files.py makes the copies. The model only proposes: which fields an example is made of, which words of a file
 play the part of a field, and what a sentence means. Each answer is checked here against the files before it counts, and none of them starts anything."""
-import copy, json, pathlib, re, runpy, threading, time, types, unicodedata
+import contextlib, copy, json, pathlib, re, runpy, secrets, threading, time, types, unicodedata
 
 _here = lambda n: types.SimpleNamespace(**runpy.run_path(str(pathlib.Path(__file__).with_name(n))))
 C, F = _here('rest_core.py'), _here('rest_files.py')
 Bad, Refused = C.fresh.__globals__['Bad'], F.shift.__globals__['Refused']
-FORMAT = 1       # counts up when the reading of files or a format changes: remembered rules are then tried again on their own tests, as they are on every use
+FORMAT = 2       # counts up when the reading of files or a format changes: remembered rules are then tried again on their own tests, as they are on every use
 
 
 # ---------- reading
@@ -140,6 +140,7 @@ def fixed(b):
     e = b['examples'][-1]; d = C.doc_of(b, e['id']); gaps = {w for w, _ in loose(b)}; out = []
     for text, ways in C.spans(d, e['text']):
         if not any('field' in p for p, _ in ways): out += [w for w in re.findall(r'[^\W\d_][\w’\'&-]*(?: [^\W_][\w’\'&-]*)*', text) if len(w) > 1 and not any(g in w for g in gaps)]
+        if not any('field' in p for p, _ in ways): out += [w for w in re.findall(r'\d{4}[-_. ]\d\d?[-_. ]\d\d?|\d\d?[-_. ]\d\d?[-_. ]\d{4}|\d{8}|\d\d?\.? [^\W\d_]{3,10}\.? \d{4}|[^\W\d_]{3,10}\.? \d\d?,? \d{4}', text) if not any(w in x or x in w and len(x) > 4 for x in out)]   # and a date: on every other file it would be the wrong one
     return out[:3]
 
 
@@ -246,6 +247,10 @@ class Rest:
         if rec.v['moving']: raise Bad('This batch was interrupted. Open it and finish it, or undo it, first.')
         if self.rec and self.rec.id == i: self.clear()
         rec.path.unlink()
+
+    def here(self):
+        """The files whose copy lies on the disk now. One that somebody deleted is none."""
+        return [i for i, s in F.checked(self.rec)[0].items() if s != 'missing'] if self.rec else []
 
     def keep(self): self.rec.v['batch'] = dict(self.b, texts={}); self.rec.save()   # the named values and the lines they come from, not the whole text of the files
 
@@ -398,10 +403,29 @@ class Rest:
 
     def run(self, want, stop=lambda: False, tell=lambda n, of: None, label=''):
         """Makes the approved copies, or brings the folder to a later version. Not on the main thread. want: what approve() gave; {} is Undo."""
-        got = F.shift(self.rec, want, (lambda out: self.rows(want, out)) if want else None, self.columns() if want else (), stop, tell, label or ('undo' if not want else 'run'))
-        got['at'] = time.strftime('%Y-%m-%dT%H:%M:%S'); got['want'] = want; got['undo'] = not want; self.rec.v['versions'] = [*self.rec.v['versions'][-30:], dict(want=want, corrections=copy.deepcopy(self.b['corrections']), pins=dict(self.b['pins']), result=got)]; self.done = got; self.rec.save()
+        entry = self.booked(want)
+        try: got = F.shift(self.rec, want, (lambda out: self.rows(want, out)) if want else None, self.columns() if want else (), stop, tell, label or ('undo' if not want else 'run'))
+        except BaseException: self.settled(entry, None); raise
+        self.settled(entry, want)
+        got['at'] = time.strftime('%Y-%m-%dT%H:%M:%S'); got['want'] = want; got['undo'] = not want; got['originals'] = F.originals(self.rec); self.rec.v['versions'] = [*self.rec.v['versions'][-30:], dict(want=want, corrections=copy.deepcopy(self.b['corrections']), pins=dict(self.b['pins']), result=got)]; self.done = got; self.rec.save()
         if got['held']: self.note = 'A program has %s open, so that part was left. Close it there, then finish or undo.' % (', '.join('“%s”' % x['name'] for x in got['items'].values() if x['state'] == 'held') or '“%s”' % self.rec.v['index']['name'])
         return got
+
+    ledger, room = None, None   # ledger.py, and the chat
+
+    def booked(self, want):
+        """One press for all of these copies is one entry, on the disk before the first of them is made."""
+        if not self.ledger: return None
+        L = self.books = getattr(self, 'books', None) or runpy.run_path(str(pathlib.Path(__file__).with_name('ledger.py'))); v = self.rec.v
+        try: return self.ledger.begin('file', 'Make %d cop%s with new names' % (len(want), 'y' if len(want) == 1 else 'ies') if want else 'Take the copies away again', L['digest'](dict(id=self.rec.id, dest=str(v['dest']), want=want, sources={i: s['sha'] for i, s in v['sources'].items()})), 'button:rest-' + secrets.token_hex(8), room=self.room)
+        except Exception as e: raise Refused(str(e) if type(e).__name__ in ('Refused', 'Unwritten', 'Twice', 'Doubt') else 'This could not be written down on this computer, so it was not done.')
+
+    def settled(self, entry, want):
+        """Confirmed only if the folder was read again and holds every copy as agreed, and no other one. A part of it is not that."""
+        if not entry: return
+        with contextlib.suppress(Exception):   # what cannot be written down stays as it is, and is read as unknown
+            there = F.checked(self.rec)[0] if want is not None else {}; names = {i: self.rec.v['now'][i]['name'] for i, s in there.items() if s == 'same'}
+            self.ledger.confirm(entry, self.books['proof']('file', names or 'no copy')) if want is not None and names == want and all(s != 'edited' for s in there.values()) else self.ledger.lose(entry, 'not all of it')
 
     # ----- the page
     def found(self, i):
@@ -414,9 +438,9 @@ class Rest:
 
     def view(self):
         if not self.b: return dict(state='empty', learned=self.learned(), earlier=[dict(id=r.id, files=len(r.v['sources']), copies=len(r.v['now']), open=bool(r.v['moving']), at=r.id[:8]) for r in F.records(self.folder)[:6] if r.v['batch'] and (r.v['now'] or r.v['moving'] or r.v['batch']['examples'])], note=self.note)
-        p = self.plan(); q = p['question'] if not self.maybe else None; now, index = F.checked(self.rec); wanted = {x['id']: x['name'] for x in p['items'] if x['state'] == 'ready'}; have = {i: x['name'] for i, x in self.rec.v['now'].items()}
+        p = self.plan(); q = p['question'] if not self.maybe else None; now, index = F.checked(self.rec); wanted = {x['id']: x['name'] for x in p['items'] if x['state'] == 'ready'}; have = {i: x['name'] for i, x in self.rec.v['now'].items()}; gone = [i for i in have if now.get(i) == 'missing']
         items = [dict(x, found=x['state'] == 'ready' and self.found(x['id']), partly=C.doc_of(self.b, x['id']).get('partly', ''), lock=x['pinned'], there=now.get(x['id']), copy=have.get(x['id']), why=C.why(self.b, x['id'], self.there()), of=C.doc_of(self.b, x['of'])['name'] if x.get('of') else None, could=x.get('could'), uses=[C.in_words(self.b, c) for c in self.b['corrections'] if c['n'] in x['used']]) for x in p['items']]
         d = C.doc_of(self.b, self.focus) if self.focus else None
         return dict(state='show' if not self.b['examples'] and not self.b['base'] else 'question' if q else 'review', goal=self.b['goal'], id=self.rec.id, focus=self.focus, items=items, counts=p['counts'], question=q and dict(q, doc=None), changed=self.changed, maybe=self.maybe and dict(text=self.maybe['text'], diff=self.maybe['diff']),
                     fields=[dict(key=f['key'], label=f['label'], raw=f['raw'], kind=f['kind'], source=f['source']) for f in d['fields'] if f['value'] is not None] if d else [], corrections=[dict(n=c['n'], text=C.in_words(self.b, c), scope=c['scope'], said=c['said']) for c in self.b['corrections']], note=self.note, last=self.last, asked=self.asked, back=bool(self.past), model=self.model,
-                    dest=pathlib.Path(self.rec.v['dest']).name, copies=len(have), index=self.rec.v['index'] and dict(self.rec.v['index'], there=index), pending=bool(have) and wanted != have, open=bool(self.rec.v['moving']), done=self.done and dict(state=self.done['state'], undo=self.done['undo'], items={i: x for i, x in self.done['items'].items()}), check=self.check(), learned=self.learned(), ready=len(wanted))
+                    dest=pathlib.Path(self.rec.v['dest']).name, copies=len(have) - len(gone), gone=len(gone), index=self.rec.v['index'] and dict(self.rec.v['index'], there=index), pending=bool(have) and (wanted != have or any(i in wanted for i in gone)), open=bool(self.rec.v['moving']), done=self.done and dict(state=self.done['state'], undo=self.done['undo'], originals=self.done.get('originals', ''), items={i: x for i, x in self.done['items'].items()}), check=self.check(), learned=self.learned(), ready=len(wanted))

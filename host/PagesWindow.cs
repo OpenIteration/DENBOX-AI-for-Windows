@@ -47,6 +47,9 @@ static class PagesRules {
     return host == null || Inside.IsMatch(host) ? null : host;
   }
 
+  /// An address as it goes to the site: without the place in the page, and written as Edge writes it.
+  public static string Bare(string address) => (Uri.TryCreate(address, UriKind.Absolute, out var u) ? u.AbsoluteUri : address).Split('#')[0];
+
   /// What the person hears about an address that Host() refuses.
   public static string Kind(string address) => address.StartsWith("http:", StringComparison.OrdinalIgnoreCase) ? "an unprotected http page" : "an address that is not a public https page";
 
@@ -269,6 +272,7 @@ sealed class PagesWindow : Form {
   readonly List<string> notes = [];
   string[] allowed = [];
   string blocked = "", failed = "", words = "";
+  string first = "", onward = "";    // first: the address DENBOX asked for, if it wants to be asked before the page goes on to another one. onward: where the page wanted to go; DENBOX opens that itself, or not
   int status, told, working, code;   // status: what the site answered with, for the newest page. working: steps of the agent that go on now
   bool ready, ending, seen, hand, resend;   // hand: the window is the person's, because no task runs or it is paused
   int way;                           // a page is on its way that the agent (1) or the person (2) began
@@ -371,11 +375,11 @@ sealed class PagesWindow : Form {
       how.IsInPrivateModeEnabled = true;   // in memory only, as far as Edge can
       await view.EnsureCoreWebView2Async(edge, how);
       Prepare(view.CoreWebView2);
-      await Tool("Page.enable", new { });
-      main = (await Tool("Page.getFrameTree", new { })).GetProperty("frameTree").GetProperty("frame").GetProperty("id").GetString()!;
+      await Rule("Page.enable", new { });
+      main = (await Rule("Page.getFrameTree", new { })).GetProperty("frameTree").GetProperty("frame").GetProperty("id").GetString()!;
       view.CoreWebView2.GetDevToolsProtocolEventReceiver("Fetch.requestPaused").DevToolsProtocolEventReceived += (_, e) => Before(e.ParameterObjectAsJson);
-      await Tool("Fetch.enable", new { patterns = new[] { new { urlPattern = "*", resourceType = "Document", requestStage = "Request" } } });
-      await Tool("Page.addScriptToEvaluateOnNewDocument", new { source = OneWindow, worldName = "denbox" });
+      await Rule("Fetch.enable", new { patterns = new[] { new { urlPattern = "*", resourceType = "Document", requestStage = "Request" } } });
+      await Rule("Page.addScriptToEvaluateOnNewDocument", new { source = OneWindow, worldName = "denbox" });
       await Files();
     }
     catch (Exception) {   // nothing above this method could catch it
@@ -524,6 +528,7 @@ sealed class PagesWindow : Form {
       Refuse(host);
       return;
     }
+    if (!owner && !sends && Asks(e.Uri)) { Stop(); onward = e.Uri; return; }
     if (e.NavigationKind == CoreWebView2NavigationKind.Reload && !e.IsRedirected && (sends || posted) && Net48.Now - agreed > 5000) {
       Stop();
       if (owner) Later(Again); else { resend = true; Note("Loading that page again would send its form again, so it was not done."); }
@@ -535,6 +540,9 @@ sealed class PagesWindow : Form {
     going = e.NavigationId; goingTo = e.Uri;
     way = owner ? 2 : 1;
   }
+
+  /// Whether DENBOX wants to be asked before this address is opened. In doubt it is another one: then DENBOX asks for exactly this one, and it opens.
+  bool Asks(string to) => first != "" && PagesRules.Bare(to) != first;
 
   /// Every request for a page or a frame waits here until it is known whether it may go. NavigationStarting is too late for that: when a site sends the browser on to another address,
   /// or a script goes there, Edge has often asked the other site by then and only throws its answer away (seen in tests/host/Pages.cs).
@@ -552,6 +560,7 @@ sealed class PagesWindow : Form {
         if (judged == to) stop = refused;
         else if (stop = host == null) Block(PagesRules.Kind(to));
         else if (stop = !(working == 0 && (hand || way == 2 || Net48.Now - touched < 5000)) && !allowed.Any(site => PagesRules.SameSite(site, host!))) Refuse(host!);
+        else if (stop = !(working == 0 && (hand || way == 2 || Net48.Now - touched < 5000)) && PagesRules.Text(q.GetProperty("request"), "method") is "GET" or "HEAD" && Asks(to)) onward = to;   // the site sends on: the next address does not hear of it yet
         judged = "";
       }
       if (stop) await Tool("Fetch.failRequest", new { requestId = id, errorReason = "Aborted" });
@@ -696,6 +705,14 @@ sealed class PagesWindow : Form {
     return read.RootElement.Clone();
   }
 
+  /// No page is opened before the rules hold. Setting one can fail for a moment while several windows start; after three times it ends without them.
+  async Task<JsonElement> Rule(string method, object with) {
+    for (var tries = 3; ; tries--) {
+      try { return await Tool(method, with); }
+      catch (Exception e) when (tries > 1 && !ending && Lost(e)) { await Task.Delay(300); }
+    }
+  }
+
   /// Runs page.js in a world of its own in the page: it sees the same document, but what the scripts of the page have made of its functions is not there, and they do not see its notes.
   /// A new document gets a new world. If the page changed under the script, the answer is `left`.
   async Task<Dictionary<string, object?>> Script(JsonElement q) {
@@ -716,15 +733,15 @@ sealed class PagesWindow : Form {
   Dictionary<string, object?> State(Dictionary<string, object?>? more = null, bool keep = false) {
     var core = view.CoreWebView2;
     var v = new Dictionary<string, object?> {
-      ["url"] = gone ? "" : core.Source, ["title"] = gone ? "" : PagesRules.Cut(core.DocumentTitle ?? "", 200), ["blocked"] = blocked, ["notes"] = notes.ToArray(), ["failed"] = failed, ["status"] = status
+      ["url"] = gone ? "" : core.Source, ["title"] = gone ? "" : PagesRules.Cut(core.DocumentTitle ?? "", 200), ["blocked"] = blocked, ["onward"] = onward, ["notes"] = notes.ToArray(), ["failed"] = failed, ["status"] = status
     };
     if (more != null) foreach (var (name, value) in more) v[name] = value;
-    if (!keep) { blocked = ""; notes.Clear(); }
+    if (!keep) { blocked = onward = ""; notes.Clear(); }
     return v;
   }
 
   async Task Settle(int least) {
-    for (var began = Net48.Now; Net48.Now - began is var t && t <= 25_000 && (t <= least || Loading);) await Task.Delay(100);
+    for (var began = Net48.Now; Net48.Now - began is var t && t <= 25_000 && (t <= least && onward == "" || Loading);) await Task.Delay(100);
   }
 
   async void Take(JsonElement q) {
@@ -781,7 +798,11 @@ sealed class PagesWindow : Form {
 
   async Task<Dictionary<string, object?>> Step(JsonElement q, string op) {
     if (op is "open" or "back") failed = "";
-    if (op == "open") { Go(PagesRules.Text(q, "url") ?? "about:blank", false); await Settle(800); return State(); }
+    if (op == "open") {
+      onward = "";
+      first = q.TryGetProperty("ask", out var ask) && ask.ValueKind == JsonValueKind.True ? PagesRules.Bare(PagesRules.Text(q, "url") ?? "") : "";
+      Go(PagesRules.Text(q, "url") ?? "about:blank", false); await Settle(800); return State();
+    }
     if (op == "back") {
       var core = view.CoreWebView2;
       var can = core.CanGoBack;

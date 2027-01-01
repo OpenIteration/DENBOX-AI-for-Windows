@@ -11,8 +11,8 @@ WINDOWS WILL WARN YOU
 This version is not signed. Windows cannot tell who made it, so it warns you before running it: "Windows protected your PC", with "Unknown publisher".
 Smart App Control blocks it. With Smart App Control on, DENBOX AI cannot run on your PC; please leave it on.
 Only use a file from the page of DENBOX AI, and compare it with the list of SHA-256 numbers there. Open the app Terminal and enter the line for your file, if it is in your Downloads folder:
-    Get-FileHash "$HOME\Downloads\DENBOX-AI-0.4.1-Windows-x64-Setup.exe"
-    Get-FileHash "$HOME\Downloads\DENBOX-AI-0.4.1-Windows-x64.zip"
+    Get-FileHash "$HOME\Downloads\DENBOX-AI-0.5.0-Windows-x64-Setup.exe"
+    Get-FileHash "$HOME\Downloads\DENBOX-AI-0.5.0-Windows-x64.zip"
 Large and small letters make no difference.
 If the numbers differ, or if you are not sure, do not open it. Leave the protection of Windows switched on.
 
@@ -20,7 +20,7 @@ YOUR DATA
 Chats, files and models are in %LOCALAPPDATA%\DENBOX AI, for the installed app and for the one from the ZIP: both show the same chats.
 Keys for Ollama or LM Studio and your token for Hugging Face, if you saved any, are in the Credential Manager of Windows.
 A new version keeps them. Uninstalling asks whether to delete them and keeps them unless you choose Yes.
-Deleting the folder from the ZIP also keeps them. In the app, "Remove data from this PC…" on the Privacy page removes what you choose.
+Deleting the folder from the ZIP also keeps them. If you allowed Chrome or Edge to share a tab, press "Take back" on the Privacy page first. In the app, "Remove data from this PC…" on the Privacy page removes what you choose.
 
 WHAT IT NEEDS
 Windows 11, with a 64-bit processor from Intel or AMD. Tested only on GitHub's Windows Server 2025, and on no real PC.
@@ -31,7 +31,7 @@ The Microsoft Visual C++ Redistributable (X64), which many PCs have. DENBOX AI d
 names Microsoft's page: learn.microsoft.com/cpp/windows/latest-supported-vc-redist. Installing it may need an administrator.
 
 WHAT IS NOT IN IT
-The page and Help come from the Mac app 0.23.1. Much of what that app does is not on Windows yet, among it the tasks that DENBOX does alone.
+The page and Help come from the Mac app 0.24.0. Much of what that app does is not on Windows yet, among it the tasks that DENBOX does alone.
 In the app, Help lists it under "What Windows cannot do yet".
 
 TERMS AND LICENCES

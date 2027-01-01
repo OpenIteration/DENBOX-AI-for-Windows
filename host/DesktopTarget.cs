@@ -118,6 +118,24 @@ sealed class DesktopTarget : ITarget {
     return [.. found];
   }
 
+  const int MostOpen = 40;
+
+  /// The programs that have a window now, from front to back and each once, minimised ones too. Three texts for each: its file without the ending, its name, and why it is never used, or "".
+  /// Nothing in a window is read, and no title is given away. Ours are left out.
+  public static string[] Open() {
+    var all = new List<string>();
+    var had = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    foreach (var window in Tops()) {
+      if (had.Count == MostOpen) break;
+      if (!IsWindowVisible(window) || DwmGetWindowAttribute(window, Cloaked, out var cloaked, 4) == 0 && cloaked != 0) continue;
+      if (GetWindow(window, OwnerOf) != IntPtr.Zero || ((long)GetWindowLongPtrW(window, ExtendedStyle) & ToolWindow) != 0 || Title(window) == "") continue;
+      var process = Process(window);
+      if (process == GetCurrentProcessId() || Known(process) is not { } known || !had.Add(known.Program)) continue;
+      all.AddRange([known.Program, known.App, known.Barred ?? ""]);
+    }
+    return [.. all];
+  }
+
   static List<IntPtr> Tops() {
     var all = new List<IntPtr>();
     EnumWindows((window, _) => { all.Add(window); return true; }, IntPtr.Zero);
@@ -144,7 +162,7 @@ sealed class DesktopTarget : ITarget {
   }
 
   /// What a program is and when it was started, or null when Windows does not say, as for one that runs as administrator.
-  static (string App, long Started, string? Barred)? Known(int process) {
+  static (string App, long Started, string? Barred, string Program)? Known(int process) {
     if (process == 0) return null;
     var handle = OpenProcess(QueryLimited, false, process);
     if (handle == IntPtr.Zero) return null;
@@ -158,7 +176,7 @@ sealed class DesktopTarget : ITarget {
       try { var about = FileVersionInfo.GetVersionInfo(path.ToString()); product = about.ProductName ?? ""; described = about.FileDescription ?? ""; }
       catch (Exception x) when (x is IOException or UnauthorizedAccessException or ArgumentException) { }
       var why = its > ours ? "This program runs as administrator, so DENBOX AI cannot use it." : process == GetCurrentProcessId() ? Never[0].Why : Barred(program, product + "\n" + described);
-      return (Clean(described.Trim() is { Length: > 0 } d ? d : program, 100), started, why);
+      return (Clean(described.Trim() is { Length: > 0 } d ? d : program, 100), started, why, Clean(program, 60));
     }
     finally { CloseHandle(handle); }
   }
@@ -250,7 +268,23 @@ sealed class DesktopTarget : ITarget {
   }
 
   /// The name that is shown. The digits of the calculator of Windows are called One, Two and so on in the language of the PC; their number is in a name that programs use.
-  internal static string Label(string name, string id) => Regex.Match(id, @"\Anum(\d)Button\z") is { Success: true } digit ? digit.Groups[1].Value : Clean(name, 200);
+  /// A button can be called one thing and show another. Then both stand here, and what is shown comes first, so that the person reads it and the rules see it (TWO in service/compcontrol.py).
+  internal static string Label(string name, string id, string drawn = "") {
+    if (Regex.Match(id, @"\Anum(\d)Button\z") is { Success: true } digit) return digit.Groups[1].Value;
+    if (name.Trim() == "") return Clean(drawn, 200);   // it has no name, and what it shows is all that anybody knows of it
+    return drawn == "" || Letters(name).Contains(Letters(drawn)) ? Clean(name, 200) : $"{Clean(drawn, 90)} (named: {Clean(name, 90)})";
+  }
+
+  static string Letters(string text) => new(text.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
+
+  /// The words that are drawn on a button and are not in its name. Signs without letters do not count.
+  static string Drawn(AutomationElement e, string kind) {
+    if (kind is not ("button" or "link" or "control")) return "";
+    var name = Letters(e.Cached.Name);
+    using (Wanted.Activate())
+      return string.Join(" ", e.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text)).Cast<AutomationElement>()
+        .Where(t => !t.Cached.IsOffscreen).Select(t => t.Cached.Name ?? "").Where(t => t.Any(char.IsLetter) && !name.Contains(Letters(t))).Take(12));
+  }
 
   static T? Pattern<T>(AutomationElement e, AutomationPattern p) where T : BasePattern => e.TryGetCurrentPattern(p, out var found) ? found as T : null;
 
@@ -274,7 +308,7 @@ sealed class DesktopTarget : ITarget {
       if (Has(e, AutomationElement.IsPasswordProperty)) return ("", ", private: only the owner fills it");
       var value = Pattern<ValuePattern>(e, ValuePattern.Pattern);
       var held = value?.Current.Value ?? (Pattern<TextPattern>(e, TextPattern.Pattern) is { } text ? text.DocumentRange.GetText(Long + 1) : "");
-      var more = held.Length > Long ? $", cut here: the field holds {held.Length - Long} more characters" : "";
+      var more = held.Length <= Long ? "" : value == null ? ", cut here: the field holds more than this" : $", cut here: the field holds {held.Length - Long} more characters";   // of a plain text only its beginning was fetched, so nobody knows how much more there is
       var closed = value == null ? Box(e) != IntPtr.Zero ? "" : ", unavailable: Windows gives no way to type here" : value.Current.IsReadOnly ? ", unavailable: it can only be read" : "";
       return (held, (held == "" ? "" : $" = \"{Content(held, Long)}\"") + more + closed + off);
     }
@@ -348,7 +382,7 @@ sealed class DesktopTarget : ITarget {
     // Writes one line at most. False: what is in it is not looked at.
     bool One(AutomationElement e, string window, ref string label) {
       var type = e.Cached.ControlType;
-      if (e.Cached.ProcessId != app && e.Cached.ProcessId != frame) return false;   // a part that belongs to another program
+      if (e.Cached.ProcessId != app && e.Cached.ProcessId != frame) { lost |= !e.Cached.IsOffscreen; return false; }   // a part that belongs to another program, such as a page that WebView2 draws. It is not read, and that is said
       if (type == ControlType.TitleBar || type == ControlType.ScrollBar || type == ControlType.Thumb || type == ControlType.Separator) return false;
       if (type == ControlType.Window) { windows.Enqueue(e); return false; }
       if (e.Cached.IsOffscreen) return type != ControlType.Text && type != ControlType.ListItem && type != ControlType.DataItem && type != ControlType.TreeItem && Kind(e) == "";   // a group can say so although its parts are there
@@ -359,7 +393,7 @@ sealed class DesktopTarget : ITarget {
         else if (name != "" && name != label && (type == ControlType.Text || type == ControlType.Group || type == ControlType.StatusBar || type == ControlType.HeaderItem)) lines.Append(Plain(name)).Append('\n');
         return true;
       }
-      label = Label(e.Cached.Name, e.Cached.AutomationId);
+      label = Label(e.Cached.Name, e.Cached.AutomationId, Drawn(e, kind));
       var (held, value) = Value(e, kind);
       if (kind == "scroll area" && value == "") return true;   // it has nothing to scroll now
       var runtime = Runtime(e);
@@ -396,7 +430,7 @@ sealed class DesktopTarget : ITarget {
     string held;
     try {
       e = item.Element.GetUpdatedCache(Wanted);
-      if (Runtime(e) != item.Runtime || Kind(e) != act.Kind || Label(e.Cached.Name, e.Cached.AutomationId) != act.Label || item.Window != act.Window || e.Cached.IsOffscreen) return Again(Changed);
+      if (Runtime(e) != item.Runtime || Kind(e) != act.Kind || Label(e.Cached.Name, e.Cached.AutomationId, Drawn(e, act.Kind)) != act.Label || item.Window != act.Window || e.Cached.IsOffscreen) return Again(Changed);
       if (e.Cached.IsPassword || item.Secret) return new("refused", "That field is private. Only you fill it in.");
       if (!e.Cached.IsEnabled) return Again(new("missed", "That control is switched off in the program."));
       held = Value(e, act.Kind).Held;

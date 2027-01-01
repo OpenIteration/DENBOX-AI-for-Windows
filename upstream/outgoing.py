@@ -9,7 +9,7 @@ Some chats never go to either, not even on this Mac, because another program can
 for good (rooms.local), because later answers in it can repeat what was private, also after the first message was deleted.
 A chat that was read out of a damaged history (rescue.py) stays here until the owner allows it, once (Store.allow).
 """
-import hashlib, json, pathlib, re, runpy, sqlite3
+import functools, hashlib, json, pathlib, re, runpy, sqlite3
 
 _of = lambda name: runpy.run_path(str(pathlib.Path(__file__).resolve().with_name(name)))
 secrets = _of('redact.py')['secrets']; SERVERS = _of('servers.py'); own = _of('backends.py')['own']
@@ -51,10 +51,14 @@ def unnamed(entry):
     return '' if company and company not in RULES else 'It is not settled which company would get the text for this cloud model. Open Preferences, Models, choose the model again under “Cloud AI” and pick the company that runs it.'
 
 
+@functools.lru_cache(1)
+def _calc(): return _of('calc.py')
+
+
 def here(q):
-    """Whether the app answers this itself, with its calculator or its web search (coordinator.py, research.py). Then no model is asked, so no yes is asked for."""
+    """Whether the app answers this itself, with its calculator, its clock or its web search (coordinator.py, research.py). Then no model is asked, so no yes is asked for."""
     q = (q or '').strip()
-    return bool(re.fullmatch(r'(?:calculate|evaluate|run python|compute)[: ]+([0-9+*%/.() -]{1,250})', q, re.I) or re.fullmatch(r'(?:search (?:the )?web for|search online for|research online:|web search:|search wikipedia for)\s+([^\n]{2,180})', q, re.I))
+    return _calc()['said'](q) is not None or bool(re.fullmatch(r'(?:calculate|evaluate|run python|compute)[: ]+([0-9+*%/.() -]{1,250})', q, re.I) or re.fullmatch(r'(?:search (?:the )?web for|search online for|research online:|web search:|search wikipedia for)\s+([^\n]{2,180})', q, re.I))
 
 
 def asks(entry):
@@ -196,6 +200,9 @@ def preview(entry, q, past, block='', files=(), before=(), **own):
     other = program(entry); name, _, chosen = (entry['model'], '', '') if other else entry['model'].partition(':')
     left = ['DENBOX AI’s own instructions for the model go with it. They hold nothing of yours.']
     if any(f.get('kind') in ('image', 'sound') for f in files): left.append('Pictures, sound and video themselves are not sent, only the text read from them on this Mac.')
+    if not other:
+        if runpy.run_path(str(pathlib.Path(__file__).with_name('resolve.py')))['asks_for_a_file'](q, any(files not in ('', '[]') for *_, files in past) and not block): left.append('A file is made in steps, so this text can be sent up to four times for it. Each time can be charged.')
+        if entry['model'] in SERVERS['thinkers'](): left.append('This model thinks before each answer. That is part of what is charged, and it gets more room for it.')
     if other:
         left.append('%s decides what it keeps or passes on.' % other + (' ' + SERVERS['KINDS'][entry['runtime']]['about'] if entry['runtime'] == 'lmstudio' else ''))
         if entry['address'].startswith('http:'): left.append('The connection is not encrypted, so others in the same network could read the text.')

@@ -222,7 +222,7 @@ class Restore(Data):
         """Only the known places get in: no keys that some part may keep beside them, no temporary chat, no older copies of the chats."""
         self.fill()
         self.start()
-        for name in ('opened-model.json', 'active-model.json', 'servers.json', 'vault.json', 'token.txt', '.env', 'tooldata/key', 'history.damaged-20260101-000000.db'):
+        for name in ('opened-model.json', 'active-model.json', 'servers.json', 'vault.json', 'token.txt', '.env', 'tooldata/key', 'shared-tab/orders.json', 'history.damaged-20260101-000000.db'):
             pathlib.Path(name).parent.mkdir(exist_ok=True)
             pathlib.Path(name).write_text('hf_SECRETSECRETSECRETSECRET')
         self.act('new', temp=True)
