@@ -111,7 +111,7 @@ def offline():
     title(3, 'recovery by itself')
     n = person(); t.draws = False; p.ask('What is the capital of Canada? Answer in one word.', wait=False); t.until(lambda: t.fired('not_shown')[1], 120); t.draws = True; row = t.rows[-1]
     t.do(action='select', id=t.room); ok(row[2] and row[2] == t.rows[-1][2] and person() - n == 1, 'an answer that was saved and did not reach the page (made up) came back, and the model was asked once', short(row[2]))
-    for q in ('List a hundred thousand different animals, one on each line. Do not stop before the end.', 'Write out all decimals of 1/7 and never stop.', 'Name every street of Paris, one after the other, and leave none out.', 'Write down all prime numbers up to one million.'):   # none asks for the same words again: that would be left alone
+    for q in ('Write the word tree without an end, and nothing else.', 'List a hundred thousand different animals, one on each line. Do not stop before the end.', 'Write out all decimals of 1/7 and never stop.', 'Name every street of Paris, one after the other, and leave none out.', 'Write down all prime numbers up to one million.'):   # none asks for the same words again: that would be left alone
         p.new(); n = person(); row = p.ask(q, 900); t.until(lambda: not t.care.desk.running, 120); did = t.care.made(row[0], t.room)['did']; circle = any('repeated itself' in d['text'] for d in did)
         info(f'{"a circle" if circle else "no circle"}: {len(row[2])} characters kept, the model was asked {person() - n} time(s): {short(row[2][-120:])}')
         if circle: break
@@ -149,7 +149,24 @@ def unread(pages):
                 except Exception as e: real.append(type(e).__name__)
         info(f'the same address without the app: {short(url, 90)}: {got} as a browser{"" if site(to) == site(url) else ", from " + str(site(to))}, {plain} as a plain program. Edge without a window, under its own name and as an ordinary browser: {"; ".join(real) or "not there"}')
         if got == 200 and size and site(to) == site(url): given.append(url)
-    return given
+    alone([u for u, s in pages if s == 429][:2], edge, browser); return given
+
+
+def alone(pages, edge, name):
+    """Where a site was too busy for three pages at once: the same pages once more in the browser of the app, one after the other with a pause between. And what this browser and Edge tell a site about themselves, from a public page that repeats it."""
+    import contextlib, subprocess, tempfile
+    Window, echo = enginewin.turnwin.BROWSE['Window'], 'https://httpbin.org/headers'; w, stop = Window(lambda e: None, quiet=True), threading.Event()
+    try:
+        for url in [echo, *pages]:
+            try:
+                v = w.ask('open', stop, allow=[url.split('/')[2]], url=url); stop.wait(2); text = w.ask('read', stop, allow=[url.split('/')[2]]).get('text') or ''
+                info(f'the browser of the app alone: {short(url, 90)}: {v.get("status")} {short(v.get("failed") or v.get("blocked") or "")}, {len(text)} characters. {short(text, 1500) if url == echo else short(text, 120)}')
+            except Exception as e: info(f'the browser of the app alone: {short(url, 90)}: {type(e).__name__}: {short(e)}')
+            stop.wait(15)
+    finally: w.close()
+    if edge:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as at:
+            with contextlib.suppress(Exception): info('Edge without a window: ' + short(subprocess.run([edge[0], '--headless=new', '--disable-gpu', '--no-first-run', '--user-agent=' + name, f'--user-data-dir={at}', '--dump-dom', echo], capture_output=True, timeout=60).stdout.decode('utf-8', 'replace'), 1500))
 
 
 LIST = (('Python 3.12.0', 'https://www.python.org/downloads/release/python-3120/'), ('PEP 693, Python 3.12 Release Schedule', 'https://peps.python.org/pep-0693/'), ('Python', 'https://endoflife.date/python'))
