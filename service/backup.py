@@ -5,7 +5,7 @@ named here get into it, so keys and passwords cannot: they are in the Windows Cr
 
 What the person agreed to is written down before the first file moves. A start that finds such a note goes on with it, before the chats
 are opened. A restore deletes nothing: the data before it is kept in Backups. A removal goes to the Recycle Bin."""
-import contextlib, ctypes, datetime, hashlib, json, os, re, shutil, sqlite3, stat, struct, subprocess, sys, threading, time, zipfile, zlib
+import collections, concurrent.futures, contextlib, ctypes, datetime, hashlib, json, os, re, shutil, sqlite3, stat, struct, subprocess, sys, threading, time, zipfile, zlib
 
 import backends, door, download, guard, parts, places, spare
 from places import Refused
@@ -51,6 +51,7 @@ except Exception as e: sys.exit(3 if windows.full(e) else 1)
 sys.exit(bool(damaged or since))'''
 
 
+UNREAD = 'The backup could not be read and unpacked. Check free space, and that the file is still there.' + UNCHANGED
 CLOSED = 'The chats in this backup cannot be opened.' + UNCHANGED
 CRAMPED = 'There is not enough free space to try the chats of this backup. Free some space and try again.' + UNCHANGED
 
@@ -299,6 +300,14 @@ def opens(store, step):
     return p.returncode == 0
 
 
+def down(to, file, name, day):
+    """The last of an unpacked file: it is really on the disk, closed, and has its day and its rights."""
+    with to:
+        to.flush()
+        os.fsync(to.fileno())
+    settled(file, name, day)
+
+
 def settled(file, name, day):
     """An unpacked file gets its day, by which the list of files goes, and our own copies of documents may only be read, as before the backup. No backup says where a document of Knowledge
     came from, so it gets the mark of the internet. In this order: Windows changes nothing of a file that may only be read."""
@@ -330,23 +339,30 @@ def unpack(path, store, step=lambda *a, **more: None):
     if os.path.lexists(WAITING): raise Refused('What an earlier check has left could not be removed; a file in it may be open in another program. Close DENBOX AI and open it again.' + UNCHANGED)
     done = False
     try:
-        with places.read(path, picked=True) as file, zipfile.ZipFile(file) as z:
+        # Each file is on the disk before the person is asked. Windows needs some milliseconds for each, so several wait side by side: one after the other, 2,300 small files took 12 seconds.
+        with places.read(path, picked=True) as file, zipfile.ZipFile(file) as z, concurrent.futures.ThreadPoolExecutor(8) as side:
             want, about = listed(z)
+            open_ = collections.deque()
             step(total=about['bytes'])
             for name, (size, digest) in want.items():
                 out, got, n = os.path.join(NEW, *name.split('/')), hashlib.sha256(), 0
                 os.makedirs(os.path.dirname(out), exist_ok=True)
-                with z.open(name) as source, open(out, 'xb') as to:
-                    while block := source.read(1 << 20):
-                        n += len(block)
-                        if n > size: raise ValueError
-                        got.update(block)
-                        to.write(block)
-                        step(len(block))
-                    to.flush()
-                    os.fsync(to.fileno())
-                if (n, got.hexdigest()) != (size, digest): raise ValueError
-                settled(out, name, z.getinfo(name).date_time)
+                to = open(out, 'xb')
+                try:
+                    with z.open(name) as source:
+                        while block := source.read(1 << 20):
+                            n += len(block)
+                            if n > size: raise ValueError
+                            got.update(block)
+                            to.write(block)
+                            step(len(block))
+                    if (n, got.hexdigest()) != (size, digest): raise ValueError
+                except BaseException:
+                    to.close()
+                    raise
+                open_.append(side.submit(down, to, out, name, z.getinfo(name).date_time))
+                if len(open_) > 32: open_.popleft().result()   # an error of any file ends it
+            for o in open_: o.result()
         apart()
         new = os.path.join(NEW, HISTORY)
         step(what='Trying the chats of the backup…')
@@ -360,8 +376,14 @@ def unpack(path, store, step=lambda *a, **more: None):
         done = True
         return about
     except Refused: raise
-    except (sqlite3.Error, *BROKEN): raise Refused('This file is damaged, or it is not a backup of DENBOX AI.' + UNCHANGED) from None
-    except OSError: raise Refused('The backup could not be read and unpacked. Check free space, and that the file is still there.' + UNCHANGED) from None
+    except (sqlite3.Error, *BROKEN) as e:
+        # For the log, without any name: what it was and where.
+        at = e.__traceback__
+        while at.tb_next: at = at.tb_next
+        print('backup:', type(e).__name__, getattr(e, 'sqlite_errorname', ''), os.path.basename(at.tb_frame.f_code.co_filename), at.tb_lineno, file=sys.stderr, flush=True)
+        if isinstance(e, sqlite3.OperationalError) and hasattr(e, 'sqlite_errorcode') and not spare.damaged(e): raise Refused(UNREAD) from None   # Windows or the disk refused something. That says nothing about the backup
+        raise Refused('This file is damaged, or it is not a backup of DENBOX AI.' + UNCHANGED) from None
+    except OSError: raise Refused(UNREAD) from None
     finally:
         if not done: drop()
 
@@ -387,7 +409,7 @@ def note(name, what):
         json.dump(what, file)
         file.flush()
         os.fsync(file.fileno())
-    os.replace(name + '.tmp', name)
+    places.patient(os.replace, name + '.tmp', name)
 
 
 def restore(about):
@@ -424,7 +446,7 @@ def exchange():
     try: plan = planned()
     except (ValueError, KeyError, TypeError, RecursionError):
         if begun(): raise CutOff('plan') from None   # the app does not open: it would show less than there is
-        os.remove(PLAN)
+        places.patient(os.remove, PLAN)
         for name in os.listdir(KEPT) if os.path.isdir(KEPT) else ():   # made for this restore, and still empty
             with contextlib.suppress(OSError): os.rmdir(os.path.join(KEPT, name))
         with contextlib.suppress(OSError): os.rmdir(KEPT)
@@ -435,17 +457,17 @@ def exchange():
             old, new = os.path.join(a, n), os.path.join(b, n)
             if not os.path.lexists(old) or b == kept and os.path.lexists(new): continue   # done before the stop
             if os.path.lexists(new): raise FileExistsError(new)
-            os.rename(old, new)
+            places.patient(os.rename, old, new)   # Windows moves no folder while anything in it is open, and a virus scanner opens what was just written
     try:
         os.makedirs(kept, exist_ok=True)
         move(plan['move'], '', kept)
         move(plan['place'], NEW, '')
-        os.remove(PLAN)   # one step: from here on it is done
+        places.patient(os.remove, PLAN)   # one step: from here on it is done
     except OSError:
         # Everything goes back. When that fails, too, the plan stays, the app does not open, and the next start goes on: nothing is lost, and nothing is written in between.
         move([n for n in plan['place'] if not os.path.lexists(os.path.join(NEW, n))], '', NEW)
         move(plan['move'], kept, '')
-        os.remove(PLAN)
+        places.patient(os.remove, PLAN)
         with contextlib.suppress(OSError): os.removedirs(kept)   # empty by now
         return 'The backup could not be put in place. A file may be open in another program. Your data is as it was before.'
     with contextlib.suppress(OSError), open(os.path.join(kept, 'README.txt'), 'w', encoding='utf-8') as file:
@@ -500,11 +522,11 @@ def clear():
         known = groups()
         gone = [known[g] for g in chosen]
     except (ValueError, KeyError, TypeError):
-        os.remove(REMOVE)
+        places.patient(os.remove, REMOVE)
         return 'The note about what to remove was damaged, so nothing was removed.'
     failed = [os.path.basename(n) for _, names in gone for n in names if link(n) or not recycle(n)]
     if 'models' in chosen: download.deleted()
-    os.remove(REMOVE)   # when this fails, the app does not open: the next start would remove new chats
+    places.patient(os.remove, REMOVE)   # when this fails, the app does not open: the next start would remove new chats
     return ('Moved to the Recycle Bin: ' + '; '.join(label for label, _ in gone) + '. Until you empty it, you can put it back. Close DENBOX AI before you do that.' +
             (' This could not be moved and is still there: ' + ', '.join(failed) + '. It may be open in another program.' if failed else ''))
 
@@ -515,7 +537,7 @@ def resume():
     if os.path.exists(HALF):
         with open(HALF, encoding='utf-8') as file: name = file.read()[:60]
         said.append(f'The last backup was not finished. A half file named {name} may be in the folder you had chosen. You can delete it.' if name else 'DENBOX AI was closed before the last backup was finished, so it was not saved.')
-        os.remove(HALF)
+        places.patient(os.remove, HALF)
     for name in (n + end for n in COPIES for end in ('', '-journal')):
         if os.path.exists(name): os.remove(name)
     if os.path.exists(REMOVE): said.append(clear())

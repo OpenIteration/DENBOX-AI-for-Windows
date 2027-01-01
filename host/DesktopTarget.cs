@@ -118,7 +118,7 @@ sealed class DesktopTarget : ITarget {
     return [.. found];
   }
 
-  static List<IntPtr> Tops() {
+  internal static List<IntPtr> Tops() {
     var all = new List<IntPtr>();
     EnumWindows((window, _) => { all.Add(window); return true; }, IntPtr.Zero);
     return all;
@@ -127,7 +127,7 @@ sealed class DesktopTarget : ITarget {
   /// On the screen of the person: not hidden, not minimised, and not on another desktop or put to sleep by Windows.
   static bool Usable(IntPtr window) => IsWindowVisible(window) && !IsIconic(window) && !(DwmGetWindowAttribute(window, Cloaked, out var cloaked, 4) == 0 && cloaked != 0);
 
-  static string Title(IntPtr window) {
+  internal static string Title(IntPtr window) {
     var text = new StringBuilder(512);
     GetWindowTextW(window, text, text.Capacity);
     return Clean(text.ToString(), 200);
@@ -164,7 +164,7 @@ sealed class DesktopTarget : ITarget {
   }
 
   /// How much a program may do on this PC, as a number of Windows: 0x2000 for usual ones, more for an administrator.
-  static int? Level(IntPtr process) {
+  internal static int? Level(IntPtr process) {
     if (!OpenProcessToken(process, TokenQuery, out var token)) return null;
     try {
       _ = GetTokenInformation(token, IntegrityLevel, IntPtr.Zero, 0, out var size);

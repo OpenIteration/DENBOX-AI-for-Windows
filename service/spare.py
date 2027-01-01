@@ -74,8 +74,8 @@ def clean():
     """Removes what a stop in the middle has left. A half file is never taken for a copy, because it never has the name of one."""
     for name in (PART, BACK):
         for tail in ('', '-journal'):
-            if os.path.exists(name + tail): os.remove(name + tail)
-    if os.path.exists(RESCUED) and os.path.exists(FILE): os.remove(RESCUED)
+            if os.path.exists(name + tail): places.patient(os.remove, name + tail)
+    if os.path.exists(RESCUED) and os.path.exists(FILE): places.patient(os.remove, RESCUED)
 
 
 def tasks(db):
@@ -117,7 +117,7 @@ def save(db):
             return
         if not ok(db): return
         copy(db, PART)
-        os.replace(PART, SPARE)
+        places.patient(os.replace, PART, SPARE)
     except (OSError, sqlite3.Error) as e:
         print('spare copy:', type(e).__name__, file=sys.stderr, flush=True)
         with contextlib.suppress(OSError): clean()   # a part of a copy would keep the last free space
@@ -125,7 +125,7 @@ def save(db):
 
 def drop():
     clean()
-    if os.path.exists(SPARE): os.remove(SPARE)
+    if os.path.exists(SPARE): places.patient(os.remove, SPARE)
 
 
 def needed():
@@ -179,8 +179,8 @@ def gathered():
         if columns(new, 'rooms'): new.execute("update rooms set local=trim('mended '||coalesce(local,'')) where coalesce(local,'') not like 'mended%'")
         new.commit()
         full = columns(new, 'rooms') and columns(new, 'turns') and any(new.execute(f'select 1 from {t} limit 1').fetchone() for t in ('rooms', 'turns', 'prompts', 'memory', 'assistants') if columns(new, t))
-    if full: os.replace(BACK, RESCUED)
-    else: os.remove(BACK)
+    if full: places.patient(os.replace, BACK, RESCUED)
+    else: places.patient(os.remove, BACK)
 
 
 def torn():
@@ -198,7 +198,7 @@ def rescue():
         name = aside()
     else: name = max(glob.glob('history.damaged-*.db'), default=None)
     if not os.path.exists(RESCUED): return name, None
-    os.replace(RESCUED, FILE)
+    places.patient(os.replace, RESCUED, FILE)
     with opened(FILE) as db: return name, db.execute('select (select count(*) from rooms),(select count(*) from turns)').fetchone()
 
 
@@ -223,5 +223,5 @@ def restore():
     """Puts the copy in the place of the history, in one move. Returns the day and time of the copy."""
     clean()
     with opened(SPARE) as db, opened(BACK) as to: db.backup(to); agreed_anew(to)
-    os.replace(BACK, FILE)
+    places.patient(os.replace, BACK, FILE)
     return time.strftime('%Y-%m-%d %H:%M', time.localtime(os.path.getmtime(SPARE)))

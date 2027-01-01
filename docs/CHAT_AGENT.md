@@ -12,6 +12,7 @@ New in 0.4.0. There is one place to begin: the message box. You write as always.
 | Fill in the form at https://… for me | A draft in the message, then a last look, then one press. |
 | Multiply 24 by 7 in Calculator | The panel for a task in a window opens in the message ([COMPCONTROL.md](COMPCONTROL.md)). |
 | Give these files better names | “Do the rest” opens in the message: you show one, and it makes named copies of the others. |
+| Play the level in Tidal Drift for me until the checkpoint | A card says what it wants to do, with which keys, for how long and what stays yours. After one yes DENBOX has the controls of that one window (below). |
 | Explain how search engines work | A plain answer, as before. |
 
 Before a search goes out, DENBOX AI asks about words that stand earlier in the chat and neither in your message nor in what the web brought, and about every word that is not yours once something private was in the chat. Usual words, short dates, translations and other spellings are not checked in this way. The same goes for the address of a link, except for the first five results of a search. Known kinds of keys, long random words and what you clearly call a password are not searched for; other languages and unusual wordings can be missed.
@@ -28,6 +29,17 @@ Paying, passwords, codes, cards, files, signatures and every “yes, I agree” 
 
 The **Secure Folder** (Preferences, Privacy) keeps your name, address and phone number for forms, and receipts. It is off until you switch it on. It is one file, encrypted by Windows for your account together with a key in the Credential Manager. Unlike on the Mac, Windows does not ask again who is there when it is opened, so it does not keep out somebody who uses your account while it is unlocked. It is in no backup, no export and no search, and no model gets it.
 
+## Games
+
+**This copy has no part that plays yet.** The message, the card, the way to the window and the way back are there, and were tried with a made-up player. Until that part comes, such a message is answered with this sentence.
+
+- **Only games.** It takes a game that it finds in the lists of Steam or the Epic launcher, or that lies in their folders. Another window that you name needs a tick that it is the game that you mean. Browsers, terminals, shops,
+  windows of Windows itself and programs that run as administrator are refused. Games with a guard against cheating, ranked and online games are refused, too.
+- **One yes** counts for this game, these keys and this time. The same card says what is never done: buying, chat, accounts, terms, overwriting a save, a decision of the story that cannot be taken back.
+- **The controls come back at once** when you press any key, move the mouse, press Ctrl+Alt+F10, press **Take over** or **Stop**, write “I’ve got this part” or “stop”, or when another window comes to the front. After that it needs a new yes.
+- **Its keys go to the window of the game alone**, so no other window gets one, whatever comes to the front. The price is that some games do not listen to such keys, and that it cannot use the mouse in a game. The card says so ([GAME_INPUT.md](GAME_INPUT.md)).
+- Pictures and words of the game stay on this PC, so it needs a model that runs in DENBOX AI itself. A model of another program or of a service on the internet is refused for this. It is off in temporary chats, and when tasks in windows are switched off.
+
 ## How it is made
 
 ```
@@ -38,6 +50,8 @@ turnwin.py   joins the shared modules to this service: its threads, its model, i
  ├ gate.py, evidence.py      one permission for one step; each fact with its words, page and time
  ├ weather.py, watch.py      the weather service; looking again until a time
  ├ webforms.py, folder.py    the form; the Secure Folder
+ ├ gamewish.py, gameroom.py  whether a message wants something of a game; its card, its line and its end
+ │   gamewin.py, gamewire.py    the way to the window, and which games are here (docs/GAME_INPUT.md)
  └ browse.py                 drives the window for pages: “DENBOX AI.exe --pages” (host/PagesWindow.cs)
 orders.py    whether a message wants something done in a program, by the names of the open windows
 macparts.py  what is different on Windows in the modules above
@@ -70,6 +84,7 @@ In `%LOCALAPPDATA%\DENBOX AI\data`:
 - A PC that reaches the internet only through the proxy of a company gets neither pages nor the weather.
 - It cannot look at a window to explain an error, and it cannot be spoken to. Your own browser with your sign-ins stays closed to it.
 - Files are never saved from the window for pages.
+- In a game it cannot be spoken to. Games from other shops than Steam and Epic are not found by themselves; name their window.
 
 ## What was tried
 

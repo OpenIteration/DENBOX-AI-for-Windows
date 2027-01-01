@@ -22,6 +22,9 @@ static partial class Checks {
     if (a.Length == 0) { File.WriteAllText("opened.txt", "without a switch"); return 0; }   // it plays PerfLimiter, see Files()
     if (a[0] == "--pages") return PagesWindow.Run(Environment.GetEnvironmentVariable("DENBOX_BROWSER_TEST"));   // the browser window, which may open pages of this PC only here
     if (a[0] == "--hold") return Hold(a[1], a[2]);
+    if (a[0] == "--game-release") return GameRelease.Run();   // the second process of a game, as in host/Program.cs
+    if (a[0] is "--game-release-made" or "--game-holder") return GameHelper(a);
+    if (a[0] is "--game" or "--game-front" or "--game-window" or "--game-player" or "--game-ways") return GameLive(a);
     if (a[0] == "--answer") return Answer(a[1], a[2], a[3], a[4]);
     if (a[0] is "--desk" or "--live") return RealTasks(a[1], a[2], a[3], a[0] == "--live");
     if (a[0] == "--download") return Fetch(a[1], a[2], a[3], a[4]);
@@ -35,6 +38,7 @@ static partial class Checks {
     var paths = new Paths(Path.GetFullPath(a[0]), folder);
     var log = new Log(paths.LogFile);
     Shared(cases.RootElement);
+    Games(cases.RootElement, Path.Combine(folder, "games"));
     Addresses();
     PageRules();
     Task.Run(PageGate).GetAwaiter().GetResult();   // away from the thread for windows
@@ -510,6 +514,16 @@ static partial class Checks {
         await Run("document.querySelector('#scene [data-k=close]').click()");
         await Comes("document.getElementById('scene').hidden", "and is closed again");
       }
+      // A message about a game (host/games.js): the card, which window, and the two requests of the line, on their whole way through the service. Nothing is played here.
+      const string Card = "document.querySelector('.gamecard')";
+      await Run("window.decided=[];window.way=webkit.messageHandlers.bridge;window.sentBefore=way.postMessage;way.postMessage=t=>{const m=JSON.parse(t);if(m.action==='agent'&&m.op==='decide')decided.push(m.args);else sentBefore(t)};window.stand=document.createElement('div');document.body.append(stand);"
+        + "window.card={kind:'chatplay',ask:7,title:'Let DENBOX play?',rows:[['Game','<b>Night</b> Courier']],flags:['One <i>line</i>'],names:'Night Courier',note:'',yes:'Yes, play',no:'Not now',digest:'abc'};agentApproval(stand,card)");
+      Is(await Run($"!!{Card}&&{Card}.innerText.includes('<b>Night</b> Courier')&&{Card}.innerText.includes('One <i>line</i>')&&!{Card}.querySelector('dd *,p i:not([data-lucide]),p svg i')") == "true", "the card about a game shows what it is given as words", await Run("stand.innerHTML"));
+      Is(await Run($"(()=>{{const yes={Card}.querySelector('button.primary'),was=yes.disabled;yes.click();const none=decided.length;{Card}.querySelector('input').click();yes.click();yes.click();return was&&!none&&decided.length===1&&decided[0].ok&&decided[0].note==='abc|Night Courier'}})()") == "true", "without the tick there is no yes, and then there is one", await Run("JSON.stringify(decided)"));
+      await Run("stand.replaceChildren();decided=[];agentApproval(stand,{kind:'chatgame',ask:8,title:'Which window?',note:'',choices:['Tidal','Tool Box'],again:'Look again',no:'Not now'});[...stand.querySelectorAll('button')].find(b=>b.innerText.includes('Tool Box')).click()");
+      Is(await Run("decided.length===1&&decided[0].ask===8&&decided[0].note==='Tool Box'") == "true", "a window is chosen by its name", await Run("JSON.stringify(decided)"));
+      await Run("window.words=null;stand.remove();way.postMessage=sentBefore;askAgent('gamesaid',{text:'I’ve got this part'}).then(v=>words=JSON.stringify(v),e=>words='no: '+e.message)");
+      await Comes("words==='{\"took\":false}'", "words for a game are looked at by the service, and none is played");
       var faults = await Run("faults");
       Is(faults == "[]", "without a fault or a refused script in the page", faults);
     }

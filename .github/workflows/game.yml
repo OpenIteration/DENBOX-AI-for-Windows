@@ -1,0 +1,111 @@
+# Games: real windows, real pictures and real keys on GitHub's own machine, with at least a thousand random interruptions (tests/game.ps1). It takes the keyboard and mouse of the machine
+# and about half an hour, so it never starts by itself: only the label "game" on a pull request starts it, or a person by hand.
+# The label runs the code of the pull request: read a stranger's change first (CONTRIBUTING.md).
+name: game
+on:
+  pull_request:
+    types: [labeled]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: game
+  cancel-in-progress: false
+jobs:
+  game:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'game'
+    runs-on: windows-2025
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        way: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["app", "session"]' || '["app"]') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: out/cache
+          key: parts-${{ runner.os }}-${{ hashFiles('parts.json') }}
+      - name: Build, play and interrupt
+        shell: pwsh
+        run: ./tests/game.ps1 -Way ${{ matrix.way }}
+      - name: Keep what was said and two pictures of our own window
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: game-${{ matrix.way }}
+          path: out/game
+          retention-days: 7
+          if-no-files-found: warn
+  # One case thousands of times: another window comes to the front while keys are pressed, one that was there already and one that is new. Keys go as messages to
+  # the game alone, as in the app. Who starts it by hand also gets the way that the app has switched off, the stream that all programs share: there the same check fails now and then.
+  front:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'game'
+    runs-on: windows-2025
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        window: [there, new]
+        way: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["app", "session"]' || '["app"]') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: out/cache
+          key: parts-${{ runner.os }}-${{ hashFiles('parts.json') }}
+      - name: Build, and let another window come to the front
+        shell: pwsh
+        run: ./tests/game.ps1 -Front ${{ matrix.window }} -Way ${{ matrix.way }}
+  # Three windows of our own that take their keys in different ways: which of them hears which of the two?
+  ways:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'game'
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: out/cache
+          key: parts-${{ runner.os }}-${{ hashFiles('parts.json') }}
+      - name: Build, and send the same keys both ways
+        shell: pwsh
+        run: ./tests/game.ps1 -Ways
+  # Tests of the ordinary check that failed once. Here they run 200 times and more and say what lay behind a failure (tests/again.py).
+  again:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'game'
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: out/cache
+          key: parts-${{ runner.os }}-${{ hashFiles('parts.json') }}
+      - name: Build, and run them again and again
+        shell: pwsh
+        run: ./tests/again.ps1
+  # How the service ends when it is closed some hundred times, and where the time of a backup goes (tests/times.ps1).
+  times:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'game'
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: out/cache
+          key: parts-${{ runner.os }}-${{ hashFiles('parts.json') }}
+      - name: Build, close it again and again, and measure a backup
+        shell: pwsh
+        run: ./tests/times.ps1

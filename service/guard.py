@@ -37,7 +37,7 @@ def write(all):
     with open(new, 'x', encoding='utf-8') as f:
         json.dump(dict(here=here(), files={p: dict(before=a.hex(), ours=b.hex()) for p, (a, b) in all.items()}), f)
         f.flush(); os.fsync(f.fileno())
-    os.replace(new, OPENED)
+    places.patient(os.replace, new, OPENED)
 
 
 def take_back():

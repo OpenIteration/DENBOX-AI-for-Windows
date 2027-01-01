@@ -159,6 +159,22 @@ class Rest(unittest.TestCase):
         self.copies(t, v, 'undo')
         self.assertFalse((self.box / 'Named copies').exists())
 
+    def test_undo_waits_for_a_virus_scanner(self):
+        """It opens a file that was just written, and for that moment Windows neither renames nor removes it."""
+        t = self.talk()
+        self.choose(t, self.files[:3])
+        self.ask(t, 'show', item='1', name=FIRST)
+        v = self.copies(t, self.ask(t, 'answer', n=0))
+        self.assertEqual(v['copies'], 3)
+        real, tries = os.rename, []
+        def rename(a, b):
+            if 'Named copies' in str(a): tries.append(os.path.basename(a))
+            if 'Named copies' in str(a) and tries.count(os.path.basename(a)) < 3: raise PermissionError(13, 'held')
+            return real(a, b)
+        with unittest.mock.patch.object(os, 'rename', rename): self.copies(t, v, 'undo')
+        self.assertFalse((self.box / 'Named copies').exists())
+        self.assertEqual({tries.count(n) for n in tries}, {3})
+
     def test_the_model(self):
         """It is asked only for a sentence that is not understood, its answer is only shown, and one that comes after Stop is dropped."""
         said = [json.dumps(dict(letter='A'))]

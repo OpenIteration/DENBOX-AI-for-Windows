@@ -4,10 +4,10 @@ The host starts it with the data folder as the current folder. It speaks only th
 (contract.py), opens no port, and ends when the host closes the input or is gone. It starts no other program before the first
 request, and then only the model engine (guard.py) and, for a restore, a short trial of the chats in the backup (backup.py), so everything it ever starts is inside the host's Job Object.
 """
-import json, os, pathlib, platform, queue, re, shutil, sqlite3, sys, threading, traceback
+import atexit, json, os, pathlib, platform, queue, re, shutil, sqlite3, sys, threading, traceback
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # -I leaves this folder out
-import answers, attach, backends, backup, chatfiles, cloud, compcontrol, contract, danger, doctor, door, download, flight, folder, guard, hardware, health, hub, knowledge, linkedwin, memory, orders, places, private, restdesk, restwin, routes, scenewin, servers, skydive, spare, turnwin, windows as system
+import answers, attach, backends, backup, chatfiles, cloud, compcontrol, contract, danger, doctor, door, download, flight, folder, gamewin, guard, hardware, health, hub, knowledge, linkedwin, memory, orders, places, private, restdesk, restwin, routes, scenewin, servers, skydive, spare, turnwin, windows as system
 
 DATA = ('backupMake', 'backupStop', 'backupRestore', 'restoreConfirm', 'restoreCancel', 'removeInfo', 'removeConfirm')
 CATALOGUE = ('recommend', 'search', 'details', 'source')   # what the page asks about models on Hugging Face
@@ -54,6 +54,7 @@ class Service:
         self.asleep = None    # the timer that runs from the moment before the PC sleeps until it is awake again
         self.work = None      # the backup that is being made or checked
         self.checked = self.report = None   # the path of the last checked model, for `again`, and what was found
+        self.play = gamewin.Door()   # the way to a game window, which the host watches
         self.later = None   # serve() sets it: takes a function that the first thread is to do, and sends the page what that returns
         self.open()
 
@@ -76,7 +77,7 @@ class Service:
         self.scenes = scenewin.Scenes(self.store, lambda do: self.later(do), self.answers, self.linked, self.path.with_name('scene_store.py'))
         self.comp = compcontrol.Control(self.store, lambda do: self.later(do), self.answers, self.linked)
         self.rest = restwin.Rest(self.store, lambda do: self.later(do), self.answers, self.linked, self.comp)
-        self.chat = self.answers.chat = turnwin.Chat(self.store, lambda do: self.later(do), self.answers, self.desk)
+        self.chat = self.answers.chat = turnwin.Chat(self.store, lambda do: self.later(do), self.answers, self.desk, play=self.play)
         flight.meter = self.meter = flight.Meter(lambda v: self.later and self.later(lambda: [dict(net=v)]))
         self.chat.task, self.comp.finished = self.window, self.windowed
         self.typed, self.fresh = {}, False   # text in the message box that has not been saved yet, per chat; whether it came after the last try
@@ -187,6 +188,7 @@ class Service:
         alone = x.get('q').strip() and not any(x.get(k) for k in ('files', 'waited', 'replace', 'skill', 'made')) and x.get('room') in (None, self.store.current) and not self.answers.job
         if not alone or x.get('plain'): return note + self.question(x)
         if (task := skydive.opening(x['q'])) is not None: return note + self.window(self.asked(x['q']), task)   # words that ask for a task in another program
+        if wish := self.chat.wish(x['q']): return note + self.chat.plays(self.asked(x['q']), wish, x.get('model'))   # play, coach, watch me, take this part: before any program is thought of
         if orders.meant(x['q']) and orders.certain(x['q']): return note + self.window(self.asked(x['q']), x['q'].strip())   # a program is named, and the work can only be done there
         if own := self.chat.itself(x['q']):
             text, pages = own
@@ -583,7 +585,7 @@ class Service:
 def serve(service, source, out):
     """One answer per request, in order. A thread of its own reads, so a request can be cancelled while it waits or runs. In between, steps of
     a model's answer go to the page without a request."""
-    limit, todo, lock = contract.LIMITS['line_bytes'], queue.SimpleQueue(), threading.Lock()
+    limit, todo, lock, voice = contract.LIMITS['line_bytes'], queue.SimpleQueue(), threading.Lock(), threading.Lock()
     waiting, cancelled, running = {}, set(), None   # under the lock: numbers with their action, those to drop, the one at work
 
     def read():
@@ -600,6 +602,10 @@ def serve(service, source, out):
                     todo.put((e.id, e))
                     continue
                 last = max(last, id)
+                if x is not None and x['action'] == 'gameSaid':   # keys of a game may hang on it, so it waits for nothing
+                    service.play.heard(x)
+                    say(contract.line(type='reply', id=id, pages=[]))
+                    continue
                 with lock:
                     if x is not None: waiting[id] = x['action']
                     elif waiting.get(id) in contract.RULES['latest']:
@@ -607,11 +613,14 @@ def serve(service, source, out):
                         if running == id: service.store.db.interrupt()
                 if x is not None: todo.put((id, x))
         except OSError: pass
-        finally: todo.put(None)
+        finally:
+            service.play.over()
+            todo.put(None)
 
     def say(raw):
-        out.write(raw + b'\n')
-        out.flush()
+        with voice:   # lines about a game come from other threads
+            out.write(raw + b'\n')
+            out.flush()
     def told(pages):
         """Sends on what is too large for one line, a scene with its pictures or a project with its files, and returns the rest."""
         parts, rest = scenewin.split(service.words.show(service.urgent(pages)))
@@ -632,6 +641,7 @@ def serve(service, source, out):
             for p in pages: send([p])
         else: say(contract.line(type='step', pages=[dict(notice='That is too large to show at once.')]))
     service.later = lambda do: todo.put((None, do))
+    service.play.say = lambda page: say(contract.line(type='step', pages=[page]))
     say(contract.line(type='ready', python=platform.python_version()))
     threading.Thread(target=read, daemon=True).start()
     def following():
@@ -699,4 +709,13 @@ def main(store):
     return 0
 
 
-if __name__ == '__main__': sys.exit(main(sys.argv[1]))
+def over(code):
+    """Ends this program at once. Other threads may still be writing a line for the log: a model that was just stopped, a game whose link is gone. Python would end them wherever they are,
+    also in the middle of that line, and then finds that the log cannot be closed: it ends with a fault, although everything was saved. What is done at the end of a program is done before."""
+    for t in threading.enumerate():
+        if t is not threading.current_thread() and not t.daemon: t.join(1)   # Python waits for these, too; but the host ends this program after five seconds
+    atexit._run_exitfuncs()   # such as temporary folders that are still there
+    os._exit(code)
+
+
+if __name__ == '__main__': over(main(sys.argv[1]))

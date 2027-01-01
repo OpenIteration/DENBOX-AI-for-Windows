@@ -215,10 +215,10 @@ class Copies(unittest.TestCase):
 
     def test_what_is_changed_of_them_is_there(self):
         """A name that a new version of the Mac app does not have any more would be replaced without any effect."""
-        for file, names in {'browse.py': ('Window', 'Person', 'Browse', 'Trouble', 'FLIGHT'), 'weather.py': ('Sky', 'region'), 'webpage.py': ('request', 'Refused'), 'research.py': ('get',), 'turn.py': ('ROOM',)}.items():
+        for file, names in {'browse.py': ('Window', 'Person', 'Browse', 'Trouble', 'FLIGHT'), 'weather.py': ('Sky', 'region'), 'webpage.py': ('request', 'Refused'), 'research.py': ('get',), 'turn.py': ('ROOM',), 'turnroom.py': ('Turns', 'noted', 'OPS'), 'gameroom.py': ('Session', 'Over', 'KEYS_SAID')}.items():
             text = (ROOT / 'service' / file).read_text('utf-8')
             for n in names: self.assertRegex(text, r'(?m)^(?:class|def) %s\b|^%s\b|^[A-Z_, ]*\b%s\b.* = ' % (n, n, n))
-        self.assertEqual(set(macparts.CHANGED), {'browse.py', 'weather.py', 'webpage.py', 'research.py', 'turn.py'})
+        self.assertEqual(set(macparts.CHANGED), {'browse.py', 'weather.py', 'webpage.py', 'research.py', 'rest_files.py', 'turn.py', 'turnroom.py', 'gameroom.py'})
 
 
 OWN = {n for n in vars(Chat) if n.startswith('test_')}

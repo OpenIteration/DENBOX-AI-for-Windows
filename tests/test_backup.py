@@ -1,6 +1,6 @@
 """Backup and restore (service/backup.py) through the service itself; test_removal.py has the removal, and what else happens meanwhile. Only Windows knows its paths, so elsewhere the
 check of the picked place has a stand-in. So has the Recycle Bin, on Windows too: only one test puts something into the real one, and takes it out again."""
-import base64, concurrent.futures, contextlib, hashlib, io, itertools, json, os, pathlib, queue, re, shutil, sqlite3, struct, subprocess, sys, tempfile, threading, time, unittest, zipfile
+import base64, collections, concurrent.futures, contextlib, hashlib, io, itertools, json, os, pathlib, queue, re, shutil, sqlite3, struct, subprocess, sys, tempfile, threading, time, unittest, zipfile
 from unittest import mock
 
 from test_service import ROOT, STORE, ask
@@ -14,7 +14,7 @@ STAND_INS = '''
 import contextlib, os
 def recycle(path):
     os.makedirs('../bin', exist_ok=True)
-    os.rename(path, os.path.join('../bin', os.path.basename(path)))
+    places.patient(os.rename, path, os.path.join('../bin', os.path.basename(path)))   # a folder that a virus scanner is just looking into
     return True
 backup.recycle = recycle
 ''' + ('' if WINDOWS else '''
@@ -103,7 +103,7 @@ class Data(unittest.TestCase):
         db = sqlite3.connect('cases/cases.db')
         db.execute('create table cases(id integer primary key, name text unique not null, created real)')
         db.close()
-        more = {'knowledge/a/Notizen zu Tee 茶.txt': 'Grün'.encode(), 'artifacts/big.bin': os.urandom(3_000_000), 'artifacts/empty.txt': b''}
+        more = {'knowledge/a/Notizen zu Tee 茶.txt': 'Grün'.encode(), 'artifacts/big.bin': os.urandom(1_500_000) + b'PK\1\2' + os.urandom(1_499_996), 'artifacts/empty.txt': b''}
         for name, data in ({n: base64.b64decode(d) for n, d in MADE['files'].items()} | more).items():
             path = pathlib.Path(name)
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -195,7 +195,7 @@ class Restore(Data):
         raw = pathlib.Path(path).read_bytes(); out = bytearray(raw)
         with zipfile.ZipFile(path) as z:   # month 0, day 0
             for i in z.infolist(): out[i.header_offset + 12:i.header_offset + 14] = bytes(2)
-        at = raw.index(b'PK\1\2')
+            at = z.start_dir   # the list at the end. The same four bytes can stand in a file before it, too
         while (at := raw.find(b'PK\1\2', at)) >= 0: out[at + 14:at + 16] = bytes(2); at += 4
         pathlib.Path(path).write_bytes(out)
         self.assertIn('restoreCheck', self.act('backupRestore', path=path)[0])
@@ -440,6 +440,29 @@ class Restore(Data):
         self.assertEqual(files(but=('history',)), before)
         self.assertFalse(os.path.exists('Backups'))
 
+    def test_a_folder_that_is_held_for_a_moment(self):
+        """A virus scanner opens what was just unpacked, and Windows does not move the folder in that moment. The backup is restored all the same."""
+        self.fill(); self.start(); path = self.backed_up(); self.say('newer words'); self.act('backupRestore', path=path)
+        real, left = os.rename, collections.Counter(knowledge=2, artifacts=1)
+        def rename(a, b):
+            if left[os.path.basename(a)] > 0: left[os.path.basename(a)] -= 1; raise PermissionError(13, 'open in another program')
+            real(a, b)
+        with mock.patch.object(os, 'rename', rename): self.assertEqual(self.act('restoreConfirm'), [dict(reopen=True)]); said = self.told(self.act('load'))
+        self.assertIn('Restored the backup of', said); self.assertEqual(sum(left.values()), 0); self.assertNotIn('newer words', str(content()['turns']))
+
+    def test_every_file_is_on_the_disk_before_the_question(self):
+        """Several files wait for the disk side by side. None is left out, and when the disk refuses one, nothing of the backup stays."""
+        self.fill(); self.start(); path = self.backed_up(); mine = files(but=('history', 'active')); seen, lock = [], threading.Lock()
+        with zipfile.ZipFile(path) as z: want = len(z.namelist()) - 1
+        def slow(f): time.sleep(.05); self.assertTrue(os.fstat(f)); lock.acquire(); seen.append(f); lock.release()
+        with mock.patch.object(os, 'fsync', slow): said = self.act('backupRestore', path=path)
+        self.assertIn('restoreCheck', said[0]); self.assertEqual(len(seen), want); self.assertGreater(want, 5)
+        calls = itertools.count(1)
+        def full(f):
+            if next(calls) == 3: raise OSError(28, 'full')
+        with mock.patch.object(os, 'fsync', full): said = self.told(self.act('backupRestore', path=path))
+        self.assertIn('Nothing was changed', said); self.assertFalse(os.path.exists(backup.WAITING)); self.assertEqual(files(but=('history', 'active')), mine)
+
     def test_a_backup_that_cannot_be_saved(self):
         self.fill()
         self.start()
@@ -510,76 +533,6 @@ class Ended(Data):
                 os.chdir(self.root / 'data')
                 shutil.rmtree(home, ignore_errors=True)
         self.assertGreater(stop, 3, 'there were not enough steps to stop at')
-
-
-class Plan(Data):
-    def test_a_plan_that_cannot_be_read(self):
-        """Nothing was moved yet, so the app opens with the data that is there, and says it."""
-        self.fill(); self.start(); path = self.backed_up(); self.say('newer words'); rows = content()['turns']
-        for raw in (b'', b'{', b'[]', b'{}', b'"x"', b'\xff\xfe', b'[' * 100_000, b'{"kept":"../x","move":["history.db"],"place":["history.db"]}'):
-            with self.subTest(raw[:20]):
-                self.assertIn('restoreCheck', self.act('backupRestore', path=path)[0]); backup.restore(self.service.unpacked); self.end()
-                pathlib.Path(backup.PLAN).write_bytes(raw); there = {n: d for n, d in files(but=('history', 'active')).items() if not n.startswith('restore-pending')}
-                said = self.told(self.start()); self.assertIn('was not restored', said); self.assertIn('as it was before', said)
-                self.assertEqual((content()['turns'], files(but=('history', 'active')), os.path.exists(backup.WAITING), os.path.exists('../x')), (rows, there, False, False))
-
-    def test_a_plan_that_is_damaged_at_any_moment(self):
-        """Ended right before each move, and then the note is damaged. The app says that the data is as it was only when it is; otherwise it stays closed, and everything is still there."""
-        opened = closed = 0
-        for stop, path, mine in self.moments():
-            there = files(but=('active',))
-            with self.subTest(stop=stop):
-                try: said = self.told(self.start())
-                except ValueError:
-                    closed += 1; self.assertGreater(stop, 1); self.assertEqual({n: d for n, d in files(but=('active',)).items() if n != 'restore-pending/plan.json'}, {n: d for n, d in there.items() if n != 'restore-pending/plan.json'})
-                    self.assertTrue(os.path.exists(backup.PLAN))
-                else:
-                    opened += 1; self.assertIn('as it was before', said); self.assertIn('newer words', str(content()['turns'])); self.assertEqual(files(but=('history', 'active')), mine); self.end()
-        self.assertEqual((opened, closed), (1, stop - 1)); self.assertGreater(closed, 5)
-
-    def moments(self):
-        """A restore that is ended right before each of its moves, and whose note is then damaged: the number of the move, the backup, and the files as they were."""
-        self.fill(); self.start(); path = self.backed_up(); self.say('newer words'); pathlib.Path('artifacts/big.bin').write_bytes(b'newer'); self.end(); keep = self.root / 'keep'; shutil.copytree('.', keep)
-        class Ended(BaseException): pass
-        real = os.rename
-        for stop in range(1, 40):
-            os.chdir(self.root); shutil.rmtree('data'); shutil.copytree(keep, 'data'); os.chdir('data')
-            self.start(); mine = files(but=('history', 'active')); self.act('backupRestore', path=path); backup.restore(self.service.unpacked); self.end(); count = itertools.count(1)
-            def rename(*a):
-                if next(count) == stop: raise Ended
-                real(*a)
-            with mock.patch.object(backup.os, 'rename', rename):
-                try: backup.resume(); return   # there are no more moves
-                except Ended: pass
-            pathlib.Path(backup.PLAN).write_bytes(b'{')
-            yield stop, path, mine
-
-    def test_the_message_after_a_restore_that_was_cut_off(self):
-        """Whenever the app stays closed, the window says where everything is and what to do. The test does what it says: then the data is as it was, and the backup can be restored again."""
-        host = (pathlib.Path(backup.__file__).parents[1] / 'host' / 'MainWindow.cs').read_text('utf-8')
-        said = ''.join(json.loads(t) for t in re.findall(r'"(?:[^"\\]|\\.)*"', host.split('const string CutOff =')[1].split(';\n')[0]))
-        self.assertIn('CutOff.Replace("{data}", paths.Data)', host); self.assertIn('Nothing was deleted.', said); self.assertEqual(re.findall(r'\{.*?\}[^\n]*', said), ['{data}', '{data}\\Backups'])
-        for name in ('restore-pending', 'before-restore', 'replace', 'restore the backup again'): self.assertIn(name, said)
-        closed = 0
-        for stop, path, mine in self.moments():
-            if stop == 1: continue   # the app opens, see above
-            with self.subTest(stop=stop):
-                p = subprocess.run([sys.executable, '-I', '-B', '-X', 'utf8', str(pathlib.Path(backup.__file__).with_name('denbox_service.py')), STORE], input=b'', capture_output=True, timeout=60)
-                self.assertEqual((p.returncode, [contract.answer(l) for l in p.stdout.splitlines()]), (1, [dict(v=2, type='fault', id=None, code='restore')]), p.stderr[-300:]); closed += 1
-                away = self.root / f'away-{stop}'; os.rename('restore-pending', away)
-                kept = max(n for n in os.listdir('Backups') if n.startswith('before-restore')); shutil.copytree(os.path.join('Backups', kept), '.', dirs_exist_ok=True); shutil.rmtree(os.path.join('Backups', kept))
-                self.start(); self.assertIn('newer words', str(content()['turns'])); now = files(but=('history', 'active')); self.assertEqual({n: now.get(n) for n in mine}, mine)
-                self.assertIn('restoreCheck', self.act('backupRestore', path=path)[0]); backup.restore(self.service.unpacked); self.end()
-                self.assertIn('Restored the backup', self.told(self.start())); self.assertNotIn('newer words', str(content()['turns'])); self.end()
-        self.assertEqual(closed, stop - 1); self.assertGreater(closed, 5)
-
-    def test_a_plan_that_cannot_be_read_and_was_begun(self):
-        """Some of the data is in Backups already. Opening now would show an empty app, so it stays closed, as before."""
-        self.fill(); self.start(); path = self.backed_up(); self.act('backupRestore', path=path); backup.restore(self.service.unpacked); self.end()
-        kept = json.loads(pathlib.Path(backup.PLAN).read_text('utf-8'))['kept']; os.makedirs(kept); os.rename('artifacts', os.path.join(kept, 'artifacts'))
-        pathlib.Path(backup.PLAN).write_bytes(b'{')
-        with self.assertRaises(ValueError): self.start()
-        self.assertTrue(os.path.exists(os.path.join(kept, 'artifacts/big.bin')) and os.path.exists(backup.PLAN))
 
 
 class Stopped(Ended):

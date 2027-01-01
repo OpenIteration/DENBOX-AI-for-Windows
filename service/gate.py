@@ -8,9 +8,9 @@ the window shows, never from what the model says:
   failed     it was sent or tried, and the window shows that it did not work
   canceled   it was not sent
   declined   the owner said no
-The record holds no typed text, only its length. It stays on this Mac.
+The record holds no typed text, only its length. It stays on this Mac. What became of each step stands in the ledger (ledger.py): begun before it is sent, confirmed only when the effect was read back, unknown otherwise.
 """
-import contextlib, datetime, hashlib, json, os, pathlib, posixpath, re, runpy, threading, time, unicodedata, urllib.parse
+import contextlib, datetime, hashlib, json, math, os, pathlib, posixpath, re, runpy, secrets, threading, time, unicodedata, urllib.parse
 
 P = pathlib.Path
 FOLDER = 'agent-journal'
@@ -151,8 +151,38 @@ def wellformed(mode, call, sees=True, given=None):
     return out
 
 
+ENTRY = dict(confirmed='verified', cancelled='canceled')   # the words of the ledger in those of this file
+BESIDE = dict(write='file', overwrite='file', delete='file', send='message', buy='order', signin='form', connection='form')   # what a step is in the ledger. Everything else is a step in an app or on a page
+SEND = 'send. sending. *senden *schick envoy envia envío invia verzend verstuur skicka sende. *отправ *надісла 送信 发送 發送 보내기 전송 भेज gönder wyślij odeslat إرسال שלח'   # the button beside a message
+SENDING = SEND + ''' submit. post. publish. share. reply. forward. invite. *einreich *veröffentlich posten. teilen. antworten. weiterleiten *einladen publier. partager. répondre. soumettre. transférer. inviter. public. publicar. compartir. compartilhar. responder. reenviar. invitar.
+    inoltra pubblica. condividi. rispondi. plaatsen. delen. beantwoorden. dela. svara. publicera. svar. publiser *опубликова *ответить *поделиться 投稿 返信 共有 提交 发布 回复 게시 답장 paylaş udostępnij'''   # its effect is with somebody else, so no look at the window can show that it arrived
+_books = []
+
+
+MOVES = re.compile(r'(?:shift\+)?(?:tab|escape|up|down|left|right|page up|page down|home|end)')   # keys that only move about in a window. Any other can delete, save or press what is selected
+
+
+def sends(text, only=False):
+    """Whether these words on a control say that something goes to somebody else. only: the button Send itself, not one for sharing, answering or posting."""
+    return bool((SENDS_ if only else SENDS).search(LABELS['words'](text)))
+
+
+def books():
+    """ledger.py, read when a step is written into it for the first time."""
+    if not _books: _books.append(runpy.run_path(str(pathlib.Path(__file__).resolve().with_name('ledger.py'))))
+    return _books[0]
+
+
+def known_as(title, where, op):
+    """A step in words that may be shown again long after: no address, no name of a person's mailbox, and of a long text on a control only its start."""
+    if op == 'open' and '/' in title: title = 'Open a page'   # the site stands in `where`
+    return re.sub(r'\S+@\S+', '…', re.sub(r'“([^”]{40})[^”]+”', '“\\1…”', title if plain(where) in plain(title) else '%s, %s' % (title, where)))
+
+
 class Journal:
-    """One file per task: one line when a step is about to be sent, one when its result is known."""
+    """One file per task: one line when a step is about to be sent, one when its result is known. ledger: what became of a step that stands there too is said there alone (ledger.py)."""
+    ledger = None
+
     def __init__(self, folder=FOLDER, clock=time.time):
         self.folder, self.clock, self.lock = P(folder), clock, threading.Lock()
 
@@ -170,9 +200,9 @@ class Journal:
             finally:
                 os.close(f)
 
-    def steps(self, run):
-        """The steps of a task in order. One without a result was cut short: whether it happened is unknown."""
-        out = {}
+    def steps(self, run, rows=None):
+        """The steps of a task in order. One without a result was cut short: whether it happened is unknown. rows: the ledger, if it was read already."""
+        out, there = {}, {}
         try:
             lines = self.file(run).read_text(errors='replace').splitlines()
         except OSError:
@@ -182,9 +212,24 @@ class Journal:
                 v = json.loads(line)
                 if v['what'] == 'intent':
                     out[v['key']] = dict({k: v.get(k) for k in ('key', 'at', 'op', 'title', 'where', 'risk', 'engine')}, state='unknown', evidence='The task was cut short before the result was known.', took=None)
+                    if v.get('entry'): there[v['key']] = v['entry']
                 elif v['key'] in out:
                     out[v['key']].update({k: v.get(k) for k in ('state', 'evidence', 'took')})
+        if there:
+            rows = self.rows() if rows is None else rows
+            for key, entry in there.items():
+                r = rows.get(entry) or {}; is_ = 'canceled' if r.get('state') == 'failed' and (r.get('proof') or {}).get('kind') == 'unsent' else ENTRY.get(r.get('state'), r.get('state')); is_ = is_ if is_ in ('verified', 'failed', 'canceled') else 'unknown'
+                if out[key]['state'] != is_ and not (is_ == 'canceled' and out[key]['state'] == 'declined'): out[key].update(state=is_, evidence='The record of what was done does not show how this ended.' if is_ == 'unknown' else out[key]['evidence'])
         return list(out.values())
+
+    def played(self, run):
+        """Whether keys were allowed in a game for this task, which has no steps of its own."""
+        try: return '"what": "play"' in self.file(run).read_text(errors='replace')
+        except OSError: return False
+
+    def rows(self):
+        try: return {r['id']: r for r in self.ledger.all()} if self.ledger else {}
+        except Exception: return {}   # it cannot be read: then nothing in it is proven
 
     def open_end(self, run):
         """The last step, if nothing was written about its result."""
@@ -193,7 +238,8 @@ class Journal:
 
     def all(self):
         runs = sorted((int(p.stem) for p in self.folder.glob('*.jsonl') if p.stem.isdigit()), reverse=True) if self.folder.is_dir() else []
-        return [dict(run=r, steps=s) for r in runs if (s := self.steps(r))]
+        rows = self.rows() if runs else {}
+        return [dict(run=r, steps=s) for r in runs if (s := self.steps(r, rows))]
 
     def forget(self, run):
         with contextlib.suppress(OSError):
@@ -224,12 +270,14 @@ PAUSED = 'The owner paused the task here and may have changed something, so this
 
 class Gate:
     """Guards one task. `stop` is the event that ends it, `hold` the one that pauses it."""
-    def __init__(self, stop, journal=None, run=0, hold=None, actions=ACTIONS, seconds=SECONDS, clock=time.monotonic, engine=''):
+    def __init__(self, stop, journal=None, run=0, hold=None, actions=ACTIONS, seconds=SECONDS, clock=time.monotonic, engine='', ledger=None, room=None):
         self.stop, self.hold = stop, hold or Hold()
         self.at, self.person = self.hold.n, lambda: False   # person(): pauses the task if somebody has just used the app by hand
         self.journal, self.run, self.engine, self.clock = journal, run, engine, clock
         self.actions, self.seconds, self.began, self.waited = actions, seconds, clock(), 0
         self.used, self.n, self.grant, self.receipt, self.tried, self.doubts, self.held = 0, 0, None, None, {}, {}, 0
+        self.looks, self.past, self.easy = 0, set(), False   # looks: how often a window or page was read. past: (title, where) of steps of an earlier run of this task whose outcome nobody knows. easy: the next step only shows, hides or sorts, as the owner allowed for the whole task
+        self.ledger, self.room, self.yes, self.plan = ledger, room, None, ''; self.led = ''   # led: the entry of a form of webforms.py that is open right now, and that this step belongs to. yes: what the person pressed last in this step, (the line they saw, its id). plan: the id of their yes to a whole plan
 
     # ---- before a step
     def check(self):
@@ -260,15 +308,37 @@ class Gate:
         finally:
             self.waited += self.clock() - began
 
-    def permit(self, op, title, where, risk='ordinary', same='', often=2, **bound):
+    def pressed(self, line=''):
+        """The person pressed the button for this line just now. Returns the id of that press."""
+        self.yes = (line, 'button:%d-%s' % (self.run, secrets.token_hex(8))); return self.yes[1]
+
+    def permit(self, op, title, where, risk='ordinary', same='', often=1, kind='', **bound):
         """One use, for exactly this step, for a short time. Given only by the rules in browse.py and control.py.
-        often: how often in a row it may be sent without a visible effect: twice, or as often as the plan says that the owner agreed to.
-        same: what else tells this step from another one of the same name, such as where a link leads."""
-        self.grant = dict(op=op, bound=bound, until=self.clock() + FRESH, title=title, where=where, risk=risk, same=same, often=max(2, min(int(often), 40)))
+        often: how often in a row the plan that the owner agreed to has it. Otherwise it may be sent a second time without a visible effect only after a new look, and if the owner says so.
+        same: what else tells this step from another one of the same name, such as where a link leads. kind: what it is in the ledger, if the words on the control do not say it, such as Return in an app that sends."""
+        self.grant = dict(op=op, bound=bound, until=self.clock() + FRESH, title=title, where=where, risk=risk, same=same, kind=kind, often=max(2, min(int(often), 40)), meant=int(often) > 1, easy=self.easy); self.easy = False
+        line, press = self.yes or ('', ''); self.yes = None   # a press is the receipt of the one step it was shown for. Behind any other step it stands as the yes that this permission comes from
+        self.grant.update(receipt=press if press and line == title else 'gate:%d-%s' % (self.run, secrets.token_hex(8)), under='' if press and line == title else press)
 
     def doubtful(self, title, where):
         """True if the same step was sent before in this task and nobody knows whether it worked."""
-        return any(v['state'] == 'unknown' for k, v in self.tried.items() if k[:2] == (plain(title), plain(where)))
+        return (plain(title), plain(where)) in self.past or any(v['state'] == 'unknown' for k, v in self.tried.items() if k[:2] == (plain(title), plain(where)))
+
+    def looked(self):
+        """The window or page was read just now."""
+        self.looks += 1
+
+    def remember(self, steps):
+        """The steps of an earlier run that this one goes on with: what nobody knows the outcome of there is in doubt here too."""
+        self.past |= {(plain(s['title']), plain(s['where'])) for s in steps if s['state'] == 'unknown'}
+
+    def again(self, g, op, spot):
+        """A step that may have happened already is not simply repeated. First somebody looks again; then the owner decides, unless a second time does no harm or their plan has it several times."""
+        last = self.tried.get(spot)
+        if not self.doubtful(g['title'], g['where']): return
+        if last and last['state'] == 'unknown' and last['looks'] == self.looks and self.looks: raise nothing('I can’t tell whether this worked the last time: %s. Look at the window first, then decide whether it is still needed.' % g['title'])
+        if not (op in ('open', 'back', 'fill') or g['risk'] == 'open' or g['easy'] or g['meant'] or g['receipt'].startswith('button:')):
+            raise Refused('I can’t tell whether this worked the last time: %s. Only the owner can decide whether it is done again. Finish and say that it is not confirmed.' % g['title'])
 
     # ---- the step
     def effect(self, op, values, send, before='', judge=None):
@@ -286,49 +356,294 @@ class Gate:
             raise Refused('The same step was already done twice from this same state without getting further. Do something else, or finish and say what is in the way.')
         # Sent twice and never confirmed: a third time could send the same message again, however the window looks and whichever way
         # leads to it (by number, by text in the picture or by place). Moving about in a window and looking something up do no such harm.
-        harmless = op in ('scroll', 'adjust', 'search', 'read') or op == 'key' and values.get('key') != 'return'
+        harmless = op in ('scroll', 'adjust', 'search', 'read') or op == 'key' and values.get('key') != 'return' and not g['kind']
         if not harmless and self.doubts.get(spot, 0) >= g['often']:
             raise Refused('This was already sent twice and nothing shows whether it worked. Doing it again could repeat it, so it was not done. Do not try another way. Finish and say that it is not confirmed.')
+        if not harmless: self.again(g, op, spot)
         self.n += 1
         key = '%d-%d' % (self.run, self.n)
-        self.note(what='intent', key=key, op=op, title=g['title'], where=g['where'], risk=g['risk'], engine=self.engine, seen=mark(before) if before else '')
+        kind = g['kind'] or BESIDE.get(op) or ('message' if g['risk'] == 'grave' and op not in ('fill', 'open', 'back') and sends(' '.join(re.findall('“([^”]*)”', g['title'])) or g['title']) else 'app')
+        # A page or a search that the person was asked about can do more than show something, or carries private words out.
+        entry = self.enter(kind, g, op, values, before) if self.ledger and not self.led and op != 'scroll' and not (op in ('search', 'read') and g['risk'] != 'asked') and not (op == 'key' and not g['kind'] and MOVES.fullmatch(str(values.get('key')))) else None
+        try: self.note(what='intent', key=key, op=op, title=g['title'], where=g['where'], risk=g['risk'], engine=self.engine, seen=mark(before) if before else '', **(dict(entry=entry) if entry else {}))
+        except BaseException: self.settle(entry, kind, 'canceled', 'The record could not be written.', before); raise
         times = last['times'] + 1 if last and last['before'] == mark(before) else 1
-        self.tried[spot] = dict(before=mark(before), times=times, state='unknown')
-        began, state, evidence, moved = self.clock(), 'unknown', 'No answer came, so it is not known whether this happened.', False
+        self.tried[spot] = dict(before=mark(before), times=times, state='unknown', looks=self.looks)
+        began, state, evidence, moved, beyond = self.clock(), 'unknown', 'No answer came, so it is not known whether this happened.', False, False; sent = False
         try:
             if self.stop.is_set():
                 state, evidence = 'canceled', 'Stopped before it was sent.'
                 raise Refused('Stopped.')
             self.used += 1
-            answer = send()
+            answer = send(); sent = True; self.tried[spot]['looks'] = self.looks
             state, evidence = 'unknown', 'It was sent. Nothing visible shows whether it worked.'
             if judge:
-                state, evidence, *more = judge(answer)
+                try: state, evidence, *more = judge(answer)
+                except Exception as e: evidence = 'It was sent, but then nobody could look at the result: ' + str(e)[:200]; raise
                 moved = state == 'verified' or bool(more)
+                if state == 'verified' and kind not in ('app', 'file') and (entry or kind == 'message'): state, evidence, beyond = 'unknown', evidence + ' That does not show whether it arrived.', True
             return answer
         except Exception as e:
-            if getattr(e, 'nothing', False):   # the window was checked and nothing was pressed
+            if getattr(e, 'nothing', False) and not sent:   # the window was checked and nothing was pressed. After the step was sent, no such word counts
                 state, evidence = 'canceled', str(e)
                 self.used -= 1
             raise
         finally:
+            if not self.settle(entry, kind, state, evidence, before) and state in ('verified', 'failed'): state, evidence = 'unknown', evidence + ' This could not be written down.'
             self.tried[spot]['state'] = state
+            if not sent: self.tried[spot]['looks'] = self.looks
+            if last and last['state'] == 'unknown' and state in ('canceled', 'failed'): self.tried[spot].update(state='unknown', looks=last['looks'])   # that the second try came to nothing says nothing about the first
+            if state == 'verified': self.past.discard(spot[:2])
             self.doubts[spot] = self.doubts.get(spot, 0) + (state == 'unknown' and not moved)
-            self.receipt = dict(key=key, title=g['title'], state=state, evidence=evidence, moved=moved, took=round(self.clock() - began, 3))
+            self.receipt = dict(key=key, title=g['title'], state=state, evidence=evidence, moved=moved, took=round(self.clock() - began, 3), **(dict(beyond=True) if beyond else {}))
             with contextlib.suppress(OSError):
                 self.note(what='result', **self.receipt)
+
+    def enter(self, kind, g, op, values, before):
+        """Writes a step into the ledger as begun. If that is refused or cannot be written, the step is not done."""
+        # The numbers of a reading are new each time, so they do not count; the look of the window does: the next message is another one. A task that the person starts again is one too.
+        what = dict(run=self.run, op=op, title=g['title'], where=g['where'], same=g['same'], seen=mark(before) if before else '', **{k: v for k, v in g['bound'].items() if k in ('value', 'choice', 'key', 'path', 'url', 'what', 'mods')})
+        try: return self.ledger.begin(kind, known_as(g['title'], g['where'], op), books()['digest'](what), g['receipt'], room=self.room, task=self.run, under=g['under'])
+        except Exception as e: raise nothing(str(e) if type(e).__name__ in ('Refused', 'Unwritten', 'Twice', 'Doubt') else 'This could not be written down on this computer, so it was not done.') from e
+
+    def settle(self, entry, kind, state, evidence, before):
+        """How it ended, with what was read back as the proof. False: that could not be written, and then it is not known."""
+        if not entry: return True
+        with contextlib.suppress(Exception):
+            if state == 'canceled': self.ledger.fail(entry, books()['proof']('unsent', evidence))
+            elif state in ('verified', 'failed') and kind != 'order': getattr(self.ledger, 'confirm' if state == 'verified' else 'fail')(entry, books()['proof']('file' if kind == 'file' else 'control', [evidence, mark(before)]))
+            else: self.ledger.lose(entry, 'not seen'); return state != 'verified'
+            return True
+        with contextlib.suppress(Exception): self.ledger.lose(entry, 'not written')
+        return False
 
     def declined(self, title, where):
         """The owner said no. That belongs in the record too."""
         self.n += 1
         key = '%d-%d' % (self.run, self.n)
+        if self.ledger:
+            with contextlib.suppress(Exception):
+                d = books()['digest'](dict(run=self.run, n=self.n, title=title, where=where)); i = self.ledger.propose('app', known_as(title, where, ''), d, room=self.room, task=self.run); self.ledger.show(i, d); self.ledger.cancel(i, 'declined')
         with contextlib.suppress(OSError):
             self.note(what='intent', key=key, op='ask', title=title, where=where, risk='', engine=self.engine)
-            self.note(what='result', key=key, state='declined', evidence='You said no, so nothing was done.', took=0)
+            self.note(what='result', key=key, state='declined', evidence='You said no, so this step was not done.', took=0)
 
     def note(self, **line):
         if self.journal:
             self.journal.write(self.run, **line)
+
+
+# ---- a game. A permission of its own kind: one yes for one bounded session of playing, and good for nothing else
+GAMEKEYS = frozenset('a b c d e f g h i j k l m n o p q r s t u v w x y z 0 1 2 3 4 5 6 7 8 9 f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 pad_0 pad_1 pad_2 pad_3 pad_4 pad_5 pad_6 pad_7 pad_8 pad_9 up down left right space return escape tab backspace shift right_shift ctrl right_ctrl alt right_alt '
+                 'comma period slash semicolon quote minus equals left_bracket right_bracket backslash grave'.split())   # the names of gamewire.py (tests/test_play.py compares them). The command key is not among them
+AXES, CLICKS = ('mouse_x', 'mouse_y', 'wheel', 'pointer'), ('mouse_left', 'mouse_right', 'mouse_middle')
+CEILING = dict(minutes=15, hold_ms=250, rate=60, step=200, tries=10)   # nothing that is asked for, or said yes to, goes beyond these
+# What proves that such an end was reached: a sign of the first kind, and one of the second that agrees with it. Kinds of the verifier of gameplay.py; what a model, a guide or a page says is none of them.
+PROOF = dict(result=[['result'], ['objective', 'calm', 'parked', 'counter', 'board']], checkpoint=[['checkpoint', 'objective'], ['zone', 'counter', 'checkpoint', 'parked', 'objective']], zone=[['zone'], ['parked', 'objective', 'calm']], landed=[['landed'], ['calm', 'counter', 'zone', 'result']], solved=[['result'], ['board', 'calm', 'objective', 'counter']])
+NAY = frozenset('not dont never no none nothing without nicht kein keine keinen nie ohne sin nunca ni ne pas jamais sans non mai senza nao sem'.split())   # an answer with one of these says the opposite of the one without it
+# Taking and leaving, in the forms of the languages of the app: “nimm ihn mit in den Hof” is what the game calls “Mit in den Hof nehmen”. The verb alone names no answer, but it must not speak for another one.
+VERBS = dict(take=re.compile(r'(?:tak(?:e|es|ing)|bring|bringe?n?|carry|nimm|nimmst|nehmen?|mitnehmen|mitbringen|trage?n?|llev\w*|tom(?:a|ar|alo|arlo)|cog(?:e|er|elo|erlo)|prend(?:s|re|s-le)?|prenez|emport\w*|emmen\w*|prendi\w*|porta\w*|leva\w*)'), leave=re.compile(r'(?:leav(?:e|es|ing)|lass|lasse?n?|lasst|dej(?:a|e|ar)\w*|laiss\w*|lasci\w*|deix\w*)'))
+SLEPT = 3   # seconds that the clock on the wall may run ahead of ours before it counts as sleep
+
+
+class Play:
+    """One yes for one session in one game: this program, this start of it, this window, these keys and axes, these skills, so many minutes and tries, and what may be saved. It gives leases to the native helper, and only those: it has no
+    permit() and no effect(), so it can never press a button in an ordinary app, and a Gate can never give a lease. Every end, for whatever reason, is for good: going on takes a new yes. Letting go of the keys is never refused, and never waits for this."""
+    BOUND = ('window', 'pid', 'started', 'app')
+    ENDS = ('verified', 'failed', 'unknown', 'stopped')
+
+    def __init__(self, stop, journal=None, run=0, clock=time.monotonic, engine='Game', wall=None):
+        self.stop, self.journal, self.run, self.clock, self.engine = stop, journal, run, clock, engine; self.wall, self.ahead = wall or clock, 0; self.held, self.holding = {}, threading.Lock()   # holding: only for the keys that may be down, and never while something is written down
+        self.scope = self.lease = self.over = None; self.shut = False; self.n = self.revision = 0; self.tried = {}; self.used = set(); self.gone = {}; self.lock = threading.RLock()
+
+    @staticmethod
+    def plan(target, keys=(), axes=(), buttons=(), skills=(), minutes=10, tries=3, saves='no', long_keys=(), hold_ms=250, rate=60, step=0, theirs=(), their_mouse=False, kept=(), ends_at='result', words='', proof=None, named=(), anew=False):
+        """The scope as it stands on the card. Refuses what is not a plain key, axis or button, and cuts nothing off in silence. theirs, their_mouse: what the person goes on using themselves; it is never pressed for them. kept: the same by the names of the controls,
+        whose keys may only be known later. ends_at, words: where it ends, and what the person said the screen shows then; proof: what counts as that, from the table above. named: the answers that the person gave beforehand to a question of the story, [dict(about, answer)]; every other question is theirs. anew: the person asked that the game or a level begins again, which can cost what was reached: good for one time."""
+        whole = lambda v: type(v) is int and v > 0
+        if not isinstance(target, dict) or not all(whole(target.get(k)) for k in ('window', 'pid', 'started')) or not isinstance(target.get('app'), str) or not target['app'].strip(): raise Refused('The game window is not known for sure, so nothing can be pressed in it.')
+        if any(isinstance(v, (str, bytes)) for v in (keys, axes, buttons, long_keys, theirs, skills, kept)): raise Refused('The controls have to be named one by one.')
+        keys, axes, buttons, long_keys, theirs, skills, kept = (list(dict.fromkeys(map(str, v))) for v in (keys, axes, buttons, long_keys, theirs, skills, kept)); their_mouse = bool(their_mouse) or 'camera' in kept
+        if bad := [k for k in keys + long_keys + theirs if k not in GAMEKEYS] + [a for a in axes if a not in AXES] + [b for b in buttons if b not in CLICKS] + [k for k in kept if not re.fullmatch('[a-z_]{1,30}', k)]: raise Refused('This is not a control that can be allowed: %s.' % ', '.join(bad))
+        if bad := [k for k in long_keys if k not in keys]: raise Refused('Only a key that is allowed can be held for longer: %s.' % ', '.join(bad))
+        if both := [k for k in keys if k in theirs] + (axes + buttons if their_mouse else []): raise Refused('This stays with you, so it cannot be allowed: %s.' % ', '.join(both))
+        if not keys + axes + buttons or not all(s.strip() for s in skills) or not skills: raise Refused('Nothing to press, or nothing to do, was named.')
+        if type(minutes) not in (int, float) or not 0 < minutes <= CEILING['minutes']: raise Refused('More than allowed: minutes.')
+        for name, v in (('tries', tries), ('hold_ms', hold_ms), ('rate', rate), ('step', step)):
+            if type(v) is not int or not (name != 'step' or bool(axes)) <= v <= CEILING[name]: raise Refused('More than allowed: %s.' % name)
+        if ends_at not in PROOF or not isinstance(words, str) or len(words) > 80 or proof not in (None, PROOF[ends_at]): raise Refused('It is not clear where it ends.' if ends_at not in PROOF else 'That is not a permission of this kind.')
+        if not isinstance(named, (list, tuple)) or len(named) > 4 or not all(isinstance(n, dict) and set(n) == {'about', 'answer'} and all(isinstance(v, str) and len(v) <= 200 for v in n.values()) and n['answer'].strip() for n in named): raise Refused('It is not clear which answer was named for a question of the story.')
+        if type(anew) is not bool: raise Refused('It is not clear whether the game may begin again.')
+        if saves not in ('no', 'game itself'): raise Refused('What happens to saves is not clear.')   # saving or loading by hand is never part of a yes
+        return dict(target={k: target[k] for k in Play.BOUND}, keys=keys, axes=axes, buttons=buttons, long_keys=long_keys, skills=skills, minutes=minutes, tries=tries, saves=saves, hold_ms=hold_ms, rate=rate, step=step, theirs=theirs, their_mouse=their_mouse, kept=kept, ends_at=ends_at, words=words, proof=json.loads(json.dumps(PROOF[ends_at])), named=[dict(about=n['about'], answer=n['answer']) for n in named], anew=anew)
+
+    @staticmethod
+    def mark(scope): return hashlib.sha256(json.dumps(scope, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+    def allow(self, scope, shown):
+        """After the person pressed the button of the card. shown: mark() of what stood on it."""
+        with self.lock:
+            if self.scope or self.over: raise Refused('This permission was used already. Ask again.')
+            if self.stop.is_set(): raise Refused('Stopped.')
+            if shown != self.mark(scope): raise Refused('That is not what the card showed. Ask again.')
+            try: same = self.plan(**scope) == scope
+            except TypeError: same = False
+            if not same: raise Refused('That is not a permission of this kind.')   # it did not come from plan(), so its bounds were never checked
+            self.note(what='play', state='allowed', scope=scope); self.scope, self.until = json.loads(json.dumps(scope)), self.clock() + scope['minutes'] * 60; self.ahead = self.wall() - self.clock(); self.revision = 1
+
+    def why(self):
+        """Why nothing may be pressed now, or ''."""
+        if self.stop.is_set(): return 'Stopped.'
+        if self.over: return self.over
+        if not self.scope: return 'There is no yes for this game.'
+        gap = self.wall() - self.clock(); self.ahead = min(self.ahead, gap)   # set back: from there on
+        if gap - self.ahead > SLEPT: self.over = self.over or 'The computer was asleep, so a new yes is needed.'; return self.over
+        return 'The time that you allowed is over.' if self.clock() >= self.until else ''
+
+    def refuse(self, why, skill=''): self.quiet(what='play', state='refused', skill=skill, evidence=why); raise Refused(why)
+
+    def counted(self, skill, obstacle):
+        """Why this skill may not begin, or ''."""
+        s = self.scope
+        if skill not in s['skills']: return 'That was not on the card: %s.' % skill
+        return 'That was tried %d time%s, as often as you allowed.' % (s['tries'], 's' * (s['tries'] != 1)) if self.spent(skill, obstacle) else ''
+
+    def spent(self, skill, obstacle=''): return bool(self.scope) and self.tried.get(obstacle or 'skill ' + skill, 0) >= self.scope['tries']   # a place that was not named is the skill itself
+
+    def tries(self, skill, obstacle):
+        place = obstacle or 'skill ' + skill; self.tried[place] = self.tried.get(place, 0) + 1; return place
+
+    def ended(self, place, state, passed):
+        """What the end of a try means for its place: got through, it counts from the beginning, unless the place has a name of its own; broken off by something else, it was no try."""
+        if place and state == 'stopped': self.tried[place] = max(0, self.tried.get(place, 0) - 1)
+        elif place and passed and place.startswith('skill '): self.tried.pop(place, None)
+
+    # ---- the keys that may be down. Without the lock of the rest: letting go waits for nothing
+    @property
+    def down(self): return list(self.held)
+
+    def goes(self, key, at=0):
+        """Before a key goes out: from here on it may be down. at: the clock of the helper. Gives whether it was so already, for went()."""
+        with self.holding: was = key in self.held; self.held[key] = at; return was
+
+    def went(self, key, was, answer):
+        """After it. Only a plain refusal takes it off again; a word of the helper that it came up may have been here already, and holds."""
+        if not was and answer.get('refused') not in (None, 'unsent', 'lost'):
+            with self.holding: self.held.pop(key, None)
+
+    def came(self, answer, whole=True):
+        """What the helper said about letting go. whole: it was asked for all of them, so what it does not name is up. No answer changes nothing."""
+        if not isinstance(answer, dict) or 'keys' not in answer: return
+        stuck, done = answer.get('stuck') or [], answer.get('done_ns') or math.inf   # word of an earlier time says nothing about a key that went down after it
+        with self.holding:
+            for k in list(self.held):
+                if k not in stuck and self.held[k] <= done and (whole or k in answer['keys'] or k in (answer.get('left') or ())): del self.held[k]
+            for k in stuck: self.held.setdefault(k, 0)
+
+    def proved(self, evidence, over=False):
+        """Whether this shows the end that was agreed: signs of the kinds in the yes, each with what was seen and where it is written down, and two different ones that agree. The words that the person named are enough alone, by themselves or as whole words in a line that was read: it says “...”. Capitals, accents and signs do not count. over: whether it shows that the game itself is over, whatever was agreed."""
+        s = self.scope
+        if not s or not isinstance(evidence, (list, tuple)) or not evidence or not all(isinstance(e, dict) and isinstance(e.get('kind'), str) and 'value' in e and isinstance(e.get('ref'), str) and e['ref'].strip() for e in evidence): return False
+        same = lambda t: ' '.join(re.findall(r'[^\W_]+', ''.join(c for c in unicodedata.normalize('NFKD', str(t)).casefold() if not unicodedata.combining(c)))); kinds = [e['kind'] for e in evidence]
+        if kinds == ['text'] and not over: words, line = same(s['words']), re.fullmatch('it says “(.*)”', str(evidence[0]['value']), re.S); return bool(words) and (' %s ' % words in ' %s ' % same(line[1]) if line else same(evidence[0]['value']) == words)
+        first, second = PROOF['result'] if over else s['proof']; return set(kinds) <= {*first, *second} and any(a in first and b in second and a != b for a in kinds for b in kinds)
+
+    def begin(self, skill, now, keys=(), axes=(), buttons=(), obstacle='', long_keys=(), theirs=(), known=None):
+        """A lease: what the helper gets. now: the window as the helper sees it at this moment. skill: the one thing it is for; '' if several follow each other under it, each opened with part(). theirs: keys that turned out to stay with the person, beside those of the card; this can only take away. known: the key of each control, as far as it was found out. Raises Refused, and then nothing may be pressed."""
+        with self.lock:
+            why, s = self.why(), self.scope or {}
+            if not why and (not isinstance(now, dict) or any(now.get(k) != s['target'][k] for k in self.BOUND)): self.end('The game or its window is not the one that you allowed.'); why = self.over
+            if not why and self.lease: why = 'Another part is still at the controls.'
+            if not why and self.down: why = 'A key could still be down: %s.' % ', '.join(self.down)
+            mine = {k: (known or {}).get(k) for k in s.get('kept', ()) if k != 'camera'}
+            if not why and (blind := [k for k, key in mine.items() if key not in GAMEKEYS]): why = 'I do not know which key is yours for this: %s.' % ', '.join(blind)
+            if not why: theirs = [*mine.values(), *theirs]
+            if not why and skill: why = self.counted(skill, obstacle)
+            more = [] if why else [k for k in keys if k not in s['keys']] + [a for a in axes if a not in s['axes']] + [b for b in buttons if b not in s['buttons']] + [k for k in long_keys if k not in s['long_keys'] or k not in keys]
+            if not why and (bad := [k for k in theirs if k not in GAMEKEYS or k in keys]): why = 'This stays with you, so it cannot be pressed: %s.' % ', '.join(map(str, bad))
+            if more: why = 'These controls were not on the card: %s.' % ', '.join(map(str, more))
+            if why: self.refuse(why, skill)
+            self.n += 1; lease = dict(id='P%d-%d-%s' % (self.run, self.n, secrets.token_hex(4)), task=str(self.run), revision=self.revision, keys=list(keys), axes=list(axes), buttons=list(buttons), long_keys=list(long_keys), window=s['target']['window'], pid=s['target']['pid'],
+                                      started=s['target']['started'], hold_ms=s['hold_ms'], rate=s['rate'], step=s['step'] if axes else 0, seconds=max(0, self.until - self.clock()), theirs=list(dict.fromkeys([*s['theirs'], *theirs])), their_mouse=s['their_mouse'])
+            self.note(what='play', state='begun', key=lease['id'], skill=skill, keys=lease['keys'], axes=lease['axes'], buttons=lease['buttons'])   # not written down: not begun
+            self.lease = dict(json.loads(json.dumps(lease)), skill=skill, place=self.tries(skill, obstacle) if skill else '')
+            if why := self.why(): self.done(lease, 'stopped', why); raise Refused(why)   # it ended while it was being written down
+            return lease
+
+    def holds(self, lease): mine = self.lease; return bool(mine) and mine['id'] == lease.get('id') and lease.get('revision') == self.revision and not self.why()   # without the lock: it is asked before every key
+
+    def choice(self, question, answers):
+        """Which of the answers on the screen the person named beforehand: its place in the list. Only if one of their entries and one answer fit, by all of its words and with the same yes or no in it. An entry is good for one question. Refused: this one is the person's, as every question of the story that they said nothing about."""
+        with self.lock:
+            if why := self.why(): self.refuse(why)
+            if not isinstance(question, str) or not isinstance(answers, (list, tuple)) or not 2 <= len(answers) <= 9 or not all(isinstance(a, str) and a.strip() for a in answers): self.refuse('It could not be read what the game asks, so that is yours.')
+            kinds = lambda ws: {k for k, r in VERBS.items() if any(map(r.fullmatch, ws))}
+            plain = lambda t: re.findall(r'[^\W_]+', unmarked(t).casefold().replace('’', "'").replace("n't", ' not')); says = lambda t: {w for w in plain(t) if w not in LITTLE | {'l', 'le', 'la', 'les', 'lo', 'los', 'las', 'il', 'li', 'ihn', 'sie', 'es'} and not kinds([w])}; no_ = lambda t: bool(NAY & set(plain(t)))
+            shown = says(' '.join([question, *answers])); fit = []; in_ = lambda w, some: any(w == x or min(len(w), len(x)) > 4 and w[:5] == x[:5] for x in some)   # road and roads, harbour and harbor
+            for n, e in enumerate(self.scope['named']):
+                if n in self.used or (about := says(e['about'])) and sum(in_(w, shown) for w in about) * 2 < len(about): continue
+                own = {w for w in says(e['answer']) if not in_(w, says(question))} or says(e['answer'])   # what the question says itself tells no answer from another
+                fit += [(n, i) for i, a in enumerate(answers) if (all(in_(w, says(a)) for w in own) if own else plain(e['answer']) == plain(a)) and no_(a) == no_(e['answer'])]
+                if (verb := kinds(plain(e['answer']))) and fit and fit[-1][0] == n and not verb & (its := kinds(plain(answers[fit[-1][1]]))) and (its or any(verb & kinds(plain(a)) for a in answers)): fit.pop()   # “take it to the shelf”, and the game lets it only be left there
+            if len(fit) != 1: self.refuse('You named no answer for this question of the story, so it is yours.' if not fit else 'What you said beforehand fits more than one answer, so this is yours.')
+            n, i = fit[0]; self.note(what='play', state='named', key=(self.lease or {}).get('id', ''), question=question[:300], answer=answers[i][:300], named=self.scope['named'][n]); self.used.add(n); return i
+
+    def anew(self, line):
+        """Before a key goes out that would begin the game or a level again. line: what stands there on the screen. It can cost what the person has reached, so it goes only if they asked for it on the card, and once. Refused: it is theirs. unused(): the key did not go out after all."""
+        with self.lock:
+            if why := self.why(): self.refuse(why)
+            if not self.scope['anew'] or 'anew' in self.used: self.refuse('The game or a level would begin again here (“%s”), and %s.' % (str(line)[:80], 'the one time that you asked for is used' if self.scope['anew'] else 'you did not ask for that'))
+            self.note(what='play', state='anew', key=(self.lease or {}).get('id', ''), evidence=str(line)[:300]); self.used.add('anew')
+
+    def unused(self): self.used.discard('anew')
+
+    def part(self, lease, skill, obstacle=''):
+        """One skill begins under a lease that is for several. Not on the card, tried too often or not written down: Refused, and then nothing may be pressed for it."""
+        with self.lock:
+            why = self.why() or ('' if self.holds(lease) else 'These controls were given back.') or ('That was lost %d time%s at the same place, as often as you allowed.' % (self.scope['tries'], 's' * (self.scope['tries'] != 1)) if any(n >= self.scope['tries'] for n in self.gone.values()) else '') or self.counted(skill, obstacle)
+            if why: self.refuse(why, skill)
+            self.parted(lease, 'unknown'); self.note(what='play', state='part', key=lease['id'], skill=skill); self.lease.update(part=skill, at=self.tries(skill, obstacle))   # the one before it is over in any case
+
+    def lost(self, place):
+        """The game was lost at this place, whichever skill was running: one of the tries that were agreed. After the last of them no skill begins any more."""
+        with self.lock: self.gone[place] = self.gone.get(place, 0) + 1; self.quiet(what='play', state='lost', key=(self.lease or {}).get('id', ''), place=place, evidence=str(self.gone[place]))
+
+    def parted(self, lease, state, evidence='', passed=False):
+        """That skill is over, as the verifier says. passed: it got to its own end, which proves nothing about the game. False: there was none."""
+        with self.lock:
+            if not self.lease or self.lease['id'] != lease.get('id') or not self.lease.get('part'): return False
+            self.ended(self.lease.pop('at', ''), state, passed); self.quiet(what='play', state=state if state in self.ENDS else 'unknown', key=lease['id'], skill=self.lease.pop('part'), evidence=str(evidence)[:300]); return True
+
+    def done(self, lease, state, evidence=''):
+        """The end of a lease. state: verified, failed, unknown or stopped, as the verifier says."""
+        with self.lock:
+            if not self.lease or self.lease['id'] != lease.get('id'): return False
+            self.parted(lease, state, evidence); self.ended(self.lease['place'], state, False); skill, self.lease = self.lease['skill'], None; self.quiet(what='play', state=state if state in self.ENDS else 'unknown', key=lease['id'], skill=skill, evidence=str(evidence)[:300]); return True
+
+    def turn(self):
+        """What the person said changed the task: every lease and every answer from before is void."""
+        with self.lock:
+            if self.lease: self.done(self.lease, 'stopped', 'The task was changed.')
+            self.revision += 1; return self.revision
+
+    def end(self, why):
+        """For good. After a takeover, a fault, or a restart of the app a new yes is needed."""
+        why = str(why).strip() or 'This session is over.'
+        if not self.over: self.over = why   # at once: a lease that is being written down in another thread at this moment is void too
+        with self.lock:
+            if self.shut: return
+            self.shut = True; self.revision += 1
+            if self.lease: self.done(self.lease, 'stopped', self.over)
+            self.quiet(what='play', state='over', evidence=self.over)
+
+    def note(self, **line):
+        if not self.journal: raise Refused('There is no record of this session, so nothing was pressed.')
+        try: self.journal.write(self.run, engine=self.engine, **line)
+        except (OSError, ValueError, TypeError): raise Refused('The record of this session cannot be written, so nothing was pressed.')
+
+    def quiet(self, **line):
+        """For what ends: a record that cannot be written must not keep a key down."""
+        with contextlib.suppress(Exception): self.note(**line)
 
 
 # ---- a task that works by itself (work.py). One yes at its start covers these harmless kinds of step; everything else is asked about each time
@@ -338,9 +653,9 @@ PLACES = 5      # the first results of a search, which are opened side by side, 
 ALONE = 5       # results that are opened without a question once the task holds private text: the first of each search, and no more than these
 EACH = dict(signin='sign in', send='send or post something', buy='buy something', delete='delete your files', overwrite='change or replace your files',
             command='run a command outside the sandbox', app='use another app on this Mac', connection='use a connected tool that can change something')
-KEYS = runpy.run_path(str(pathlib.Path(__file__).resolve().with_name('redact.py')))   # what looks like a key or a password: the same for a task, a chat and a report
+SECRET = runpy.run_path(str(pathlib.Path(__file__).resolve().with_name('redact.py')))   # what looks like a key or a password: the same for a task, a chat and a report
 LABELS = runpy.run_path(str(pathlib.Path(__file__).resolve().with_name('labels.py')))   # what words say, in many languages: the common rule with browse.py and control.py
-SAFE = re.compile(LABELS['pattern'](LABELS['PASSWORDS']))
+SAFE, SENDS, SENDS_ = (re.compile(LABELS['pattern'](x)) for x in (LABELS['PASSWORDS'], SENDING, SEND))
 ENDS = ' .,;:!?\'"()/-–—‘’“”„…'       # around a word
 BASIC = ENDS + '&%+'                   # signs that say nothing by themselves
 SIGNS = set(' +=$€£¥°')                  # of the symbols, those that people search for
@@ -569,18 +884,26 @@ class Leave:
     - files are written only into the folder of the task, and only new ones or those the task made itself. One that the owner did not ask for needs a yes,
       and so does one that can do more than show something when it is opened (all but KINDS);
     - programs of the model run only if they stood on the card.
+    For an answer in a chat (turn.py) three things are asked about less often, and nothing else is looser than above:
+    - a search that DENBOX's own code put together (`search`, ours) is compared with the words that this code vouches for: those of its fixed lists and those that the person typed. Any other word in it is asked about;
+    - pages that the code, not the model, takes unchanged from the results of a search or from its own list (`takes`) are asked about in one question that shows every address (`together`). What the owner said no to, what may do more than
+      show a page, a link of a page and what the model picks are asked about one by one as before, and a site that sends on is held to the same rules;
+    - a yes to a search holds for the same words at the same place as long as this message is worked on (`once`).
     `ask(**shown)` puts a question to the owner and returns (yes, always, note). Nothing else is a yes: no text from a page, a file or the model."""
-    no = no_names = no_pairs = no_places = no_typed = no_files = noted = frozenset()
+    no = no_names = no_pairs = no_places = no_typed = no_files = noted = granted = steady = frozenset()
     earlier, public, keys = '', '', ()
+    once = False   # whether a yes to a search holds for the same words again. Not for a task that works by itself
 
     def __init__(self, gate, ask, said, folder=None, secrets=None):
-        self.gate, self.ask, self.folder, self.secrets = gate, ask, folder and P(folder), secrets or KEYS['secrets']   # finds what looks like a key: the same for a task and a chat
+        self.gate, self.ask, self.folder, self.secrets = gate, ask, folder and P(folder), secrets or SECRET['secrets']   # finds what looks like a key: the same for a task and a chat
         self.covered, self.private, self.own, self.addresses, self.made, self.refused = frozenset(), [], set(), {}, set(), set()
         self.typed, self.labels, self.named, self.foreign, self.sent = '', {}, set(), False, ''   # foreign: something from the web was read. sent: the words of the last search as they went out
         self.searches, self.order, self.results, self.opened = 0, {}, [], set()   # order: the owner's words as they typed them, by their plain form. results: of the last search
         self.shown, self.alone, self.bits, self.pairs = False, 0, set(), set()   # bits, pairs: the names of the files in parts (`lists`). shown: a result of the last search was opened. alone: how many were, without a question, since the task holds private text
         self.no, self.no_names, self.no_pairs, self.no_places, self.no_files = set(), set(), set(), set(), set()   # what was declined (`refuses`)
         self.no_typed, self.noted = set(), set()   # addresses that the owner forbade in their own words (`bars`). noted: those of `no` that only stood in a note beside a no
+        self.steady = set()   # pages that a watch looks at again and again (`returns`)
+        self.taken, self.granted, self.agreed = set(), set(), {}   # taken: addresses that code took as they were found. granted: those of them that the owner said yes to in one question, until they are read. agreed: {(words, place): a search as the owner saw it and said yes to}
         self.earlier, self.public, self.keys = '', '', []   # earlier: what the model reads of the chat before this message. public: what of it came from the web, or went there. keys: passwords and keys of the owner (redact.py)
         self.says(said)
 
@@ -591,7 +914,7 @@ class Leave:
         self.noted = self.noted - hard | (bare(note) | named) - hard - self.no
         self.no_files |= {fold(n) for n in re.findall(r'[\w%s-]+\.[A-Za-z][A-Za-z0-9]{1,4}\b' % MARKS, str(note))}
         if title.startswith('Search'): note += ' ' + sent
-        if title.startswith('Open'): self.no_places.add(place(sent))
+        if title.startswith('Open'): self.no_places |= {place(a) for a in sent.split('\n')}   # one question can hold several
         if title.startswith('Write'): self.no_files.add(fold(sent.split('\n')[0]))
         self.no |= bare(note) | named; self.no_pairs |= pairs(note)
 
@@ -627,7 +950,7 @@ class Leave:
         """Something the owner typed for this task: the request, an answer to a question, or what they added."""
         self.own |= set(words(text))
         self.refused = {r for r in self.refused if not bare(text) & bare(r[1] if isinstance(r[1], str) else ' '.join(r[1]))}   # they speak of it again: it is asked about once more
-        self.typed += '\n' + str(text); self.keys += [v for v in KEYS['values'](text) if v not in self.keys]
+        self.typed += '\n' + str(text); self.keys += [v for v in SECRET['values'](text) if v not in self.keys]
         for w in str(text).split():
             if (w := w.strip(ENDS)) and not strange(w): self.order.setdefault(fold(w), w)
         for w in words(text): self.order.setdefault(w, w)
@@ -641,18 +964,18 @@ class Leave:
 
     def hears(self, texts, public=()):
         """What the model reads of the chat before this message, and what of it is known from the web already. Whatever is noted about the chat: only from here a word that the owner did not write now can come."""
-        for t in texts: self.earlier += '\n' + str(t); self.keys += [v for v in KEYS['values'](t) if v not in self.keys]
+        for t in texts: self.earlier += '\n' + str(t); self.keys += [v for v in SECRET['values'](t) if v not in self.keys]
         self.public += ''.join('\n' + str(t) for t in public)
 
     def went(self, text):
         """The owner saw these words and let them go out: they are not asked about again."""
         self.public += '\n' + str(text)
 
-    def told(self, text):
-        """The words of a text that stand earlier in the chat and neither in this message nor in anything that the web brought, as they stand in the text."""
+    def told(self, text, ours=None):
+        """The words of a text that stand earlier in the chat and neither in this message nor in anything that the web brought, as they stand in the text. ours: words that code vouches for (search)."""
         if not self.earlier: return []
         year = datetime.date.today().year; usual = lambda w: len(w) < 2 or w in USUAL or w in LITTLE or w in (str(year - 1), str(year), str(year + 1))
-        before = bare(self.earlier, False); fine = bare(self.typed + ' ' + self.public, False) | self.own; free = {spelt(w) for w in fine} | {spelt(w).rstrip('s') for w in fine}
+        before = bare(self.earlier, False); fine = bare(' '.join((self.typed, self.public, *(ours or ()))), False) | self.own; free = {spelt(w) for w in fine} | {spelt(w).rstrip('s') for w in fine}
         theirs = {w for w in before if not usual(w) and spelt(w) not in free and spelt(w).rstrip('s') not in free}; out = []
         for m in re.finditer(r'\w+', unicodedata.normalize('NFC', str(text))):
             w = fold(unmarked(m[0])); s = spelt(w)
@@ -699,6 +1022,20 @@ class Leave:
             self.addresses[address] = how
         if label: self.labels.setdefault(address, label)
 
+    def risk(self, address):
+        """Why an address that is known is asked about by itself, whatever the task holds, or ''."""
+        if self.turned_down(address): return 'You said no to this address, or to one like it, before.'
+        if address in self.steady: return ''
+        how = self.addresses.get(address)
+        label = self.labels.get(address, '') if how == 'page' else ''
+        why = acting(address, label) or ('Its name on the page is “%s”.' % LABELS['tidy'](label, 60) if label and LABELS['on_link'](label) else '')
+        return 'This address may do more than show a page. ' + why if why and (how != 'result' or urllib.parse.urlsplit(address).query) else ''   # also one that the owner wrote: “do not open …” names it too
+
+    def returns(self, address, how='result'):
+        """For a page that was opened in an answer and is looked at again by itself (watch.py): why that is not done, or ''. how: as it was known when it was opened."""
+        if why := repeats(address): return why
+        self.knows(address, how); self.steady.add(address); return ''
+
     def spelt(self, address):
         """The words of an address, with those of its site unless that one was opened or stands among the first results."""
         u = urllib.parse.urlsplit(address); seen = {urllib.parse.urlsplit(a).hostname for a in (*self.opened, *self.results[:PLACES])}
@@ -706,12 +1043,9 @@ class Leave:
 
     def doubt(self, address):
         """Why opening an address that is known has to be asked about, or ''."""
-        if self.turned_down(address): return 'You said no to this address, or to one like it, before.'
+        if why := self.risk(address): return why
         how = self.addresses.get(address)
-        label = self.labels.get(address, '') if how == 'page' else ''
-        if self.earlier and how != 'owner' and address not in self.results[:PLACES] and (words_ := self.told(self.spelt(address))): return 'This address holds words that stand earlier in this chat and not in your message: %s.' % ', '.join(words_)   # which link is taken can tell as much as a search
-        why = acting(address, label) or ('Its name on the page is “%s”.' % LABELS['tidy'](label, 60) if label and LABELS['on_link'](label) else '')
-        if why and (how != 'result' or urllib.parse.urlsplit(address).query): return 'This address may do more than show a page. ' + why   # also one that the owner wrote: “do not open …” names it too
+        if self.earlier and how != 'owner' and (address in self.results[PLACES:] or address not in self.taken) and (words_ := self.told(self.spelt(address))): return 'This address holds words that stand earlier in this chat and not in your message: %s.' % ', '.join(words_)   # which link is taken can tell as much as a search
         if not (secret := self.secret()) or how == 'owner': return ''
         if how == 'page': return 'This task holds text from %s, and this address comes from a web page.' % secret
         if address != next((a for a in self.results if a not in self.opened), ''): return 'This task holds text from %s, and this address was picked from the results of a search, not in their order.' % secret
@@ -734,7 +1068,7 @@ class Leave:
             raise nothing('Stopped.')
         return ok is True, str(note or '')
 
-    def _do(self, op, title, where, send, seen, why='', sent='', note='', before=''):
+    def _do(self, op, title, where, send, seen, why='', sent='', note='', before='', risk=''):
         """One step: the question if there has to be one, the permission, the record, the step. before: what tells one try from another."""
         this = (op, frozenset(words(sent)) if op == 'search' else sent, where)   # a search in another order is the same one
         while True:
@@ -744,13 +1078,14 @@ class Leave:
                 if why:
                     ok, reason = self._ask(kind='step', title=title + '?', where=where, sent=sent, why=why, note=note)
                     if ok:
-                        self.agrees(self.frees(title, sent))
+                        self.gate.pressed(title); self.agrees(self.frees(title, sent))
                         if reason: self.refuses('', note=reason, yes=True)   # “yes, but never …”
+                        if op == 'search' and self.once: self.agreed[this[1], where] = sent   # also if the connection is lost now
                     else:
                         self.refused.add(this); self.refuses(title, sent, reason)
                         self.gate.declined(title, where)
                         raise refusal(NO)
-                self.gate.permit(op, title, where, risk='asked' if why else 'covered', what=sent)
+                self.gate.permit(op, title, where, risk=risk or ('asked' if why else 'covered'), what=sent)
                 failed = []
 
                 def guarded():
@@ -776,26 +1111,42 @@ class Leave:
                     continue   # paused: what was allowed before counts no more, so the step is made anew when the owner goes on
                 raise
 
-    def search(self, web, text):
-        """A search with words the model proposed."""
+    def foreign_words(self, text, ours=None):
+        """The words of a search that neither the owner typed nor the code vouches for."""
+        return [w for w in self.plain(text)[1] if w not in (ours or ())]
+
+    def shows(self, web, text, ours=None):
+        """Why this search would be asked about because of private text, for a card that shows its words anyway, or ''. A yes on that card is told with `saw`."""
+        text = unicodedata.normalize('NFC', ' '.join(str(text).split())); secret = self.secret(); more = self.foreign_words(text, ours) if secret else []
+        if more: return 'This chat holds text from %s. These words did not come from you: %s.' % (secret, ', '.join(more))
+        return 'These words stand earlier in this chat and not in your message: %s.' % ', '.join(old) if (old := self.told(text, ours)) else ''
+
+    def saw(self, where, text):
+        """The owner saw exactly these words, and that they go there, and said yes."""
+        text = unicodedata.normalize('NFC', ' '.join(str(text).split())); self.agreed[frozenset(words(text)), where] = text; self.went(text)
+
+    def search(self, web, text, ours=None):
+        """A search with words the model proposed. ours: only for one that code put together, the plain words that this code vouches for."""
         text, self.sent = unicodedata.normalize('NFC', ' '.join(str(text).split())), ''
         if 'search' not in self.covered: raise Refused('Searching the web was not allowed for this task.')
         if not 2 <= len(text) <= 180 or TURNS.search(text): raise Refused('A search has 2 to 180 characters.')
         if odd := strange(text): raise Refused('Nothing was searched for: a search has letters, figures and usual signs only, not %s.' % ', '.join(dict.fromkeys('U+%04X' % ord(c) for c in odd[:5])))
         rules = runpy.run_path(str(P(__file__).with_name('research.py'))); long_number = rules['long_number']   # one rule with the search in a chat
         looks = 'Nothing was searched for: the words look like an address, a long number, a key or a password.'
-        if re.search(rules['UNFIT'], text, re.I) or long_number(text) or rules['handed'](text, bool(SAFE.search(LABELS['words'](text)))) or self.secrets(text) or KEYS['random_words'](text) or KEYS['repeats'](text, self.keys): raise Refused(looks)
+        if re.search(rules['UNFIT'], text, re.I) or long_number(text) or rules['handed'](text, bool(SAFE.search(LABELS['words'](text)))) or self.secrets(text) or SECRET['random_words'](text) or SECRET['repeats'](text, self.keys): raise Refused(looks)
         if self.searches >= SEARCHES: raise Refused('This task has used up its %d searches. Go on with what was found.' % SEARCHES)
         why, self.sent = '', text
         named = self.like(text)
         if named and not self.private: why = 'These words come from the names of your files: %s.' % ', '.join(dict.fromkeys(named))
         elif secret := self.secret():
-            mine, more = self.plain(text)
-            if more: why = 'This task holds text from %s. These words did not come from you: %s.' % (secret, ', '.join(more))
+            mine, more = self.plain(text)[0], self.foreign_words(text, ours)
+            if more and self.once and (yes := self.agreed.get((frozenset(words(text)), web.where))): self.sent = text = yes   # as the owner saw it: a word more or less, or twice, is another search
+            elif more: why = 'This task holds text from %s. These words did not come from you: %s.' % (secret, ', '.join(more))
+            elif ours is not None: pass   # each word of it is accounted for, and code put them in their order
             elif len(mine) < 2: raise Refused('A search has 2 to 180 characters.')
             elif long_number(mine): raise Refused(looks)   # the owner's words, put in the owner's order, are what goes out
             else: self.sent = text = mine
-        if not why and (words_ := self.told(text)): why = 'These words stand earlier in this chat and not in your message: %s.' % ', '.join(words_)
+        if not why and (words_ := self.told(text, ours)): why = 'These words stand earlier in this chat and not in your message: %s.' % ', '.join(words_)
         if not why and (found := self.declined(text)): why = ('You said no to these words before: %s.' if self.declined(text, self.noted) else 'You wrote these words when you said no before: %s.') % ', '.join(found)
 
         def send():
@@ -803,8 +1154,33 @@ class Leave:
             return web.search(text)
         found = self._do('search', 'Search the web', web.where, send, lambda v: ('verified', '%d results' % len(v)), why, text, 'The words go to %s.' % web.where)
         self.results, self.foreign, self.shown = [r['url'] for r in found], self.foreign or bool(found), False
-        for r in found: self.knows(r['url'], 'result')
+        for r in found: self.knows(r['url'], 'result'); self.taken.add(r['url'])
         return found
+
+    def takes(self, addresses):
+        """Addresses from a fixed list of DENBOX, or of pages that it opened before: code takes them as they are."""
+        for a in addresses: self.knows(a, 'result'); self.taken.add(a)
+
+    def together(self, web, addresses):
+        """One question for several pages that code, never the model, takes unchanged from the results. It shows each address in full. Afterwards read() and read_all() open those with a yes. Nothing is asked if none of them
+        would be asked about, or if only one is left: that one is judged by itself. A no counts for each of them."""
+        if 'read' not in self.covered or not self.secret(): return
+        some = [a for a in dict.fromkeys(addresses) if a in self.taken and self.addresses.get(a) == 'result' and a not in self.granted and ('read', a, web.host(a)) not in self.refused and not self.risk(a)]
+        if len(some) < 2 or not any(self.doubt(a) for a in some): return
+        title, where, sent = 'Open these %d pages' % len(some), ', '.join(dict.fromkeys(web.host(a) for a in some)), '\n'.join(some)
+        while True:
+            try: self.gate.check(); break
+            except Refused:
+                if self.gate.stop.is_set(): raise   # else it was paused, and the question comes when the owner goes on
+        ok, note = self._ask(kind='step', title=title + '?', where=where, sent=sent, why='This chat holds text from %s.' % self.secret(), note='DENBOX takes these addresses as they were found; the AI model picked none of them. The sites are %s. Each sees its own address and that you visit it.' % where, yes='Open them')
+        if ok:
+            self.granted |= set(some)
+            if note: self.refuses('', note=note, yes=True)
+        else: self.refused |= {('read', a, web.host(a)) for a in some}; self.refuses(title, sent, note); self.gate.declined(title, where)
+
+    def betrays(self, address): return self.addresses.get(address) != 'owner' and SECRET['repeats'](urllib.parse.unquote(address), self.keys)   # the owner may write such an address themselves
+
+    def let(self, address): return address in self.granted and not self.risk(address)
 
     def onward(self, address, to, yes=False):
         """A site sends on from one address to another. What the owner said no to is not reached in this way; a yes to an address also holds for the same one with a stroke at its end, and, if they
@@ -815,14 +1191,14 @@ class Leave:
         """A page, by an address that did not come from the model. again: a page that shows something and had trouble for the moment may be asked for a third time."""
         if 'read' not in self.covered: raise Refused('Reading web pages was not allowed for this task.')
         if address not in self.addresses: raise Refused('That address was neither written by the owner nor found by a search or on a page, so it was not opened.')
-        if self.addresses[address] != 'owner' and KEYS['repeats'](urllib.parse.unquote(address), self.keys): raise Refused('That address holds a key or a password of yours, so it was not opened.')
-        why = self.doubt(address)
-        if not why and address in self.results and address not in self.opened and self.secret() and not again: self.alone += 1   # also if it cannot be read: the site has seen it
-        try: page = self._do('read', 'Open this link' if why else 'Read a web page', web.host(address), lambda: web.read(address, self.gate.stop.is_set, lambda to: self.onward(address, to, bool(why))), lambda v: ('verified', 'The page was read.'), why, address, 'The site sees this address and that you visit it.', before='%s %d' % (address, again) if again and not why else '')
+        if self.betrays(address): raise Refused('That address holds a key or a password of yours, so it was not opened.')
+        let = self.let(address); why = '' if let else self.doubt(address)
+        if not why and not let and address in self.results and address not in self.opened and self.secret() and not again: self.alone += 1   # also if it cannot be read: the site has seen it
+        try: page = self._do('read', 'Open this link' if why else 'Read a web page', web.host(address), lambda: web.read(address, self.gate.stop.is_set, lambda to: self.onward(address, to, bool(why))), lambda v: ('verified', 'The page was read.'), why, address, 'The site sees this address and that you visit it.', before='%s %d' % (address, again) if again and not why else '', risk='asked' if let else '')
         except Exception as e:
             if again > 1 or not getattr(e, 'busy', False): self.opened.add(address)   # its turn in the order of the results is over
             raise
-        self.opened.add(address)
+        self.opened.add(address); self.granted -= {address}
         self.learnt(web, address, page)
         return page
 
@@ -831,12 +1207,12 @@ class Leave:
         page['links'] = [(t, a) for t, a in page['links'] if web.same_site(web.host(a), page['host'])]   # a page cannot send the task to another site; only a search or the owner can
         for t, a in page['links']: self.knows(a, 'page', t)
 
-    def read_all(self, web, addresses):
+    def read_all(self, web, addresses, seen=None):
         """Several pages at the same time: {address: page or the error}. Every address is judged as in read(). Those that need no question are one step of the record, with each address
-        in it; a question is still asked for one address at a time."""
+        in it; a question is still asked for one address at a time. seen(page): called for each page as soon as it is there, only to show it."""
         out, free = {}, []
         for a in dict.fromkeys(addresses):
-            if 'read' in self.covered and a in self.addresses and not self.doubt(a) and not self.secret() and (self.addresses[a] == 'owner' or not KEYS['repeats'](urllib.parse.unquote(a), self.keys)) and ('read', a, web.host(a)) not in self.refused: free.append(a)
+            if 'read' in self.covered and a in self.addresses and not self.betrays(a) and (self.let(a) or not self.doubt(a) and not self.secret()) and ('read', a, web.host(a)) not in self.refused: free.append(a)
             else:
                 try: out[a] = self.read(web, a)
                 except Exception as e:
@@ -850,6 +1226,7 @@ class Leave:
             def one(a):
                 try: got[a] = web.read(a, self.gate.stop.is_set, lambda to: self.onward(a, to))
                 except Exception as e: got[a] = e
+                if seen and not self.gate.stop.is_set(): seen(got[a])
             crew = [threading.Thread(target=one, args=(a,), daemon=True) for a in free]
             for t in crew: t.start()
             for t in crew:
@@ -858,10 +1235,10 @@ class Leave:
                     t.join(.05)
             return got
         fine = lambda v: sum(not isinstance(p, Exception) for p in v.values())
-        got = self._do('read', 'Read %d web pages' % len(free), ', '.join(dict.fromkeys(web.host(a) for a in free)), send, lambda v: ('verified' if fine(v) else 'failed', '%d of %d pages were read.' % (fine(v), len(v))), sent='\n'.join(free))
+        got = self._do('read', 'Read %d web pages' % len(free), ', '.join(dict.fromkeys(web.host(a) for a in free)), send, lambda v: ('verified' if fine(v) else 'failed', '%d of %d pages were read.' % (fine(v), len(v))), sent='\n'.join(free), risk='asked' if any(self.let(a) for a in free) else '')
         for a, page in got.items():
             self.opened.add(a)
-            if not isinstance(page, Exception): self.learnt(web, a, page)
+            if not isinstance(page, Exception): self.granted -= {a}; self.learnt(web, a, page)
         return {**out, **got}
 
     def _quiet(self, web, a):
@@ -971,6 +1348,13 @@ def acting(address, label=''):
         elif why := word(v): return why
         elif not re.fullmatch(r'[\w .,:-]{0,60}', v): return 'It hands over a long or unusual text to the site.'
     return ''
+
+
+def repeats(address):
+    """Why a page that was read once is not opened again and again by itself, or ''. A size or a colour in its query shows the same page each time; a word there that does something would do it each time."""
+    query = urllib.parse.urlsplit(str(address)).query
+    if m := re.search(r'(?i)(?:^|[&;?_-])(?:cart|basket|bag|warenkorb|token|session|auth|otp)(?=[=&;_-]|$)', query): return 'It has the word “%s”.' % re.sub(r'\W|_', '', m[0]).lower()
+    return acting('https://a.example/' + re.sub('[=&;?#+]', ' ', query)) if query else ''
 
 
 def changed(before, after):

@@ -27,6 +27,7 @@ These are design reasons, not measurements. Start time and memory are measured b
 - **One contract.** `contracts/bridge.json` lists every action, its fields and all size limits. `host/Contract.cs` and
   `service/contract.py` read that file; `contracts/cases.json` tests both. A new action is added there first.
 - **Three messages for Computer use** pass through `host/CompControl.cs` before the service gets them, and what comes back of a step, `compResult`, is taken from the host only: [COMPCONTROL.md](COMPCONTROL.md).
+- **Games** have steps of their own (`gameOpen`, `gameStep`, `gameClose`) that go to `host/GamePlay.cs` and never to the page, and `gameSaid` is taken from the host only: [GAME_INPUT.md](GAME_INPUT.md).
 - **One answer per request.** Requests are numbered upwards, so a repeated line is refused. The next words of an
   answer come without a request, as lines of the type `step`. The contract has a version, 2 now; a host and a service of different versions refuse each
   other, and the person is told that the parts do not belong together.

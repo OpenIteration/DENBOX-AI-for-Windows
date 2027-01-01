@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The window that is played in tests\game.ps1. It is the test program once more, under a name of its own: DENBOX does not play itself, so its own name is on the list of what is left alone. -->
+  <Import Project="..\..\..\Common.props" />
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>Boats</AssemblyName>
+    <Product>Boats</Product>
+    <Company>Boats</Company>
+    <StartupObject>Denbox.Tests.Checks</StartupObject>
+    <AppConfig>..\app.config</AppConfig>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\..\host\*.cs" />
+    <Compile Include="..\*.cs" />
+  </ItemGroup>
+</Project>
