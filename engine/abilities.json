@@ -1,5 +1,5 @@
 {"v": 1,
-"app": "0.4.0",
+"app": "0.4.1",
 "about": "Made by parity/abilities.py from the runs in parity/parity.json and from the Help of this app. Do not edit it by hand.",
 "lines": [
 {"id": "feature.chats", "kind": "feature", "name": "Chats, drafts, versions, trash, temporary chats", "about": "Chats and typed text are there again after a new start and after a crash.", "text": "Open there: Sending, and a temporary chat whose words were in no file that could be read, were seen in window run 51474917467 (commit fe8053e). Versions and trash were tried by tests only, not in the window.", "words": "chat history draft title trash temporary", "of": [], "on": ["windows"], "net": false, "source": "parity/parity.json#F01, run 51555873133"},

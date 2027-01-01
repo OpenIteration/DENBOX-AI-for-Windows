@@ -12,7 +12,7 @@ INSTEAD = '\n\n*Another model answered: '   # begins the remark below an answer 
 REMARK = '\n\n*About the attached files. '   # begins the remark about what was not read of them: said by DENBOX AI to the person, and no model gets it
 PARTLY = '\n\n*An earlier message of this chat, or the text of an earlier file, was too long to be repeated whole. The model had only a part of it for this answer.*'   # also only for the person
 NOTHING_MADE = '\n\n*No file or app was made, opened or sent with this answer.*'   # below an answer that says otherwise (said.py knows both this and the Mac's words for it)
-ATHOME = '\n\n*Nothing was looked up, as you asked. This is only what the model knows.*'
+ATHOME = '\n\n*Nothing was looked up, because your message seems to ask for that. This is only what the model knows.*'
 CUT = '*Stopped before this answer was finished.*'   # the page offers Continue below it; store.py writes the same after a crash
 ABOUT = ('You are DENBOX AI, %s Answer directly. While you write this you cannot reach the internet, files or other programs, and you have done nothing but write: do not say that you made, opened, '
          'saved, sent, fetched or checked something, and do not promise to do it. Figures that stand in an earlier answer were true when that was written, not now. Of files you know only the text that '

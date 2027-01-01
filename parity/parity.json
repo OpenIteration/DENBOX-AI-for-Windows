@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "about": "One row per Mac feature. F rows are the Mac feature inventory; X rows were added while reading the source, X11 to X13 for 0.17, X14 for 0.18, X15 and X16 for 0.19, X17 to X20 for 0.23. The shared files in upstream/ are those of 0.23.0, and run 52929452994 used them; run 52343088196 used those of 0.19.0, run 51728228662 and run 51724996821 used those of 0.18.0. Files named for Windows are plans until the result says otherwise. A row names the run that its evidence comes from. Rows that name an older run were not read again for this table; the newest runs under windows_runs passed with every test file. The Mac column was read at mac_commit, except for the rows added for 0.17.",
+ "about": "One row per Mac feature. F rows are the Mac feature inventory; X rows were added while reading the source, X11 to X13 for 0.17, X14 for 0.18, X15 and X16 for 0.19, X17 to X20 for 0.23. The shared files in upstream/ are those of 0.23.1; run 52929452994 used those of 0.23.0; run 52343088196 used those of 0.19.0, run 51728228662 and run 51724996821 used those of 0.18.0. Files named for Windows are plans until the result says otherwise. A row names the run that its evidence comes from. Rows that name an older run were not read again for this table; the newest runs under windows_runs passed with every test file. The Mac column was read at mac_commit, except for the rows added for 0.17.",
  "results": {
   "unbuilt": "not built for Windows",
   "untested": "built, and never checked on Windows: unproven there",

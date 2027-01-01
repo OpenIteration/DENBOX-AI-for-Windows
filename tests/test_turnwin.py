@@ -221,23 +221,27 @@ class Copies(unittest.TestCase):
         self.assertEqual(COPIES['problems'](), [])
 
     def test_they_are_taken_anew_with_one_command(self):
-        """From a made-up repository of the Mac app: only what is listed is taken, each sum is written down, and a page that would take something back is refused."""
+        """From a made-up repository of the Mac app: only what is listed is taken, each sum is written down, and what upstream/ has on another line is joined with it, unless they contradict each other."""
         with tempfile.TemporaryDirectory() as at:
-            mac, here = pathlib.Path(at) / 'mac', pathlib.Path(at) / 'here'; git = lambda *a: subprocess.run(['git', '-C', str(mac), '-c', 'user.name=x', '-c', 'user.email=x@example.org', '-c', 'commit.gpgsign=false', '-c', 'core.autocrlf=false', *a], check=True, capture_output=True, text=True).stdout.strip()
+            mac, here = pathlib.Path(at) / 'mac', pathlib.Path(at) / 'here'; git = lambda *a: subprocess.run(['git', '-C', str(mac), '-c', 'user.name=x', '-c', 'user.email=x@example.org', '-c', 'commit.gpgsign=false', '-c', 'core.autocrlf=false', '-c', 'maintenance.auto=false', *a], check=True, capture_output=True, text=True).stdout.strip()
             for f in (mac, here / 'tests', here / 'upstream', here / 'service'): f.mkdir(parents=True)
             git('init', '-q')
             def commit(**files):
                 for n, text in files.items(): (mac / n.replace('_', '.')).write_bytes(text.encode())
                 git('add', '-A'); git('commit', '-qm', 'x'); return git('rev-parse', 'HEAD')
-            first = commit(a_py='a = 1\n', p_js='one\n'); (here / 'upstream/p.js').write_bytes(b'one\n'); (here / 'UPSTREAM.json').write_text(json.dumps(dict(commit='f' * 40)))
+            first = commit(a_py='a = 1\n', p_js='one\n'); (here / 'upstream/p.js').write_bytes(b'one\n'); on = lambda c: (here / 'UPSTREAM.json').write_text(json.dumps(dict(commit=c))); on(first)
             (here / 'service/old.py').write_bytes(b'old\n'); (here / 'tests/copies.json').write_text(json.dumps(dict(about='x', engine=dict(commit='', upstream='', files={}), before={'old.py': hashlib.sha256(b'old\n').hexdigest()})))
             take, problems = COPIES['take'], COPIES['problems']; self.assertEqual(problems(here), [])
             self.assertEqual(take(str(mac), more=('service/a.py', 'page/p.js'), root=here), ['page/p.js', 'service/a.py']); self.assertEqual(problems(here), [])
             second = commit(a_py='a = 2\n', p_js='two\n'); self.assertEqual(take(str(mac), root=here), ['page/p.js', 'service/a.py']); self.assertEqual((here / 'service/a.py').read_bytes(), b'a = 2\n')
-            said = json.loads((here / 'tests/copies.json').read_text()); self.assertEqual((said['engine']['commit'], said['engine']['upstream'], list(said['before'])), (second, 'f' * 40, ['old.py']))
+            said = json.loads((here / 'tests/copies.json').read_text()); self.assertEqual((said['engine']['commit'], said['engine']['upstream'], list(said['before'])), (second, first, ['old.py'])); self.assertNotIn('joined', said['engine'])
             self.assertEqual(take(str(mac), root=here), []); (here / 'service/a.py').write_bytes(b'a = 3\n'); (here / 'service/old.py').unlink(); self.assertEqual(problems(here), ['changed: service/a.py', 'missing: service/old.py'])
-            (here / 'upstream/p.js').write_bytes(b'newer\n')
-            with self.assertRaises(SystemExit): take(str(mac), root=here)   # upstream/ has something that this commit does not know
+            whole = lambda *l: ''.join('%s\n' % x for x in l); third = commit(a_py=whole(*'abcdefgh'), p_js='two\n'); git('checkout', '-qb', 'other'); other = commit(a_py=whole('A', *'bcdefgh', 'x')); git('checkout', '-q', '-'); on(other)
+            fourth = commit(a_py=whole(*'abcdefg', 'H', 'y')); before = (here / 'tests/copies.json').read_bytes()
+            with self.assertRaises(SystemExit): take(str(mac), root=here)   # the last line is another one in both
+            self.assertEqual(((here / 'service/a.py').read_bytes(), (here / 'tests/copies.json').read_bytes()), (b'a = 3\n', before), 'then nothing is taken'); commit(a_py=whole(*'abcdefgh', 'y'))
+            self.assertEqual(take(str(mac), root=here), ['service/a.py']); self.assertEqual((here / 'service/a.py').read_text(), whole('A', *'bcdefgh', 'y', 'x')); said = json.loads((here / 'tests/copies.json').read_text()); self.assertEqual((list(said['engine']['joined']), problems(here)), (['service/a.py'], ['missing: service/old.py']))
+            commit(a_py=whole('A', *'bcdefgh', 'y', 'x', 'z')); on(third); self.assertEqual(take(str(mac), root=here), ['service/a.py']); self.assertNotIn('joined', json.loads((here / 'tests/copies.json').read_text())['engine'], 'the Mac app has it all by now'); (here / 'service/a.py').write_bytes(b'a = 3\n')
             for wrong in ('../x.py', 'host/x.py', 'service/../x.py'):
                 with self.assertRaises(SystemExit): take(str(mac), first, (wrong,), here)
             self.assertEqual((here / 'service/a.py').read_bytes(), b'a = 3\n')

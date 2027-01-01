@@ -8,11 +8,12 @@ import pathlib, subprocess, sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import upstream
 
-COMMIT = '2083062cd03f60beb5a44a17ec7268b5c8c30096'   # package.ps1 stops until this is a commit that GitHub has (docs/UPSTREAM.md)
+COMMIT = '1fac392637132702b77fa895afdc032dba587aa7'   # package.ps1 stops until this is a commit that GitHub has (docs/UPSTREAM.md)
 NEW = ['work.js', 'linked.js', *('linked%s.py' % n for n in ('', '_core', '_export', '_extract', '_formula', '_store')),
        *(f'tests/linked/{a}/{n}' for a in 'ab' for n in ('brief.txt', 'costs.csv')),
        'flow.js', 'flow.css', 'scene.js', 'scene_store.py',
-       'compcontrol.js', 'rest.js', 'turn.js', 'team.js', 'serving.js', 'flight.js', 'netuse.js', 'safe.js', 'compute.js', 'lab.js', 'lab.css', 'runview.js']   # parts the page and the app need since then
+       'compcontrol.js', 'rest.js', 'turn.js', 'team.js', 'serving.js', 'flight.js', 'netuse.js', 'safe.js', 'compute.js', 'lab.js', 'lab.css', 'runview.js',
+       'tests/test_beforelookup.py']   # parts the page and the app need since then, and the wordings that both apps must understand
 
 
 def scene(source, commit):
