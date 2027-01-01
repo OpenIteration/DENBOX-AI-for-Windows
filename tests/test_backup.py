@@ -450,6 +450,19 @@ class Restore(Data):
         with mock.patch.object(os, 'rename', rename): self.assertEqual(self.act('restoreConfirm'), [dict(reopen=True)]); said = self.told(self.act('load'))
         self.assertIn('Restored the backup of', said); self.assertEqual(sum(left.values()), 0); self.assertNotIn('newer words', str(content()['turns']))
 
+    def test_every_file_is_on_the_disk_before_the_question(self):
+        """Several files wait for the disk side by side. None is left out, and when the disk refuses one, nothing of the backup stays."""
+        self.fill(); self.start(); path = self.backed_up(); mine = files(but=('history', 'active')); seen, lock = [], threading.Lock()
+        with zipfile.ZipFile(path) as z: want = len(z.namelist()) - 1
+        def slow(f): time.sleep(.05); self.assertTrue(os.fstat(f)); lock.acquire(); seen.append(f); lock.release()
+        with mock.patch.object(os, 'fsync', slow): said = self.act('backupRestore', path=path)
+        self.assertIn('restoreCheck', said[0]); self.assertEqual(len(seen), want); self.assertGreater(want, 5)
+        calls = itertools.count(1)
+        def full(f):
+            if next(calls) == 3: raise OSError(28, 'full')
+        with mock.patch.object(os, 'fsync', full): said = self.told(self.act('backupRestore', path=path))
+        self.assertIn('Nothing was changed', said); self.assertFalse(os.path.exists(backup.WAITING)); self.assertEqual(files(but=('history', 'active')), mine)
+
     def test_a_backup_that_cannot_be_saved(self):
         self.fill()
         self.start()

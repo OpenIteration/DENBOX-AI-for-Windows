@@ -2,7 +2,7 @@
 
 A made-up person: 2,000 small files, 20 of 5 MB, and 300 documents in Knowledge. Everything is measured as a person has it, where each file is on the disk before the next comes
 (`real`), and once with nothing waiting for the disk (`no wait`). The difference is the waiting. Then the parts of one pass of the longest tests in test_backup.py. No number here is a limit."""
-import contextlib, os, pathlib, random, shutil, sqlite3, subprocess, sys, tempfile, time, unittest.mock
+import concurrent.futures, contextlib, os, pathlib, random, shutil, sqlite3, subprocess, sys, tempfile, time, unittest.mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / 'tests'), str(ROOT / 'service')]
@@ -85,7 +85,7 @@ def one_pass():
             for d in ROOT.iterdir():
                 if d.is_dir() and d.name in ('upstream', 'contracts', 'licences', 'web', 'config'): shutil.copytree(d, ready / d.name, ignore=shutil.ignore_patterns('__pycache__'))
             for f in ROOT.glob('*.json'): shutil.copy(f, ready)
-            subprocess.run([sys.executable, '-I', '-m', 'compileall', '-q', str(ready / 'service')], check=True, env={k: v for k, v in os.environ.items() if k != 'PYTHONDONTWRITEBYTECODE'})
+            subprocess.run([sys.executable, '-I', '-B', '-m', 'compileall', '-q', str(ready / 'service')], check=True)
             for n in range(5):
                 shutil.rmtree(keep, ignore_errors=True)
                 with part('copy of the folder'): shutil.copytree('.', keep)
@@ -94,7 +94,7 @@ def one_pass():
                 with part('all files read'): test_backup.files()
                 with part('restore'): backup.restore(p.service.unpacked); p.end(); backup.resume()
                 with part('service as a program'): subprocess.run([sys.executable, '-I', '-B', '-X', 'utf8', str(ROOT / 'service/denbox_service.py'), test_backup.STORE], input=b'', capture_output=True, timeout=120)
-                with part('Python alone'): subprocess.run([sys.executable, '-I', '-c', 'pass'])
+                with part('Python alone'): subprocess.run([sys.executable, '-I', '-B', '-c', 'pass'])
                 with part('Python, modules'): subprocess.run([sys.executable, '-I', '-B', '-c', 'import sys; sys.path.insert(0, sys.argv[1]); import denbox_service', str(ROOT / 'service')], check=True)
                 with part('modules, compiled before'): subprocess.run([sys.executable, '-I', '-B', '-c', 'import sys; sys.path.insert(0, sys.argv[1]); import denbox_service', str(ready / 'service')], check=True)
     finally: p.doCleanups()
@@ -111,6 +111,12 @@ def files():
             for n in range(500):
                 with open(os.path.join(d, str(n)), 'xb') as f: f.write(b'x' * 15_000); way(f)
             print(f'  {name:34} {time.perf_counter() - began:6.2f} s', flush=True)
+    with tempfile.TemporaryDirectory() as d, concurrent.futures.ThreadPoolExecutor(8) as side:
+        def down(f):
+            with f: f.flush(); real_sync(f.fileno())
+        began = time.perf_counter()
+        for n in range(500): f = open(os.path.join(d, str(n)), 'xb'); f.write(b'x' * 15_000); side.submit(down, f)
+        side.shutdown(); print(f'  {"written, eight wait side by side":34} {time.perf_counter() - began:6.2f} s', flush=True)
 
 
 if __name__ == '__main__':

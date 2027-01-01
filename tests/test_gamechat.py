@@ -74,7 +74,7 @@ class Games(test_answers.Answers):
     # ---- from the message to the end
     def test_the_card_is_the_one_of_windows(self):
         t = self.talk(); self.ask(t, PLAY + ' for five minutes'); w = self.waits(t); rows = dict(w['rows'])
-        self.assertEqual((rows['Game'], rows['How long'], rows['Saves']), ('Night Courier', '5 minutes at most', 'I save nothing and load nothing. The game can save by itself, as it always does'))
+        self.assertEqual((rows['Game'], rows['How long'], rows['Saves']), ('Night Courier', '5 minutes at most', 'I save nothing and load nothing, and I begin no game or level again. The game can save by itself, as it always does'))
         self.assertIn('Enter', rows['Keys, at most']); self.assertIn('Ctrl', rows['Keys, at most']); self.assertIn('Ctrl+Alt+F10', w['note']); self.assertIn(macparts.ALONE, w['flags'])
         for mac in ('Command', 'Option', 'macOS', 'Control', 'Return', ' Mac'): self.assertNotIn(mac, json.dumps(w))
         self.assertFalse(w['hears'] or w['names']); self.decide(t, w, ok=False); says, v = self.end(t)

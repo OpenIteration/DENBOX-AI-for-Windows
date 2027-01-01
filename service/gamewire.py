@@ -76,6 +76,17 @@ class Unsent(Lost):
     """The same, and this message never went out."""
 
 
+# A program that says that it is a game may have a name like Hyper Light Drifter, Hello Kitty Island Adventure or Metro Exodus. It is left alone if its whole name is one of those that are never touched, or if its maker is. The same in game/who.swift.
+MAKERS = r'^local\.(denbox|harbor)|^com\.(anthropic|openai|google|microsoft\.edgemac|brave|operasoftware|vivaldi|parallels|vmware|1password|agilebits|bitwarden|coinbase|teamviewer)\b|^com\.apple\.(?!chess$)|^org\.(mozilla|chromium|torproject|keepassxc)\b|^net\.kovidgoyal\b|^com\.googlecode\.iterm'
+_MAKERS = re.compile(MAKERS, re.I)
+
+
+def alone(bundle, name, rules):
+    """Why a program that says it is a game is left alone all the same, or ''. rules: those of control.py, [(what to look for, why)]."""
+    name = str(name).strip()
+    return next((why for rule, why in rules if re.fullmatch('(?:%s)' % rule.pattern, name, re.I)), '') or ('DENBOX never looks at a program of this maker.' if _MAKERS.search(str(bundle)) else '')
+
+
 def other(bundle, name, game=False):
     """Whether this program is for something else than playing. game: it says itself that it is one; then only its number, not a name like Bear, speaks against it."""
     return any(p.search(str(bundle)) or not game and p.search(str(name).strip()) for p in _OTHER)

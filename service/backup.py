@@ -5,7 +5,7 @@ named here get into it, so keys and passwords cannot: they are in the Windows Cr
 
 What the person agreed to is written down before the first file moves. A start that finds such a note goes on with it, before the chats
 are opened. A restore deletes nothing: the data before it is kept in Backups. A removal goes to the Recycle Bin."""
-import contextlib, ctypes, datetime, hashlib, json, os, re, shutil, sqlite3, stat, struct, subprocess, sys, threading, time, zipfile, zlib
+import collections, concurrent.futures, contextlib, ctypes, datetime, hashlib, json, os, re, shutil, sqlite3, stat, struct, subprocess, sys, threading, time, zipfile, zlib
 
 import backends, door, download, guard, parts, places, spare
 from places import Refused
@@ -300,6 +300,14 @@ def opens(store, step):
     return p.returncode == 0
 
 
+def down(to, file, name, day):
+    """The last of an unpacked file: it is really on the disk, closed, and has its day and its rights."""
+    with to:
+        to.flush()
+        os.fsync(to.fileno())
+    settled(file, name, day)
+
+
 def settled(file, name, day):
     """An unpacked file gets its day, by which the list of files goes, and our own copies of documents may only be read, as before the backup. No backup says where a document of Knowledge
     came from, so it gets the mark of the internet. In this order: Windows changes nothing of a file that may only be read."""
@@ -331,23 +339,30 @@ def unpack(path, store, step=lambda *a, **more: None):
     if os.path.lexists(WAITING): raise Refused('What an earlier check has left could not be removed; a file in it may be open in another program. Close DENBOX AI and open it again.' + UNCHANGED)
     done = False
     try:
-        with places.read(path, picked=True) as file, zipfile.ZipFile(file) as z:
+        # Each file is on the disk before the person is asked. Windows needs some milliseconds for each, so several wait side by side: one after the other, 2,300 small files took 12 seconds.
+        with places.read(path, picked=True) as file, zipfile.ZipFile(file) as z, concurrent.futures.ThreadPoolExecutor(8) as side:
             want, about = listed(z)
+            open_ = collections.deque()
             step(total=about['bytes'])
             for name, (size, digest) in want.items():
                 out, got, n = os.path.join(NEW, *name.split('/')), hashlib.sha256(), 0
                 os.makedirs(os.path.dirname(out), exist_ok=True)
-                with z.open(name) as source, open(out, 'xb') as to:
-                    while block := source.read(1 << 20):
-                        n += len(block)
-                        if n > size: raise ValueError
-                        got.update(block)
-                        to.write(block)
-                        step(len(block))
-                    to.flush()
-                    os.fsync(to.fileno())
-                if (n, got.hexdigest()) != (size, digest): raise ValueError
-                settled(out, name, z.getinfo(name).date_time)
+                to = open(out, 'xb')
+                try:
+                    with z.open(name) as source:
+                        while block := source.read(1 << 20):
+                            n += len(block)
+                            if n > size: raise ValueError
+                            got.update(block)
+                            to.write(block)
+                            step(len(block))
+                    if (n, got.hexdigest()) != (size, digest): raise ValueError
+                except BaseException:
+                    to.close()
+                    raise
+                open_.append(side.submit(down, to, out, name, z.getinfo(name).date_time))
+                if len(open_) > 32: open_.popleft().result()   # an error of any file ends it
+            for o in open_: o.result()
         apart()
         new = os.path.join(NEW, HISTORY)
         step(what='Trying the chats of the backup…')
