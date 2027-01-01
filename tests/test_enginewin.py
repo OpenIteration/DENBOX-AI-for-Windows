@@ -233,6 +233,26 @@ class Learning(Case):
         self.assertEqual([r['state'] for r in got], ['found', 'dropped'], got);  self.assertEqual(asked, ['capital city of Australia']); v = t.engine_does('view')['ok']; self.assertEqual(v['waiting'], [])
         self.assertEqual([k['source'] for k in v['knowledge']], ['https://en.wikipedia.org/wiki/Canberra'], v['knowledge']); self.assertTrue(all(k['fetched'] < k['until'] for k in v['knowledge'])); self.assertEqual(learn.resume(), []); t.end()
 
+    def test_pages_are_read_one_after_the_other(self):
+        """Nobody waits for them. A site that says it is too busy is asked once more after a longer pause, and never a third time; any other no stays one."""
+        seen, inside, stop = [], [], threading.Event()
+        class Refused(Exception): busy = False
+        class Pages:
+            def __init__(self, stop): self.stop = stop
+            def search(self, text): return [text]
+            def read(self, address):
+                inside.append(address); seen.append((address, time.monotonic(), len(inside))); time.sleep(.02); inside.remove(address); n = sum(a == address for a, *_ in seen)
+                if address == 'gone' or address == 'always busy' or address == 'busy' and n == 1: e = Refused(address); e.busy = address != 'gone'; raise e
+                return address
+        self.fast(enginewin, PAUSE=.1, BUSY=.3); web = enginewin.calm(dict(Pages=Pages, Refused=Refused))['Pages'](stop); self.assertEqual(web.search('x'), ['x']); began, got = time.monotonic(), {}
+        def read(a):
+            try: got[a] = web.read(a)
+            except Refused as e: got[a] = e
+        all_ = [threading.Thread(target=read, args=(a,)) for a in ('one', 'busy', 'always busy', 'gone')]; [x.start() for x in all_]; [x.join(20) for x in all_]
+        self.assertEqual((got['one'], got['busy']), ('one', 'busy')); self.assertTrue(isinstance(got['always busy'], Refused) and isinstance(got['gone'], Refused)); self.assertEqual(sorted(a for a, *_ in seen), ['always busy'] * 2 + ['busy'] * 2 + ['gone', 'one'])
+        self.assertEqual({n for *_, n in seen}, {1}); self.assertGreater(seen[0][1] - began, .09); self.assertTrue(all(b[1] - a[1] > (.3 if a[0] == b[0] else .1) for a, b in zip(seen, seen[1:])), seen)
+        stop.set(); self.fast(enginewin, PAUSE=60); began = time.monotonic(); web.read('one'); self.assertLess(time.monotonic() - began, 5, 'Stop ends the pause')
+
     def test_what_was_looked_up_goes_with_the_same_question_without_a_connection(self):
         t = self.start(); side = t.service.engine; found = unittest.mock.patch.object(side.learn, 'found', lambda: True)
         for line, again, want in ((False, None, True), (True, None, False), (True, 7, True)):

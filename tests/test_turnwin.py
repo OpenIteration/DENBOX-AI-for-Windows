@@ -1,11 +1,11 @@
 """Messages that need something current (service/turnwin.py, docs/CHAT_AGENT.md), through the real loop of the service, a real database and the modules of the Mac app. The model, the weather service and
 the other sites are made up here; nothing goes online. What a real model does with it, and the window for pages (host/PagesWindow.cs), are tried where they run."""
-import contextlib, datetime, functools, hashlib, json, os, pathlib, re, runpy, subprocess, sys, tempfile, time, types, unittest, unittest.mock
+import contextlib, datetime, functools, hashlib, io, json, os, pathlib, re, runpy, subprocess, sys, tempfile, time, types, unittest, unittest.mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / 'service'), str(ROOT / 'tests')]
 import test_answers
-import answers, contract, engine, flight, folder, macparts, offline, orders, turnwin, webfetch
+import answers, cards, contract, denbox_service, engine, flight, folder, macparts, offline, orders, turnwin, webfetch
 from test_answers import StandIn
 
 COPIES = runpy.run_path(str(ROOT / 'tools' / 'copies.py'))   # which files are byte for byte those of the Mac app. A fault in one is mended there first and then copied
@@ -137,13 +137,46 @@ class Chat(test_answers.Answers):
         for messages in StandIn.first: self.assertLess(sum(answers.attach.tokens(m['content']) for m in messages), 2600)
 
     # ---- what stays out
+    def says_a_card(self, writing):
+        """A message, what stands in the box and a draft, all with the test number. Then what of it can be found on the disk, in what the model was asked, and in what the service wrote for its log."""
+        StandIn.asked.clear(); log, number = io.StringIO(), writing(CARD)
+        with contextlib.redirect_stderr(log):
+            t = self.talk(); pages = t.do(action='ask', q='My card is ' + number + ' ok', room=self.room, files=[]); t.done()
+            t.do(action='typing', id=self.room, text='again ' + number); t.do(action='draft', id=self.room, text='and ' + number); t.end()
+        return pages, cards.kept(self.home), cards.found(json.dumps(StandIn.asked)), cards.found(log.getvalue())
+
     def test_a_card_number_is_never_kept(self):
-        t = self.talk(); pages = t.do(action='ask', q='My card is ' + CARD + ' ok', room=self.room, files=[]); t.done()
-        self.assertTrue(any('notice' in p for p in pages))
-        t.do(action='typing', id=self.room, text='again ' + CARD); t.do(action='draft', id=self.room, text='and ' + CARD); t.end()
-        self.assertNotIn('4111', json.dumps(StandIn.asked))
-        for f in self.home.rglob('*'):
-            if f.is_file(): self.assertNotIn(b'4111', re.sub(rb'\d+\.\d{4,}|[0-9a-f]{16,}', b'', f.read_bytes()), f.name)   # without times and marks, in which any four figures can stand
+        for name, writing in cards.WRITINGS.items():
+            with self.subTest(name): pages, *got = self.says_a_card(writing); self.assertTrue(any('notice' in p for p in pages)); self.assertEqual(got, [{}, [], []])
+
+    def test_a_card_number_that_is_kept_is_found(self):
+        """The test above, with an app that keeps the number on purpose."""
+        with unittest.mock.patch.object(folder, 'out', lambda text: (text, [])):   # nothing is left out of a message
+            for name, writing in cards.WRITINGS.items():
+                with self.subTest(name): _, disk, asked, _ = self.says_a_card(writing); self.assertTrue(any(n.startswith('history.db') for n in disk), disk); self.assertTrue(asked)
+
+    def test_a_card_number_that_is_kept_in_another_writing_is_found(self):
+        """The same with an app that leaves it out of the message and writes it somewhere else."""
+        real, made = folder.out, denbox_service.Service
+        def service(*a): self.service = made(*a); return self.service
+        p = unittest.mock.patch.object(denbox_service, 'Service', service); p.start(); self.addCleanup(p.stop)
+        ways = {'two fields': lambda n: json.dumps(dict(card=n[:8], more=n[8:])), 'four fields with numbers in their names': lambda n: json.dumps({'part%d' % k: n[4 * k:4 * k + 4] for k in range(4)}), 'JSON': lambda n: json.dumps(dict(at=1798764111.25, card=n)),
+                'a number in JSON': lambda n: json.dumps(dict(card=int(n))), 'behind a point': lambda n: '1.' + n, 'between letters of a mark': lambda n: 'abc' + n + 'def', 'another card': lambda n: '4012888888881881', 'its last half': lambda n: n[8:]}
+        for place, name, way in [*((p, *w) for w in ways.items() for p in ('file', 'log')), ('settings', 'JSON', ways['JSON'])]:   # the settings last: what was once in a database can stay in its free pages
+            with self.subTest(name, place=place):
+                def leaks(text):
+                    """It leaves the number out of the message as ever, and keeps it somewhere else."""
+                    new, left = real(text); line = way(CARD.replace(' ', ''))
+                    if left and place == 'settings': self.service.store.setting('last', line)
+                    elif left and place == 'file': (self.home / 'notes.json').write_text(line)
+                    elif left: print('service:', line, file=sys.stderr)
+                    return new, left
+                with unittest.mock.patch.object(folder, 'out', leaks): _, disk, _, log = self.says_a_card(cards.WRITINGS['plain'])
+                self.assertEqual(sorted({n.partition('-')[0] for n in disk} - {'history.spare.db'}), dict(file=['notes.json'], log=[], settings=['history.db'])[place]); self.assertEqual(bool(log), place == 'log'); (self.home / 'notes.json').unlink(missing_ok=True)
+
+    def test_what_is_no_card_number(self):
+        for name, text in dict(time='{"at": 1798764111.4111111, "ms": 1798764111411, "ns": 1798764111411141114}', decimals='41.4111 and 123456.411123', mark='9f4111ab0c4111de77 a3f54111111a2b3c4111').items():
+            with self.subTest(name): self.assertEqual(cards.found(text), []); self.assertTrue(cards.NOT_CARDS[name][1])
 
     def test_links_go_to_the_host_and_not_to_the_page(self):
         self.assertIn('openLink', (ROOT / 'host' / 'MainWindow.cs').read_text('utf-8'))

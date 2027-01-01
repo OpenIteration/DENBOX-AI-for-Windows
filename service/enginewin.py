@@ -13,6 +13,7 @@ OFTEN, WATCH = 20, 2     # seconds between two looks at the PC, and only when so
 FEW, SOON = 3, 600       # after so many failures of the model in so many seconds nothing is asked again by itself
 SHOWN = 'not_shown'      # the rule for a saved answer that the page does not show. replywin.py carries it out for every answer that it knows; its switch counts as before
 LINE = ('cut', 'nothing_came', 'no_room')   # rules whose sentence the line of replywin.py says already, with its buttons
+PAUSE, BUSY = 4, 20      # seconds between two pages that are looked up when nobody waits for them, and before the other try at a site that was too busy
 TRY = 60                 # seconds for the test of a model that was loaded anew
 SHALL = re.compile(r' Shall (?:it|I) [^?]*\?(?: Each step is asked about again\.)?')   # goes when there is no button for it here
 WATCHED = frozenset('''no_sign not_shown wrong_chat unsaved unsaved_damaged typed_unsaved endless_thinking cut nothing_came nothing_by_hand no_room cut_by_hand at_the_limit odd_end odd_letters
@@ -32,6 +33,24 @@ def noted(e):
 
 
 for names, file in ((H, 'enginehost.py'), (L, 'enginelearn.py')): macparts.its(names, file)['traceback'] = types.SimpleNamespace(print_exc=lambda *a, **k: noted(sys.exc_info()[1]))
+
+
+def calm(pages):
+    """pages.py for a question that nobody sits beside: one page after the other, with a pause, and one other try after a longer one where a site says that it is too busy. Several pages of one site at the same moment are what makes it say so."""
+    class One(pages['Pages']):
+        def __init__(self, *a, **k): super().__init__(*a, **k); self.alone, self.since = threading.Lock(), 0
+        def search(self, text):
+            try: return super().search(text)
+            finally: self.since = time.monotonic()
+        def read(self, *a, **k):
+            with self.alone:
+                for pause in (PAUSE, BUSY):
+                    self.stop.wait(max(0, self.since + pause - time.monotonic()))
+                    try: return super().read(*a, **k)
+                    except pages['Refused'] as e:
+                        if pause == BUSY or not getattr(e, 'busy', False) or self.stop.is_set(): raise
+                    finally: self.since = time.monotonic()
+    return dict(pages, Pages=One)
 
 
 class Closed(Exception):
@@ -304,7 +323,7 @@ class Side:
     def elsewhere(self, room): m = routes.decide(self.s.store.db, room, self.s.answers.models())['model']; return bool(m) and m.get('runtime') != 'llama'
 
     def door(self, event, stop):
-        robots = macparts.load('robots.py')['Robots'](); return L['door'](turnwin.GATE, macparts.load('pages.py'), turnwin.PUBLIC['Web'](), lambda: turnwin.BROWSE['Window'](lambda e: None, quiet=True), turnwin.BROWSE, macparts.load('sources.py')['barred'], robots, stop)
+        robots = macparts.load('robots.py')['Robots'](); return L['door'](turnwin.GATE, calm(macparts.load('pages.py')), turnwin.PUBLIC['Web'](), lambda: turnwin.BROWSE['Window'](lambda e: None, quiet=True), turnwin.BROWSE, macparts.load('sources.py')['barred'], robots, stop)
 
     def services(self):
         """Those that the person has connected already. No key is entered twice, and none is shown."""
