@@ -9,7 +9,7 @@ import json, os, pathlib, re, subprocess, sys, threading, time
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / 'service')]
-ASKED, HURT = 'asked.txt', 'hurt-%d'
+ASKED, HURT, STOOD = 'asked.txt', 'hurt-%d', 'stood.txt'
 RESTARTS, WITHIN = 3, 300
 
 
@@ -31,7 +31,8 @@ class Plan:
 
 
 def main(store, plan, policy):
-    import contextlib
+    import contextlib, faulthandler
+    stood = open(STOOD, 'w', encoding='utf-8'); faulthandler.dump_traceback_later(15, file=stood)   # where each thread stands, if the service does not begin; a test that waits for it in vain says it
     import answers, backends, denbox_service, engine, enginewin, guard, hardware, places, replies, replywin, windows
     from test_answers import StandIn
     hurt = Plan(plan)
@@ -168,7 +169,10 @@ class Window:
     def heard_of(self, kind): return [p[kind] if kind in p else p['reply'][kind] for p in list(self.pages) if kind in p or kind in p.get('reply', ())]
     def receipt(self, mid, n=1): return self.until(lambda: [r for r in self.heard_of('receipt') if r['mid'] == mid][n - 1:])[0]
     def line(self): return (self.heard_of('line') or [dict(text='')])[-1]
-    def ready(self): self.until(lambda: self.room); return self
+    def ready(self):
+        try: self.until(lambda: self.room)
+        except AssertionError as e: raise AssertionError('%s The service: %s, and it stood at: %s' % (e, 'ended' if self.p.poll() is not None else 'runs', (self.folder / STOOD).read_text('utf-8') if (self.folder / STOOD).exists() else 'nothing of it had begun')) from None
+        return self
     def done(self, n=1): return self.until(lambda: len(self.rows) >= n and self.rows[-1][2] is not None and self.rows[-1][2])
     def asked(self):
         """Every question that reached the model, over all lives of the service."""

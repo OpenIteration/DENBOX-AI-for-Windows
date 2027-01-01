@@ -397,6 +397,7 @@ class Thinking(Case):
         self.slow['answer'] = 9; stop = threading.Event(); threading.Timer(.2, stop.set).start(); self.assertEqual(self.b.decide(self.asked, self.b.clock() + 9, stop).kind, 'stopped', 'the Stop of the caller stays one')
 
     def test_the_page_hears_of_what_takes_long(self):
+        self.decide(20)   # the first one also reads the lists of the engine, which takes longer on a busy PC and is not what is looked at here
         said = []; self.e.told = said.append; self.patch(builtin, SHOWN=.3); self.assertEqual(self.decide(20)['do'], 'stop'); time.sleep(.4); self.assertEqual(said, [], 'it was done before anybody could read it')
         self.slow['answer'] = .8; self.decide(20); self.assertEqual([v['state'] for v in said], ['working', 'resting']); self.assertTrue(said[0]['why'].startswith(builtin.SAYS['works'])); self.assertIsNone(said[1]['why'])
         self.assertEqual({*said[0]}, {'state', 'why', 'model', 'bytes', 'memory', 'context', 'deep', 'revision'}); self.assertNotIn(str(self.home), json.dumps(said)); self.assertNotIn('seconds', said[0]['why'])
